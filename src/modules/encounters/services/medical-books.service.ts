@@ -666,6 +666,20 @@ export class MedicalBooksService {
       select: {
         ...visitSelect,
         visitScope: true,
+        homeEnvironment: {
+          select: {
+            id: true,
+            encounterId: true,
+            visitAddress: true,
+            primaryInformantName: true,
+            housingNotes: true,
+            fallRisk: true,
+            waterSource: true,
+            smokingInHouse: true,
+            pets: true,
+            notes: true,
+          },
+        },
         participants: {
           select: { patient: { select: { ...patientSelect, familyId: true, gender: true } } },
         },
@@ -956,6 +970,7 @@ export class MedicalBooksService {
         : null,
       diagnoses: clinicalEmr?.diagnoses ?? [],
       homeMedications: clinicalEmr?.homeMedications ?? [],
+      homeEnvironment: visit.homeEnvironment ?? null,
       followUpDate: clinicalEmr?.followUpDate ?? null,
       progression: clinicalEmr?.progression ?? null,
       prescription: prescription ? prescriptionView(prescription) : null,
