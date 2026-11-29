@@ -164,7 +164,7 @@ describe('Task 7: MedicalBooksService homeEnvironment & saveHomeEnvironment', ()
     });
   });
 
-  it('(c) copyFromPreviousVisit = true kế thừa buổi trước và ghi đè bằng DTO', async () => {
+  it('(c) copyFromPreviousVisit = true bị bỏ qua ở luồng ghi — không đọc ca trước và không tự điền', async () => {
     const { service, tx } = makeHarness({
       previousEnv: {
         visitAddress: '12 Lê Lợi',
@@ -184,18 +184,20 @@ describe('Task 7: MedicalBooksService homeEnvironment & saveHomeEnvironment', ()
       participants: [],
     });
 
+    expect(tx.encounterHomeEnvironment.findFirst).not.toHaveBeenCalled();
     expect(tx.encounterHomeEnvironment.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({
-          waterSource: 'Nước máy',
+          encounterId: 'enc-1',
           pets: 'Mèo',
         }),
         update: expect.objectContaining({
-          waterSource: 'Nước máy',
           pets: 'Mèo',
         }),
       }),
     );
+    const upsertCall = tx.encounterHomeEnvironment.upsert.mock.calls[0]?.[0];
+    expect(upsertCall?.create?.waterSource).toBeUndefined();
   });
 
   it('(d) người đã EXAMINED chuyển về ABSENT -> 409 VISIT_RECORD_LOCKED', async () => {
@@ -334,36 +336,138 @@ describe('Task 7: MedicalBooksService homeEnvironment & saveHomeEnvironment', ()
     expect(p2UpsertCalls).toHaveLength(0);
   });
 
-  it('(g) saveHomeEnvironment trước giờ khám (CONFIRMED) ném BaseApiException VISIT_NOT_STARTED kèm conditions; homeEnvironment vẫn đọc được theo doctor scope', async () => {
-    const { service, tx, prisma } = makeHarness({ visit: null });
-    tx.encounter.findFirst
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ encounterStatus: 'CONFIRMED' });
+  it('(g1) CONFIRMED ngày khám = hôm nay (06:00 VN trước giờ hẹn 08:00) -> lưu thành công', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-11-28T23:00:00.000Z')); // 06:00 VN 29/11
+    try {
+      const { service, tx } = makeHarness({
+        visit: {
+          id: 'enc-today',
+          contractId: 'contract-1',
+          encounterStatus: 'CONFIRMED',
+          scheduledDate: new Date('2026-11-29T00:00:00.000Z'),
+          scheduledTime: new Date('1970-01-01T08:00:00.000Z'),
+          contract: { familyId: 'fam-1' },
+        },
+      });
 
-    await expect(
-      (service as any).saveHomeEnvironment(doctorActor, 'enc-future', {
+      const res = await (service as any).saveHomeEnvironment(doctorActor, 'enc-today', {
+        fallRisk: true,
         participants: [],
-      }),
-    ).rejects.toMatchObject({
-      status: HttpStatus.CONFLICT,
-      errorCode: 'VISIT_NOT_STARTED',
-      conditions: [expect.objectContaining({ code: 'VISIT_NOT_STARTED' })],
+      });
+
+      expect(tx.encounterHomeEnvironment.upsert).toHaveBeenCalled();
+      expect(res.homeEnvironment.fallRisk).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('(g2) saveHomeEnvironment ngày khám ở tương lai (CONFIRMED) ném BaseApiException VISIT_NOT_STARTED kèm conditions; homeEnvironment vẫn đọc được theo doctor scope', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-11-28T23:00:00.000Z')); // 06:00 VN 29/11
+    try {
+      const { service, tx, prisma } = makeHarness({ visit: null });
+      tx.encounter.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          encounterStatus: 'CONFIRMED',
+          scheduledDate: new Date('2026-11-30T00:00:00.000Z'),
+        });
+
+      await expect(
+        (service as any).saveHomeEnvironment(doctorActor, 'enc-future', {
+          participants: [],
+        }),
+      ).rejects.toMatchObject({
+        status: HttpStatus.CONFLICT,
+        errorCode: 'VISIT_NOT_STARTED',
+        message: 'Chưa đến ngày khám (30/11/2026), chưa thể ghi thông tin buổi khám.',
+        conditions: [expect.objectContaining({ code: 'VISIT_NOT_STARTED' })],
+      });
+
+      prisma.encounter.findFirst.mockResolvedValueOnce({
+        id: 'enc-future',
+        homeEnvironment: null,
+        participants: [],
+      });
+      const readRes = await (service as any).homeEnvironment(doctorActor, 'enc-future');
+      expect(readRes).toEqual({
+        encounterId: 'enc-future',
+        homeEnvironment: null,
+        participants: [],
+      });
+      const readWhere = prisma.encounter.findFirst.mock.calls.at(-1)?.[0]?.where;
+      expect(readWhere).toHaveProperty('id', 'enc-future');
+      expect(readWhere).toHaveProperty('doctor');
+      expect(readWhere).not.toHaveProperty('AND');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('(i) previousHomeEnvironment trả 6 trường môi trường sống từ ca trước của cùng hợp đồng, trả null nếu chưa có, và ném NotFoundException nếu ngoài phạm vi', async () => {
+    const { service, prisma, tx } = makeHarness();
+    prisma.encounter.findFirst.mockResolvedValueOnce({
+      id: 'E2',
+      contractId: 'C',
+      scheduledDate: new Date('2026-11-30T00:00:00.000Z'),
     });
+    prisma.encounterHomeEnvironment = {
+      findFirst: jest.fn().mockResolvedValueOnce({
+        encounterId: 'E1',
+        housingNotes: 'Nhà 3 tầng',
+        waterSource: 'Nước máy',
+        pets: 'Mèo',
+        fallRisk: true,
+        smokingInHouse: false,
+        notes: 'x',
+        encounter: {
+          scheduledDate: new Date('2026-11-15T00:00:00.000Z'),
+        },
+      }),
+    };
+
+    const res = await (service as any).previousHomeEnvironment(doctorActor, 'E2');
+    expect(res).toEqual({
+      sourceEncounterId: 'E1',
+      sourceDate: '2026-11-15',
+      housingNotes: 'Nhà 3 tầng',
+      waterSource: 'Nước máy',
+      pets: 'Mèo',
+      fallRisk: true,
+      smokingInHouse: false,
+      notes: 'x',
+    });
+    expect(prisma.encounterHomeEnvironment.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          encounter: expect.objectContaining({
+            contractId: 'C',
+            id: { not: 'E2' },
+            scheduledDate: { lt: new Date('2026-11-30T00:00:00.000Z') },
+          }),
+        }),
+        orderBy: [
+          { encounter: { scheduledDate: 'desc' } },
+          { encounter: { scheduledTime: 'desc' } },
+          { updatedAt: 'desc' },
+        ],
+      }),
+    );
+    expect(tx.encounterHomeEnvironment.upsert).not.toHaveBeenCalled();
 
     prisma.encounter.findFirst.mockResolvedValueOnce({
-      id: 'enc-future',
-      homeEnvironment: null,
-      participants: [],
+      id: 'E2',
+      contractId: 'C',
+      scheduledDate: new Date('2026-11-30T00:00:00.000Z'),
     });
-    const readRes = await (service as any).homeEnvironment(doctorActor, 'enc-future');
-    expect(readRes).toEqual({
-      encounterId: 'enc-future',
-      homeEnvironment: null,
-      participants: [],
-    });
-    const readWhere = prisma.encounter.findFirst.mock.calls.at(-1)?.[0]?.where;
-    expect(readWhere).toHaveProperty('id', 'enc-future');
-    expect(readWhere).toHaveProperty('doctor');
-    expect(readWhere).not.toHaveProperty('AND');
+    prisma.encounterHomeEnvironment.findFirst.mockResolvedValueOnce(null);
+    await expect(
+      (service as any).previousHomeEnvironment(doctorActor, 'E2'),
+    ).resolves.toBeNull();
+
+    prisma.encounter.findFirst.mockResolvedValueOnce(null);
+    await expect(
+      (service as any).previousHomeEnvironment(doctorActor, 'E-other'),
+    ).rejects.toThrow(NotFoundException);
   });
 });

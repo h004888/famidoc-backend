@@ -34,7 +34,7 @@ import {
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
 
-class PrescriptionLineDto {
+export class PrescriptionLineDto {
   @IsOptional()
   @IsEnum(
     {
@@ -48,6 +48,10 @@ class PrescriptionLineDto {
     },
   )
   medicationType?: 'SINGLE_INGREDIENT' | 'COMBINATION' | 'BIOLOGICAL';
+  @IsOptional()
+  @IsUUID('4', { message: 'Mã danh mục thuốc không hợp lệ.' })
+  drugCatalogItemId?: string;
+
   @IsOptional()
   @Transform(trim)
   @IsString({ message: 'Mã thuốc phải là chuỗi ký tự.' })

@@ -20,6 +20,10 @@ import { validateUploadedDocumentFile } from '../../../core/validation/document-
 import type { SaveHomeEnvironmentDto } from '../dtos/home-environment.dto';
 import type { UploadBookDocumentDto } from '../dtos/share-prescription.dto';
 import {
+  isVisitDayReached,
+  throwVisitNotStarted,
+} from '../utils/visit-day.util';
+import {
   activePrescribingDoctor,
   doctorVisitScope,
 } from './prescriptions.service';
@@ -987,23 +991,17 @@ export class MedicalBooksService {
           id: encounterId,
           doctor: activePrescribingDoctor(actor.id),
         },
-        select: { encounterStatus: true },
+        select: {
+          encounterStatus: true,
+          scheduledDate: true,
+        },
       });
-      if (pendingVisit?.encounterStatus === 'CONFIRMED') {
-        const msg = 'Chưa đến giờ khám, chưa thể ghi thông tin buổi khám.';
-        throw new BaseApiException({
-          errorCode: EncounterRecordErrorCode.VISIT_NOT_STARTED,
-          status: HttpStatus.CONFLICT,
-          message: msg,
-          detail: msg,
-          conditions: [
-            {
-              code: 'VISIT_NOT_STARTED',
-              condition: 'Buổi khám phải đến giờ bắt đầu',
-              message: msg,
-            },
-          ],
-        });
+      if (
+        pendingVisit?.encounterStatus === 'CONFIRMED' &&
+        pendingVisit.scheduledDate &&
+        !isVisitDayReached(pendingVisit.scheduledDate)
+      ) {
+        throwVisitNotStarted(pendingVisit.scheduledDate);
       }
       throw new NotFoundException(
         'Không tìm thấy buổi khám trong phạm vi của bạn.',
@@ -1021,6 +1019,70 @@ export class MedicalBooksService {
       });
     }
     return visit;
+  }
+
+  async previousHomeEnvironment(actor: AuthenticatedUser, encounterId: string) {
+    const visit = await this.prisma.encounter.findFirst({
+      where: {
+        id: encounterId,
+        doctor: activePrescribingDoctor(actor.id),
+      },
+      select: {
+        id: true,
+        contractId: true,
+        scheduledDate: true,
+      },
+    });
+    if (!visit) {
+      throw new NotFoundException(
+        'Không tìm thấy buổi khám trong phạm vi của bạn.',
+      );
+    }
+
+    const previous = await this.prisma.encounterHomeEnvironment.findFirst({
+      where: {
+        encounter: {
+          contractId: visit.contractId,
+          id: { not: visit.id },
+          scheduledDate: { lt: visit.scheduledDate },
+        },
+      },
+      orderBy: [
+        { encounter: { scheduledDate: 'desc' } },
+        { encounter: { scheduledTime: 'desc' } },
+        { updatedAt: 'desc' },
+      ],
+      select: {
+        encounterId: true,
+        housingNotes: true,
+        waterSource: true,
+        pets: true,
+        fallRisk: true,
+        smokingInHouse: true,
+        notes: true,
+        encounter: {
+          select: { scheduledDate: true },
+        },
+      },
+    });
+
+    if (!previous) return null;
+
+    const sourceDate =
+      previous.encounter?.scheduledDate instanceof Date
+        ? previous.encounter.scheduledDate.toISOString().slice(0, 10)
+        : String(previous.encounter?.scheduledDate ?? '').slice(0, 10);
+
+    return {
+      sourceEncounterId: previous.encounterId,
+      sourceDate,
+      housingNotes: previous.housingNotes ?? null,
+      waterSource: previous.waterSource ?? null,
+      pets: previous.pets ?? null,
+      fallRisk: previous.fallRisk ?? null,
+      smokingInHouse: previous.smokingInHouse ?? null,
+      notes: previous.notes ?? null,
+    };
   }
 
   async homeEnvironment(actor: AuthenticatedUser, encounterId: string) {
@@ -1122,38 +1184,10 @@ export class MedicalBooksService {
         'notes',
       ] as const;
 
-      const previousEnv = dto.copyFromPreviousVisit
-        ? await tx.encounterHomeEnvironment.findFirst({
-            where: {
-              encounter: {
-                contractId: visit.contractId,
-                id: { not: encounterId },
-              },
-            },
-            orderBy: [
-              { encounter: { scheduledDate: 'desc' } },
-              { encounter: { scheduledTime: 'desc' } },
-              { updatedAt: 'desc' },
-            ],
-            select: {
-              visitAddress: true,
-              primaryInformantName: true,
-              housingNotes: true,
-              fallRisk: true,
-              waterSource: true,
-              smokingInHouse: true,
-              pets: true,
-              notes: true,
-            },
-          })
-        : null;
-
       const envPayload: Record<string, unknown> = {};
       for (const field of envFields) {
         if (dto[field] !== undefined) {
           envPayload[field] = dto[field];
-        } else if (previousEnv && previousEnv[field] !== undefined) {
-          envPayload[field] = previousEnv[field];
         }
       }
 

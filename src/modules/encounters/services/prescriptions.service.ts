@@ -14,6 +14,7 @@ import {
 } from '../../../core/constants/error-codes.constant';
 import { BaseApiException } from '../../../core/exceptions/api.exception';
 import { Icd10Service } from '../../icd10/icd10.service';
+import { isVisitDayReached, throwVisitNotStarted } from '../utils/visit-day.util';
 import {
   assertDiagnoses,
   type ResolvedDiagnosisRow,
@@ -245,7 +246,6 @@ export function doctorVisitScope(
   now = new Date(Date.now() + VIETNAM_TIME_OFFSET_MS),
 ): Prisma.EncounterWhereInput {
   const today = new Date(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`);
-  const time = new Date(`1970-01-01T${now.toISOString().slice(11)}`);
   return {
     doctor: activePrescribingDoctor(userId),
     OR: [
@@ -256,10 +256,7 @@ export function doctorVisitScope(
       },
       {
         encounterStatus: 'CONFIRMED',
-        OR: [
-          { scheduledDate: { lt: today } },
-          { scheduledDate: today, scheduledTime: { lte: time } },
-        ],
+        scheduledDate: { lte: today },
       },
     ],
   };
@@ -596,20 +593,11 @@ export class PrescriptionsService {
           scheduledTime: true,
         },
       });
-      if (pendingVisit?.encounterStatus === 'CONFIRMED') {
-        const msg = `Chưa đến giờ khám. Bạn có thể ghi trang khám từ ${formatVisitStart(pendingVisit.scheduledDate, pendingVisit.scheduledTime)}.`;
-        throw new BaseApiException({
-          errorCode: EncounterRecordErrorCode.VISIT_NOT_STARTED,
-          status: HttpStatus.CONFLICT,
-          message: msg,
-          conditions: [
-            {
-              code: 'VISIT_NOT_STARTED',
-              condition: 'Buổi khám phải đến giờ bắt đầu',
-              message: msg,
-            },
-          ],
-        });
+      if (
+        pendingVisit?.encounterStatus === 'CONFIRMED' &&
+        !isVisitDayReached(pendingVisit.scheduledDate)
+      ) {
+        throwVisitNotStarted(pendingVisit.scheduledDate);
       }
       throw new BaseApiException({
         errorCode: EncounterRecordErrorCode.VISIT_NOT_FOUND,
@@ -1464,6 +1452,7 @@ export class PrescriptionsService {
         },
         details: {
           create: dto.details.map((detail, index) => ({
+            drugCatalogItemId: detail.drugCatalogItemId ?? null,
             medicationName: prescriptionDrugName(detail),
             medicationCode: detail.medicationCode || null,
             activeIngredient: detail.activeIngredient || null,
