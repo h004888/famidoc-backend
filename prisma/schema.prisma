@@ -1230,6 +1230,7 @@ model Prescription {
 model PrescriptionDetail {
   id             String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   prescriptionId String @map("prescription_id") @db.Uuid
+  drugCatalogItemId String? @map("drug_catalog_item_id") @db.Uuid
   medicationName String @map("medication_name") @db.VarChar(150)
   medicationCode String? @map("medication_code") @db.VarChar(100)
   activeIngredient String? @map("active_ingredient") @db.VarChar(255)
@@ -1245,9 +1246,41 @@ model PrescriptionDetail {
   changeType     PrescriptionLineChange @default(NEW) @map("change_type")
 
   // Relations
-  prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  prescription    Prescription     @relation(fields: [prescriptionId], references: [id], onDelete: Cascade)
+  drugCatalogItem DrugCatalogItem? @relation(fields: [drugCatalogItemId], references: [id], onDelete: SetNull)
 
+  @@index([drugCatalogItemId])
   @@map("prescription_details")
+}
+
+enum DrugCatalogStatus {
+  ACTIVE
+  PENDING_REVIEW
+  REJECTED
+}
+
+model DrugCatalogItem {
+  id                 String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  registrationNumber String?           @unique @map("registration_number") @db.VarChar(50)
+  brandName          String            @map("brand_name") @db.VarChar(255)
+  activeIngredient   String            @map("active_ingredient") @db.VarChar(500)
+  strength           String            @db.VarChar(255)
+  dosageForm         String            @map("dosage_form") @db.VarChar(150)
+  packaging          String?           @db.VarChar(255)
+  manufacturer       String?           @db.VarChar(255)
+  unit               String            @db.VarChar(50)
+  status             DrugCatalogStatus @default(ACTIVE)
+  createdByDoctorId  String?           @map("created_by_doctor_id") @db.Uuid
+  facilityId         String?           @map("facility_id") @db.Uuid
+  mergedIntoId       String?           @map("merged_into_id") @db.Uuid
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz()
+
+  prescriptionDetails PrescriptionDetail[]
+
+  @@index([brandName])
+  @@index([activeIngredient])
+  @@map("drug_catalog_items")
 }
 
 model ReferralOrder {

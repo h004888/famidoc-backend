@@ -304,13 +304,13 @@ describe('Task 3: confirmVisitRecord ghi sinh hiệu + weightKg cùng transactio
 });
 
 describe('Task 4: Phân biệt VISIT_NOT_STARTED và VISIT_LOCKED', () => {
-  it('(a) chưa tới giờ (CONFIRMED) ném BaseApiException VISIT_NOT_STARTED có giờ bắt đầu', async () => {
+  it('(a) chưa tới ngày khám (CONFIRMED) ném BaseApiException VISIT_NOT_STARTED có ngày khám', async () => {
     const { service, tx } = createHarness();
     tx.encounter.findFirst
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({
         encounterStatus: 'CONFIRMED',
-        scheduledDate: new Date('2026-11-26T00:00:00.000Z'),
+        scheduledDate: new Date('2026-11-30T00:00:00.000Z'),
         scheduledTime: new Date('1970-01-01T14:00:00.000Z'),
       });
 
@@ -322,7 +322,7 @@ describe('Task 4: Phân biệt VISIT_NOT_STARTED và VISIT_LOCKED', () => {
     ).rejects.toMatchObject({
       errorCode: 'VISIT_NOT_STARTED',
       status: 409,
-      message: expect.stringContaining('14:00'),
+      message: 'Chưa đến ngày khám (30/11/2026), chưa thể ghi thông tin buổi khám.',
       conditions: [expect.objectContaining({ code: 'VISIT_NOT_STARTED' })],
     });
   });

@@ -256,6 +256,19 @@ export class MedicalBooksController {
     return this.prescriptions.updateVisitPatientProfile(req.user, id, dto);
   }
 
+  @Get('visits/:id/home-environment/previous')
+  @Roles('DOCTOR')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary: 'Lấy thông tin môi trường sống của lần khám trước trong cùng hợp đồng',
+  })
+  previousHomeEnvironment(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.books.previousHomeEnvironment(req.user, id);
+  }
+
   @Get('visits/:id/home-environment')
   @Roles('DOCTOR')
   @Header('Cache-Control', 'private, no-store')
