@@ -96,6 +96,7 @@ export interface EncountersSession {
     contractId: string,
     familyId: string,
     representativeFullName: string,
+    memberCount?: number,
   ): Promise<EncounterDetail['contract']['members']>;
   findDoctorByUserId(userId: string): Promise<Prisma.DoctorGetPayload<{ include: { facility: true } }> | null>;
   findDoctorById(id: string): Promise<Prisma.DoctorGetPayload<{ include: { facility: true } }> | null>;

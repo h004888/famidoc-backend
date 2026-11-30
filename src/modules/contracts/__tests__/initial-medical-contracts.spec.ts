@@ -591,5 +591,46 @@ describe('ContractsServiceImpl - Initial 4-Party Medical Contracts (UC-16)', () 
         'Số 10 Nguyễn Trãi, Phường Thượng Đình, Thành phố Hà Nội',
       );
     });
+
+    it('should auto-attach active family patients (SELF first, capped at memberCount) when patientIds is omitted', async () => {
+      sessionMock.findActivePatientsByFamilyId = jest.fn().mockResolvedValue([
+        {
+          id: 'patient-child-1',
+          fullName: 'Nguyễn Minh Hiếu',
+          dateOfBirth: null,
+          gender: 'MALE',
+          relationshipToRep: 'CHILD',
+        },
+        {
+          id: 'patient-self-1',
+          fullName: 'Nguyễn Hoài Nam',
+          dateOfBirth: null,
+          gender: 'MALE',
+          relationshipToRep: 'SELF',
+        },
+        {
+          id: 'patient-child-2',
+          fullName: 'Nguyễn Minh Anh',
+          dateOfBirth: null,
+          gender: 'FEMALE',
+          relationshipToRep: 'CHILD',
+        },
+      ]);
+
+      await service.createInitialMedicalContract(familyRepUser, {
+        packageId: 'pkg-1',
+        facilityId: 'fac-1',
+        doctorId: 'doc-1',
+        memberCount: 2,
+      });
+
+      expect(sessionMock.findActivePatientsByFamilyId).toHaveBeenCalledWith(
+        'fam-uuid-1',
+      );
+      expect(sessionMock.createContractMembers).toHaveBeenCalledWith(
+        'contract-uuid-1',
+        ['patient-self-1', 'patient-child-1'],
+      );
+    });
   });
 });

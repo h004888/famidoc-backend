@@ -369,4 +369,39 @@ describe('AutoScheduleFirstVisitService (Two-Slot Auto-Confirm & Exceptions)', (
 
     expect(ledger.releaseContractHolds).toHaveBeenCalledWith(mockTx, 'contract-1');
   });
+
+  it('(j) khi contract.members rỗng, fallback sang bệnh nhân ACTIVE của gia đình (ưu tiên SELF, giới hạn memberCount) và đồng bộ vào contract_members', async () => {
+    mockTx.medicalContract.findUnique.mockResolvedValueOnce({
+      ...baseContract,
+      memberCount: 2,
+      members: [],
+    });
+    mockTx.patient = {
+      findMany: jest.fn().mockResolvedValue([
+        { id: 'pat-child-1', relationshipToHead: 'CHILD' },
+        { id: 'pat-self', relationshipToHead: 'SELF' },
+        { id: 'pat-child-2', relationshipToHead: 'CHILD' },
+      ]),
+    };
+    mockTx.contractMember = {
+      createMany: jest.fn().mockResolvedValue({ count: 2 }),
+    };
+    ledger.confirmContract.mockResolvedValueOnce(heldBookings as any);
+
+    const result = await service.scheduleOnContractActivated(mockTx, 'contract-1');
+
+    expect(result).toHaveLength(2);
+    expect(mockTx.contractMember.createMany).toHaveBeenCalledWith({
+      data: [
+        { contractId: 'contract-1', patientId: 'pat-self' },
+        { contractId: 'contract-1', patientId: 'pat-child-1' },
+      ],
+      skipDuplicates: true,
+    });
+    const firstCreateData = mockTx.encounter.create.mock.calls[0][0].data;
+    expect(firstCreateData.participants.create).toEqual([
+      { patientId: 'pat-self' },
+      { patientId: 'pat-child-1' },
+    ]);
+  });
 });

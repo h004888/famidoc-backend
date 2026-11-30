@@ -58,6 +58,7 @@ export class PrismaEncountersSession implements EncountersSession {
     contractId: string,
     familyId: string,
     representativeFullName: string,
+    memberCount?: number,
   ): Promise<EncounterDetail['contract']['members']> {
     let patients = await this.tx.patient.findMany({
       where: { familyId, status: 'ACTIVE' },
@@ -78,13 +79,38 @@ export class PrismaEncountersSession implements EncountersSession {
       patients = [created];
     }
 
-    const headPatient =
-      patients.find((patient) => patient.relationshipToHead === 'SELF') ?? patients[0];
+    let resolvedCap =
+      typeof memberCount === 'number' && memberCount > 0 ? memberCount : 0;
+    if (
+      resolvedCap === 0 &&
+      typeof (this.tx as { medicalContract?: { findUnique?: unknown } })
+        .medicalContract?.findUnique === 'function'
+    ) {
+      const contractRow = await this.tx.medicalContract.findUnique({
+        where: { id: contractId },
+        select: { memberCount: true },
+      });
+      if (contractRow && contractRow.memberCount > 0) {
+        resolvedCap = contractRow.memberCount;
+      }
+    }
 
-    await this.tx.contractMember.createMany({
-      data: [{ contractId, patientId: headPatient.id }],
-      skipDuplicates: true,
-    });
+    const orderedPatients = [
+      ...patients.filter((patient) => patient.relationshipToHead === 'SELF'),
+      ...patients.filter((patient) => patient.relationshipToHead !== 'SELF'),
+    ];
+    const targetPatients =
+      resolvedCap > 0 ? orderedPatients.slice(0, resolvedCap) : orderedPatients;
+
+    if (targetPatients.length > 0) {
+      await this.tx.contractMember.createMany({
+        data: targetPatients.map((patient) => ({
+          contractId,
+          patientId: patient.id,
+        })),
+        skipDuplicates: true,
+      });
+    }
 
     return this.tx.contractMember.findMany({
       where: { contractId },

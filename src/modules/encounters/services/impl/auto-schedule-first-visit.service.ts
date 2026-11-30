@@ -143,11 +143,32 @@ export class AutoScheduleFirstVisitService {
     ) {
       const familyPatients = await tx.patient.findMany({
         where: { familyId: contract.familyId, status: 'ACTIVE' },
-        select: { id: true },
+        select: { id: true, relationshipToHead: true },
         orderBy: { createdAt: 'asc' },
-        take: contract.memberCount > 0 ? contract.memberCount : undefined,
       });
-      participantIds = familyPatients.map((p) => p.id);
+      const orderedPatients = [
+        ...familyPatients.filter((p) => p.relationshipToHead === 'SELF'),
+        ...familyPatients.filter((p) => p.relationshipToHead !== 'SELF'),
+      ];
+      const cappedPatients =
+        contract.memberCount > 0
+          ? orderedPatients.slice(0, contract.memberCount)
+          : orderedPatients;
+      participantIds = cappedPatients.map((p) => p.id);
+
+      if (
+        participantIds.length > 0 &&
+        typeof (tx as { contractMember?: { createMany?: unknown } })
+          .contractMember?.createMany === 'function'
+      ) {
+        await tx.contractMember.createMany({
+          data: participantIds.map((patientId) => ({
+            contractId: contract.id,
+            patientId,
+          })),
+          skipDuplicates: true,
+        });
+      }
     }
 
     // R7 + R8: chỉ chốt ca khám tại nhà còn hợp lệ — đúng bác sĩ, từ ngày mai (giờ VN).

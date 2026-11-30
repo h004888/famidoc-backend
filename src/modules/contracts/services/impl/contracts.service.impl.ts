@@ -991,8 +991,24 @@ export class ContractsServiceImpl
         );
       }
 
-      if (patientIds.length > 0) {
-        await session.createContractMembers(item.id, patientIds);
+      let resolvedPatientIds = patientIds;
+      if (resolvedPatientIds.length === 0 && session.findActivePatientsByFamilyId) {
+        const activePatients = await session.findActivePatientsByFamilyId(
+          prepared.targetFamilyId,
+        );
+        const orderedPatients = [
+          ...activePatients.filter((p) => p.relationshipToRep === 'SELF'),
+          ...activePatients.filter((p) => p.relationshipToRep !== 'SELF'),
+        ];
+        const cappedPatients =
+          prepared.memberCount > 0
+            ? orderedPatients.slice(0, prepared.memberCount)
+            : orderedPatients;
+        resolvedPatientIds = cappedPatients.map((p) => p.id);
+      }
+
+      if (resolvedPatientIds.length > 0) {
+        await session.createContractMembers(item.id, resolvedPatientIds);
       }
 
       if (dto.matchingSessionId) {

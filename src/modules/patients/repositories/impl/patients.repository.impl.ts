@@ -218,17 +218,19 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
           chronicConditions: { orderBy: { createdAt: 'desc' } },
         },
       });
-      await tx.contractMember.create({
-        data: {
-          contractId: activeContract.id,
-          patientId: patient.id,
-        },
-      });
-      await this.syncPatientToUpcomingPeriodicEncounters(
+      const attachedPatientIds = await this.attachPatientAndEnsureHeadInContract(
         tx,
+        familyId,
         activeContract.id,
         patient.id,
       );
+      for (const attachedPatientId of attachedPatientIds) {
+        await this.syncPatientToUpcomingPeriodicEncounters(
+          tx,
+          activeContract.id,
+          attachedPatientId,
+        );
+      }
       return patient;
     });
   }
@@ -258,19 +260,70 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
       const patient = await tx.patient.create({
         data: this.buildPatientCreateData(familyId, data),
       });
-      await tx.contractMember.create({
-        data: {
-          contractId,
-          patientId: patient.id,
-        },
-      });
-      await this.syncPatientToUpcomingPeriodicEncounters(
+      const attachedPatientIds = await this.attachPatientAndEnsureHeadInContract(
         tx,
+        familyId,
         contractId,
         patient.id,
       );
+      for (const attachedPatientId of attachedPatientIds) {
+        await this.syncPatientToUpcomingPeriodicEncounters(
+          tx,
+          contractId,
+          attachedPatientId,
+        );
+      }
       return patient;
     });
+  }
+
+  private async attachPatientAndEnsureHeadInContract(
+    tx: Prisma.TransactionClient,
+    familyId: string,
+    contractId: string,
+    patientId: string,
+  ): Promise<string[]> {
+    const patientIdsToAttach: string[] = [patientId];
+    const txAny = tx as unknown as {
+      patient?: { findFirst?: typeof tx.patient.findFirst };
+      contractMember?: {
+        createMany?: typeof tx.contractMember.createMany;
+        create?: typeof tx.contractMember.create;
+      };
+    };
+
+    if (typeof txAny.patient?.findFirst === 'function') {
+      const headPatient = await tx.patient.findFirst({
+        where: {
+          familyId,
+          status: 'ACTIVE',
+          relationshipToHead: 'SELF',
+        },
+        select: { id: true },
+        orderBy: { createdAt: 'asc' },
+      });
+      if (headPatient && headPatient.id !== patientId) {
+        patientIdsToAttach.unshift(headPatient.id);
+      }
+    }
+
+    if (typeof txAny.contractMember?.createMany === 'function') {
+      await tx.contractMember.createMany({
+        data: patientIdsToAttach.map((pid) => ({
+          contractId,
+          patientId: pid,
+        })),
+        skipDuplicates: true,
+      });
+    } else if (typeof txAny.contractMember?.create === 'function') {
+      for (const pid of patientIdsToAttach) {
+        await tx.contractMember.create({
+          data: { contractId, patientId: pid },
+        });
+      }
+    }
+
+    return patientIdsToAttach;
   }
 
   private async syncPatientToUpcomingPeriodicEncounters(
