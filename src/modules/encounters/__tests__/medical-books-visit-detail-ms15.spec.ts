@@ -8,9 +8,8 @@ const doctorActor = {
 } as any;
 
 describe('Task 7: MedicalBooksService.visitDetail mở rộng MS 15/BV1', () => {
-  it('trả về diagnoses[], homeMedications[], các trường MS 15/BV1, vitals.heightCm, followUpDate, progression và chi tiết đơn nối tiếp', async () => {
+  it('trả về diagnoses[], homeMedications[], các trường MS 15/BV1, vitals.heightCm, progression và chi tiết đơn nối tiếp (không còn followUpDate)', async () => {
     const recordedAt = new Date('2026-11-27T09:00:00.000Z');
-    const followUpDate = new Date('2026-12-10T00:00:00.000Z');
 
     const visit = {
       id: 'enc-1',
@@ -72,7 +71,6 @@ describe('Task 7: MedicalBooksService.visitDetail mở rộng MS 15/BV1', () => 
           treatmentPlan: 'Tiếp tục kiểm soát huyết áp, giảm muối',
           selfCareNotes: 'Đo huyết áp 2 lần/ngày',
           progression: 'IMPROVED',
-          followUpDate,
           isFinalized: true,
           finalizedAt: recordedAt,
           diagnoses: [
@@ -191,7 +189,7 @@ describe('Task 7: MedicalBooksService.visitDetail mở rộng MS 15/BV1', () => 
       generalExam: 'Tỉnh, tiếp xúc tốt',
       selfCareNotes: 'Đo huyết áp 2 lần/ngày',
     });
-    expect(result.followUpDate).toEqual(followUpDate);
+    expect(result).not.toHaveProperty('followUpDate');
     expect(result.progression).toBe('IMPROVED');
     expect(result.vitals.heightCm).toBe(152.5);
     expect(result.prescription.details[0].changeType).toBe('DOSE_CHANGED');

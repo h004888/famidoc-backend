@@ -279,7 +279,7 @@ describe('EncounterRemindersService', () => {
       });
     });
 
-    it('Mốc 48h sau hết khung ca: tự động chuyển CONFIRMED -> COMPLETED CHỈ KHI doctorCompletedAt != null; KHÔNG tự đóng nếu doctorCompletedAt == null', async () => {
+    it('Mốc 48h sau hết khung ca: KHÔNG tự động chuyển CONFIRMED -> COMPLETED (bỏ autoClose48h theo cổng tuần tự mới)', async () => {
       const now = new Date('2026-11-27T11:35:00+07:00');
       mockPrisma.encounter.findMany
         .mockResolvedValueOnce([])
@@ -297,32 +297,12 @@ describe('EncounterRemindersService', () => {
             contract: { familyUnit: { representativeUserId: 'fam-user-1' } },
             clinicalEmrs: [{ id: 'emr-1', isFinalized: true }],
           },
-          {
-            id: 'enc-not-completed-by-doctor',
-            encounterType: 'HOME_VISIT',
-            encounterStatus: 'CONFIRMED',
-            scheduledDate: new Date('2026-11-25T00:00:00.000Z'),
-            scheduledTime: new Date('1970-01-01T08:30:00.000Z'),
-            slotWindow: 'MORNING',
-            doctorCompletedAt: null,
-            reminder21hSentAt: new Date('2026-11-25T21:05:00+07:00'),
-            recordOverdueAt: new Date('2026-11-26T00:05:00+07:00'),
-            overdueEscalatedAt: new Date('2026-11-27T00:05:00+07:00'),
-            familyConfirmedArrivalAt: null,
-            doctor: { user: { id: 'doc-user-1' }, facility: { userId: 'fac-user-1' } },
-            contract: { familyUnit: { representativeUserId: 'fam-user-2' } },
-            clinicalEmrs: [{ id: 'emr-2', isFinalized: true }],
-          },
         ]);
 
       await (service as any).runReminders(now);
 
-      expect(mockPrisma.encounter.update).toHaveBeenCalledWith({
-        where: { id: 'enc-auto-complete-1' },
-        data: { encounterStatus: 'COMPLETED' },
-      });
       expect(mockPrisma.encounter.update).not.toHaveBeenCalledWith({
-        where: { id: 'enc-not-completed-by-doctor' },
+        where: { id: 'enc-auto-complete-1' },
         data: { encounterStatus: 'COMPLETED' },
       });
     });
@@ -361,6 +341,26 @@ describe('EncounterRemindersService', () => {
       await (service as any).runReminders(now);
 
       expect(mockPrisma.encounter.update).not.toHaveBeenCalled();
+    });
+
+    it('R13: reconcilePostVisitEncounters chỉ lọc encounterType = HOME_VISIT và không còn handleAutoClose48h', async () => {
+      const now = new Date('2026-11-26T00:05:00+07:00');
+      mockPrisma.encounter.findMany
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([]);
+
+      await (service as any).runReminders(now);
+
+      expect(mockPrisma.encounter.findMany).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          where: expect.objectContaining({
+            encounterType: 'HOME_VISIT',
+            encounterStatus: { in: ['PENDING_RECORD', 'CONFIRMED'] },
+          }),
+        }),
+      );
+      expect((service as any).handleAutoClose48h).toBeUndefined();
     });
   });
 });

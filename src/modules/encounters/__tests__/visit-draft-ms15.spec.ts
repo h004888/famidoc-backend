@@ -52,7 +52,7 @@ function makeBaseVisit(overrides: Record<string, unknown> = {}) {
     encounterStatus: 'IN_PROGRESS',
     scheduledDate: new Date('2026-11-26T00:00:00.000Z'),
     scheduledTime: new Date('1970-01-01T08:30:00.000Z'),
-    familyConfirmedArrivalAt: null,
+    familyConfirmedArrivalAt: new Date('2026-11-20T08:15:00.000Z'),
     participants: [
       {
         patient: {
@@ -168,22 +168,6 @@ describe('Task 5 (MS 15/BV1): SaveVisitDraftDto validation', () => {
       'Diễn tiến bệnh không hợp lệ.',
     );
   });
-
-  it('báo lỗi tiếng Việt khi exam.followUpDate sai định dạng YYYY-MM-DD', async () => {
-    const dto = plainToInstance(SaveVisitDraftDto, {
-      patientId: PATIENT_UUID,
-      exam: { followUpDate: '27/12/2026' },
-    });
-    const errors = await validate(dto);
-    const examError = errors.find((e) => e.property === 'exam');
-    const followUpError = examError?.children?.find(
-      (c) => c.property === 'followUpDate',
-    );
-    expect(followUpError).toBeDefined();
-    expect(Object.values(followUpError?.constraints ?? {})).toContain(
-      'Ngày hẹn tái khám phải theo định dạng YYYY-MM-DD.',
-    );
-  });
 });
 
 describe('Task 5 (MS 15/BV1): PrescriptionsService.saveVisitDraft', () => {
@@ -204,7 +188,6 @@ describe('Task 5 (MS 15/BV1): PrescriptionsService.saveVisitDraft', () => {
       exam: {
         anamnesis: 'Đau đầu âm ỉ 3 ngày',
         progression: 'STABLE',
-        followUpDate: '2026-12-15',
         diagnoses: [
           { icd10Code: 'I10', isPrimary: true },
           { icd10Code: 'E11.9', isPrimary: false },

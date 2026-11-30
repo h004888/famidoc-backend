@@ -29,6 +29,7 @@ describe('PrescriptionsService multi-member family visit', () => {
         findFirst: jest.fn().mockImplementation(async () => ({
           id: 'enc-family-1',
           encounterType: 'HOME_VISIT',
+          familyConfirmedArrivalAt: new Date('2026-11-20T08:15:00.000Z'),
           scheduledDate: new Date('2026-11-21T00:00:00.000Z'),
           scheduledTime: new Date('1970-01-01T08:30:00.000Z'),
           participants: patients.map((patient) => ({ patient })),
@@ -164,6 +165,7 @@ describe('PrescriptionsService multi-member family visit', () => {
           findFirst: jest.fn().mockResolvedValue({
             id: 'enc-1',
             encounterType: 'HOME_VISIT',
+          familyConfirmedArrivalAt: new Date('2026-11-20T08:15:00.000Z'),
             encounterStatus: 'CONFIRMED',
             familyConfirmedArrivalAt: null,
             scheduledDate: new Date('2026-11-21T00:00:00.000Z'),
@@ -212,6 +214,7 @@ describe('PrescriptionsService multi-member family visit', () => {
     it('HOME_VISIT ở trạng thái PENDING_RECORD: khóa ClinicalEmr, cập nhật attendanceStatus = EXAMINED, KHÔNG đóng ca và KHÔNG gửi ENCOUNTER_COMPLETED', async () => {
       const { mockTx, mockPrisma } = buildMockPrisma({
         encounterType: 'HOME_VISIT',
+          familyConfirmedArrivalAt: new Date('2026-11-20T08:15:00.000Z'),
         encounterStatus: 'PENDING_RECORD',
         familyConfirmedArrivalAt: new Date('2026-11-21T08:35:00.000Z'),
       });
@@ -270,17 +273,22 @@ describe('PrescriptionsService multi-member family visit', () => {
       );
     });
 
-    it('giữ nguyên CONFIRMED khi familyConfirmedArrivalAt == null (chờ gia đình hoặc job 48h)', async () => {
+    it('chặn confirmVisitRecord khi HOME_VISIT có familyConfirmedArrivalAt == null (ARRIVAL_CONFIRMATION_REQUIRED)', async () => {
       const { mockTx, mockPrisma } = buildMockPrisma({
         encounterStatus: 'CONFIRMED',
         familyConfirmedArrivalAt: null,
       });
       const service = new PrescriptionsService(mockPrisma);
 
-      await service.confirmVisitRecord(doctorActor, 'enc-1', {
-        patientId: 'pat-1',
-        confirmed: true,
-        exam,
+      await expect(
+        service.confirmVisitRecord(doctorActor, 'enc-1', {
+          patientId: 'pat-1',
+          confirmed: true,
+          exam,
+        }),
+      ).rejects.toMatchObject({
+        errorCode: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
+        status: 409,
       });
 
       expect(mockTx.encounter.updateMany).not.toHaveBeenCalled();
@@ -324,6 +332,7 @@ describe('PrescriptionsService multi-member family visit', () => {
           findFirst: jest.fn().mockResolvedValue({
             id: 'enc-1',
             encounterType: 'HOME_VISIT',
+          familyConfirmedArrivalAt: new Date('2026-11-20T08:15:00.000Z'),
             encounterStatus: 'CONFIRMED',
             contract: { familyId: 'fam-1' },
             clinicalEmrs: existingEmrs,

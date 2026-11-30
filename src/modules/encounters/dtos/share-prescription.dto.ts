@@ -554,16 +554,6 @@ class DraftExamDto {
   progression?: DiseaseProgression;
 
   @IsOptional()
-  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
-    message: 'Ngày hẹn tái khám phải theo định dạng YYYY-MM-DD.',
-  })
-  @IsDateString(
-    { strict: true },
-    { message: 'Ngày hẹn tái khám phải theo định dạng YYYY-MM-DD.' },
-  )
-  followUpDate?: string;
-
-  @IsOptional()
   @IsArray({ message: 'Danh sách chẩn đoán phải là một mảng.' })
   @ArrayMaxSize(10, {
     message: 'Mỗi trang khám không được vượt quá 10 chẩn đoán.',

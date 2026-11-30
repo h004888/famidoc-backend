@@ -37,6 +37,20 @@ class PrismaComplaintsSession implements ComplaintsSession {
       select: { id: true },
     }));
   }
+  findEncounterForNoShowCheck(encounterId: string) {
+    return this.tx.encounter.findUnique({
+      where: { id: encounterId },
+      select: {
+        id: true,
+        encounterType: true,
+        encounterStatus: true,
+        scheduledDate: true,
+        scheduledTime: true,
+        slotWindow: true,
+        familyConfirmedArrivalAt: true,
+      },
+    });
+  }
   async markEncounterDisputed(encounterId: string) {
     await this.tx.encounter.update({
       where: { id: encounterId },

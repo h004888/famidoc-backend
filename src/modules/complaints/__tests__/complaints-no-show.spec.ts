@@ -1,3 +1,5 @@
+import { HttpStatus } from '@nestjs/common';
+import { BaseApiException } from '../../../core/exceptions/api.exception';
 import { ComplaintsServiceImpl } from '../services/impl/complaints.service.impl';
 import type {
   ComplaintsSession,
@@ -87,5 +89,61 @@ describe('ComplaintsServiceImpl (DOCTOR_ABSENT -> DISPUTED)', () => {
     });
 
     expect((mockSession as any).markEncounterDisputed).not.toHaveBeenCalled();
+  });
+
+  it('R6: chặn DOCTOR_ABSENT cho HOME_VISIT với 409 VISIT_RECORD_LOCKED nếu trạng thái không phải CONFIRMED (CANCELLED/NO_SHOW/DISPUTED/COMPLETED)', async () => {
+    for (const status of ['CANCELLED', 'NO_SHOW', 'DISPUTED', 'COMPLETED']) {
+      (mockSession as any).findEncounterForNoShowCheck = jest.fn().mockResolvedValueOnce({
+        id: 'enc-1',
+        encounterType: 'HOME_VISIT',
+        encounterStatus: status,
+        scheduledDate: new Date('2020-01-01T00:00:00.000Z'),
+        scheduledTime: new Date('1970-01-01T08:30:00.000Z'),
+        slotWindow: 'MORNING',
+        familyConfirmedArrivalAt: null,
+      });
+
+      let caught: unknown;
+      try {
+        await service.submitIncidentComplaint(familyActor, {
+          contractId: 'contract-1',
+          encounterId: 'enc-1',
+          category: 'DOCTOR_ABSENT' as any,
+          description: 'Bác sĩ không đến khám',
+          evidenceKeys: [],
+        });
+      } catch (e) {
+        caught = e;
+      }
+
+      expect(caught).toBeInstanceOf(BaseApiException);
+      expect(caught).toMatchObject({
+        errorCode: 'VISIT_RECORD_LOCKED',
+        status: HttpStatus.CONFLICT,
+      });
+    }
+    expect((mockSession as any).markEncounterDisputed).not.toHaveBeenCalled();
+  });
+
+  it('R6: cho phép DOCTOR_ABSENT cho HOME_VISIT khi CONFIRMED, chưa xác nhận đến và đã quá giờ kết thúc khung ca', async () => {
+    (mockSession as any).findEncounterForNoShowCheck = jest.fn().mockResolvedValueOnce({
+      id: 'enc-1',
+      encounterType: 'HOME_VISIT',
+      encounterStatus: 'CONFIRMED',
+      scheduledDate: new Date('2020-01-01T00:00:00.000Z'),
+      scheduledTime: new Date('1970-01-01T08:30:00.000Z'),
+      slotWindow: 'MORNING',
+      familyConfirmedArrivalAt: null,
+    });
+
+    await service.submitIncidentComplaint(familyActor, {
+      contractId: 'contract-1',
+      encounterId: 'enc-1',
+      category: 'DOCTOR_ABSENT' as any,
+      description: 'Bác sĩ không đến khám',
+      evidenceKeys: [],
+    });
+
+    expect((mockSession as any).markEncounterDisputed).toHaveBeenCalledWith('enc-1');
   });
 });

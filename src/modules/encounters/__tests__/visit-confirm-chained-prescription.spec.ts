@@ -70,7 +70,7 @@ function makeBaseVisit(overrides: Record<string, unknown> = {}) {
     encounterStatus: 'IN_PROGRESS',
     scheduledDate: new Date('2026-11-27T00:00:00.000Z'),
     scheduledTime: new Date('1970-01-01T08:30:00.000Z'),
-    familyConfirmedArrivalAt: null,
+    familyConfirmedArrivalAt: new Date('2026-11-20T08:15:00.000Z'),
     participants: [
       {
         patient: {
@@ -194,7 +194,6 @@ describe('Task 6: confirmVisitRecord & đơn nối tiếp', () => {
         exam: {
           ...baseExam,
           progression: 'IMPROVED',
-          followUpDate: '2026-12-27',
           diagnoses: [
             { icd10Code: 'J06.9', isPrimary: true },
             { icd10Code: 'I10', isPrimary: false },
