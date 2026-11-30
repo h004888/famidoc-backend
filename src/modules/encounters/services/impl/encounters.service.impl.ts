@@ -1948,21 +1948,48 @@ export class EncountersServiceImpl implements IEncountersService {
 
       if (
         Array.isArray(encounter.contract.members) &&
-        encounter.contract.members.length === 0 &&
         session.ensureContractDefaultMembers
       ) {
-        try {
-          const representativeFullName =
-            encounter.contract.familyUnit?.representativeUser?.fullName ?? 'Chủ hộ';
-          encounter.contract.members = await session.ensureContractDefaultMembers(
-            encounter.contract.id,
-            encounter.contract.familyId,
-            representativeFullName,
-          );
-        } catch (error) {
-          const prismaCode = (error as { code?: string } | null)?.code;
-          if (prismaCode !== 'P2034' && prismaCode !== 'P2002') {
-            throw error;
+        const currentMembers = encounter.contract.members;
+        const memberPatientIds = new Set(
+          currentMembers
+            .map((m) => m.patientId || m.patient?.id)
+            .filter(Boolean),
+        );
+        const contractMemberCount =
+          typeof encounter.contract.memberCount === 'number'
+            ? encounter.contract.memberCount
+            : 0;
+        const hasSelfMember = currentMembers.some(
+          (m) => m.patient?.relationshipToHead === 'SELF',
+        );
+        const hasMissingParticipant =
+          Array.isArray(encounter.participants) &&
+          encounter.participants.some((p) => {
+            const pid = p.patientId || p.patient?.id;
+            return Boolean(pid && !memberPatientIds.has(pid));
+          });
+        const needsMemberHeal =
+          currentMembers.length === 0 ||
+          (contractMemberCount > 0 && currentMembers.length < contractMemberCount) ||
+          !hasSelfMember ||
+          hasMissingParticipant;
+
+        if (needsMemberHeal) {
+          try {
+            const representativeFullName =
+              encounter.contract.familyUnit?.representativeUser?.fullName ?? 'Chủ hộ';
+            encounter.contract.members = await session.ensureContractDefaultMembers(
+              encounter.contract.id,
+              encounter.contract.familyId,
+              representativeFullName,
+              contractMemberCount > 0 ? contractMemberCount : undefined,
+            );
+          } catch (error) {
+            const prismaCode = (error as { code?: string } | null)?.code;
+            if (prismaCode !== 'P2034' && prismaCode !== 'P2002') {
+              throw error;
+            }
           }
         }
       }

@@ -150,6 +150,80 @@ describe('PatientsRepositoryImpl - atomic memberCount lock & metadata', () => {
     });
   });
 
+  it('gắn cả chủ hộ SELF hiện có lẫn thành viên mới vào contract_members (skipDuplicates) và đồng bộ lịch khám sắp tới', async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'contract-1', member_count: 3 }]),
+      patient: {
+        count: jest.fn().mockResolvedValue(1),
+        findFirst: jest.fn().mockResolvedValue({ id: 'pt-head' }),
+        create: jest.fn().mockResolvedValue({ id: 'pt-new', fullName: dto.fullName }),
+      },
+      contractMember: {
+        createMany: jest.fn().mockResolvedValue({ count: 2 }),
+      },
+      encounter: {
+        findMany: jest.fn().mockResolvedValue([{ id: 'enc-1' }]),
+      },
+      encounterParticipant: {
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    const prisma = {
+      $transaction: jest.fn((cb: (t: typeof tx) => Promise<unknown>) => cb(tx)),
+    } as any;
+
+    const repo = new PatientsRepositoryImpl(prisma);
+    await repo.createWithActiveContractLock(familyId, dto);
+
+    expect(tx.contractMember.createMany).toHaveBeenCalledWith({
+      data: [
+        { contractId: 'contract-1', patientId: 'pt-head' },
+        { contractId: 'contract-1', patientId: 'pt-new' },
+      ],
+      skipDuplicates: true,
+    });
+    expect(tx.encounterParticipant.createMany).toHaveBeenCalledWith({
+      data: [{ encounterId: 'enc-1', patientId: 'pt-head' }],
+      skipDuplicates: true,
+    });
+    expect(tx.encounterParticipant.createMany).toHaveBeenCalledWith({
+      data: [{ encounterId: 'enc-1', patientId: 'pt-new' }],
+      skipDuplicates: true,
+    });
+  });
+
+  it('createAndAttachToContract gắn cả chủ hộ SELF hiện có lẫn thành viên mới vào contract_members với skipDuplicates', async () => {
+    const tx = {
+      patient: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'pt-head' }),
+        create: jest.fn().mockResolvedValue({ id: 'pt-new', fullName: dto.fullName }),
+      },
+      contractMember: {
+        createMany: jest.fn().mockResolvedValue({ count: 2 }),
+      },
+      encounter: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      encounterParticipant: {
+        createMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+    };
+    const prisma = {
+      $transaction: jest.fn((cb: (t: typeof tx) => Promise<unknown>) => cb(tx)),
+    } as any;
+
+    const repo = new PatientsRepositoryImpl(prisma);
+    await repo.createAndAttachToContract(familyId, 'contract-1', dto);
+
+    expect(tx.contractMember.createMany).toHaveBeenCalledWith({
+      data: [
+        { contractId: 'contract-1', patientId: 'pt-head' },
+        { contractId: 'contract-1', patientId: 'pt-new' },
+      ],
+      skipDuplicates: true,
+    });
+  });
+
   describe('findVitalSignsByPatientId', () => {
     it('lọc bỏ sinh hiệu gắn trang khám chưa chốt khỏi danh sách của gia đình', async () => {
       const findMany = jest.fn().mockResolvedValue([]);

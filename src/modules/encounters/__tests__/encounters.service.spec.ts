@@ -1373,6 +1373,61 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       });
       expect(result).toEqual(expectedMembers);
     });
+
+    it('gắn chủ hộ SELF và toàn bộ thành viên ACTIVE còn thiếu lên tới contract.memberCount với skipDuplicates', async () => {
+      const child1 = {
+        id: 'patient-child-1',
+        familyId: 'fam-unit-1',
+        fullName: 'Nguyen Minh Hieu',
+        relationshipToHead: 'CHILD',
+        status: 'ACTIVE',
+      };
+      const head = {
+        id: 'patient-head-1',
+        familyId: 'fam-unit-1',
+        fullName: 'Nguyen Hoai Nam',
+        relationshipToHead: 'SELF',
+        status: 'ACTIVE',
+      };
+      const child2 = {
+        id: 'patient-child-2',
+        familyId: 'fam-unit-1',
+        fullName: 'Nguyen Minh Anh',
+        relationshipToHead: 'CHILD',
+        status: 'ACTIVE',
+      };
+      const expectedMembers = [
+        { id: 'cm-1', contractId: 'contract-1', patientId: 'patient-head-1', patient: head },
+        { id: 'cm-2', contractId: 'contract-1', patientId: 'patient-child-1', patient: child1 },
+      ];
+      const mockTx = {
+        patient: {
+          findMany: jest.fn().mockResolvedValue([child1, head, child2]),
+          create: jest.fn(),
+        },
+        contractMember: {
+          createMany: jest.fn().mockResolvedValue({ count: 2 }),
+          findMany: jest.fn().mockResolvedValue(expectedMembers),
+        },
+      };
+
+      const session = new PrismaEncountersSession(mockTx as any);
+      const result = await session.ensureContractDefaultMembers(
+        'contract-1',
+        'fam-unit-1',
+        'Nguyen Hoai Nam',
+        2,
+      );
+
+      expect(mockTx.contractMember.createMany).toHaveBeenCalledWith({
+        data: [
+          { contractId: 'contract-1', patientId: 'patient-head-1' },
+          { contractId: 'contract-1', patientId: 'patient-child-1' },
+        ],
+        skipDuplicates: true,
+      });
+      expect(result).toEqual(expectedMembers);
+    });
   });
 
   describe('EncountersServiceImpl.getEncounterDetail (Lazy Self-Heal)', () => {
@@ -1389,6 +1444,7 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         ...sampleEncounter,
         contract: {
           ...sampleEncounter.contract,
+          memberCount: 2,
           members: [],
         },
       });
@@ -1400,25 +1456,30 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         'contract-1',
         'fam-unit-1',
         'Gia dinh 1',
+        2,
       );
       expect(result.contract.members).toEqual(recoveredMembers);
     });
 
-    it('không gọi ensureContractDefaultMembers khi contract.members đã có >= 1 thành viên', async () => {
+    it('không gọi ensureContractDefaultMembers khi contract.members đã có chủ hộ SELF, đủ memberCount và phủ hết participants', async () => {
       const existingMembers = [
         {
           id: 'cm-existing-1',
           contractId: 'contract-1',
           patientId: 'patient-1',
-          patient: { id: 'patient-1', fullName: 'Nguyen Van Patient' },
+          patient: { id: 'patient-1', fullName: 'Nguyen Van Patient', relationshipToHead: 'SELF' },
         },
       ];
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...sampleEncounter,
         contract: {
           ...sampleEncounter.contract,
+          memberCount: 1,
           members: existingMembers,
         },
+        participants: [
+          { patientId: 'patient-1', patient: { id: 'patient-1', fullName: 'Nguyen Van Patient' } },
+        ],
       });
       mockSession.ensureContractDefaultMembers = jest.fn();
 
@@ -1426,6 +1487,81 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
 
       expect(mockSession.ensureContractDefaultMembers).not.toHaveBeenCalled();
       expect(result.contract.members).toEqual(existingMembers);
+    });
+
+    it('gọi ensureContractDefaultMembers khi contract.members thiếu chủ hộ SELF (chỉ có CHILD)', async () => {
+      const recoveredMembers = [
+        {
+          id: 'cm-head',
+          contractId: 'contract-1',
+          patientId: 'patient-head',
+          patient: { id: 'patient-head', fullName: 'Nguyen Hoai Nam', relationshipToHead: 'SELF' },
+        },
+        {
+          id: 'cm-child',
+          contractId: 'contract-1',
+          patientId: 'patient-child',
+          patient: { id: 'patient-child', fullName: 'Nguyen Minh Hieu', relationshipToHead: 'CHILD' },
+        },
+      ];
+      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
+        ...sampleEncounter,
+        contract: {
+          ...sampleEncounter.contract,
+          memberCount: 2,
+          members: [recoveredMembers[1]],
+        },
+        participants: [
+          { patientId: 'patient-head', patient: { id: 'patient-head', fullName: 'Nguyen Hoai Nam' } },
+          { patientId: 'patient-child', patient: { id: 'patient-child', fullName: 'Nguyen Minh Hieu' } },
+        ],
+      });
+      mockSession.ensureContractDefaultMembers = jest.fn().mockResolvedValueOnce(recoveredMembers);
+
+      const result = await service.getEncounterDetail(doctorActor, 'encounter-1');
+
+      expect(mockSession.ensureContractDefaultMembers).toHaveBeenCalledWith(
+        'contract-1',
+        'fam-unit-1',
+        'Gia dinh 1',
+        2,
+      );
+      expect(result.contract.members).toEqual(recoveredMembers);
+    });
+
+    it('gọi ensureContractDefaultMembers khi encounter.participants có patientId không nằm trong contract.members', async () => {
+      const recoveredMembers = [
+        {
+          id: 'cm-head',
+          contractId: 'contract-1',
+          patientId: 'patient-head',
+          patient: { id: 'patient-head', fullName: 'Nguyen Hoai Nam', relationshipToHead: 'SELF' },
+        },
+        {
+          id: 'cm-child',
+          contractId: 'contract-1',
+          patientId: 'patient-child',
+          patient: { id: 'patient-child', fullName: 'Nguyen Minh Hieu', relationshipToHead: 'CHILD' },
+        },
+      ];
+      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
+        ...sampleEncounter,
+        contract: {
+          ...sampleEncounter.contract,
+          memberCount: 1,
+          members: [recoveredMembers[0]],
+        },
+        participants: [
+          { patientId: 'patient-head', patient: { id: 'patient-head', fullName: 'Nguyen Hoai Nam' } },
+          { patientId: 'patient-child', patient: { id: 'patient-child', fullName: 'Nguyen Minh Hieu' } },
+        ],
+      });
+      mockSession.ensureContractDefaultMembers = jest.fn().mockResolvedValueOnce(recoveredMembers);
+
+      const result = await service.getEncounterDetail(doctorActor, 'encounter-1');
+
+      expect(mockSession.ensureContractDefaultMembers).toHaveBeenCalledTimes(1);
+      expect(result.contract.members).toEqual(recoveredMembers);
     });
 
     it('ném ForbiddenException và không gọi ensureContractDefaultMembers khi bác sĩ không phụ trách gọi getEncounterDetail', async () => {

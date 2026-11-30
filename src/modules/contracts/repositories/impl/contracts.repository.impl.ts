@@ -746,8 +746,10 @@ export class PrismaContractsSession implements ContractsSession {
   }
 
   async createContractMembers(contractId: string, patientIds: string[]) {
+    if (patientIds.length === 0) return;
     await this.tx.contractMember.createMany({
       data: patientIds.map((patientId) => ({ contractId, patientId })),
+      skipDuplicates: true,
     });
   }
 
