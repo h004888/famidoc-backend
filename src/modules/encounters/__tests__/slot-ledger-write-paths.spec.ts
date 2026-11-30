@@ -285,7 +285,7 @@ describe('Task 7: Encounter write paths through SlotLedgerService', () => {
     expect(ledger.releaseEncounter).toHaveBeenCalledWith(tx, 'enc-cancel-1');
   });
 
-  it('(f) handleAutoClose48h đóng encounter → gọi releaseEncounter', async () => {
+  it('(f) runReminders không tự động đóng encounter sau 48h (bỏ autoClose48h theo cổng tuần tự mới)', async () => {
     const ledger = createLedgerMock();
     const now = new Date('2026-12-05T10:00:00.000Z');
     const prisma = {
@@ -319,11 +319,8 @@ describe('Task 7: Encounter write paths through SlotLedgerService', () => {
     const reminders = new EncounterRemindersService(prisma as any, ledger);
     await reminders.runReminders(now);
 
-    expect(prisma.encounter.update).toHaveBeenCalledWith({
-      where: { id: 'enc-auto-close-1' },
-      data: expect.objectContaining({ encounterStatus: 'COMPLETED' }),
-    });
-    expect(ledger.releaseEncounter).toHaveBeenCalledWith(prisma, 'enc-auto-close-1');
+    expect(prisma.encounter.update).not.toHaveBeenCalled();
+    expect(ledger.releaseEncounter).not.toHaveBeenCalled();
   });
 
   it('(g) bác sĩ từ chối lịch video REQUESTED → encounter CANCELLED và releaseEncounter', async () => {

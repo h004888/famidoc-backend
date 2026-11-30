@@ -50,7 +50,12 @@ import type {
 
 const PAGE_SIZE = 12;
 const VIETNAM_TIME_OFFSET_MS = 7 * 60 * 60 * 1000;
-const LOCKED_VISIT_STATUSES = new Set(['DISPUTED', 'NO_SHOW', 'CANCELLED']);
+const LOCKED_VISIT_STATUSES = new Set([
+  'DISPUTED',
+  'NO_SHOW',
+  'CANCELLED',
+  'COMPLETED',
+]);
 
 function incompleteProfileError(fullName: string): BaseApiException {
   return new BaseApiException({
@@ -370,6 +375,45 @@ export class PrescriptionsService {
               status: HttpStatus.NOT_FOUND,
               message: 'Không tìm thấy buổi khám đủ điều kiện kê đơn.',
             });
+          if (LOCKED_VISIT_STATUSES.has(visit.encounterStatus)) {
+            const msg =
+              'Ca khám đã hoàn tất hoặc đang bị khóa (khiếu nại/vắng mặt/đã hủy), không thể kê đơn thuốc.';
+            throw new BaseApiException({
+              errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+              status: HttpStatus.CONFLICT,
+              message: msg,
+              detail: msg,
+              conditions: [
+                {
+                  code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+                  condition:
+                    'Ca khám không ở trạng thái bị khóa (khiếu nại/vắng mặt/đã hủy/đã hoàn tất)',
+                  message: msg,
+                },
+              ],
+            });
+          }
+          if (
+            visit.encounterType === 'HOME_VISIT' &&
+            !visit.familyConfirmedArrivalAt
+          ) {
+            const msg =
+              'Cần đại diện gia đình xác nhận bác sĩ đã có mặt tại nhà trước khi mở khóa Sổ khám.';
+            throw new BaseApiException({
+              errorCode: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
+              status: HttpStatus.CONFLICT,
+              message: msg,
+              detail: msg,
+              conditions: [
+                {
+                  code: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
+                  condition:
+                    'Gia đình phải xác nhận bác sĩ đã đến thăm khám trước khi mở khóa Sổ khám',
+                  message: msg,
+                },
+              ],
+            });
+          }
           // Chọn đúng người bệnh khi một buổi khám có nhiều thành viên.
           const patientIds = new Set([
             ...visit.participants.map(({ patient }) => patient.id),
@@ -519,6 +563,45 @@ export class PrescriptionsService {
             message: 'Lần khám không thuộc gia đình hoặc bác sĩ đang kê đơn.',
           });
         }
+        if (LOCKED_VISIT_STATUSES.has(visit.encounterStatus)) {
+          const msg =
+            'Ca khám đã hoàn tất hoặc đang bị khóa (khiếu nại/vắng mặt/đã hủy), không thể kê đơn thuốc.';
+          throw new BaseApiException({
+            errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+            status: HttpStatus.CONFLICT,
+            message: msg,
+            detail: msg,
+            conditions: [
+              {
+                code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+                condition:
+                  'Ca khám không ở trạng thái bị khóa (khiếu nại/vắng mặt/đã hủy/đã hoàn tất)',
+                message: msg,
+              },
+            ],
+          });
+        }
+        if (
+          visit.encounterType === 'HOME_VISIT' &&
+          !visit.familyConfirmedArrivalAt
+        ) {
+          const msg =
+            'Cần đại diện gia đình xác nhận bác sĩ đã có mặt tại nhà trước khi mở khóa Sổ khám.';
+          throw new BaseApiException({
+            errorCode: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
+            status: HttpStatus.CONFLICT,
+            message: msg,
+            detail: msg,
+            conditions: [
+              {
+                code: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
+                condition:
+                  'Gia đình phải xác nhận bác sĩ đã đến thăm khám trước khi mở khóa Sổ khám',
+                message: msg,
+              },
+            ],
+          });
+        }
         if (!emr?.isFinalized)
           throw new BaseApiException({
             errorCode: EncounterRecordErrorCode.VISIT_RECORD_NOT_FINALIZED,
@@ -607,16 +690,38 @@ export class PrescriptionsService {
     }
     if (LOCKED_VISIT_STATUSES.has(visit.encounterStatus)) {
       const msg =
-        'Ca khám đang bị khóa (khiếu nại/vắng mặt), không thể ghi trang khám.';
+        'Ca khám đã hoàn tất hoặc đang bị khóa (khiếu nại/vắng mặt/đã hủy), không thể ghi trang khám.';
       throw new BaseApiException({
         errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
         status: HttpStatus.CONFLICT,
         message: msg,
+        detail: msg,
         conditions: [
           {
             code: 'VISIT_LOCKED',
             condition:
-              'Ca khám không ở trạng thái bị khóa (khiếu nại/vắng mặt/đã hủy)',
+              'Ca khám không ở trạng thái bị khóa (khiếu nại/vắng mặt/đã hủy/đã hoàn tất)',
+            message: msg,
+          },
+        ],
+      });
+    }
+    if (
+      visit.encounterType === 'HOME_VISIT' &&
+      !visit.familyConfirmedArrivalAt
+    ) {
+      const msg =
+        'Cần đại diện gia đình xác nhận bác sĩ đã có mặt tại nhà trước khi mở khóa Sổ khám.';
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
+        status: HttpStatus.CONFLICT,
+        message: msg,
+        detail: msg,
+        conditions: [
+          {
+            code: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
+            condition:
+              'Gia đình phải xác nhận bác sĩ đã đến thăm khám trước khi mở khóa Sổ khám',
             message: msg,
           },
         ],
@@ -827,9 +932,6 @@ export class PrescriptionsService {
       ...(exam?.progression !== undefined
         ? { progression: exam.progression }
         : {}),
-      ...(exam?.followUpDate !== undefined
-        ? { followUpDate: new Date(`${exam.followUpDate}T00:00:00.000Z`) }
-        : {}),
     };
   }
 
@@ -977,13 +1079,6 @@ export class PrescriptionsService {
                 : {}),
               ...(dto.exam?.progression !== undefined
                 ? { progression: dto.exam.progression }
-                : {}),
-              ...(dto.exam?.followUpDate !== undefined
-                ? {
-                    followUpDate: new Date(
-                      `${dto.exam.followUpDate}T00:00:00.000Z`,
-                    ),
-                  }
                 : {}),
               isFinalized: false,
             },

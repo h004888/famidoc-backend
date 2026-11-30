@@ -817,43 +817,78 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       clinicalEmrs: [],
     };
 
-    it('ném BadRequestException nếu encounterType !== HOME_VISIT (bảo vệ TELEHEALTH)', async () => {
+    it('ném BaseApiException ENCOUNTER_TYPE_INVALID nếu encounterType !== HOME_VISIT (bảo vệ TELEHEALTH)', async () => {
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...pastConfirmedHomeVisit,
         encounterType: EncounterType.TELEHEALTH,
       });
 
-      await expect(service.confirmArrival(familyActor, 'encounter-1')).rejects.toThrow(
-        BadRequestException,
-      );
+      await expect(service.confirmArrival(familyActor, 'encounter-1')).rejects.toMatchObject({
+        errorCode: 'ENCOUNTER_TYPE_INVALID',
+        status: HttpStatus.BAD_REQUEST,
+      });
     });
 
-    it('ném BadRequestException nếu gia đình xác nhận trước giờ hẹn (VN +07:00)', async () => {
+    it('ném BaseApiException VISIT_NOT_STARTED nếu gia đình xác nhận trước giờ mở khung ca (VN +07:00)', async () => {
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...pastConfirmedHomeVisit,
         scheduledDate: new Date('2099-12-31T00:00:00.000Z'),
         scheduledTime: new Date('1970-01-01T09:00:00.000Z'),
+        slotWindow: 'MORNING',
       });
 
-      await expect(service.confirmArrival(familyActor, 'encounter-1')).rejects.toThrow(
-        BadRequestException,
-      );
+      await expect(service.confirmArrival(familyActor, 'encounter-1')).rejects.toMatchObject({
+        errorCode: 'VISIT_NOT_STARTED',
+        status: HttpStatus.BAD_REQUEST,
+      });
     });
 
-    it('ném BadRequestException nếu ca khám đang NO_SHOW, DISPUTED hoặc CANCELLED', async () => {
+    it('cho phép xác nhận trong khung ca (08:15 VN cho ca sáng 08:30) nhưng chặn trước 08:00 VN', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-11-25T07:55:00+07:00'));
+      try {
+        (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
+          ...pastConfirmedHomeVisit,
+          scheduledDate: new Date('2026-11-25T00:00:00.000Z'),
+          scheduledTime: new Date('1970-01-01T08:30:00.000Z'),
+          slotWindow: 'MORNING',
+        });
+
+        await expect(service.confirmArrival(familyActor, 'encounter-1')).rejects.toMatchObject({
+          errorCode: 'VISIT_NOT_STARTED',
+          status: HttpStatus.BAD_REQUEST,
+        });
+
+        jest.setSystemTime(new Date('2026-11-25T08:15:00+07:00'));
+        (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
+          ...pastConfirmedHomeVisit,
+          scheduledDate: new Date('2026-11-25T00:00:00.000Z'),
+          scheduledTime: new Date('1970-01-01T08:30:00.000Z'),
+          slotWindow: 'MORNING',
+        });
+
+        const res = await service.confirmArrival(familyActor, 'encounter-1');
+        expect(res.encounterStatus).toBe((EncounterStatus as any).PENDING_RECORD);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('ném BaseApiException ENCOUNTER_INVALID_STATUS nếu ca khám đang NO_SHOW, DISPUTED, CANCELLED hoặc COMPLETED', async () => {
       for (const status of [
         EncounterStatus.NO_SHOW,
         (EncounterStatus as any).DISPUTED,
         EncounterStatus.CANCELLED,
+        EncounterStatus.COMPLETED,
       ]) {
         (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
           ...pastConfirmedHomeVisit,
           encounterStatus: status,
         });
 
-        await expect(service.confirmArrival(familyActor, 'encounter-1')).rejects.toThrow(
-          BadRequestException,
-        );
+        await expect(service.confirmArrival(familyActor, 'encounter-1')).rejects.toMatchObject({
+          errorCode: 'ENCOUNTER_INVALID_STATUS',
+          status: HttpStatus.CONFLICT,
+        });
       }
     });
 
@@ -1044,28 +1079,19 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       expect(res.encounterStatus).toBe(EncounterStatus.COMPLETED);
     });
 
-    it('trong hạn + familyConfirmedArrivalAt == null -> giữ CONFIRMED và gửi thông báo nhắc gia đình xác nhận trong 48h', async () => {
+    it('familyConfirmedArrivalAt == null -> chặn hoàn tất với ARRIVAL_CONFIRMATION_REQUIRED', async () => {
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...baseHomeVisit,
         encounterStatus: EncounterStatus.CONFIRMED,
         familyConfirmedArrivalAt: null,
       });
 
-      await (service as any).completeEncounter(doctorActor, 'encounter-1', {});
-
-      expect(mockSession.updateEncounter).toHaveBeenCalledWith(
-        'encounter-1',
-        expect.objectContaining({
-          doctorCompletedAt: expect.any(Date),
-          encounterStatus: EncounterStatus.CONFIRMED,
-        }),
-      );
-      expect(mockSession.createNotification).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: 'ENCOUNTER_COMPLETED',
-          content: expect.stringContaining('48'),
-        }),
-      );
+      await expect(
+        (service as any).completeEncounter(doctorActor, 'encounter-1', {}),
+      ).rejects.toMatchObject({
+        errorCode: 'ARRIVAL_CONFIRMATION_REQUIRED',
+        status: 409,
+      });
     });
 
     it('quá hạn (now > 23:59 ngày khám) mà thiếu lateCompletionReason -> ném BadRequestException; có lý do -> lưu recordOverdueAt và AuditLog', async () => {
@@ -1080,7 +1106,11 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         (service as any).completeEncounter(doctorActor, 'encounter-1', {
           lateCompletionReason: '   ',
         }),
-      ).rejects.toThrow('Vui lòng nhập lý do nộp hồ sơ trễ.');
+      ).rejects.toMatchObject({
+        errorCode: 'LATE_COMPLETION_REASON_REQUIRED',
+        status: HttpStatus.BAD_REQUEST,
+        message: 'Vui lòng nhập lý do nộp hồ sơ trễ.',
+      });
 
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce(overdueVisit);
       await (service as any).completeEncounter(doctorActor, 'encounter-1', {
@@ -1199,7 +1229,10 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
           'patient-1',
           { attendanceStatus: 'ABSENT', absenceReason: 'Đi công tác' },
         ),
-      ).rejects.toThrow('Ca khám đã kết thúc hoặc bị khóa, không thể đổi điểm danh.');
+      ).rejects.toMatchObject({
+        errorCode: 'VISIT_RECORD_LOCKED',
+        status: HttpStatus.CONFLICT,
+      });
 
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...baseHomeVisit,
@@ -1213,7 +1246,49 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
           'patient-1',
           { attendanceStatus: 'ABSENT', absenceReason: 'Đi công tác' },
         ),
-      ).rejects.toThrow('Thành viên đã chốt hồ sơ khám, không thể thay đổi trạng thái tham gia.');
+      ).rejects.toMatchObject({
+        errorCode: 'VISIT_RECORD_LOCKED',
+        status: HttpStatus.CONFLICT,
+      });
+
+      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
+        ...baseHomeVisit,
+        participants: [{ id: 'part-1', patientId: 'patient-1', attendanceStatus: 'EXAMINED' }],
+        clinicalEmrs: [],
+      });
+
+      await expect(
+        (service as any).updateParticipantAttendance(
+          doctorActor,
+          'encounter-1',
+          'patient-1',
+          { attendanceStatus: 'PRESENT' },
+        ),
+      ).rejects.toMatchObject({
+        errorCode: 'VISIT_RECORD_LOCKED',
+        status: HttpStatus.CONFLICT,
+      });
+    });
+
+    it('R9: chặn completeEncounter với BaseApiException VISIT_RECORD_LOCKED khi ca đã COMPLETED hoặc DISPUTED/NO_SHOW/CANCELLED', async () => {
+      for (const status of [
+        EncounterStatus.COMPLETED,
+        EncounterStatus.CANCELLED,
+        EncounterStatus.NO_SHOW,
+        (EncounterStatus as any).DISPUTED,
+      ]) {
+        (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
+          ...baseHomeVisit,
+          encounterStatus: status,
+        });
+
+        await expect(
+          (service as any).completeEncounter(doctorActor, 'encounter-1', {}),
+        ).rejects.toMatchObject({
+          errorCode: 'VISIT_RECORD_LOCKED',
+          status: HttpStatus.CONFLICT,
+        });
+      }
     });
   });
 

@@ -829,6 +829,32 @@ export class EncountersServiceImpl implements IEncountersService {
     });
   }
 
+  private assertHomeVisitArrivalConfirmed(encounter: {
+    encounterType?: EncounterType | string | null;
+    familyConfirmedArrivalAt?: Date | string | null;
+  }) {
+    if (
+      encounter.encounterType === EncounterType.HOME_VISIT &&
+      !encounter.familyConfirmedArrivalAt
+    ) {
+      const msg =
+        'Cần đại diện gia đình xác nhận bác sĩ đã có mặt tại nhà trước khi mở khóa Sổ khám.';
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
+        status: HttpStatus.CONFLICT,
+        message: msg,
+        detail: msg,
+        conditions: [
+          {
+            code: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
+            condition: 'Gia đình phải xác nhận bác sĩ đã đến thăm khám trước khi mở khóa Sổ khám',
+            message: msg,
+          },
+        ],
+      });
+    }
+  }
+
   private reconcileHomeVisitStatus(
     hasDoctorCompleted: boolean,
     hasFamilyConfirmed: boolean,
@@ -840,18 +866,6 @@ export class EncountersServiceImpl implements IEncountersService {
       return 'PENDING_RECORD' as EncounterStatus;
     }
     return EncounterStatus.CONFIRMED;
-  }
-
-  private hasReachedScheduledStart(scheduledDate: Date, scheduledTime: Date, now: Date): boolean {
-    const scheduledStartUtcMs = Date.UTC(
-      scheduledDate.getUTCFullYear(),
-      scheduledDate.getUTCMonth(),
-      scheduledDate.getUTCDate(),
-      scheduledTime.getUTCHours() - 7,
-      scheduledTime.getUTCMinutes(),
-      scheduledTime.getUTCSeconds(),
-    );
-    return now.getTime() >= scheduledStartUtcMs;
   }
 
   async confirmArrival(actor: AuthenticatedUser, encounterId: string) {
@@ -868,15 +882,60 @@ export class EncountersServiceImpl implements IEncountersService {
         throw new ForbiddenException('Bạn không có quyền xác nhận ca khám này.');
       }
       if (encounter.encounterType !== EncounterType.HOME_VISIT) {
-        throw new BadRequestException('Chỉ áp dụng xác nhận bác sĩ đến khám cho lịch khám tại nhà.');
+        const msg =
+          'Chỉ áp dụng xác nhận bác sĩ đến khám cho lịch khám tại nhà.';
+        throw new BaseApiException({
+          errorCode: EncounterRecordErrorCode.ENCOUNTER_TYPE_INVALID,
+          status: HttpStatus.BAD_REQUEST,
+          message: msg,
+          detail: msg,
+          conditions: [
+            {
+              code: EncounterRecordErrorCode.ENCOUNTER_TYPE_INVALID,
+              condition: 'Ca khám phải là lịch khám tại nhà (HOME_VISIT)',
+              message: msg,
+            },
+          ],
+        });
       }
       const statusStr = String(encounter.encounterStatus);
       if (statusStr !== 'CONFIRMED') {
-        throw new BadRequestException('Ca khám không ở trạng thái có thể xác nhận.');
+        const msg = 'Ca khám không ở trạng thái có thể xác nhận.';
+        throw new BaseApiException({
+          errorCode: EncounterRecordErrorCode.ENCOUNTER_INVALID_STATUS,
+          status: HttpStatus.CONFLICT,
+          message: msg,
+          detail: msg,
+          conditions: [
+            {
+              code: EncounterRecordErrorCode.ENCOUNTER_INVALID_STATUS,
+              condition: 'Ca khám phải ở trạng thái đã xác nhận (CONFIRMED)',
+              message: msg,
+            },
+          ],
+        });
       }
       const now = new Date();
-      if (!this.hasReachedScheduledStart(encounter.scheduledDate, encounter.scheduledTime, now)) {
-        throw new BadRequestException('Chưa đến giờ hẹn khám, chưa thể xác nhận.');
+      const deadlines = computeHomeVisitDeadlines({
+        scheduledDate: encounter.scheduledDate,
+        scheduledTime: encounter.scheduledTime,
+        slotWindow: encounter.slotWindow,
+      });
+      if (now.getTime() < deadlines.sessionStartAt.getTime()) {
+        const msg = 'Chưa đến khung giờ ca khám, chưa thể xác nhận bác sĩ đến.';
+        throw new BaseApiException({
+          errorCode: EncounterRecordErrorCode.VISIT_NOT_STARTED,
+          status: HttpStatus.BAD_REQUEST,
+          message: msg,
+          detail: msg,
+          conditions: [
+            {
+              code: EncounterRecordErrorCode.VISIT_NOT_STARTED,
+              condition: 'Thời điểm hiện tại phải nằm trong khung giờ của ca khám',
+              message: msg,
+            },
+          ],
+        });
       }
       const hasDoctorCompleted = Boolean((encounter as any).doctorCompletedAt);
       const nextStatus = this.reconcileHomeVisitStatus(hasDoctorCompleted, true);
@@ -918,12 +977,42 @@ export class EncountersServiceImpl implements IEncountersService {
         }
       }
       if (encounter.encounterType !== EncounterType.HOME_VISIT) {
-        throw new BadRequestException('Chỉ áp dụng hoàn tất cấp hộ gia đình cho lịch khám tại nhà.');
+        const msg =
+          'Chỉ áp dụng hoàn tất cấp hộ gia đình cho lịch khám tại nhà.';
+        throw new BaseApiException({
+          errorCode: EncounterRecordErrorCode.ENCOUNTER_TYPE_INVALID,
+          status: HttpStatus.BAD_REQUEST,
+          message: msg,
+          detail: msg,
+          conditions: [
+            {
+              code: EncounterRecordErrorCode.ENCOUNTER_TYPE_INVALID,
+              condition: 'Ca khám phải là lịch khám tại nhà (HOME_VISIT)',
+              message: msg,
+            },
+          ],
+        });
       }
       const statusStr = String(encounter.encounterStatus);
-      if (['CANCELLED', 'NO_SHOW', 'DISPUTED'].includes(statusStr)) {
-        throw new BadRequestException('Ca khám đã bị khóa hoặc hủy, không thể hoàn tất.');
+      if (['CANCELLED', 'NO_SHOW', 'DISPUTED', 'COMPLETED'].includes(statusStr)) {
+        const msg =
+          'Ca khám đã hoàn tất hoặc bị khóa/hủy, không thể hoàn tất lại.';
+        throw new BaseApiException({
+          errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+          status: HttpStatus.CONFLICT,
+          message: msg,
+          detail: msg,
+          conditions: [
+            {
+              code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+              condition:
+                'Ca khám không ở trạng thái bị khóa (khiếu nại/vắng mặt/đã hủy/đã hoàn tất)',
+              message: msg,
+            },
+          ],
+        });
       }
+      this.assertHomeVisitArrivalConfirmed(encounter);
 
       const pendingParticipants = (encounter.participants ?? []).filter(
         (p: any) => p.attendanceStatus === 'PLANNED',
@@ -1019,11 +1108,24 @@ export class EncountersServiceImpl implements IEncountersService {
         isRecordOverdue(deadlines, now) || Boolean((encounter as any).recordOverdueAt);
       const trimmedReason = dto?.lateCompletionReason?.trim() || '';
       if (overdue && !trimmedReason) {
-        throw new BadRequestException('Vui lòng nhập lý do nộp hồ sơ trễ.');
+        const msg = 'Vui lòng nhập lý do nộp hồ sơ trễ.';
+        throw new BaseApiException({
+          errorCode: EncounterRecordErrorCode.LATE_COMPLETION_REASON_REQUIRED,
+          status: HttpStatus.BAD_REQUEST,
+          message: msg,
+          detail: msg,
+          conditions: [
+            {
+              code: EncounterRecordErrorCode.LATE_COMPLETION_REASON_REQUIRED,
+              condition:
+                'Bắt buộc nhập lý do nộp hồ sơ trễ khi hoàn tất sau 23:59 ngày khám',
+              message: msg,
+            },
+          ],
+        });
       }
 
-      const hasFamilyConfirmed = Boolean(encounter.familyConfirmedArrivalAt);
-      const nextStatus = this.reconcileHomeVisitStatus(true, hasFamilyConfirmed);
+      const nextStatus = EncounterStatus.COMPLETED;
 
       const updateData: Record<string, unknown> = {
         doctorCompletedAt: now,
@@ -1047,12 +1149,9 @@ export class EncountersServiceImpl implements IEncountersService {
 
       await session.createNotification({
         userId: encounter.contract.familyUnit.representativeUserId,
-        title: hasFamilyConfirmed
-          ? 'Buổi khám đã hoàn tất'
-          : 'Bác sĩ đã hoàn tất buổi khám',
-        content: hasFamilyConfirmed
-          ? 'Bác sĩ đã hoàn tất toàn bộ buổi khám và bệnh án. Bạn có thể xem lại sổ khám và gửi đánh giá bác sĩ.'
-          : 'Bác sĩ đã hoàn tất buổi khám và gửi bệnh án. Vui lòng xác nhận 1 chạm trong vòng 48 giờ để hoàn tất hồ sơ.',
+        title: 'Buổi khám đã hoàn tất',
+        content:
+          'Bác sĩ đã hoàn tất toàn bộ buổi khám và bệnh án. Bạn có thể xem lại sổ khám và gửi đánh giá bác sĩ.',
         type: 'ENCOUNTER_COMPLETED',
         referenceId: encounter.id,
       });
@@ -1084,15 +1183,50 @@ export class EncountersServiceImpl implements IEncountersService {
           String(encounter.encounterStatus),
         )
       ) {
-        throw new ConflictException(
-          'Ca khám đã kết thúc hoặc bị khóa, không thể đổi điểm danh.',
-        );
+        const msg =
+          'Ca khám đã kết thúc hoặc bị khóa, không thể đổi điểm danh.';
+        throw new BaseApiException({
+          errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+          status: HttpStatus.CONFLICT,
+          message: msg,
+          detail: msg,
+          conditions: [
+            {
+              code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+              condition:
+                'Ca khám không ở trạng thái bị khóa (khiếu nại/vắng mặt/đã hủy/đã hoàn tất)',
+              message: msg,
+            },
+          ],
+        });
       }
+      this.assertHomeVisitArrivalConfirmed(encounter);
       const existingEmr = (encounter.clinicalEmrs ?? []).find(
         (emr: any) => emr.patientId === patientId,
       );
-      if (existingEmr?.isFinalized) {
-        throw new ConflictException('Thành viên đã chốt hồ sơ khám, không thể thay đổi trạng thái tham gia.');
+      const existingParticipant = (encounter.participants ?? []).find(
+        (p: any) => p.patientId === patientId,
+      );
+      if (
+        existingEmr?.isFinalized ||
+        existingParticipant?.attendanceStatus === 'EXAMINED'
+      ) {
+        const msg =
+          'Thành viên đã chốt hồ sơ khám, không thể thay đổi trạng thái tham gia.';
+        throw new BaseApiException({
+          errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+          status: HttpStatus.CONFLICT,
+          message: msg,
+          detail: msg,
+          conditions: [
+            {
+              code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+              condition:
+                'Thành viên chưa ở trạng thái đã khám (EXAMINED) và chưa chốt hồ sơ khám',
+              message: msg,
+            },
+          ],
+        });
       }
       if (typeof session.upsertParticipantAttendance !== 'function') {
         throw new BadRequestException('Không hỗ trợ cập nhật trạng thái tham gia.');

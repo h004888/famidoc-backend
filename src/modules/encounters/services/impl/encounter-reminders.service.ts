@@ -187,6 +187,7 @@ export class EncounterRemindersService
     const candidates =
       (await this.prisma.encounter.findMany({
         where: {
+          encounterType: 'HOME_VISIT',
           encounterStatus: { in: ['PENDING_RECORD', 'CONFIRMED'] },
           scheduledDate: { lte: now },
         },
@@ -239,16 +240,12 @@ export class EncounterRemindersService
         notifications,
         patch,
       );
-      this.handleAutoClose48h(enc, deadlines, now, patch);
 
       if (Object.keys(patch).length > 0) {
         await this.prisma.encounter.update({
           where: { id: enc.id },
           data: patch,
         });
-        if (patch.encounterStatus === 'COMPLETED' && this.slotLedger) {
-          await this.slotLedger.releaseEncounter(this.prisma as any, enc.id);
-        }
         updatedCount += 1;
       }
     }
@@ -376,22 +373,6 @@ export class EncounterRemindersService
         type: 'ENCOUNTER_ATTENDANCE_CHECK',
         referenceId: enc.id,
       });
-    }
-  }
-
-  private handleAutoClose48h(
-    enc: any,
-    deadlines: HomeVisitDeadlines,
-    now: Date,
-    patch: Record<string, unknown>,
-  ) {
-    if (
-      enc.encounterStatus === 'CONFIRMED' &&
-      enc.familyConfirmedArrivalAt == null &&
-      enc.doctorCompletedAt != null &&
-      now.getTime() >= deadlines.autoCloseAt.getTime()
-    ) {
-      patch.encounterStatus = 'COMPLETED';
     }
   }
 }

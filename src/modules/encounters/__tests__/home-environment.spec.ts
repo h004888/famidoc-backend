@@ -300,40 +300,87 @@ describe('Task 7: MedicalBooksService homeEnvironment & saveHomeEnvironment', ()
     ).rejects.toBeDefined();
   });
 
-  it('(h) saveHomeEnvironment upsert PRESENT cho thành viên có mặt và KHÔNG ghi đè lùi thành viên đã EXAMINED', async () => {
-    const { service, tx } = makeHarness({
-      existingParticipants: [
-        { patientId: patientId2, attendanceStatus: 'EXAMINED' },
-      ],
+  it('(h) saveHomeEnvironment chặn đổi thành viên đã EXAMINED sang PRESENT hoặc PLANNED với 409 VISIT_RECORD_LOCKED (R10)', async () => {
+    for (const nextStatus of ['PRESENT', 'PLANNED'] as const) {
+      const { service, tx } = makeHarness({
+        existingParticipants: [
+          { patientId: patientId2, attendanceStatus: 'EXAMINED' },
+        ],
+      });
+
+      let caught: unknown;
+      try {
+        await (service as any).saveHomeEnvironment(doctorActor, 'enc-1', {
+          participants: [
+            { patientId: patientId1, attendanceStatus: 'PRESENT' },
+            { patientId: patientId2, attendanceStatus: nextStatus },
+          ],
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(BaseApiException);
+      expect(caught).toMatchObject({
+        status: HttpStatus.CONFLICT,
+        errorCode: 'VISIT_RECORD_LOCKED',
+      });
+      const p2UpsertCalls = tx.encounterParticipant.upsert.mock.calls.filter(
+        (c: any[]) => c[0]?.where?.encounterId_patientId?.patientId === patientId2,
+      );
+      expect(p2UpsertCalls).toHaveLength(0);
+    }
+  });
+
+  it('(h2) R7: homeEnvironment GET chặn HOME_VISIT chưa có familyConfirmedArrivalAt với 409 ARRIVAL_CONFIRMATION_REQUIRED', async () => {
+    const { service, prisma } = makeHarness();
+    prisma.encounter.findFirst.mockResolvedValueOnce({
+      id: 'enc-locked',
+      encounterType: 'HOME_VISIT',
+      familyConfirmedArrivalAt: null,
+      homeEnvironment: null,
+      participants: [],
     });
 
-    await (service as any).saveHomeEnvironment(doctorActor, 'enc-1', {
-      participants: [
-        { patientId: patientId1, attendanceStatus: 'PRESENT' },
-        { patientId: patientId2, attendanceStatus: 'PRESENT' },
-      ],
+    await expect(
+      (service as any).homeEnvironment(doctorActor, 'enc-locked'),
+    ).rejects.toMatchObject({
+      status: HttpStatus.CONFLICT,
+      errorCode: 'ARRIVAL_CONFIRMATION_REQUIRED',
     });
+  });
 
-    expect(tx.encounterParticipant.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          encounterId_patientId: { encounterId: 'enc-1', patientId: patientId1 },
+  it('(h3) R9: saveHomeEnvironment chặn ca đã COMPLETED hoặc DISPUTED/NO_SHOW/CANCELLED với BaseApiException VISIT_RECORD_LOCKED', async () => {
+    for (const status of ['COMPLETED', 'DISPUTED', 'NO_SHOW', 'CANCELLED']) {
+      const { service } = makeHarness({
+        visit: {
+          id: 'enc-1',
+          contractId: 'contract-1',
+          encounterType: 'HOME_VISIT',
+          encounterStatus: status,
+          familyConfirmedArrivalAt: new Date('2026-11-27T01:30:00.000Z'),
+          scheduledDate: new Date('2026-11-27T00:00:00.000Z'),
+          scheduledTime: new Date('1970-01-01T08:30:00.000Z'),
+          contract: { familyId: 'fam-1' },
         },
-        create: expect.objectContaining({
-          attendanceStatus: 'PRESENT',
-          absenceReason: null,
-        }),
-        update: expect.objectContaining({
-          attendanceStatus: 'PRESENT',
-          absenceReason: null,
-        }),
-      }),
-    );
+      });
 
-    const p2UpsertCalls = tx.encounterParticipant.upsert.mock.calls.filter(
-      (c: any[]) => c[0]?.where?.encounterId_patientId?.patientId === patientId2,
-    );
-    expect(p2UpsertCalls).toHaveLength(0);
+      let caught: unknown;
+      try {
+        await (service as any).saveHomeEnvironment(doctorActor, 'enc-1', {
+          fallRisk: true,
+          participants: [],
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(BaseApiException);
+      expect(caught).toMatchObject({
+        status: HttpStatus.CONFLICT,
+        errorCode: 'VISIT_RECORD_LOCKED',
+      });
+    }
   });
 
   it('(g1) CONFIRMED ngày khám = hôm nay (06:00 VN trước giờ hẹn 08:00) -> lưu thành công', async () => {

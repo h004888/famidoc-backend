@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
@@ -10,6 +11,9 @@ import {
 import type { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { getContractSignerRole } from '../../../../core/business/business-helpers';
+import { EncounterRecordErrorCode } from '../../../../core/constants/error-codes.constant';
+import { BaseApiException } from '../../../../core/exceptions/api.exception';
+import { computeHomeVisitDeadlines } from '../../../encounters/utils/encounter-session-window.util';
 import type { AuthenticatedUser } from '../../../../core/auth/authenticated-request';
 import { StorageService } from '../../../../core/services/storage.service';
 import {
@@ -124,6 +128,72 @@ export class ComplaintsServiceImpl implements IComplaintsService {
         throw new BadRequestException(
           'Lượt khám không thuộc hợp đồng đã chọn.',
         );
+      if (
+        actor.role === 'FAMILY_REP' &&
+        dto.category === 'DOCTOR_ABSENT' &&
+        dto.encounterId &&
+        typeof session.findEncounterForNoShowCheck === 'function'
+      ) {
+        const enc = await session.findEncounterForNoShowCheck(dto.encounterId);
+        if (enc && enc.encounterType === 'HOME_VISIT') {
+          if (enc.familyConfirmedArrivalAt) {
+            const msg =
+              'Gia đình đã xác nhận bác sĩ có mặt, không thể báo bác sĩ không đến.';
+            throw new BaseApiException({
+              errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+              status: HttpStatus.CONFLICT,
+              message: msg,
+              detail: msg,
+              conditions: [
+                {
+                  code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+                  condition: 'Gia đình chưa xác nhận bác sĩ đến khám',
+                  message: msg,
+                },
+              ],
+            });
+          }
+          if (enc.encounterStatus !== 'CONFIRMED') {
+            const msg =
+              'Ca khám không ở trạng thái đã xác nhận (CONFIRMED), không thể báo bác sĩ không đến.';
+            throw new BaseApiException({
+              errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+              status: HttpStatus.CONFLICT,
+              message: msg,
+              detail: msg,
+              conditions: [
+                {
+                  code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+                  condition: 'Ca khám phải ở trạng thái CONFIRMED để báo bác sĩ không đến',
+                  message: msg,
+                },
+              ],
+            });
+          }
+          const deadlines = computeHomeVisitDeadlines({
+            scheduledDate: enc.scheduledDate,
+            scheduledTime: enc.scheduledTime,
+            slotWindow: enc.slotWindow,
+          });
+          if (Date.now() <= deadlines.sessionEndAt.getTime()) {
+            const msg =
+              'Chỉ có thể báo bác sĩ không đến thăm khám sau khi đã quá giờ kết thúc khung ca khám.';
+            throw new BaseApiException({
+              errorCode: EncounterRecordErrorCode.DOCTOR_ABSENT_BEFORE_SESSION_END,
+              status: HttpStatus.BAD_REQUEST,
+              message: msg,
+              detail: msg,
+              conditions: [
+                {
+                  code: EncounterRecordErrorCode.DOCTOR_ABSENT_BEFORE_SESSION_END,
+                  condition: 'Thời điểm hiện tại phải sau giờ kết thúc khung ca khám',
+                  message: msg,
+                },
+              ],
+            });
+          }
+        }
+      }
       // Bằng chứng chỉ tham chiếu object đã tải trong vùng của người gửi, không nhận link tùy ý.
       const keys = dto.evidenceKeys ?? [];
       if (

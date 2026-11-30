@@ -30,7 +30,7 @@ function makeBaseVisit(overrides: Record<string, unknown> = {}) {
     encounterStatus: 'IN_PROGRESS',
     scheduledDate: new Date('2026-11-26T00:00:00.000Z'),
     scheduledTime: new Date('1970-01-01T08:30:00.000Z'),
-    familyConfirmedArrivalAt: null,
+    familyConfirmedArrivalAt: new Date('2026-11-20T08:15:00.000Z'),
     participants: [
       {
         patient: {
@@ -305,26 +305,31 @@ describe('Task 3: confirmVisitRecord ghi sinh hiệu + weightKg cùng transactio
 
 describe('Task 4: Phân biệt VISIT_NOT_STARTED và VISIT_LOCKED', () => {
   it('(a) chưa tới ngày khám (CONFIRMED) ném BaseApiException VISIT_NOT_STARTED có ngày khám', async () => {
-    const { service, tx } = createHarness();
-    tx.encounter.findFirst
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({
-        encounterStatus: 'CONFIRMED',
-        scheduledDate: new Date('2026-11-30T00:00:00.000Z'),
-        scheduledTime: new Date('1970-01-01T14:00:00.000Z'),
-      });
+    jest.useFakeTimers().setSystemTime(new Date('2026-11-29T00:00:00.000Z'));
+    try {
+      const { service, tx } = createHarness();
+      tx.encounter.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          encounterStatus: 'CONFIRMED',
+          scheduledDate: new Date('2026-11-30T00:00:00.000Z'),
+          scheduledTime: new Date('1970-01-01T14:00:00.000Z'),
+        });
 
-    await expect(
-      service.saveVisitDraft(doctorActor, 'enc-1', {
-        patientId: 'pat-1',
-        exam: { chiefComplaint: 'Ho' },
-      }),
-    ).rejects.toMatchObject({
-      errorCode: 'VISIT_NOT_STARTED',
-      status: 409,
-      message: 'Chưa đến ngày khám (30/11/2026), chưa thể ghi thông tin buổi khám.',
-      conditions: [expect.objectContaining({ code: 'VISIT_NOT_STARTED' })],
-    });
+      await expect(
+        service.saveVisitDraft(doctorActor, 'enc-1', {
+          patientId: 'pat-1',
+          exam: { chiefComplaint: 'Ho' },
+        }),
+      ).rejects.toMatchObject({
+        errorCode: 'VISIT_NOT_STARTED',
+        status: 409,
+        message: 'Chưa đến ngày khám (30/11/2026), chưa thể ghi thông tin buổi khám.',
+        conditions: [expect.objectContaining({ code: 'VISIT_NOT_STARTED' })],
+      });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('(b) không tìm thấy cả hai lần vẫn ném BaseApiException VISIT_NOT_FOUND', async () => {
@@ -370,6 +375,107 @@ describe('Task 4: Phân biệt VISIT_NOT_STARTED và VISIT_LOCKED', () => {
 
     expect(res.emrId).toBe('emr-1');
     expect(tx.clinicalEmr.create).toHaveBeenCalled();
+  });
+
+  it('(e) R9: visit COMPLETED bị chặn ở saveVisitDraft và share với 409 VISIT_RECORD_LOCKED', async () => {
+    const { service, tx } = createHarness({ encounterStatus: 'COMPLETED' });
+
+    await expect(
+      service.saveVisitDraft(doctorActor, 'enc-1', {
+        patientId: 'pat-1',
+        exam: { chiefComplaint: 'Ho' },
+      }),
+    ).rejects.toMatchObject({
+      errorCode: 'VISIT_RECORD_LOCKED',
+      status: 409,
+    });
+
+    await expect(
+      service.share(doctorActor, 'enc-1', {
+        patientId: 'pat-1',
+        recipientAuthorized: true,
+        recipientUserId: 'rep-1',
+        details: [],
+      } as any),
+    ).rejects.toMatchObject({
+      errorCode: 'VISIT_RECORD_LOCKED',
+      status: 409,
+    });
+
+    expect(tx.clinicalEmr.create).not.toHaveBeenCalled();
+  });
+
+  it('(f) R7 & R9: prescribeFamily chặn HOME_VISIT chưa xác nhận đến (409 ARRIVAL_CONFIRMATION_REQUIRED) và ca COMPLETED (409 VISIT_RECORD_LOCKED)', async () => {
+    const { service, tx } = createHarness({ encounterStatus: 'CONFIRMED' });
+    tx.encounter.findFirst.mockResolvedValueOnce({
+      id: 'enc-1',
+      encounterType: 'HOME_VISIT',
+      encounterStatus: 'CONFIRMED',
+      familyConfirmedArrivalAt: null,
+      contract: { familyId: 'fam-1' },
+      participants: [{ patient: { id: 'pat-1', familyId: 'fam-1' } }],
+      clinicalEmrs: [
+        {
+          id: 'emr-1',
+          patientId: 'pat-1',
+          isFinalized: true,
+          prescriptions: [],
+          patient: { id: 'pat-1', familyId: 'fam-1' },
+        },
+      ],
+    });
+
+    await expect(
+      service.prescribeFamily(doctorActor, 'fam-1', {
+        prescriptions: [
+          {
+            encounterId: 'enc-1',
+            patientId: 'pat-1',
+            recipientAuthorized: true,
+            recipientUserId: 'rep-1',
+            details: [],
+          },
+        ],
+      } as any),
+    ).rejects.toMatchObject({
+      errorCode: 'ARRIVAL_CONFIRMATION_REQUIRED',
+      status: 409,
+    });
+
+    tx.encounter.findFirst.mockResolvedValueOnce({
+      id: 'enc-1',
+      encounterType: 'HOME_VISIT',
+      encounterStatus: 'COMPLETED',
+      familyConfirmedArrivalAt: new Date('2026-11-29T01:30:00.000Z'),
+      contract: { familyId: 'fam-1' },
+      participants: [{ patient: { id: 'pat-1', familyId: 'fam-1' } }],
+      clinicalEmrs: [
+        {
+          id: 'emr-1',
+          patientId: 'pat-1',
+          isFinalized: true,
+          prescriptions: [],
+          patient: { id: 'pat-1', familyId: 'fam-1' },
+        },
+      ],
+    });
+
+    await expect(
+      service.prescribeFamily(doctorActor, 'fam-1', {
+        prescriptions: [
+          {
+            encounterId: 'enc-1',
+            patientId: 'pat-1',
+            recipientAuthorized: true,
+            recipientUserId: 'rep-1',
+            details: [],
+          },
+        ],
+      } as any),
+    ).rejects.toMatchObject({
+      errorCode: 'VISIT_RECORD_LOCKED',
+      status: 409,
+    });
   });
 });
 

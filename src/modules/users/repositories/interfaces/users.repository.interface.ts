@@ -13,9 +13,16 @@ export const profileSelect = {
   createdAt: true,
   updatedAt: true,
 } as const;
-export type UserProfile = Prisma.UserGetPayload<{
+export type BaseUserProfile = Prisma.UserGetPayload<{
   select: typeof profileSelect;
 }>;
+export type UserProfile = BaseUserProfile & {
+  address?: string | null;
+  birthDate?: string | null;
+  gender?: string | null;
+  bloodType?: string | null;
+  allergies?: string | null;
+};
 export const USERS_REPOSITORY_TOKEN = Symbol('USERS_REPOSITORY');
 export interface IUsersRepository {
   findProfile(id: string): Promise<UserProfile | null>;

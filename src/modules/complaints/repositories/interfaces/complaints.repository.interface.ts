@@ -50,6 +50,15 @@ export interface ComplaintsSession {
     encounterId: string,
     contractId: string,
   ): Promise<boolean>;
+  findEncounterForNoShowCheck?(encounterId: string): Promise<{
+    id: string;
+    encounterType: string;
+    encounterStatus: string;
+    scheduledDate: Date;
+    scheduledTime: Date;
+    slotWindow: string | null;
+    familyConfirmedArrivalAt: Date | null;
+  } | null>;
   createComplaint(
     data: Prisma.ComplaintUncheckedCreateInput,
   ): Promise<Complaint>;

@@ -666,6 +666,20 @@ export class MedicalBooksService {
       select: {
         ...visitSelect,
         visitScope: true,
+        homeEnvironment: {
+          select: {
+            id: true,
+            encounterId: true,
+            visitAddress: true,
+            primaryInformantName: true,
+            housingNotes: true,
+            fallRisk: true,
+            waterSource: true,
+            smokingInHouse: true,
+            pets: true,
+            notes: true,
+          },
+        },
         participants: {
           select: { patient: { select: { ...patientSelect, familyId: true, gender: true } } },
         },
@@ -715,7 +729,6 @@ export class MedicalBooksService {
             treatmentPlan: true,
             selfCareNotes: true,
             progression: true,
-            followUpDate: true,
             isFinalized: true,
             finalizedAt: true,
             diagnoses: {
@@ -956,7 +969,7 @@ export class MedicalBooksService {
         : null,
       diagnoses: clinicalEmr?.diagnoses ?? [],
       homeMedications: clinicalEmr?.homeMedications ?? [],
-      followUpDate: clinicalEmr?.followUpDate ?? null,
+      homeEnvironment: visit.homeEnvironment ?? null,
       progression: clinicalEmr?.progression ?? null,
       prescription: prescription ? prescriptionView(prescription) : null,
       prescriptionHistory: [...sameEmrHistory, ...chainedPredecessors].map(
@@ -981,7 +994,9 @@ export class MedicalBooksService {
       select: {
         id: true,
         contractId: true,
+        encounterType: true,
         encounterStatus: true,
+        familyConfirmedArrivalAt: true,
         contract: { select: { familyId: true } },
       },
     });
@@ -1010,12 +1025,45 @@ export class MedicalBooksService {
     if (
       visit.encounterStatus === 'DISPUTED' ||
       visit.encounterStatus === 'NO_SHOW' ||
-      visit.encounterStatus === 'CANCELLED'
+      visit.encounterStatus === 'CANCELLED' ||
+      visit.encounterStatus === 'COMPLETED'
     ) {
-      throw new ConflictException({
-        code: 'VISIT_LOCKED',
-        message:
-          'Ca khám đang bị khóa (khiếu nại/vắng mặt), không thể ghi thông tin buổi khám.',
+      const msg =
+        'Ca khám đã hoàn tất hoặc đang bị khóa (khiếu nại/vắng mặt/đã hủy), không thể ghi thông tin buổi khám.';
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+        status: HttpStatus.CONFLICT,
+        message: msg,
+        detail: msg,
+        conditions: [
+          {
+            code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+            condition:
+              'Ca khám không ở trạng thái bị khóa (khiếu nại/vắng mặt/đã hủy/đã hoàn tất)',
+            message: msg,
+          },
+        ],
+      });
+    }
+    if (
+      visit.encounterType === 'HOME_VISIT' &&
+      !visit.familyConfirmedArrivalAt
+    ) {
+      const msg =
+        'Cần đại diện gia đình xác nhận bác sĩ đã có mặt tại nhà trước khi mở khóa Sổ khám.';
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
+        status: HttpStatus.CONFLICT,
+        message: msg,
+        detail: msg,
+        conditions: [
+          {
+            code: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
+            condition:
+              'Gia đình phải xác nhận bác sĩ đã đến thăm khám trước khi mở khóa Sổ khám',
+            message: msg,
+          },
+        ],
       });
     }
     return visit;
@@ -1093,6 +1141,8 @@ export class MedicalBooksService {
       },
       select: {
         id: true,
+        encounterType: true,
+        familyConfirmedArrivalAt: true,
         homeEnvironment: {
           select: {
             id: true,
@@ -1124,6 +1174,27 @@ export class MedicalBooksService {
       throw new NotFoundException(
         'Không tìm thấy buổi khám trong phạm vi của bạn.',
       );
+    }
+    if (
+      visit.encounterType === 'HOME_VISIT' &&
+      !visit.familyConfirmedArrivalAt
+    ) {
+      const msg =
+        'Cần đại diện gia đình xác nhận bác sĩ đã có mặt tại nhà trước khi mở khóa Sổ khám.';
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
+        status: HttpStatus.CONFLICT,
+        message: msg,
+        detail: msg,
+        conditions: [
+          {
+            code: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
+            condition:
+              'Gia đình phải xác nhận bác sĩ đã đến thăm khám trước khi mở khóa Sổ khám',
+            message: msg,
+          },
+        ],
+      });
     }
     return {
       encounterId: visit.id,
@@ -1232,20 +1303,25 @@ export class MedicalBooksService {
 
         for (const p of participantsInput) {
           const existingStatus = existingMap.get(p.patientId);
-          if (p.attendanceStatus === 'ABSENT' && existingStatus === 'EXAMINED') {
+          if (existingStatus === 'EXAMINED') {
+            const msg =
+              p.attendanceStatus === 'ABSENT'
+                ? 'Thành viên đã được khám, không thể chuyển sang vắng mặt.'
+                : 'Thành viên đã được khám, không thể thay đổi trạng thái điểm danh.';
             throw new BaseApiException({
               errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
               status: HttpStatus.CONFLICT,
-              message: 'Thành viên đã được khám, không thể chuyển sang vắng mặt.',
-              detail: 'Thành viên đã được khám, không thể chuyển sang vắng mặt.',
+              message: msg,
+              detail: msg,
+              conditions: [
+                {
+                  code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+                  condition:
+                    'Thành viên chưa ở trạng thái đã khám (EXAMINED)',
+                  message: msg,
+                },
+              ],
             });
-          }
-          if (
-            existingStatus === 'EXAMINED' &&
-            (p.attendanceStatus === 'PLANNED' || p.attendanceStatus === 'PRESENT')
-          ) {
-            // Giữ nguyên trạng thái EXAMINED của thành viên đã chốt hồ sơ khám
-            continue;
           }
           const absenceReason =
             p.attendanceStatus === 'ABSENT' ? p.absenceReason!.trim() : null;

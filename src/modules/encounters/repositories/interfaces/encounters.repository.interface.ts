@@ -32,7 +32,6 @@ export const ENCOUNTER_INCLUDE = {
       isFinalized: true,
       icd10Code: true,
       icd10Diagnosis: true,
-      followUpDate: true,
       prescriptions: {
         select: {
           id: true,
