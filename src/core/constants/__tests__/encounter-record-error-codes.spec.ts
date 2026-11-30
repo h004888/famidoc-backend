@@ -13,6 +13,11 @@ const EXPECTED_ERROR_CODES = [
   'PRESCRIPTION_RECIPIENT_INVALID',
   'VISIT_NOT_FOUND',
   'VISIT_NOT_STARTED',
+  'ARRIVAL_CONFIRMATION_REQUIRED',
+  'DOCTOR_ABSENT_BEFORE_SESSION_END',
+  'ENCOUNTER_TYPE_INVALID',
+  'ENCOUNTER_INVALID_STATUS',
+  'LATE_COMPLETION_REASON_REQUIRED',
   'VISIT_RECORD_NOT_FINALIZED',
   'ATTENDANCE_PENDING',
   'PRESCRIPTION_NOT_FOUND',
@@ -20,7 +25,7 @@ const EXPECTED_ERROR_CODES = [
 ] as const;
 
 describe('EncounterRecordErrorCode', () => {
-  it('định nghĩa đúng 16 mã lỗi cho hồ sơ khám và khớp định dạng UPPER_SNAKE_CASE', () => {
+  it('định nghĩa đúng 21 mã lỗi cho hồ sơ khám và khớp định dạng UPPER_SNAKE_CASE', () => {
     expect(EncounterRecordErrorCode).toBeDefined();
 
     const entries = Object.entries(EncounterRecordErrorCode);
