@@ -78,7 +78,9 @@ export class FacilitiesController {
     description: 'Thông tin chi tiết của cơ sở y tế đang đăng nhập.',
     type: FacilityResponseDto,
   })
-  getMyFacility(@Req() req: AuthenticatedRequest): Promise<FacilityResponseDto> {
+  getMyFacility(
+    @Req() req: AuthenticatedRequest,
+  ): Promise<FacilityResponseDto> {
     return this.service.getMyFacility(req.user);
   }
 
@@ -129,7 +131,8 @@ export class FacilitiesController {
   })
   @ApiResponse({
     status: 409,
-    description: 'Số giấy phép hoạt động hoặc mã số thuế đã tồn tại trên hệ thống.',
+    description:
+      'Số giấy phép hoạt động hoặc mã số thuế đã tồn tại trên hệ thống.',
   })
   submitMyLegalProfile(
     @Req() req: AuthenticatedRequest,
@@ -154,7 +157,8 @@ export class FacilitiesController {
     name: 'type',
     required: false,
     enum: ['operating', 'business'],
-    description: 'operating = GPHĐ KBCB (mặc định), business = Giấy phép kinh doanh',
+    description:
+      'operating = GPHĐ KBCB (mặc định), business = Giấy phép kinh doanh',
   })
   @ApiOperation({
     summary: 'Cơ sở y tế xem lại bản scan hồ sơ pháp lý của chính mình',
@@ -164,8 +168,11 @@ export class FacilitiesController {
     @Query('type') type?: string,
   ) {
     const docType = parseFacilityDocumentType(type);
-    const { bytes, contentType } =
-      await this.service.getFacilityLegalDocument('me', req.user, docType);
+    const { bytes, contentType } = await this.service.getFacilityLegalDocument(
+      'me',
+      req.user,
+      docType,
+    );
     return createLegalDocumentStream(bytes, contentType);
   }
 
@@ -180,10 +187,12 @@ export class FacilitiesController {
     name: 'type',
     required: false,
     enum: ['operating', 'business'],
-    description: 'operating = GPHĐ KBCB (mặc định), business = Giấy phép kinh doanh',
+    description:
+      'operating = GPHĐ KBCB (mặc định), business = Giấy phép kinh doanh',
   })
   @ApiOperation({
-    summary: 'Tải/xem bản scan hồ sơ pháp lý của CSYT (Admin hoặc CSYT chính chủ)',
+    summary:
+      'Tải/xem bản scan hồ sơ pháp lý của CSYT (Admin hoặc CSYT chính chủ)',
   })
   async getLegalDocument(
     @Req() req: AuthenticatedRequest,
@@ -191,8 +200,11 @@ export class FacilitiesController {
     @Query('type') type?: string,
   ) {
     const docType = parseFacilityDocumentType(type);
-    const { bytes, contentType } =
-      await this.service.getFacilityLegalDocument(id, req.user, docType);
+    const { bytes, contentType } = await this.service.getFacilityLegalDocument(
+      id,
+      req.user,
+      docType,
+    );
     return createLegalDocumentStream(bytes, contentType);
   }
 }

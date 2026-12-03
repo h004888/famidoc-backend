@@ -20,12 +20,6 @@ const trimStringArray = ({ value }: { value: unknown }) =>
     ? value.map((item) => (typeof item === 'string' ? item.trim() : item))
     : value;
 
-export const SUPPORT_CASE_TYPES = [
-  'COMPLAINT_APPEAL',
-  'COMPLAINT_QUESTION',
-  'PAYMENT_ISSUE',
-] as const;
-
 export const SUPPORT_CASE_STATUSES = [
   'OPEN',
   'IN_REVIEW',

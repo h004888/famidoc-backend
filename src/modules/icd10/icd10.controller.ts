@@ -15,7 +15,9 @@ export class Icd10Controller {
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
-  @ApiOperation({ summary: 'Tra cứu mã bệnh ICD-10 theo mã hoặc tên tiếng Việt' })
+  @ApiOperation({
+    summary: 'Tra cứu mã bệnh ICD-10 theo mã hoặc tên tiếng Việt',
+  })
   search(@Query() query: SearchIcd10Dto) {
     return this.icd10Service.search(query);
   }

@@ -1,6 +1,10 @@
 import { IsEnum, IsISO8601, IsOptional, IsUUID } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { EncounterCategory, EncounterStatus, EncounterType } from '@prisma/client';
+import {
+  EncounterCategory,
+  EncounterStatus,
+  EncounterType,
+} from '@prisma/client';
 import { PaginationQueryDto } from '../../../core/dtos/pagination-query.dto';
 
 export class ListEncountersQueryDto extends PaginationQueryDto {
@@ -19,7 +23,8 @@ export class ListEncountersQueryDto extends PaginationQueryDto {
   status?: EncounterStatus;
 
   @ApiPropertyOptional({
-    description: 'Lọc theo phân loại khám (PERIODIC_ROUTINE hoặc AD_HOC_ON_DEMAND)',
+    description:
+      'Lọc theo phân loại khám (PERIODIC_ROUTINE hoặc AD_HOC_ON_DEMAND)',
     enum: EncounterCategory,
   })
   @IsEnum(EncounterCategory)

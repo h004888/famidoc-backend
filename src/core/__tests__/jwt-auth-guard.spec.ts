@@ -1,8 +1,11 @@
-import { ExecutionContext, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import {
+  ExecutionContext,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { ALLOW_ONBOARDING_KEY } from '../auth/allow-onboarding.decorator';
 
 describe('JwtAuthGuard', () => {
   let guard: JwtAuthGuard;
@@ -32,7 +35,11 @@ describe('JwtAuthGuard', () => {
     guard = new JwtAuthGuard(jwtService, prismaService, reflector);
   });
 
-  const createMockContext = (authHeader?: string, handler = () => {}, targetClass = {}) => {
+  const createMockContext = (
+    authHeader?: string,
+    handler = () => {},
+    targetClass = {},
+  ) => {
     const req: any = {
       headers: {
         authorization: authHeader,

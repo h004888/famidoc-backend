@@ -2,8 +2,7 @@ import { DoctorClinicalTier } from '@prisma/client';
 
 const SENIOR_TITLE_REGEX =
   /\b(PGS|GS|TS|CKII|CK2)\b|Tiến sĩ|Chuyên khoa II|Phó giáo sư|Giáo sư/i;
-const INTERMEDIATE_TITLE_REGEX =
-  /\b(ThS|CKI|CK1)\b|Thạc sĩ|Chuyên khoa I/i;
+const INTERMEDIATE_TITLE_REGEX = /\b(ThS|CKI|CK1)\b|Thạc sĩ|Chuyên khoa I/i;
 
 /**
  * Suy luận phân hạng bác sĩ (JUNIOR / STANDARD / SENIOR) từ số năm kinh nghiệm

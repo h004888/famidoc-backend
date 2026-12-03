@@ -40,16 +40,14 @@ describe('Snapshot webhook authentication', () => {
     };
     const settings = {
       repository: {
-        credentials: jest
-          .fn()
-          .mockResolvedValue([
-            {
-              environment: 'TEST',
-              monitoredAccountId: 'account-a',
-              authMethod: 'hmac',
-              webhookSecret: secret,
-            },
-          ]),
+        credentials: jest.fn().mockResolvedValue([
+          {
+            environment: 'TEST',
+            monitoredAccountId: 'account-a',
+            authMethod: 'hmac',
+            webhookSecret: secret,
+          },
+        ]),
         current: jest.fn().mockResolvedValue({ revision: 1 }),
       },
     };

@@ -11,12 +11,10 @@ import {
 import type { CarePackageQuote } from '../entities/care-package-quote.entity';
 import { maxTotalVisitsFor } from '../rules/care-package-rules';
 
-// Hàm tính độc lập: không ghi dữ liệu, không gọi SePay và không kích hoạt gói.
-export function calculateCarePackageQuote(
+function validateQuotePackageAndMembers(
   carePackage: CarePackage,
   memberCount: number,
-  options?: QuoteOptions,
-): CarePackageQuote {
+): void {
   // Kiểm tra lại cả khi module nội bộ gọi thẳng, không chỉ dựa vào DTO của HTTP.
   if (
     !Number.isSafeInteger(memberCount) ||
@@ -39,18 +37,12 @@ export function calculateCarePackageQuote(
       suggestHigherPackage: true,
     });
   }
+}
 
-  // Nhà ít người hơn số người cơ bản vẫn trả giá gói, không tự giảm giá theo đầu người.
-  const additionalCount = Math.max(
-    0,
-    memberCount - carePackage.includedMembers,
-  );
-
-  // Dùng BigInt khi nhân/cộng tiền để không làm tròn sai số trước khi kiểm tra trần.
-  const basePrice = BigInt(carePackage.priceVnd);
-  const monthlyExtraPrice = BigInt(carePackage.additionalMemberMonthlyPriceVnd);
-  const termExtraPrice = monthlyExtraPrice * BigInt(carePackage.durationMonths);
-  const additionalTotal = termExtraPrice * BigInt(additionalCount);
+function resolveQuotePricingAndQuotas(
+  carePackage: CarePackage,
+  options?: QuoteOptions,
+) {
   const tier = options?.doctorTier ?? DoctorTier.STANDARD;
   if (!(tier in doctorSurcharges))
     throw new BadRequestException('Loại bác sĩ không hợp lệ.');
@@ -70,13 +62,15 @@ export function calculateCarePackageQuote(
   const extraTotal = extraVisits
     ? BigInt(extraVisits) * BigInt(unitPrice + surcharge)
     : 0n;
-  const totalPrice = basePrice + additionalTotal + doctorTotal + extraTotal;
   const quotas = structuredClone(carePackage.quotas);
   quotas.homeVisits += extraVisits;
   // S4 lúc mua: lượt nhà mua thêm không được đẩy tổng lượt vượt trần của kỳ hạn.
   if (
     extraVisits > 0 &&
-    quotas.homeVisits + (carePackage.videoQuotaPolicy === 'CONTRACT' ? 0 : quotas.videoConsultations) >
+    quotas.homeVisits +
+      (carePackage.videoQuotaPolicy === 'CONTRACT'
+        ? 0
+        : quotas.videoConsultations) >
       maxTotalVisitsFor(carePackage.durationMonths)
   )
     throw new BadRequestException(
@@ -106,6 +100,46 @@ export function calculateCarePackageQuote(
       'Không được tự thay đổi hạn mức video cố định của gói.',
     );
   }
+  return {
+    tier,
+    extraVisits,
+    unitPrice,
+    surcharge,
+    doctorTotal,
+    extraTotal,
+    quotas,
+  };
+}
+
+// Hàm tính độc lập: không ghi dữ liệu, không gọi SePay và không kích hoạt gói.
+export function calculateCarePackageQuote(
+  carePackage: CarePackage,
+  memberCount: number,
+  options?: QuoteOptions,
+): CarePackageQuote {
+  validateQuotePackageAndMembers(carePackage, memberCount);
+
+  // Nhà ít người hơn số người cơ bản vẫn trả giá gói, không tự giảm giá theo đầu người.
+  const additionalCount = Math.max(
+    0,
+    memberCount - carePackage.includedMembers,
+  );
+
+  // Dùng BigInt khi nhân/cộng tiền để không làm tròn sai số trước khi kiểm tra trần.
+  const basePrice = BigInt(carePackage.priceVnd);
+  const monthlyExtraPrice = BigInt(carePackage.additionalMemberMonthlyPriceVnd);
+  const termExtraPrice = monthlyExtraPrice * BigInt(carePackage.durationMonths);
+  const additionalTotal = termExtraPrice * BigInt(additionalCount);
+  const {
+    tier,
+    extraVisits,
+    unitPrice,
+    surcharge,
+    doctorTotal,
+    extraTotal,
+    quotas,
+  } = resolveQuotePricingAndQuotas(carePackage, options);
+  const totalPrice = basePrice + additionalTotal + doctorTotal + extraTotal;
 
   // JSON trả tiền dạng number; chỉ chuyển khi mọi số tiền đều biểu diễn nguyên chính xác.
   // Trần DECIMAL(12,2) của hợp đồng/hóa đơn; VND chỉ dùng phần nguyên.

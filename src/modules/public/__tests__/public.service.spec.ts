@@ -8,7 +8,6 @@ describe('PublicServiceImpl', () => {
   let prismaService: any;
 
   beforeEach(async () => {
-
     prismaService = {
       healthcareFacility: {
         count: jest.fn().mockResolvedValue(15),
@@ -652,9 +651,9 @@ describe('PublicServiceImpl', () => {
 
       expect(result.source).toBe('fallback');
       expect(result.items.length).toBeGreaterThanOrEqual(10);
-      expect(result.items.some((b) => b.bin === '970436' && b.code === 'VCB')).toBe(
-        true,
-      );
+      expect(
+        result.items.some((b) => b.bin === '970436' && b.code === 'VCB'),
+      ).toBe(true);
     });
   });
 });

@@ -29,9 +29,11 @@ function makeHarness(overrides?: {
 
   const tx: any = {
     encounter: {
-      findFirst: jest.fn().mockResolvedValue(
-        overrides && 'visit' in overrides ? overrides.visit : defaultVisit,
-      ),
+      findFirst: jest
+        .fn()
+        .mockResolvedValue(
+          overrides && 'visit' in overrides ? overrides.visit : defaultVisit,
+        ),
     },
     encounterHomeEnvironment: {
       findFirst: jest.fn().mockResolvedValue(overrides?.previousEnv ?? null),
@@ -326,7 +328,8 @@ describe('Task 7: MedicalBooksService homeEnvironment & saveHomeEnvironment', ()
         errorCode: 'VISIT_RECORD_LOCKED',
       });
       const p2UpsertCalls = tx.encounterParticipant.upsert.mock.calls.filter(
-        (c: any[]) => c[0]?.where?.encounterId_patientId?.patientId === patientId2,
+        (c: any[]) =>
+          c[0]?.where?.encounterId_patientId?.patientId === patientId2,
       );
       expect(p2UpsertCalls).toHaveLength(0);
     }
@@ -397,10 +400,14 @@ describe('Task 7: MedicalBooksService homeEnvironment & saveHomeEnvironment', ()
         },
       });
 
-      const res = await (service as any).saveHomeEnvironment(doctorActor, 'enc-today', {
-        fallRisk: true,
-        participants: [],
-      });
+      const res = await (service as any).saveHomeEnvironment(
+        doctorActor,
+        'enc-today',
+        {
+          fallRisk: true,
+          participants: [],
+        },
+      );
 
       expect(tx.encounterHomeEnvironment.upsert).toHaveBeenCalled();
       expect(res.homeEnvironment.fallRisk).toBe(true);
@@ -413,12 +420,10 @@ describe('Task 7: MedicalBooksService homeEnvironment & saveHomeEnvironment', ()
     jest.useFakeTimers().setSystemTime(new Date('2026-11-28T23:00:00.000Z')); // 06:00 VN 29/11
     try {
       const { service, tx, prisma } = makeHarness({ visit: null });
-      tx.encounter.findFirst
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce({
-          encounterStatus: 'CONFIRMED',
-          scheduledDate: new Date('2026-11-30T00:00:00.000Z'),
-        });
+      tx.encounter.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        encounterStatus: 'CONFIRMED',
+        scheduledDate: new Date('2026-11-30T00:00:00.000Z'),
+      });
 
       await expect(
         (service as any).saveHomeEnvironment(doctorActor, 'enc-future', {
@@ -427,7 +432,8 @@ describe('Task 7: MedicalBooksService homeEnvironment & saveHomeEnvironment', ()
       ).rejects.toMatchObject({
         status: HttpStatus.CONFLICT,
         errorCode: 'VISIT_NOT_STARTED',
-        message: 'Chưa đến ngày khám (30/11/2026), chưa thể ghi thông tin buổi khám.',
+        message:
+          'Chưa đến ngày khám (30/11/2026), chưa thể ghi thông tin buổi khám.',
         conditions: [expect.objectContaining({ code: 'VISIT_NOT_STARTED' })],
       });
 
@@ -436,13 +442,17 @@ describe('Task 7: MedicalBooksService homeEnvironment & saveHomeEnvironment', ()
         homeEnvironment: null,
         participants: [],
       });
-      const readRes = await (service as any).homeEnvironment(doctorActor, 'enc-future');
+      const readRes = await (service as any).homeEnvironment(
+        doctorActor,
+        'enc-future',
+      );
       expect(readRes).toEqual({
         encounterId: 'enc-future',
         homeEnvironment: null,
         participants: [],
       });
-      const readWhere = prisma.encounter.findFirst.mock.calls.at(-1)?.[0]?.where;
+      const readWhere =
+        prisma.encounter.findFirst.mock.calls.at(-1)?.[0]?.where;
       expect(readWhere).toHaveProperty('id', 'enc-future');
       expect(readWhere).toHaveProperty('doctor');
       expect(readWhere).not.toHaveProperty('AND');
@@ -473,7 +483,10 @@ describe('Task 7: MedicalBooksService homeEnvironment & saveHomeEnvironment', ()
       }),
     };
 
-    const res = await (service as any).previousHomeEnvironment(doctorActor, 'E2');
+    const res = await (service as any).previousHomeEnvironment(
+      doctorActor,
+      'E2',
+    );
     expect(res).toEqual({
       sourceEncounterId: 'E1',
       sourceDate: '2026-11-15',

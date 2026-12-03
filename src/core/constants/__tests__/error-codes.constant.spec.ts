@@ -54,6 +54,8 @@ describe('Error Codes and Problem Details URI Constants', () => {
   });
 
   it('CarePackageErrorCode không còn chứa CARE_PACKAGE_RISK_ACK_REQUIRED', () => {
-    expect(Object.values(CarePackageErrorCode)).not.toContain('CARE_PACKAGE_RISK_ACK_REQUIRED');
+    expect(Object.values(CarePackageErrorCode)).not.toContain(
+      'CARE_PACKAGE_RISK_ACK_REQUIRED',
+    );
   });
 });

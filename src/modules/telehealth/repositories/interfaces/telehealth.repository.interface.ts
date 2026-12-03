@@ -21,7 +21,9 @@ export type TelehealthEncounterRecord = Prisma.EncounterGetPayload<{
 export const TELEHEALTH_REPOSITORY_TOKEN = Symbol('ITelehealthRepository');
 
 export interface ITelehealthRepository {
-  findEncounterForTelehealth(encounterId: string): Promise<TelehealthEncounterRecord | null>;
+  findEncounterForTelehealth(
+    encounterId: string,
+  ): Promise<TelehealthEncounterRecord | null>;
   upsertSessionAndStartEncounter(params: {
     encounterId: string;
     roomSid: string;
@@ -43,8 +45,14 @@ export interface ITelehealthRepository {
     transitionToWrapUp?: boolean;
   }): Promise<TelehealthSession>;
   findSessionByRoomSid(roomSid: string): Promise<TelehealthSession | null>;
-  ensureSessionStartedByRoomSid(roomSid: string, startedAt: Date): Promise<TelehealthSession | null>;
-  listMessages(sessionId: string, afterMessageId?: string): Promise<TelehealthMessage[]>;
+  ensureSessionStartedByRoomSid(
+    roomSid: string,
+    startedAt: Date,
+  ): Promise<TelehealthSession | null>;
+  listMessages(
+    sessionId: string,
+    afterMessageId?: string,
+  ): Promise<TelehealthMessage[]>;
   createMessage(data: {
     sessionId: string;
     senderUserId: string;

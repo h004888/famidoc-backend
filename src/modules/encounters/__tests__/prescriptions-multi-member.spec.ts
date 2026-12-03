@@ -4,8 +4,15 @@ import { PrescriptionsService } from '../services/prescriptions.service';
 
 describe('PrescriptionsService multi-member family visit', () => {
   it('cho phép xác nhận bệnh án và tạo mã đơn thuốc riêng theo từng thành viên trong cùng một buổi khám', async () => {
-    const createdEmrs: Array<{ id: string; encounterId: string; patientId: string }> = [];
-    const createdPrescriptions: Array<{ emrId: string; prescriptionCode: string }> = [];
+    const createdEmrs: Array<{
+      id: string;
+      encounterId: string;
+      patientId: string;
+    }> = [];
+    const createdPrescriptions: Array<{
+      emrId: string;
+      prescriptionCode: string;
+    }> = [];
 
     const exam = {
       chiefComplaint: 'Khám định kỳ',
@@ -68,7 +75,10 @@ describe('PrescriptionsService multi-member family visit', () => {
       clinicalEmr: {
         findUniqueOrThrow: jest.fn().mockImplementation(async ({ where }) => {
           const record = createdEmrs.find(({ id }) => id === where.id);
-          return { ...exam, patient: patients.find(({ id }) => id === record?.patientId) };
+          return {
+            ...exam,
+            patient: patients.find(({ id }) => id === record?.patientId),
+          };
         }),
         create: jest.fn().mockImplementation(async ({ data }: any) => {
           const record = {
@@ -143,9 +153,13 @@ describe('PrescriptionsService multi-member family visit', () => {
       'emr-pat-1',
       'emr-pat-2',
     ]);
-    expect(new Set(createdPrescriptions.map((p) => p.prescriptionCode)).size).toBe(2);
     expect(
-      mockTx.prescription.create.mock.calls.map(([{ data }]: any[]) => data.recordSnapshot.patient.id),
+      new Set(createdPrescriptions.map((p) => p.prescriptionCode)).size,
+    ).toBe(2);
+    expect(
+      mockTx.prescription.create.mock.calls.map(
+        ([{ data }]: any[]) => data.recordSnapshot.patient.id,
+      ),
     ).toEqual(['pat-1', 'pat-2']);
   });
 
@@ -165,12 +179,19 @@ describe('PrescriptionsService multi-member family visit', () => {
           findFirst: jest.fn().mockResolvedValue({
             id: 'enc-1',
             encounterType: 'HOME_VISIT',
-          familyConfirmedArrivalAt: new Date('2026-11-20T08:15:00.000Z'),
             encounterStatus: 'CONFIRMED',
             familyConfirmedArrivalAt: null,
             scheduledDate: new Date('2026-11-21T00:00:00.000Z'),
             scheduledTime: new Date('1970-01-01T08:30:00.000Z'),
-            participants: [{ patient: { id: 'pat-1', fullName: 'Bệnh nhân 1', familyId: 'fam-1' } }],
+            participants: [
+              {
+                patient: {
+                  id: 'pat-1',
+                  fullName: 'Bệnh nhân 1',
+                  familyId: 'fam-1',
+                },
+              },
+            ],
             doctor: {
               doctorName: 'Bác sĩ',
               user: { phone: '0901234567' },
@@ -206,7 +227,9 @@ describe('PrescriptionsService multi-member family visit', () => {
         auditLog: { create: jest.fn().mockResolvedValue(undefined) },
       };
       const mockPrisma: any = {
-        $transaction: jest.fn().mockImplementation(async (fn: any) => fn(mockTx)),
+        $transaction: jest
+          .fn()
+          .mockImplementation(async (fn: any) => fn(mockTx)),
       };
       return { mockTx, mockPrisma };
     };
@@ -214,7 +237,6 @@ describe('PrescriptionsService multi-member family visit', () => {
     it('HOME_VISIT ở trạng thái PENDING_RECORD: khóa ClinicalEmr, cập nhật attendanceStatus = EXAMINED, KHÔNG đóng ca và KHÔNG gửi ENCOUNTER_COMPLETED', async () => {
       const { mockTx, mockPrisma } = buildMockPrisma({
         encounterType: 'HOME_VISIT',
-          familyConfirmedArrivalAt: new Date('2026-11-20T08:15:00.000Z'),
         encounterStatus: 'PENDING_RECORD',
         familyConfirmedArrivalAt: new Date('2026-11-21T08:35:00.000Z'),
       });
@@ -332,7 +354,7 @@ describe('PrescriptionsService multi-member family visit', () => {
           findFirst: jest.fn().mockResolvedValue({
             id: 'enc-1',
             encounterType: 'HOME_VISIT',
-          familyConfirmedArrivalAt: new Date('2026-11-20T08:15:00.000Z'),
+            familyConfirmedArrivalAt: new Date('2026-11-20T08:15:00.000Z'),
             encounterStatus: 'CONFIRMED',
             contract: { familyId: 'fam-1' },
             clinicalEmrs: existingEmrs,
@@ -342,15 +364,21 @@ describe('PrescriptionsService multi-member family visit', () => {
           findFirst: jest.fn().mockResolvedValue({ id: 'pat-1' }),
         },
         clinicalEmr: {
-          create: jest.fn().mockResolvedValue({ id: 'emr-draft-1', isFinalized: false }),
-          update: jest.fn().mockResolvedValue({ id: 'emr-draft-1', isFinalized: false }),
+          create: jest
+            .fn()
+            .mockResolvedValue({ id: 'emr-draft-1', isFinalized: false }),
+          update: jest
+            .fn()
+            .mockResolvedValue({ id: 'emr-draft-1', isFinalized: false }),
         },
         encounterParticipant: {
           upsert: jest.fn().mockResolvedValue({}),
         },
       };
       const mockPrisma: any = {
-        $transaction: jest.fn().mockImplementation(async (fn: any) => fn(mockTx)),
+        $transaction: jest
+          .fn()
+          .mockImplementation(async (fn: any) => fn(mockTx)),
       };
       return { mockTx, mockPrisma };
     };

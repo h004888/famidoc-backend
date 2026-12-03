@@ -76,8 +76,12 @@ describe('PrismaContractsSession Documenso & legacy signature helpers', () => {
       create: rows[0],
     });
 
-    tx.contractDocumensoSigner.upsert.mockRejectedValueOnce(new Error('DB constraint error'));
-    await expect(session.saveDocumensoSigners(rows)).rejects.toThrow('DB constraint error');
+    tx.contractDocumensoSigner.upsert.mockRejectedValueOnce(
+      new Error('DB constraint error'),
+    );
+    await expect(session.saveDocumensoSigners(rows)).rejects.toThrow(
+      'DB constraint error',
+    );
   });
 
   it('clearDocumensoState(): xóa signer của hợp đồng và clear documensoEnvelopeId/documensoItemId', async () => {
@@ -157,7 +161,13 @@ describe('PrismaContractsSession Documenso & legacy signature helpers', () => {
       where: {
         contract: { facilityId: 'fac-1' },
         encounterStatus: {
-          in: ['REQUESTED', 'CONFIRMED', 'IN_PROGRESS', 'PENDING_RECORD', 'DISPUTED'],
+          in: [
+            'REQUESTED',
+            'CONFIRMED',
+            'IN_PROGRESS',
+            'PENDING_RECORD',
+            'DISPUTED',
+          ],
         },
       },
     });
@@ -191,7 +201,12 @@ describe('PrismaContractsSession Documenso & legacy signature helpers', () => {
         where: {
           upgradedFromId: 'src-1',
           contractStatus: {
-            in: ['PENDING_APPROVAL', 'PENDING_PAYMENT', 'PENDING_ACTIVATION', 'ACTIVE'],
+            in: [
+              'PENDING_APPROVAL',
+              'PENDING_PAYMENT',
+              'PENDING_ACTIVATION',
+              'ACTIVE',
+            ],
           },
         },
       }),
@@ -205,10 +220,14 @@ describe('PrismaContractsSession Documenso & legacy signature helpers', () => {
     tx.systemConfiguration.findUnique.mockResolvedValueOnce(null);
     await expect((session as any).getRenewalGraceDays()).resolves.toBe(7);
 
-    tx.systemConfiguration.findUnique.mockResolvedValueOnce({ configValue: '14' });
+    tx.systemConfiguration.findUnique.mockResolvedValueOnce({
+      configValue: '14',
+    });
     await expect((session as any).getRenewalGraceDays()).resolves.toBe(14);
 
-    tx.systemConfiguration.findUnique.mockResolvedValueOnce({ configValue: '3' });
+    tx.systemConfiguration.findUnique.mockResolvedValueOnce({
+      configValue: '3',
+    });
     await expect((session as any).getRenewalGraceDays()).resolves.toBe(7);
   });
 
@@ -216,7 +235,11 @@ describe('PrismaContractsSession Documenso & legacy signature helpers', () => {
     const tx = makeMockTx();
     const session = new PrismaContractsSession(tx as any);
 
-    await session.updateContractStatus('ctr-cancel' as any, 'CANCELLED' as any, 'Hủy yêu cầu gia hạn');
+    await session.updateContractStatus(
+      'ctr-cancel' as any,
+      'CANCELLED' as any,
+      'Hủy yêu cầu gia hạn',
+    );
 
     expect(tx.medicalContract.update).toHaveBeenCalledWith({
       where: { id: 'ctr-cancel' },

@@ -14,7 +14,9 @@ interface MemoryState {
   contracts: Map<string, BillingContract>;
   requests: Map<string, PaymentRequest>;
   transactions: Map<string, PaymentTransaction>;
-  paymentOverrides: Array<Parameters<PaymentsSession['recordPaymentOverride']>[0]>;
+  paymentOverrides: Array<
+    Parameters<PaymentsSession['recordPaymentOverride']>[0]
+  >;
 }
 
 // Bản mô phỏng transaction, không phải database bền vững hoặc khóa giữa nhiều server.
@@ -103,7 +105,9 @@ class MemorySession implements PaymentsSession {
     this.state.requests.set(request.id, structuredClone(request));
   }
 
-  async recordPaymentOverride(entry: Parameters<PaymentsSession['recordPaymentOverride']>[0]) {
+  async recordPaymentOverride(
+    entry: Parameters<PaymentsSession['recordPaymentOverride']>[0],
+  ) {
     this.state.paymentOverrides.push(structuredClone(entry));
   }
 
@@ -169,26 +173,30 @@ class MemorySession implements PaymentsSession {
   }
 
   async listTransactions(): Promise<PaymentTransaction[]> {
-    return structuredClone([...this.state.transactions.values()]).map((item) => {
-      const rawContent =
-        item.rawPayload?.content ?? item.rawPayload?.transaction_content;
-      const transferContent =
-        item.transferContent ??
-        (typeof rawContent === 'string' && rawContent.trim()
-          ? rawContent.trim()
-          : null);
-      const req = item.paymentRequestId
-        ? this.state.requests.get(item.paymentRequestId)
-        : undefined;
-      const contract = req ? this.state.contracts.get(req.contractId) : undefined;
-      return {
-        ...item,
-        transferContent,
-        contractNumber: item.contractNumber ?? contract?.id ?? null,
-        payerName: item.payerName ?? contract?.payerDisplayName ?? null,
-        payerPhoneLast4: item.payerPhoneLast4 ?? null,
-      };
-    });
+    return structuredClone([...this.state.transactions.values()]).map(
+      (item) => {
+        const rawContent =
+          item.rawPayload?.content ?? item.rawPayload?.transaction_content;
+        const transferContent =
+          item.transferContent ??
+          (typeof rawContent === 'string' && rawContent.trim()
+            ? rawContent.trim()
+            : null);
+        const req = item.paymentRequestId
+          ? this.state.requests.get(item.paymentRequestId)
+          : undefined;
+        const contract = req
+          ? this.state.contracts.get(req.contractId)
+          : undefined;
+        return {
+          ...item,
+          transferContent,
+          contractNumber: item.contractNumber ?? contract?.id ?? null,
+          payerName: item.payerName ?? contract?.payerDisplayName ?? null,
+          payerPhoneLast4: item.payerPhoneLast4 ?? null,
+        };
+      },
+    );
   }
 
   async saveTransaction(transaction: PaymentTransaction): Promise<void> {

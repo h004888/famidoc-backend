@@ -2,7 +2,7 @@ import { HttpStatus } from '@nestjs/common';
 import { BaseApiException } from '../../../core/exceptions/api.exception';
 import { CarePackageErrorCode } from '../../../core/constants/error-codes.constant';
 import { listWorkingDaysInRange } from '../../encounters/utils/two-slot-schedule.util';
-import type { CarePackage, CarePackageTerms } from '../entities/care-package.entity';
+import type { CarePackageTerms } from '../entities/care-package.entity';
 
 // Module quy tắc dùng chung cho form admin, API tạo/sửa gói và kiểm tra trước khi publish.
 // Mọi con số ngưỡng nằm ở đây để frontend (qua endpoint validate) và backend luôn dùng cùng một bộ quy tắc.
@@ -40,7 +40,10 @@ function durationOf(terms: Pick<CarePackageTerms, 'durationMonths'>): number {
 }
 
 export function maxTotalVisitsFor(durationMonths: number): number {
-  return SCHEDULING_LIMITS.MAX_VISITS_PER_FAMILY_PER_MONTH * Math.max(1, durationMonths);
+  return (
+    SCHEDULING_LIMITS.MAX_VISITS_PER_FAMILY_PER_MONTH *
+    Math.max(1, durationMonths)
+  );
 }
 
 export function evaluateCarePackageLoad(
@@ -116,7 +119,12 @@ export function evaluateCarePackageRules(
     message: `Tải lịch ${formatNumber(load.visitsPerMonth)}/${SCHEDULING_LIMITS.MAX_VISITS_PER_FAMILY_PER_MONTH} lượt/tháng; 1 bác sĩ × ${SCHEDULING_LIMITS.MAX_FAMILIES_PER_DOCTOR} gia đình dùng ${Math.round(load.doctorUtilization * 100)}% ca.`,
   });
 
-  if (context.runDryRun && load.level !== 'OVER' && terms.quotas.homeVisits >= 1 && terms.quotas.videoConsultations >= 1) {
+  if (
+    context.runDryRun &&
+    load.level !== 'OVER' &&
+    terms.quotas.homeVisits >= 1 &&
+    terms.quotas.videoConsultations >= 1
+  ) {
     const dryRun = simulateFullPanel(load.totalVisits, months);
     if (!dryRun.ok) {
       findings.push({
@@ -134,7 +142,9 @@ export function blockingFindings(findings: CarePackageRuleFinding[]) {
   return findings.filter((f) => f.level === 'BLOCK');
 }
 
-export function assertNoBlockingFindings(findings: CarePackageRuleFinding[]): void {
+export function assertNoBlockingFindings(
+  findings: CarePackageRuleFinding[],
+): void {
   const blocking = blockingFindings(findings);
   if (blocking.length > 0) {
     const detail = blocking.map((f) => f.message).join(' ');
@@ -169,7 +179,12 @@ export function simulateFullPanel(
 ): PanelDryRunResult {
   const families = SCHEDULING_LIMITS.MAX_FAMILIES_PER_DOCTOR;
   const required = families * visitsPerFamily;
-  let worst: PanelDryRunResult = { ok: true, required, scheduled: required, worstStart: '' };
+  let worst: PanelDryRunResult = {
+    ok: true,
+    required,
+    scheduled: required,
+    worstStart: '',
+  };
   if (visitsPerFamily <= 0) return worst;
   for (let offset = 0; offset < 366; offset += 1) {
     const start = new Date(Date.UTC(referenceYear, 0, 1 + offset));
@@ -189,13 +204,19 @@ export function simulateFullPanel(
   return worst;
 }
 
-function schedulePanel(dayCount: number, families: number, visits: number): number {
-  const shiftsUsed = new Array<number>(dayCount).fill(0);
+function schedulePanel(
+  dayCount: number,
+  families: number,
+  visits: number,
+): number {
+  const shiftsUsed = Array.from({ length: dayCount }, () => 0);
   let scheduled = 0;
   for (let f = 0; f < families; f += 1) {
     const familyDays = new Set<number>();
     for (let k = 0; k < visits; k += 1) {
-      const ideal = Math.floor(((k + (f + 0.5) / families) * dayCount) / visits);
+      const ideal = Math.floor(
+        ((k + (f + 0.5) / families) * dayCount) / visits,
+      );
       let placed = false;
       for (let d = 0; d < dayCount && !placed; d += 1) {
         for (const candidate of [ideal + d, ideal - d]) {
@@ -233,7 +254,10 @@ export function maxRemainingVisits(today: Date, endDate: Date): number {
   return Math.min(workingDays, byLoad);
 }
 
-export function assertRemainingVisitsFit(input: RemainingCapacityInput, label: string): void {
+export function assertRemainingVisitsFit(
+  input: RemainingCapacityInput,
+  label: string,
+): void {
   const limit = maxRemainingVisits(input.today, input.endDate);
   if (input.remainingVisits > limit) {
     const code = label.startsWith('Nâng gói') ? 'S5' : 'S4';

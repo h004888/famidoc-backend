@@ -1,4 +1,9 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
 import { EncounterStatus, EncounterType } from '@prisma/client';
 import { PrismaService } from '../../../../core/database/prisma.service';
 
@@ -10,11 +15,16 @@ export class VideoSlaScheduler implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly prisma: PrismaService) {}
 
   onModuleInit() {
-    this.timer = setInterval(() => {
-      void this.runVideoLifecycleSweep().catch((err) =>
-        this.logger.warn(`Video SLA sweep failed: ${err instanceof Error ? err.message : String(err)}`),
-      );
-    }, 5 * 60 * 1000);
+    this.timer = setInterval(
+      () => {
+        void this.runVideoLifecycleSweep().catch((err) =>
+          this.logger.warn(
+            `Video SLA sweep failed: ${err instanceof Error ? err.message : String(err)}`,
+          ),
+        );
+      },
+      5 * 60 * 1000,
+    );
   }
 
   onModuleDestroy() {
@@ -71,14 +81,17 @@ export class VideoSlaScheduler implements OnModuleInit, OnModuleDestroy {
       },
       include: {
         telehealthSession: true,
-        contract: { include: { servicePackage: true, familyUnit: true, facility: true } },
+        contract: {
+          include: { servicePackage: true, familyUnit: true, facility: true },
+        },
       },
     });
 
     for (const enc of confirmedTelehealth) {
       const dateStr = enc.scheduledDate.toISOString().slice(0, 10);
       const timeStr = enc.scheduledTime.toISOString().slice(11, 19);
-      const scheduledUtcMs = new Date(`${dateStr}T${timeStr}Z`).getTime() - 7 * 60 * 60 * 1000;
+      const scheduledUtcMs =
+        new Date(`${dateStr}T${timeStr}Z`).getTime() - 7 * 60 * 60 * 1000;
       if (now.getTime() < scheduledUtcMs + 15 * 60 * 1000) {
         continue;
       }
@@ -101,7 +114,9 @@ export class VideoSlaScheduler implements OnModuleInit, OnModuleDestroy {
     }
 
     if (expiredRequests > 0 || noShows > 0) {
-      this.logger.log(`Video SLA sweep: expired=${expiredRequests}, noShows=${noShows}`);
+      this.logger.log(
+        `Video SLA sweep: expired=${expiredRequests}, noShows=${noShows}`,
+      );
     }
 
     return { expiredRequests, noShows };

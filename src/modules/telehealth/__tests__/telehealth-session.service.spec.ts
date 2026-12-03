@@ -94,14 +94,20 @@ describe('TelehealthService - Session Lifecycle', () => {
   it('từ chối 404 nếu không tìm thấy encounter', async () => {
     repo.findEncounterForTelehealth.mockResolvedValue(null);
     await expect(
-      service.issueSessionToken('missing', { id: 'fam-user-1', role: 'FAMILY_REP' }),
+      service.issueSessionToken('missing', {
+        id: 'fam-user-1',
+        role: 'FAMILY_REP',
+      }),
     ).rejects.toThrow(NotFoundException);
   });
 
   it('từ chối 403 nếu người dùng không thuộc hợp đồng hoặc không phải bác sĩ phụ trách', async () => {
     repo.findEncounterForTelehealth.mockResolvedValue(baseEncounter);
     await expect(
-      service.issueSessionToken('enc-1', { id: 'other-user', role: 'FAMILY_REP' }),
+      service.issueSessionToken('enc-1', {
+        id: 'other-user',
+        role: 'FAMILY_REP',
+      }),
     ).rejects.toThrow(ForbiddenException);
   });
 
@@ -153,7 +159,10 @@ describe('TelehealthService - Session Lifecycle', () => {
       closedByRole: null,
     });
 
-    const ended = await service.endSession('enc-1', { id: 'doc-user-1', role: 'DOCTOR' });
+    const ended = await service.endSession('enc-1', {
+      id: 'doc-user-1',
+      role: 'DOCTOR',
+    });
     expect(ended.durationSeconds).toBe(65);
     expect(repo.endSessionIdempotent).toHaveBeenCalled();
   });

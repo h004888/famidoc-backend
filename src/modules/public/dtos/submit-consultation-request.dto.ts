@@ -52,7 +52,8 @@ export class SubmitConsultationRequestDto {
   address?: string;
 
   @ApiPropertyOptional({
-    description: 'ID của gói chăm sóc sức khỏe mà gia đình đang quan tâm (nếu có)',
+    description:
+      'ID của gói chăm sóc sức khỏe mà gia đình đang quan tâm (nếu có)',
     example: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
   })
   @IsOptional()
@@ -60,7 +61,8 @@ export class SubmitConsultationRequestDto {
   preferredPackageId?: string;
 
   @ApiProperty({
-    description: 'Mô tả nhu cầu chăm sóc y tế hoặc tình trạng sức khỏe gia đình',
+    description:
+      'Mô tả nhu cầu chăm sóc y tế hoặc tình trạng sức khỏe gia đình',
     example:
       'Gia đình có bố mẹ lớn tuổi bị tăng huyết áp và đái tháo đường, cần bác sĩ theo dõi định kỳ tại nhà.',
   })

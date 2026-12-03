@@ -40,11 +40,11 @@ const exam = {
 
 function setup() {
   const patient = {
-      id: 'patient-1',
-      familyId: 'family-1',
-      fullName: 'Tên lúc kê',
-      dateOfBirth: new Date('1990-01-01'),
-      gender: 'MALE',
+    id: 'patient-1',
+    familyId: 'family-1',
+    fullName: 'Tên lúc kê',
+    dateOfBirth: new Date('1990-01-01'),
+    gender: 'MALE',
   };
   const visit = {
     id: 'visit-1',
@@ -64,17 +64,21 @@ function setup() {
         },
       },
     },
-    clinicalEmrs: [{
-      patient,
-      patientId: patient.id,
-      id: 'emr-1',
-      isFinalized: true,
-      prescriptions: [] as { id: string }[],
-    }],
+    clinicalEmrs: [
+      {
+        patient,
+        patientId: patient.id,
+        id: 'emr-1',
+        isFinalized: true,
+        prescriptions: [] as { id: string }[],
+      },
+    ],
   };
   const tx = {
     encounter: { findFirst: jest.fn().mockResolvedValue(visit) },
-    clinicalEmr: { findUniqueOrThrow: jest.fn().mockResolvedValue({ ...exam, patient }) },
+    clinicalEmr: {
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ ...exam, patient }),
+    },
     prescription: {
       create: jest.fn().mockImplementation(async ({ data }) => ({
         id: 'rx-new',
@@ -146,7 +150,9 @@ describe('Prescription safety and versions', () => {
         status: 422,
         errorCode: 'VALIDATION_FAILED',
         invalidParams: [
-          expect.objectContaining({ field: 'prescription.clinicalContext.weightKg' }),
+          expect.objectContaining({
+            field: 'prescription.clinicalContext.weightKg',
+          }),
         ],
       });
       await service.share(actor, visit.id, {

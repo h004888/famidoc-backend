@@ -103,7 +103,8 @@ export class CreateMedicalContractDto {
   queueRequestId?: string;
 
   @ApiPropertyOptional({
-    description: 'Địa chỉ thăm khám tại nhà của hộ gia đình (tùy chọn, có thể bổ sung sau)',
+    description:
+      'Địa chỉ thăm khám tại nhà của hộ gia đình (tùy chọn, có thể bổ sung sau)',
     example: 'Số 12, Phố ABC, Quận XYZ, Hà Nội',
   })
   @IsOptional()

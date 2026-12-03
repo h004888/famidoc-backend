@@ -1,4 +1,13 @@
-import { IsArray, IsEnum, IsISO8601, IsNotEmpty, IsOptional, IsString, IsUUID, Matches } from 'class-validator';
+import {
+  IsArray,
+  IsEnum,
+  IsISO8601,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { EncounterType, EncounterVisitScope } from '@prisma/client';
 
@@ -37,7 +46,8 @@ export class CreateAdHocEncounterDto {
   visitScope?: EncounterVisitScope;
 
   @ApiProperty({
-    description: 'Hình thức khám mong muốn: Khám tại nhà, Khám từ xa, hoặc Khám tại CSYT',
+    description:
+      'Hình thức khám mong muốn: Khám tại nhà, Khám từ xa, hoặc Khám tại CSYT',
     enum: EncounterType,
     example: EncounterType.TELEHEALTH,
   })
@@ -64,7 +74,8 @@ export class CreateAdHocEncounterDto {
   desiredTime?: string;
 
   @ApiPropertyOptional({
-    description: 'Khung buổi mong muốn: MORNING (Sáng 08:00-11:30) hoặc AFTERNOON (Chiều 13:30-17:30)',
+    description:
+      'Khung buổi mong muốn: MORNING (Sáng 08:00-11:30) hoặc AFTERNOON (Chiều 13:30-17:30)',
     enum: ['MORNING', 'AFTERNOON'],
   })
   @IsString()

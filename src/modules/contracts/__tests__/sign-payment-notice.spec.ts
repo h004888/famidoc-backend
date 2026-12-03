@@ -61,7 +61,9 @@ describe('ContractsServiceImpl - email thông báo thanh toán (4 bên)', () => 
     repositoryMock = {
       transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
     };
-    paymentNoticeMock = { sendPaymentNotice: jest.fn().mockResolvedValue(undefined) };
+    paymentNoticeMock = {
+      sendPaymentNotice: jest.fn().mockResolvedValue(undefined),
+    };
     service = new ContractsServiceImpl(
       repositoryMock,
       undefined,

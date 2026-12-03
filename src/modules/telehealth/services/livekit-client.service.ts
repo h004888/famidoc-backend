@@ -1,5 +1,14 @@
-import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
-import { AccessToken, DataPacket_Kind, RoomServiceClient, WebhookReceiver } from 'livekit-server-sdk';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import {
+  AccessToken,
+  DataPacket_Kind,
+  RoomServiceClient,
+  WebhookReceiver,
+} from 'livekit-server-sdk';
 
 export interface IssueTokenParams {
   roomName: string;
@@ -24,8 +33,15 @@ export class LivekitClientService {
 
   private assertConfigured() {
     const cfg = this.getConfig();
-    if (!cfg.livekitUrl || !cfg.livekitPublicUrl || !cfg.apiKey || !cfg.apiSecret) {
-      throw new ServiceUnavailableException('LiveKit chưa được cấu hình đầy đủ trên máy chủ.');
+    if (
+      !cfg.livekitUrl ||
+      !cfg.livekitPublicUrl ||
+      !cfg.apiKey ||
+      !cfg.apiSecret
+    ) {
+      throw new ServiceUnavailableException(
+        'LiveKit chưa được cấu hình đầy đủ trên máy chủ.',
+      );
     }
     return cfg;
   }
@@ -54,14 +70,21 @@ export class LivekitClientService {
     return token.toJwt();
   }
 
-  async sendRoomData(roomName: string, payload: Record<string, unknown>): Promise<void> {
+  async sendRoomData(
+    roomName: string,
+    payload: Record<string, unknown>,
+  ): Promise<void> {
     const cfg = this.getConfig();
     if (!cfg.livekitUrl || !cfg.apiKey || !cfg.apiSecret) {
       return;
     }
 
     try {
-      const client = new RoomServiceClient(cfg.livekitUrl, cfg.apiKey, cfg.apiSecret);
+      const client = new RoomServiceClient(
+        cfg.livekitUrl,
+        cfg.apiKey,
+        cfg.apiSecret,
+      );
       const data = new TextEncoder().encode(JSON.stringify(payload));
       await client.sendData(roomName, data, DataPacket_Kind.RELIABLE);
     } catch (error) {
@@ -78,7 +101,11 @@ export class LivekitClientService {
     }
 
     try {
-      const client = new RoomServiceClient(cfg.livekitUrl, cfg.apiKey, cfg.apiSecret);
+      const client = new RoomServiceClient(
+        cfg.livekitUrl,
+        cfg.apiKey,
+        cfg.apiSecret,
+      );
       await client.deleteRoom(roomName);
     } catch (error) {
       this.logger.warn(

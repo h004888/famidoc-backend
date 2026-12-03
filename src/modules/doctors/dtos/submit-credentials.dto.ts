@@ -54,7 +54,8 @@ export class CredentialItemDto {
   issuingAuthority!: string;
 
   @ApiPropertyOptional({
-    description: 'Đường dẫn file chứng chỉ (hệ thống tự sinh từ tệp scan tải lên)',
+    description:
+      'Đường dẫn file chứng chỉ (hệ thống tự sinh từ tệp scan tải lên)',
   })
   @IsOptional()
   @IsString()

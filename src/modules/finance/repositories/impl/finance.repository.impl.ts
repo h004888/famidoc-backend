@@ -4,7 +4,10 @@ import { Prisma } from '@prisma/client';
 import type { FacilitySettlement } from '@prisma/client';
 import { PrismaService } from '../../../../core/database/prisma.service';
 import { serializable } from '../../../../core/database/prisma-transaction';
-import { todayInVietnam, writeBusinessAudit } from '../../../../core/business/business-helpers';
+import {
+  todayInVietnam,
+  writeBusinessAudit,
+} from '../../../../core/business/business-helpers';
 import {
   FINANCE_INVOICE_INCLUDE,
   type IFinanceRepository,
@@ -61,7 +64,9 @@ class PrismaFinanceSession implements FinanceSession {
       select: { id: true },
     });
   }
-  async getFacilityBusinessInputs(filter: RevenueFilter & { facilityId: string }) {
+  async getFacilityBusinessInputs(
+    filter: RevenueFilter & { facilityId: string },
+  ) {
     const now = new Date();
     const today = todayInVietnam(now);
     const contractScope = {
@@ -87,84 +92,7 @@ class PrismaFinanceSession implements FinanceSession {
         },
         select: { familyId: true, doctorId: true },
       }),
-      this.tx.invoice.findMany({
-        // Mỗi hợp đồng chỉ có một hóa đơn gốc PAID. Phụ lục và ca khám không tính là mua gói.
-        // Lấy cả gói mua trong kỳ và gói đã thanh toán trước đó nhưng còn phục vụ trong kỳ báo cáo.
-        where: {
-          environment: filter.environment,
-          paymentStatus: 'PAID',
-          addendumId: null,
-          encounterId: null,
-          paidAt: { lt: filter.end, lte: now },
-          contract: contractScope,
-          OR: [
-            { paidAt: { gte: filter.start } },
-            {
-              contract: {
-                is: {
-                  ...contractScope,
-                  contractStatus: { in: ['ACTIVE', 'EXPIRED', 'TERMINATED'] },
-                  startDate: { lt: filter.end },
-                  endDate: { gt: filter.start },
-                },
-              },
-            },
-          ],
-        },
-        select: {
-          id: true,
-          invoiceCode: true,
-          paidAt: true,
-          totalPayable: true,
-          addendumId: true,
-          settlementItems: {
-            select: {
-              recognitionYear: true,
-              recognitionMonth: true,
-              recognitionBasis: true,
-              grossAmount: true,
-              vatAmount: true,
-              netAmount: true,
-              platformFeeAmount: true,
-              facilityShareAmount: true,
-              serviceFrom: true,
-              serviceUntil: true,
-            },
-          },
-          contract: {
-            select: {
-              id: true,
-              contractNumber: true,
-              contractStatus: true,
-              startDate: true,
-              endDate: true,
-              terminatedAt: true,
-              memberCount: true,
-              familyId: true,
-              familyUnit: {
-                select: {
-                  representativeUser: { select: { fullName: true } },
-                },
-              },
-              doctor: { select: { id: true, doctorName: true, specialty: true } },
-              servicePackage: {
-                select: {
-                  lineageCode: true,
-                  packageName: true,
-                  durationMonths: true,
-                },
-              },
-              encounters: {
-                where: { encounterStatus: { not: 'CANCELLED' } },
-                select: {
-                  doctor: { select: { id: true, doctorName: true, specialty: true } },
-                },
-              },
-            },
-          },
-        },
-        orderBy: [{ paidAt: 'desc' }, { id: 'desc' }],
-      }),
+      this.fetchFacilityPackageInvoices(filter, contractScope, now),
     ]);
     const paidInvoices = packageInvoices.filter(
       (invoice) =>
@@ -180,7 +108,102 @@ class PrismaFinanceSession implements FinanceSession {
       },
       select: { platformCommissionRate: true, startDate: true, endDate: true },
     });
-    return { doctors, activeContracts, paidInvoices, packageInvoices, staffingRates };
+    return {
+      doctors,
+      activeContracts,
+      paidInvoices,
+      packageInvoices,
+      staffingRates,
+    };
+  }
+
+  private fetchFacilityPackageInvoices(
+    filter: RevenueFilter & { facilityId: string },
+    contractScope: { facilityId: string; isDemo: boolean },
+    now: Date,
+  ) {
+    return this.tx.invoice.findMany({
+      // Mỗi hợp đồng chỉ có một hóa đơn gốc PAID. Phụ lục và ca khám không tính là mua gói.
+      // Lấy cả gói mua trong kỳ và gói đã thanh toán trước đó nhưng còn phục vụ trong kỳ báo cáo.
+      where: {
+        environment: filter.environment,
+        paymentStatus: 'PAID',
+        addendumId: null,
+        encounterId: null,
+        paidAt: { lt: filter.end, lte: now },
+        contract: contractScope,
+        OR: [
+          { paidAt: { gte: filter.start } },
+          {
+            contract: {
+              is: {
+                ...contractScope,
+                contractStatus: { in: ['ACTIVE', 'EXPIRED', 'TERMINATED'] },
+                startDate: { lt: filter.end },
+                endDate: { gt: filter.start },
+              },
+            },
+          },
+        ],
+      },
+      select: {
+        id: true,
+        invoiceCode: true,
+        paidAt: true,
+        totalPayable: true,
+        addendumId: true,
+        settlementItems: {
+          select: {
+            recognitionYear: true,
+            recognitionMonth: true,
+            recognitionBasis: true,
+            grossAmount: true,
+            vatAmount: true,
+            netAmount: true,
+            platformFeeAmount: true,
+            facilityShareAmount: true,
+            serviceFrom: true,
+            serviceUntil: true,
+          },
+        },
+        contract: {
+          select: {
+            id: true,
+            contractNumber: true,
+            contractStatus: true,
+            startDate: true,
+            endDate: true,
+            terminatedAt: true,
+            memberCount: true,
+            familyId: true,
+            familyUnit: {
+              select: {
+                representativeUser: { select: { fullName: true } },
+              },
+            },
+            doctor: {
+              select: { id: true, doctorName: true, specialty: true },
+            },
+            servicePackage: {
+              select: {
+                lineageCode: true,
+                packageName: true,
+                durationMonths: true,
+              },
+            },
+            encounters: {
+              where: { encounterStatus: { not: 'CANCELLED' } },
+              select: {
+                doctor: {
+                  select: { id: true, doctorName: true, specialty: true },
+                },
+              },
+            },
+          },
+        },
+      },
+      orderBy: [{ paidAt: 'desc' }, { id: 'desc' }],
+    });
   }
   async findEligibleInvoices(filter: RevenueFilter) {
     const rows = await this.tx.invoice.findMany({

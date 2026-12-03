@@ -1,8 +1,15 @@
-import { BasePrismaRepository, PrismaModelDelegate } from '../repository/base-prisma.repository';
+import {
+  BasePrismaRepository,
+  PrismaModelDelegate,
+} from '../repository/base-prisma.repository';
 
 type Row = { id: string; name: string };
 
-class TestRepository extends BasePrismaRepository<Row, { name: string }, { name?: string }> {
+class TestRepository extends BasePrismaRepository<
+  Row,
+  { name: string },
+  { name?: string }
+> {
   constructor(delegate: PrismaModelDelegate<Row>) {
     super(delegate);
   }
@@ -45,7 +52,10 @@ describe('BasePrismaRepository', () => {
   it('update gọi delegate.update với where.id và data', async () => {
     delegate.update.mockResolvedValue(row);
     await repo.update('id-1', { name: 'new' });
-    expect(delegate.update).toHaveBeenCalledWith({ where: { id: 'id-1' }, data: { name: 'new' } });
+    expect(delegate.update).toHaveBeenCalledWith({
+      where: { id: 'id-1' },
+      data: { name: 'new' },
+    });
   });
 
   it('delete gọi delegate.delete với where.id', async () => {

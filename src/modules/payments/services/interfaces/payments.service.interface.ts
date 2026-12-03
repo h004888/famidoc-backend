@@ -68,9 +68,19 @@ export interface IPaymentsService {
     addendumId?: string,
     actor?: AuthenticatedUser,
   ): Promise<PaymentRequest>;
-  createAdminPaymentRequest(dto: AdminPaymentRequestDto, actor: AuthenticatedUser, ip?: string): Promise<PaymentRequest>;
-  getAdminPaymentEligibility(contractId: string, addendumId: string | undefined, actor: AuthenticatedUser): Promise<PaymentEligibility>;
-  listMyPaymentRequests(actor: AuthenticatedUser): Promise<FamilyPaymentRequestItem[]>;
+  createAdminPaymentRequest(
+    dto: AdminPaymentRequestDto,
+    actor: AuthenticatedUser,
+    ip?: string,
+  ): Promise<PaymentRequest>;
+  getAdminPaymentEligibility(
+    contractId: string,
+    addendumId: string | undefined,
+    actor: AuthenticatedUser,
+  ): Promise<PaymentEligibility>;
+  listMyPaymentRequests(
+    actor: AuthenticatedUser,
+  ): Promise<FamilyPaymentRequestItem[]>;
   getPaymentStatus(
     id: string,
     actor?: AuthenticatedUser,

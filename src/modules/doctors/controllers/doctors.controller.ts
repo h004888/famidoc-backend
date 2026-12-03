@@ -89,7 +89,8 @@ export class DoctorsController {
   @ApiBody({ type: SubmitDoctorCredentialsDto })
   @ApiResponse({
     status: 200,
-    description: 'Nộp hồ sơ chứng chỉ thành công, chuyển sang chờ CSYT duyệt cấp 1.',
+    description:
+      'Nộp hồ sơ chứng chỉ thành công, chuyển sang chờ CSYT duyệt cấp 1.',
     type: DoctorResponseDto,
   })
   submitMyCredentials(
@@ -147,7 +148,9 @@ export class DoctorsController {
   @Get('me/credentials/:credentialId/file')
   @Roles('DOCTOR')
   @AllowOnboarding()
-  @ApiOperation({ summary: 'Bác sĩ xem lại tệp chứng chỉ đã tải lên của chính mình' })
+  @ApiOperation({
+    summary: 'Bác sĩ xem lại tệp chứng chỉ đã tải lên của chính mình',
+  })
   async getMyCredentialFile(
     @Req() req: AuthenticatedRequest,
     @Param('credentialId', new ParseUUIDPipe({ version: '4' }))

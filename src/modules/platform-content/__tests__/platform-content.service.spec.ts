@@ -65,7 +65,11 @@ describe('PlatformContentService', () => {
       ...data,
     }));
 
-    const result = await service.approveTreatedCase(doctorId, caseId, 'admin-1');
+    const result = await service.approveTreatedCase(
+      doctorId,
+      caseId,
+      'admin-1',
+    );
 
     expect(prisma.doctorTreatedCase.update).toHaveBeenCalledWith({
       where: { id: caseId },

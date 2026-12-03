@@ -34,7 +34,9 @@ describe('ComplaintsServiceImpl (DOCTOR_ABSENT -> DISPUTED)', () => {
     mockSession = {
       findContract: jest.fn().mockResolvedValue(sampleContract),
       encounterBelongsToContract: jest.fn().mockResolvedValue(true),
-      createComplaint: jest.fn().mockResolvedValue({ id: 'complaint-1' } as any),
+      createComplaint: jest
+        .fn()
+        .mockResolvedValue({ id: 'complaint-1' } as any),
       findComplaint: jest.fn(),
       listComplaints: jest.fn(),
       updateComplaint: jest.fn(),
@@ -61,7 +63,9 @@ describe('ComplaintsServiceImpl (DOCTOR_ABSENT -> DISPUTED)', () => {
       evidenceKeys: [],
     });
 
-    expect((mockSession as any).markEncounterDisputed).toHaveBeenCalledWith('enc-1');
+    expect((mockSession as any).markEncounterDisputed).toHaveBeenCalledWith(
+      'enc-1',
+    );
   });
 
   it('KHÔNG gọi markEncounterDisputed khi category !== DOCTOR_ABSENT, thiếu encounterId, hoặc actor là DOCTOR', async () => {
@@ -93,15 +97,17 @@ describe('ComplaintsServiceImpl (DOCTOR_ABSENT -> DISPUTED)', () => {
 
   it('R6: chặn DOCTOR_ABSENT cho HOME_VISIT với 409 VISIT_RECORD_LOCKED nếu trạng thái không phải CONFIRMED (CANCELLED/NO_SHOW/DISPUTED/COMPLETED)', async () => {
     for (const status of ['CANCELLED', 'NO_SHOW', 'DISPUTED', 'COMPLETED']) {
-      (mockSession as any).findEncounterForNoShowCheck = jest.fn().mockResolvedValueOnce({
-        id: 'enc-1',
-        encounterType: 'HOME_VISIT',
-        encounterStatus: status,
-        scheduledDate: new Date('2020-01-01T00:00:00.000Z'),
-        scheduledTime: new Date('1970-01-01T08:30:00.000Z'),
-        slotWindow: 'MORNING',
-        familyConfirmedArrivalAt: null,
-      });
+      (mockSession as any).findEncounterForNoShowCheck = jest
+        .fn()
+        .mockResolvedValueOnce({
+          id: 'enc-1',
+          encounterType: 'HOME_VISIT',
+          encounterStatus: status,
+          scheduledDate: new Date('2020-01-01T00:00:00.000Z'),
+          scheduledTime: new Date('1970-01-01T08:30:00.000Z'),
+          slotWindow: 'MORNING',
+          familyConfirmedArrivalAt: null,
+        });
 
       let caught: unknown;
       try {
@@ -126,15 +132,17 @@ describe('ComplaintsServiceImpl (DOCTOR_ABSENT -> DISPUTED)', () => {
   });
 
   it('R6: cho phép DOCTOR_ABSENT cho HOME_VISIT khi CONFIRMED, chưa xác nhận đến và đã quá giờ kết thúc khung ca', async () => {
-    (mockSession as any).findEncounterForNoShowCheck = jest.fn().mockResolvedValueOnce({
-      id: 'enc-1',
-      encounterType: 'HOME_VISIT',
-      encounterStatus: 'CONFIRMED',
-      scheduledDate: new Date('2020-01-01T00:00:00.000Z'),
-      scheduledTime: new Date('1970-01-01T08:30:00.000Z'),
-      slotWindow: 'MORNING',
-      familyConfirmedArrivalAt: null,
-    });
+    (mockSession as any).findEncounterForNoShowCheck = jest
+      .fn()
+      .mockResolvedValueOnce({
+        id: 'enc-1',
+        encounterType: 'HOME_VISIT',
+        encounterStatus: 'CONFIRMED',
+        scheduledDate: new Date('2020-01-01T00:00:00.000Z'),
+        scheduledTime: new Date('1970-01-01T08:30:00.000Z'),
+        slotWindow: 'MORNING',
+        familyConfirmedArrivalAt: null,
+      });
 
     await service.submitIncidentComplaint(familyActor, {
       contractId: 'contract-1',
@@ -144,6 +152,8 @@ describe('ComplaintsServiceImpl (DOCTOR_ABSENT -> DISPUTED)', () => {
       evidenceKeys: [],
     });
 
-    expect((mockSession as any).markEncounterDisputed).toHaveBeenCalledWith('enc-1');
+    expect((mockSession as any).markEncounterDisputed).toHaveBeenCalledWith(
+      'enc-1',
+    );
   });
 });

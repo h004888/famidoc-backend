@@ -38,7 +38,9 @@ describe('famidoc-email-layout', () => {
     expect(html).not.toContain('<script>');
     expect(html).not.toContain('<svg');
     expect(html).not.toContain('>F+<');
-    expect(html).toContain('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt; &amp; &#39;quoted&#39;');
+    expect(html).toContain(
+      '&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt; &amp; &#39;quoted&#39;',
+    );
     expect(html).toContain('max-width:600px');
     expect(html).toContain('<table role="presentation"');
     expect(html).toContain(
@@ -58,20 +60,23 @@ describe('famidoc-email-layout', () => {
     ['action', '#0f3a5d'],
     ['success', '#03864b'],
     ['warning', '#ba1a1a'],
-  ])('renders semantic tone %s with expected accent color %s', (tone, accent) => {
-    const html = renderFamiDocEmailLayout({
-      preheader: 'Tóm tắt kiểm tra tông màu',
-      badgeLabel: `Tone ${tone}`,
-      tone,
-      title: 'Tiêu đề thông báo',
-      greeting: 'Xin chào Quý khách,',
-      intro: 'Nội dung kiểm tra.',
-    });
+  ])(
+    'renders semantic tone %s with expected accent color %s',
+    (tone, accent) => {
+      const html = renderFamiDocEmailLayout({
+        preheader: 'Tóm tắt kiểm tra tông màu',
+        badgeLabel: `Tone ${tone}`,
+        tone,
+        title: 'Tiêu đề thông báo',
+        greeting: 'Xin chào Quý khách,',
+        intro: 'Nội dung kiểm tra.',
+      });
 
-    expect(html).toContain(accent);
-    expect(html).toContain(`Tone ${tone}`);
-    expect(html).toContain('Tóm tắt kiểm tra tông màu');
-  });
+      expect(html).toContain(accent);
+      expect(html).toContain(`Tone ${tone}`);
+      expect(html).toContain('Tóm tắt kiểm tra tông màu');
+    },
+  );
 
   it('renders CTA and fallback URL when provided and omits them cleanly when absent', () => {
     const withCta = renderFamiDocEmailLayout({

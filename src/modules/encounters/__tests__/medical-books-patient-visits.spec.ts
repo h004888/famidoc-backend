@@ -51,7 +51,12 @@ describe('MedicalBooksService.patientVisits (characterization)', () => {
       })),
     );
 
-    const result = await service.patientVisits(familyActor, 'fam-1', 'pat-1', 1);
+    const result = await service.patientVisits(
+      familyActor,
+      'fam-1',
+      'pat-1',
+      1,
+    );
 
     expect(result.hasNextPage).toBe(true);
     expect(result.items).toHaveLength(12);

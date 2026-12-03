@@ -20,7 +20,9 @@ describe('EncounterRemindersService', () => {
       },
     };
 
-    service = new EncounterRemindersService(mockPrisma as unknown as PrismaService);
+    service = new EncounterRemindersService(
+      mockPrisma as unknown as PrismaService,
+    );
   });
 
   afterEach(() => {
@@ -44,7 +46,10 @@ describe('EncounterRemindersService', () => {
         scheduledTime: enc24hDate,
         encounterType: EncounterType.HOME_VISIT,
         contract: {
-          familyUnit: { representativeUserId: 'fam-user-1', representativeUser: { fullName: 'Fam 1' } },
+          familyUnit: {
+            representativeUserId: 'fam-user-1',
+            representativeUser: { fullName: 'Fam 1' },
+          },
         },
         participants: [{ patient: { fullName: 'Patient 24H' } }],
         doctor: {
@@ -57,7 +62,10 @@ describe('EncounterRemindersService', () => {
         scheduledTime: enc2hDate,
         encounterType: EncounterType.TELEHEALTH,
         contract: {
-          familyUnit: { representativeUserId: 'fam-user-2', representativeUser: { fullName: 'Fam 2' } },
+          familyUnit: {
+            representativeUserId: 'fam-user-2',
+            representativeUser: { fullName: 'Fam 2' },
+          },
         },
         participants: [{ patient: { fullName: 'Patient 2H' } }],
         doctor: {
@@ -70,7 +78,10 @@ describe('EncounterRemindersService', () => {
         scheduledTime: encFarDate,
         encounterType: EncounterType.HOME_VISIT,
         contract: {
-          familyUnit: { representativeUserId: 'fam-user-3', representativeUser: { fullName: 'Fam 3' } },
+          familyUnit: {
+            representativeUserId: 'fam-user-3',
+            representativeUser: { fullName: 'Fam 3' },
+          },
         },
         participants: [{ patient: { fullName: 'Patient Far' } }],
         doctor: {
@@ -135,7 +146,10 @@ describe('EncounterRemindersService', () => {
             recordOverdueAt: null,
             overdueEscalatedAt: null,
             familyConfirmedArrivalAt: new Date('2026-11-25T01:35:00.000Z'),
-            doctor: { user: { id: 'doc-user-1' }, facility: { userId: 'fac-user-1' } },
+            doctor: {
+              user: { id: 'doc-user-1' },
+              facility: { userId: 'fac-user-1' },
+            },
             contract: { familyUnit: { representativeUserId: 'fam-user-1' } },
             clinicalEmrs: [],
           },
@@ -177,7 +191,10 @@ describe('EncounterRemindersService', () => {
             recordOverdueAt: null,
             overdueEscalatedAt: null,
             familyConfirmedArrivalAt: new Date('2026-11-25T01:35:00.000Z'),
-            doctor: { user: { id: 'doc-user-1' }, facility: { userId: 'fac-user-1' } },
+            doctor: {
+              user: { id: 'doc-user-1' },
+              facility: { userId: 'fac-user-1' },
+            },
             contract: { familyUnit: { representativeUserId: 'fam-user-1' } },
             clinicalEmrs: [],
           },
@@ -224,7 +241,10 @@ describe('EncounterRemindersService', () => {
             recordOverdueAt: new Date('2026-11-26T00:05:00+07:00'),
             overdueEscalatedAt: null,
             familyConfirmedArrivalAt: new Date('2026-11-25T01:35:00.000Z'),
-            doctor: { user: { id: 'doc-user-1' }, facility: { userId: 'fac-user-1' } },
+            doctor: {
+              user: { id: 'doc-user-1' },
+              facility: { userId: 'fac-user-1' },
+            },
             contract: { familyUnit: { representativeUserId: 'fam-user-1' } },
             clinicalEmrs: [],
           },
@@ -240,7 +260,10 @@ describe('EncounterRemindersService', () => {
             recordOverdueAt: new Date('2026-11-26T00:05:00+07:00'),
             overdueEscalatedAt: null,
             familyConfirmedArrivalAt: null,
-            doctor: { user: { id: 'doc-user-1' }, facility: { userId: 'fac-user-1' } },
+            doctor: {
+              user: { id: 'doc-user-1' },
+              facility: { userId: 'fac-user-1' },
+            },
             contract: { familyUnit: { representativeUserId: 'fam-user-2' } },
             clinicalEmrs: [],
           },
@@ -293,7 +316,10 @@ describe('EncounterRemindersService', () => {
             slotWindow: 'MORNING',
             doctorCompletedAt: new Date('2026-11-25T11:20:00+07:00'),
             familyConfirmedArrivalAt: null,
-            doctor: { user: { id: 'doc-user-1' }, facility: { userId: 'fac-user-1' } },
+            doctor: {
+              user: { id: 'doc-user-1' },
+              facility: { userId: 'fac-user-1' },
+            },
             contract: { familyUnit: { representativeUserId: 'fam-user-1' } },
             clinicalEmrs: [{ id: 'emr-1', isFinalized: true }],
           },

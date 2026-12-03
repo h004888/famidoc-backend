@@ -30,7 +30,9 @@ export function hasAnyVitalMetric(metrics: VitalMetricSnapshot): boolean {
 /**
  * Evaluates clinical warning thresholds server-side for vital sign readings.
  */
-export function computeVitalAbnormalAlert(metrics: VitalMetricSnapshot): boolean {
+export function computeVitalAbnormalAlert(
+  metrics: VitalMetricSnapshot,
+): boolean {
   const {
     systolicBp,
     diastolicBp,
@@ -41,16 +43,32 @@ export function computeVitalAbnormalAlert(metrics: VitalMetricSnapshot): boolean
     bloodGlucose,
   } = metrics;
 
-  if (systolicBp !== undefined && systolicBp !== null && (systolicBp >= 140 || systolicBp < 90)) {
+  if (
+    systolicBp !== undefined &&
+    systolicBp !== null &&
+    (systolicBp >= 140 || systolicBp < 90)
+  ) {
     return true;
   }
-  if (diastolicBp !== undefined && diastolicBp !== null && (diastolicBp >= 90 || diastolicBp < 60)) {
+  if (
+    diastolicBp !== undefined &&
+    diastolicBp !== null &&
+    (diastolicBp >= 90 || diastolicBp < 60)
+  ) {
     return true;
   }
-  if (heartRate !== undefined && heartRate !== null && (heartRate > 110 || heartRate < 50)) {
+  if (
+    heartRate !== undefined &&
+    heartRate !== null &&
+    (heartRate > 110 || heartRate < 50)
+  ) {
     return true;
   }
-  if (temperature !== undefined && temperature !== null && (temperature >= 38.0 || temperature < 35.5)) {
+  if (
+    temperature !== undefined &&
+    temperature !== null &&
+    (temperature >= 38.0 || temperature < 35.5)
+  ) {
     return true;
   }
   if (spo2 !== undefined && spo2 !== null && spo2 < 95) {
@@ -63,7 +81,11 @@ export function computeVitalAbnormalAlert(metrics: VitalMetricSnapshot): boolean
   ) {
     return true;
   }
-  if (bloodGlucose !== undefined && bloodGlucose !== null && (bloodGlucose >= 11.1 || bloodGlucose < 3.9)) {
+  if (
+    bloodGlucose !== undefined &&
+    bloodGlucose !== null &&
+    (bloodGlucose >= 11.1 || bloodGlucose < 3.9)
+  ) {
     return true;
   }
 

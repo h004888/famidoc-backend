@@ -4,12 +4,18 @@ import { ContractsServiceImpl } from '../services/impl/contracts.service.impl';
 describe('Escrow Four-Step Booking Flow (Preview PDF, Credit Transfer, Refund, SLA 24h)', () => {
   it('previewFourPartyDraftPdf() gọi renderPdf với isDraftPreview=true và không tạo hợp đồng trong DB', async () => {
     const pdfBuffer = Buffer.from('%PDF-1.4 mock draft');
-    const pdfRendererMock = { renderPdf: jest.fn().mockResolvedValue(pdfBuffer) };
+    const pdfRendererMock = {
+      renderPdf: jest.fn().mockResolvedValue(pdfBuffer),
+    };
     const sessionMock = {
       findFamilyById: jest.fn().mockResolvedValue({
         id: 'fam-1',
         address: 'Hà Nội',
-        representativeUser: { fullName: 'Bùi Hoài Anh', email: 'ha@mail.com', phone: '0987654321' },
+        representativeUser: {
+          fullName: 'Bùi Hoài Anh',
+          email: 'ha@mail.com',
+          phone: '0987654321',
+        },
       }),
       findPackage: jest.fn().mockResolvedValue({
         id: 'pkg-1',
@@ -149,9 +155,11 @@ describe('Escrow Four-Step Booking Flow (Preview PDF, Credit Transfer, Refund, S
     };
     const prismaMock = {
       medicalContract: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: 'ctr-overdue-1', documensoEnvelopeId: 'env-1' },
-        ]),
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            { id: 'ctr-overdue-1', documensoEnvelopeId: 'env-1' },
+          ]),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
     };

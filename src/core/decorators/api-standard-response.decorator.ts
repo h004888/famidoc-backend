@@ -11,7 +11,9 @@ export interface ApiStandardResponseOptions {
 export function ApiStandardResponse(options: ApiStandardResponseOptions = {}) {
   const status = options.status ?? 200;
   const description = options.description ?? 'Phản hồi thành công';
-  const decorators: Array<ClassDecorator | MethodDecorator | PropertyDecorator> = [];
+  const decorators: Array<
+    ClassDecorator | MethodDecorator | PropertyDecorator
+  > = [];
 
   let dataPropertySchema: Record<string, any> = {
     type: 'object',
@@ -36,7 +38,6 @@ export function ApiStandardResponse(options: ApiStandardResponseOptions = {}) {
       example: options.type === 'string' ? 'sample text' : undefined,
     };
   }
-
 
   let metaPropertySchema: Record<string, any> = {
     type: 'object',

@@ -29,7 +29,12 @@ import {
   type SerializedVitalSign,
 } from '../../repositories/interfaces/patients.repository.interface';
 import type { IPatientsService } from '../interfaces/patients.service.interface';
-import type { Patient, PatientAllergy, PatientDocument, VitalSign } from '@prisma/client';
+import type {
+  Patient,
+  PatientAllergy,
+  PatientDocument,
+  VitalSign,
+} from '@prisma/client';
 import {
   computeVitalAbnormalAlert,
   hasAnyVitalMetric,
@@ -61,13 +66,17 @@ export class PatientsServiceImpl implements IPatientsService {
     }).format(new Date());
 
     if (dobIso > todayVn) {
-      throw new BadRequestException('Ngày sinh không thể là ngày trong tương lai');
+      throw new BadRequestException(
+        'Ngày sinh không thể là ngày trong tương lai',
+      );
     }
 
     const minYear = Number(todayVn.slice(0, 4)) - 120;
     const minDobIso = `${String(minYear).padStart(4, '0')}${todayVn.slice(4)}`;
     if (dobIso < minDobIso) {
-      throw new BadRequestException('Ngày sinh không hợp lệ (tuổi vượt quá 120 năm)');
+      throw new BadRequestException(
+        'Ngày sinh không hợp lệ (tuổi vượt quá 120 năm)',
+      );
     }
   }
 
@@ -77,7 +86,9 @@ export class PatientsServiceImpl implements IPatientsService {
   ): Promise<string> {
     if (user.role === 'ADMIN') {
       if (!familyIdFromDto) {
-        throw new BadRequestException('familyId is required for admin when creating patient');
+        throw new BadRequestException(
+          'familyId is required for admin when creating patient',
+        );
       }
       return familyIdFromDto;
     }
@@ -86,9 +97,13 @@ export class PatientsServiceImpl implements IPatientsService {
       if (user.familyUnitId) {
         return user.familyUnitId;
       }
-      const family = await this.repository.findFamilyUnitByRepresentativeUserId(user.id);
+      const family = await this.repository.findFamilyUnitByRepresentativeUserId(
+        user.id,
+      );
       if (!family) {
-        throw new ForbiddenException('Family unit not found for representative');
+        throw new ForbiddenException(
+          'Family unit not found for representative',
+        );
       }
       return family.id;
     }
@@ -112,7 +127,8 @@ export class PatientsServiceImpl implements IPatientsService {
     if (user.role === 'FAMILY_REP') {
       let repFamilyId = user.familyUnitId;
       if (!repFamilyId) {
-        const family = await this.repository.findFamilyUnitByRepresentativeUserId(user.id);
+        const family =
+          await this.repository.findFamilyUnitByRepresentativeUserId(user.id);
         repFamilyId = family?.id ?? null;
       }
 
@@ -142,15 +158,21 @@ export class PatientsServiceImpl implements IPatientsService {
       .trim()
       .toUpperCase();
 
-    const conflict = await this.repository.findActiveDuplicateByFamilyId(familyId, {
-      checkSelf: normalizedRelationship === 'SELF',
-    });
+    const conflict = await this.repository.findActiveDuplicateByFamilyId(
+      familyId,
+      {
+        checkSelf: normalizedRelationship === 'SELF',
+      },
+    );
     if (conflict) {
       throw new ConflictException(DUPLICATE_CONFLICT_MESSAGES[conflict]);
     }
   }
 
-  async createPatient(user: AuthenticatedUser, dto: CreatePatientDto): Promise<Patient> {
+  async createPatient(
+    user: AuthenticatedUser,
+    dto: CreatePatientDto,
+  ): Promise<Patient> {
     if (dto.dateOfBirth) {
       this.validateDateOfBirth(dto.dateOfBirth);
     }
@@ -198,8 +220,14 @@ export class PatientsServiceImpl implements IPatientsService {
   private serializePatient<T extends Patient>(patient: T): T {
     return {
       ...patient,
-      heightCm: patient.heightCm != null ? (Number(patient.heightCm) as unknown as T['heightCm']) : null,
-      weightKg: patient.weightKg != null ? (Number(patient.weightKg) as unknown as T['weightKg']) : null,
+      heightCm:
+        patient.heightCm != null
+          ? (Number(patient.heightCm) as unknown as T['heightCm'])
+          : null,
+      weightKg:
+        patient.weightKg != null
+          ? (Number(patient.weightKg) as unknown as T['weightKg'])
+          : null,
     };
   }
 
@@ -225,7 +253,10 @@ export class PatientsServiceImpl implements IPatientsService {
     throw new ForbiddenException('Access denied');
   }
 
-  async getPatientById(user: AuthenticatedUser, id: string): Promise<PatientDetail> {
+  async getPatientById(
+    user: AuthenticatedUser,
+    id: string,
+  ): Promise<PatientDetail> {
     const patient = await this.assertPatientAccess(user, id);
     const serialized = this.withCompleteness(this.serializePatient(patient));
     if (!serialized.documents) return serialized;
@@ -284,7 +315,7 @@ export class PatientsServiceImpl implements IPatientsService {
     const isExternal = /^https?:\/\//i.test(doc.fileUrl);
     const isImage = Boolean(
       doc.mimeType?.startsWith('image/') ||
-        /\.(png|jpe?g|webp)$/i.test(doc.fileUrl),
+      /\.(png|jpe?g|webp)$/i.test(doc.fileUrl),
     );
     const downloadPath = isExternal
       ? doc.fileUrl
@@ -354,7 +385,10 @@ export class PatientsServiceImpl implements IPatientsService {
           'Vui lòng tải lên tệp PDF/PNG/JPG hoặc cung cấp đường dẫn http(s) hợp lệ',
         );
       }
-      if (!resolvedMimeType && /\.(png|jpe?g|webp)(\?|$)/i.test(resolvedFileUrl)) {
+      if (
+        !resolvedMimeType &&
+        /\.(png|jpe?g|webp)(\?|$)/i.test(resolvedFileUrl)
+      ) {
         resolvedMimeType = 'image/jpeg';
       } else if (!resolvedMimeType && /\.pdf(\?|$)/i.test(resolvedFileUrl)) {
         resolvedMimeType = 'application/pdf';
@@ -396,7 +430,9 @@ export class PatientsServiceImpl implements IPatientsService {
       throw new NotFoundException('Không tìm thấy tài liệu y tế');
     }
     if (/^https?:\/\//i.test(existing.fileUrl)) {
-      throw new BadRequestException('Tài liệu dùng đường dẫn ngoài, không lưu trữ nội bộ');
+      throw new BadRequestException(
+        'Tài liệu dùng đường dẫn ngoài, không lưu trữ nội bộ',
+      );
     }
     return { storage: this.storage, document: existing };
   }
@@ -422,7 +458,11 @@ export class PatientsServiceImpl implements IPatientsService {
     user: AuthenticatedUser,
     patientId: string,
     documentId: string,
-  ): Promise<{ stream: Readable; contentType: string; contentLength?: number }> {
+  ): Promise<{
+    stream: Readable;
+    contentType: string;
+    contentLength?: number;
+  }> {
     const { storage, document } = await this.resolveInternalDocument(
       user,
       patientId,
@@ -540,7 +580,9 @@ export class PatientsServiceImpl implements IPatientsService {
     }
     const existing = await this.repository.findAllergyById(allergyId);
     if (!existing || existing.patientId !== patientId) {
-      throw new NotFoundException('Không tìm thấy thông tin dị ứng của bệnh nhân');
+      throw new NotFoundException(
+        'Không tìm thấy thông tin dị ứng của bệnh nhân',
+      );
     }
     return this.repository.deleteAllergy(allergyId);
   }
@@ -552,13 +594,21 @@ export class PatientsServiceImpl implements IPatientsService {
   ): Promise<SerializedVitalSign> {
     await this.assertPatientAccess(user, patientId);
     if (!hasAnyVitalMetric(dto)) {
-      throw new BadRequestException('Vui lòng nhập ít nhất một chỉ số sinh tồn');
+      throw new BadRequestException(
+        'Vui lòng nhập ít nhất một chỉ số sinh tồn',
+      );
     }
     if (!this.repository.addVitalSign) {
-      throw new NotFoundException('Chức năng lưu chỉ số sinh tồn chưa khả dụng');
+      throw new NotFoundException(
+        'Chức năng lưu chỉ số sinh tồn chưa khả dụng',
+      );
     }
     const isAbnormalAlert = computeVitalAbnormalAlert(dto);
-    const created = await this.repository.addVitalSign(patientId, dto, isAbnormalAlert);
+    const created = await this.repository.addVitalSign(
+      patientId,
+      dto,
+      isAbnormalAlert,
+    );
     return this.serializeVitalSign(created);
   }
 
@@ -575,7 +625,10 @@ export class PatientsServiceImpl implements IPatientsService {
       ? Math.min(90, Math.max(1, Math.trunc(days)))
       : 30;
     const sinceDate = new Date(Date.now() - clampedDays * 86_400_000);
-    const list = await this.repository.findVitalSignsByPatientId(patientId, sinceDate);
+    const list = await this.repository.findVitalSignsByPatientId(
+      patientId,
+      sinceDate,
+    );
     return list.map((item) => this.serializeVitalSign(item));
   }
 
@@ -586,8 +639,13 @@ export class PatientsServiceImpl implements IPatientsService {
     dto: UpdateVitalSignDto,
   ): Promise<SerializedVitalSign> {
     await this.assertPatientAccess(user, patientId);
-    if (!this.repository.findVitalSignById || !this.repository.updateVitalSign) {
-      throw new NotFoundException('Chức năng cập nhật chỉ số sinh tồn chưa khả dụng');
+    if (
+      !this.repository.findVitalSignById ||
+      !this.repository.updateVitalSign
+    ) {
+      throw new NotFoundException(
+        'Chức năng cập nhật chỉ số sinh tồn chưa khả dụng',
+      );
     }
     const existing = await this.repository.findVitalSignById(vitalId);
     if (!existing || existing.patientId !== patientId) {
@@ -600,9 +658,12 @@ export class PatientsServiceImpl implements IPatientsService {
     }
 
     const merged = {
-      systolicBp: dto.systolicBp !== undefined ? dto.systolicBp : existing.systolicBp,
-      diastolicBp: dto.diastolicBp !== undefined ? dto.diastolicBp : existing.diastolicBp,
-      heartRate: dto.heartRate !== undefined ? dto.heartRate : existing.heartRate,
+      systolicBp:
+        dto.systolicBp !== undefined ? dto.systolicBp : existing.systolicBp,
+      diastolicBp:
+        dto.diastolicBp !== undefined ? dto.diastolicBp : existing.diastolicBp,
+      heartRate:
+        dto.heartRate !== undefined ? dto.heartRate : existing.heartRate,
       temperature:
         dto.temperature !== undefined
           ? dto.temperature
@@ -611,7 +672,9 @@ export class PatientsServiceImpl implements IPatientsService {
             : null,
       spo2: dto.spo2 !== undefined ? dto.spo2 : existing.spo2,
       respiratoryRate:
-        dto.respiratoryRate !== undefined ? dto.respiratoryRate : existing.respiratoryRate,
+        dto.respiratoryRate !== undefined
+          ? dto.respiratoryRate
+          : existing.respiratoryRate,
       bloodGlucose:
         dto.bloodGlucose !== undefined
           ? dto.bloodGlucose
@@ -621,11 +684,17 @@ export class PatientsServiceImpl implements IPatientsService {
     };
 
     if (!hasAnyVitalMetric(merged)) {
-      throw new BadRequestException('Vui lòng giữ lại ít nhất một chỉ số sinh tồn');
+      throw new BadRequestException(
+        'Vui lòng giữ lại ít nhất một chỉ số sinh tồn',
+      );
     }
 
     const isAbnormalAlert = computeVitalAbnormalAlert(merged);
-    const updated = await this.repository.updateVitalSign(vitalId, dto, isAbnormalAlert);
+    const updated = await this.repository.updateVitalSign(
+      vitalId,
+      dto,
+      isAbnormalAlert,
+    );
     return this.serializeVitalSign(updated);
   }
 
@@ -635,8 +704,13 @@ export class PatientsServiceImpl implements IPatientsService {
     vitalId: string,
   ): Promise<SerializedVitalSign> {
     await this.assertPatientAccess(user, patientId);
-    if (!this.repository.findVitalSignById || !this.repository.deleteVitalSign) {
-      throw new NotFoundException('Chức năng xóa chỉ số sinh tồn chưa khả dụng');
+    if (
+      !this.repository.findVitalSignById ||
+      !this.repository.deleteVitalSign
+    ) {
+      throw new NotFoundException(
+        'Chức năng xóa chỉ số sinh tồn chưa khả dụng',
+      );
     }
     const existing = await this.repository.findVitalSignById(vitalId);
     if (!existing || existing.patientId !== patientId) {

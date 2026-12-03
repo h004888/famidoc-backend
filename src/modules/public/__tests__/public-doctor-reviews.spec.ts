@@ -104,7 +104,10 @@ describe('PublicDoctorReviews (Task 2)', () => {
       prisma.doctor.findUnique.mockResolvedValue(null);
 
       await expect(
-        (service as any).getDoctorReviews('non-existent-id', { page: 1, limit: 5 }),
+        (service as any).getDoctorReviews('non-existent-id', {
+          page: 1,
+          limit: 5,
+        }),
       ).rejects.toThrow(NotFoundException);
     });
   });

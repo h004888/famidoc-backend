@@ -101,8 +101,8 @@ function transactionEntity(
 ): PaymentTransaction {
   const payload =
     row.webhookPayload &&
-      typeof row.webhookPayload === 'object' &&
-      !Array.isArray(row.webhookPayload)
+    typeof row.webhookPayload === 'object' &&
+    !Array.isArray(row.webhookPayload)
       ? (row.webhookPayload as Record<string, unknown>)
       : null;
   const rawContent = payload?.content ?? payload?.transaction_content;
@@ -150,7 +150,7 @@ export class PaymentsRepositoryImpl implements PaymentsRepository {
     private readonly config: PaymentsConfig,
     @Optional()
     private readonly autoScheduleFirstVisit?: AutoScheduleFirstVisitService,
-  ) { }
+  ) {}
   transaction<T>(action: (session: PaymentsSession) => Promise<T>): Promise<T> {
     // Không gọi dịch vụ ngoài: ghi sổ, đối soát và kích hoạt cùng một transaction DB.
     return serializable(this.prisma, (tx) =>
@@ -169,7 +169,7 @@ export class PrismaPaymentsSession implements PaymentsSession {
     private readonly tx: Prisma.TransactionClient,
     private readonly environment: 'TEST' | 'LIVE',
     private readonly autoScheduleFirstVisit?: AutoScheduleFirstVisitService,
-  ) { }
+  ) {}
   async nextPaymentNumber(): Promise<number> {
     // nextval cấp số chung cho mọi kết nối. Transaction bị hủy có thể bỏ qua số, nhưng không dùng lại.
     const [row] = await this.tx.$queryRaw<{ number: bigint }[]>`
@@ -183,25 +183,6 @@ export class PrismaPaymentsSession implements PaymentsSession {
       );
     if (row.isDemo !== (this.environment === 'TEST'))
       throw new ConflictException('Contract/payment environment mismatch');
-    const isR8Renewal =
-      Boolean(row.upgradedFromId) &&
-      Boolean(
-        (row.billingSnapshot as Record<string, unknown> | null)
-          ?.renewalConfirmation,
-      );
-    const signature = (role: string, userId?: string) =>
-      row.signatures.some(
-        (s) =>
-          s.signerRole === role &&
-          (!userId || s.signerUserId === userId) &&
-          s.signerUser.status === 'ACTIVE' &&
-          (role !== 'ADMIN' || s.signerUser.role === 'ADMIN') &&
-          s.signatureHash.length > 0 &&
-          (!row.upgradedFromId ||
-            isR8Renewal ||
-            s.termsHash === calculateContractTermsHash(row)),
-      );
-    const isRenewal = Boolean(row.upgradedFromId);
     const activeCount = await this.tx.medicalContract.count({
       where: {
         doctorId: row.doctorId,
@@ -231,62 +212,22 @@ export class PrismaPaymentsSession implements PaymentsSession {
         'Contract snapshot does not match signed amount/package',
       );
     }
+    const requirements = await this.buildContractRequirements(
+      row,
+      activeCount,
+      Boolean(staffing),
+      now,
+    );
     return {
       id: row.id,
       familyId: row.familyId,
       payerDisplayName: row.familyUnit.representativeUser.fullName,
       simulation: row.isDemo,
-      status:
-        row.contractStatus === 'ACTIVE'
-          ? BillingContractStatus.ACTIVE
-          : row.contractStatus === 'PENDING_ACTIVATION'
-            ? BillingContractStatus.PENDING_ACTIVATION
-            : ['EXPIRED', 'TERMINATED', 'CANCELLED'].includes(
-                  row.contractStatus,
-                )
-              ? BillingContractStatus.CANCELLED
-              : BillingContractStatus.PENDING,
+      status: this.mapContractRowStatus(row.contractStatus),
       upgradedFromId: row.upgradedFromId ?? null,
       holdExpiresAt: row.holdExpiresAt?.toISOString() ?? null,
       packageSnapshot: snapshot,
-      // Đọc chữ ký, phân công và sức chứa từ DB; không nhận cờ tự khai từ client.
-      requirements: {
-        familySigned: signature(
-          'FAMILY_REP',
-          row.familyUnit.representativeUserId,
-        ),
-        adminSigned: isRenewal ? true : signature('ADMIN'),
-        facilitySigned: isRenewal
-          ? true
-          : signature('HEALTHCARE_FACILITY', row.facility.userId),
-        doctorSigned: isRenewal
-          ? true
-          : row.doctor
-            ? signature('ASSIGNED_DOCTOR', row.doctor.userId)
-            : false,
-        facilityId: row.facilityId,
-        doctorId: row.doctorId,
-        doctorVerified: Boolean(
-          row.doctor &&
-          row.doctor.onboardingStatus === 'ACTIVE' &&
-          row.doctor.user.status === 'ACTIVE' &&
-          row.facility.verificationStatus === 'ACTIVE' &&
-          row.facility.user.status === 'ACTIVE' &&
-          row.familyUnit.status === 'ACTIVE' &&
-          row.doctor.facilityId === row.facilityId &&
-          !!staffing,
-        ),
-        panelCapacityAvailable: Boolean(
-          row.doctor && activeCount < row.doctor.maxPanelCapacity,
-        ),
-        familyCoverageComplete:
-          (await this.tx.patient.count({
-            where: { familyId: row.familyId, status: 'ACTIVE' },
-          })) <= row.memberCount,
-        contractTermValid: isRenewal
-          ? row.endDate > now && row.endDate > row.startDate
-          : row.startDate <= now && row.endDate > now,
-      },
+      requirements,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
       activeFrom:
@@ -295,6 +236,83 @@ export class PrismaPaymentsSession implements PaymentsSession {
         row.contractStatus === 'ACTIVE' ? row.endDate.toISOString() : null,
       plannedFrom: row.startDate.toISOString(),
       plannedUntil: row.endDate.toISOString(),
+    };
+  }
+
+  private mapContractRowStatus(contractStatus: string): BillingContractStatus {
+    if (contractStatus === 'ACTIVE') return BillingContractStatus.ACTIVE;
+    if (contractStatus === 'PENDING_ACTIVATION') {
+      return BillingContractStatus.PENDING_ACTIVATION;
+    }
+    if (['EXPIRED', 'TERMINATED', 'CANCELLED'].includes(contractStatus)) {
+      return BillingContractStatus.CANCELLED;
+    }
+    return BillingContractStatus.PENDING;
+  }
+
+  private async buildContractRequirements(
+    row: ContractRow,
+    activeCount: number,
+    hasStaffing: boolean,
+    now: Date,
+  ): Promise<BillingContract['requirements']> {
+    const isRenewal = Boolean(row.upgradedFromId);
+    const isR8Renewal =
+      isRenewal &&
+      Boolean(
+        (row.billingSnapshot as Record<string, unknown> | null)
+          ?.renewalConfirmation,
+      );
+    const signature = (role: string, userId?: string) =>
+      row.signatures.some(
+        (s) =>
+          s.signerRole === role &&
+          (!userId || s.signerUserId === userId) &&
+          s.signerUser.status === 'ACTIVE' &&
+          (role !== 'ADMIN' || s.signerUser.role === 'ADMIN') &&
+          s.signatureHash.length > 0 &&
+          (!row.upgradedFromId ||
+            isR8Renewal ||
+            s.termsHash === calculateContractTermsHash(row)),
+      );
+
+    // Đọc chữ ký, phân công và sức chứa từ DB; không nhận cờ tự khai từ client.
+    return {
+      familySigned: signature(
+        'FAMILY_REP',
+        row.familyUnit.representativeUserId,
+      ),
+      adminSigned: isRenewal ? true : signature('ADMIN'),
+      facilitySigned: isRenewal
+        ? true
+        : signature('HEALTHCARE_FACILITY', row.facility.userId),
+      doctorSigned: isRenewal
+        ? true
+        : row.doctor
+          ? signature('ASSIGNED_DOCTOR', row.doctor.userId)
+          : false,
+      facilityId: row.facilityId,
+      doctorId: row.doctorId,
+      doctorVerified: Boolean(
+        row.doctor &&
+        row.doctor.onboardingStatus === 'ACTIVE' &&
+        row.doctor.user.status === 'ACTIVE' &&
+        row.facility.verificationStatus === 'ACTIVE' &&
+        row.facility.user.status === 'ACTIVE' &&
+        row.familyUnit.status === 'ACTIVE' &&
+        row.doctor.facilityId === row.facilityId &&
+        hasStaffing,
+      ),
+      panelCapacityAvailable: Boolean(
+        row.doctor && activeCount < row.doctor.maxPanelCapacity,
+      ),
+      familyCoverageComplete:
+        (await this.tx.patient.count({
+          where: { familyId: row.familyId, status: 'ACTIVE' },
+        })) <= row.memberCount,
+      contractTermValid: isRenewal
+        ? row.endDate > now && row.endDate > row.startDate
+        : row.startDate <= now && row.endDate > now,
     };
   }
   async findContract(id: string, addendumId?: string) {
@@ -366,9 +384,9 @@ export class PrismaPaymentsSession implements PaymentsSession {
           where: { familyId: row.familyId, status: 'ACTIVE' },
         })) <=
         row.memberCount +
-        (item.addendumType === 'MEMBER_EXTENSION'
-          ? (drafted.additionalMembers ?? drafted.memberIds?.length ?? 0)
-          : 0),
+          (item.addendumType === 'MEMBER_EXTENSION'
+            ? (drafted.additionalMembers ?? drafted.memberIds?.length ?? 0)
+            : 0),
       familySigned: signed('FAMILY_REP'),
       adminSigned: signed('ADMIN'),
       facilitySigned: signed('HEALTHCARE_FACILITY'),
@@ -406,32 +424,7 @@ export class PrismaPaymentsSession implements PaymentsSession {
       contract.status === BillingContractStatus.ACTIVE &&
       old.contractStatus !== 'ACTIVE';
     if (justActivated) {
-      // Khóa bác sĩ để hai gia đình kích hoạt đồng thời không vượt panel cap.
-      // Serializable sẽ retry nếu snapshot cũ xung đột với lần cập nhật trước.
-      await this.tx
-        .$queryRaw`SELECT id FROM doctors WHERE id = ${old.doctorId}::uuid FOR UPDATE`;
-      const fresh = await this.contractEntity(old);
-      if (
-        Object.values(fresh.requirements).some((v) => v === false || v === null)
-      )
-        throw new ConflictException('Activation requirements changed');
-      if (old.endDate <= new Date())
-        throw new ConflictException('Signed contract term has expired');
-      if (!old.doctorId) {
-        throw new ConflictException(
-          'Contract does not have an assigned doctor',
-        );
-      }
-      await this.tx.doctor.update({
-        where: { id: old.doctorId },
-        data: {
-          activePanelCount:
-            1 +
-            (await this.tx.medicalContract.count({
-              where: { doctorId: old.doctorId, contractStatus: 'ACTIVE' },
-            })),
-        },
-      });
+      await this.lockDoctorAndUpdatePanelCount(old);
     }
     const justPendingActivation =
       contract.status === BillingContractStatus.PENDING_ACTIVATION &&
@@ -450,7 +443,10 @@ export class PrismaPaymentsSession implements PaymentsSession {
         ...(justPendingActivation || justActivated
           ? { holdExpiresAt: null }
           : {}),
-        ...(justActivated && old.upgradedFromId && contract.activeFrom && contract.activeUntil
+        ...(justActivated &&
+        old.upgradedFromId &&
+        contract.activeFrom &&
+        contract.activeUntil
           ? {
               startDate: new Date(contract.activeFrom),
               endDate: new Date(contract.activeUntil),
@@ -474,53 +470,86 @@ export class PrismaPaymentsSession implements PaymentsSession {
     }
 
     if (justActivated) {
-      // Savepoint: lỗi giữa chừng phải hoàn tác toàn bộ ca/encounter đã tạo dở,
-      // không để lại dòng BOOKED mồ côi khi transaction thanh toán vẫn commit.
-      const canSavepoint =
-        typeof (this.tx as { $executeRawUnsafe?: unknown })
-          .$executeRawUnsafe === 'function';
-      try {
-        if (canSavepoint)
-          await this.tx.$executeRawUnsafe('SAVEPOINT auto_schedule');
-        await this.autoScheduleFirstVisit?.scheduleOnContractActivated(
-          this.tx,
-          contract.id,
-        );
-        if (canSavepoint)
-          await this.tx.$executeRawUnsafe('RELEASE SAVEPOINT auto_schedule');
-      } catch (err) {
-        const logger = new Logger(PaymentsRepositoryImpl.name);
-        logger.warn(
-          `Xếp lịch tự động thất bại cho hợp đồng ${contract.id}: ${
-            err instanceof Error ? err.message : String(err)
-          }`,
-        );
-        if (canSavepoint) {
-          const rolledBack = await this.tx
-            .$executeRawUnsafe('ROLLBACK TO SAVEPOINT auto_schedule')
-            .then(() => true)
-            .catch(() => false);
-          // R20: hợp đồng vẫn ACTIVE; sau khi hoàn tác phần xếp dở, báo CSYT + gia đình để bấm "Xếp lịch lại".
-          if (rolledBack && this.autoScheduleFirstVisit) {
-            try {
-              await this.tx.$executeRawUnsafe('SAVEPOINT auto_schedule_notify');
-              await this.autoScheduleFirstVisit.notifyAutoScheduleFailed(
-                this.tx,
-                contract.id,
-              );
-              await this.tx.$executeRawUnsafe(
-                'RELEASE SAVEPOINT auto_schedule_notify',
-              );
-            } catch (notifyErr) {
-              await this.tx
-                .$executeRawUnsafe('ROLLBACK TO SAVEPOINT auto_schedule_notify')
-                .catch(() => undefined);
-              logger.warn(
-                `Không gửi được thông báo xếp lịch thất bại cho hợp đồng ${contract.id}: ${
-                  notifyErr instanceof Error ? notifyErr.message : String(notifyErr)
-                }`,
-              );
-            }
+      await this.tryAutoScheduleFirstVisit(contract.id);
+    }
+  }
+
+  private async lockDoctorAndUpdatePanelCount(old: ContractRow): Promise<void> {
+    // Khóa bác sĩ để hai gia đình kích hoạt đồng thời không vượt panel cap.
+    // Serializable sẽ retry nếu snapshot cũ xung đột với lần cập nhật trước.
+    await this.tx
+      .$queryRaw`SELECT id FROM doctors WHERE id = ${old.doctorId}::uuid FOR UPDATE`;
+    const fresh = await this.contractEntity(old);
+    if (
+      Object.values(fresh.requirements).some((v) => v === false || v === null)
+    )
+      throw new ConflictException('Activation requirements changed');
+    if (old.endDate <= new Date())
+      throw new ConflictException('Signed contract term has expired');
+    if (!old.doctorId) {
+      throw new ConflictException('Contract does not have an assigned doctor');
+    }
+    await this.tx.doctor.update({
+      where: { id: old.doctorId },
+      data: {
+        activePanelCount:
+          1 +
+          (await this.tx.medicalContract.count({
+            where: { doctorId: old.doctorId, contractStatus: 'ACTIVE' },
+          })),
+      },
+    });
+  }
+
+  private async tryAutoScheduleFirstVisit(contractId: string): Promise<void> {
+    // Savepoint: lỗi giữa chừng phải hoàn tác toàn bộ ca/encounter đã tạo dở,
+    // không để lại dòng BOOKED mồ côi khi transaction thanh toán vẫn commit.
+    const canSavepoint =
+      typeof (this.tx as { $executeRawUnsafe?: unknown }).$executeRawUnsafe ===
+      'function';
+    try {
+      if (canSavepoint)
+        await this.tx.$executeRawUnsafe('SAVEPOINT auto_schedule');
+      await this.autoScheduleFirstVisit?.scheduleOnContractActivated(
+        this.tx,
+        contractId,
+      );
+      if (canSavepoint)
+        await this.tx.$executeRawUnsafe('RELEASE SAVEPOINT auto_schedule');
+    } catch (err) {
+      const logger = new Logger(PaymentsRepositoryImpl.name);
+      logger.warn(
+        `Xếp lịch tự động thất bại cho hợp đồng ${contractId}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+      if (canSavepoint) {
+        const rolledBack = await this.tx
+          .$executeRawUnsafe('ROLLBACK TO SAVEPOINT auto_schedule')
+          .then(() => true)
+          .catch(() => false);
+        // R20: hợp đồng vẫn ACTIVE; sau khi hoàn tác phần xếp dở, báo CSYT + gia đình để bấm "Xếp lịch lại".
+        if (rolledBack && this.autoScheduleFirstVisit) {
+          try {
+            await this.tx.$executeRawUnsafe('SAVEPOINT auto_schedule_notify');
+            await this.autoScheduleFirstVisit.notifyAutoScheduleFailed(
+              this.tx,
+              contractId,
+            );
+            await this.tx.$executeRawUnsafe(
+              'RELEASE SAVEPOINT auto_schedule_notify',
+            );
+          } catch (notifyErr) {
+            await this.tx
+              .$executeRawUnsafe('ROLLBACK TO SAVEPOINT auto_schedule_notify')
+              .catch(() => undefined);
+            logger.warn(
+              `Không gửi được thông báo xếp lịch thất bại cho hợp đồng ${contractId}: ${
+                notifyErr instanceof Error
+                  ? notifyErr.message
+                  : String(notifyErr)
+              }`,
+            );
           }
         }
       }
@@ -589,7 +618,9 @@ export class PrismaPaymentsSession implements PaymentsSession {
       },
     });
   }
-  async recordPaymentOverride(entry: Parameters<PaymentsSession['recordPaymentOverride']>[0]) {
+  async recordPaymentOverride(
+    entry: Parameters<PaymentsSession['recordPaymentOverride']>[0],
+  ) {
     await this.tx.auditLog.create({
       data: {
         actorUserId: entry.actorId,
@@ -603,12 +634,14 @@ export class PrismaPaymentsSession implements PaymentsSession {
           environment: entry.request.environment,
           originalAmountVnd: entry.originalAmountVnd,
           previousRequestId: entry.previous?.id ?? null,
-          previousAmountVnd: entry.previous?.amountVnd ?? entry.originalAmountVnd,
+          previousAmountVnd:
+            entry.previous?.amountVnd ?? entry.originalAmountVnd,
           amountVnd: entry.request.amountVnd,
-          transferContent: entry.request.transferContent ?? entry.request.paymentCode,
+          transferContent:
+            entry.request.transferContent ?? entry.request.paymentCode,
           reason: entry.reason,
         },
-      }
+      },
     });
   }
   async findTransaction(

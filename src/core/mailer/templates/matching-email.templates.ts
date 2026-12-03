@@ -22,7 +22,9 @@ export function buildMatchingQueueIntakeEmail(params: {
     '',
     `Yêu cầu tìm bác sĩ gia đình cho gói ${params.packageName} (${params.memberCount} thành viên) đã được chuyển vào hàng chờ điều phối của Quản trị viên FamiDoc (mã yêu cầu: ${params.queueRequestId}).`,
     `Chúng tôi sẽ phân công bác sĩ phù hợp và gửi thông báo cho bạn trong vòng ${params.slaHours} giờ.`,
-    ...(params.trackingUrl ? ['', `Theo dõi yêu cầu tại: ${params.trackingUrl}`] : []),
+    ...(params.trackingUrl
+      ? ['', `Theo dõi yêu cầu tại: ${params.trackingUrl}`]
+      : []),
     '',
     'Trân trọng,',
     'Đội ngũ FamiDoc',

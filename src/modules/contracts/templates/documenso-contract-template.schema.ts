@@ -67,7 +67,10 @@ export const DOCUMENSO_FIELD_NAMES = [
 
 export type DocumensoContractFieldName = (typeof DOCUMENSO_FIELD_NAMES)[number];
 
-export type DocumensoContractFieldValues = Record<DocumensoContractFieldName, string>;
+export type DocumensoContractFieldValues = Record<
+  DocumensoContractFieldName,
+  string
+>;
 
 /**
  * Nạp nội dung HTML của Master Contract Template dù chạy từ `src/` hay `dist/`.

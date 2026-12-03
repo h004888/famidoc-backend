@@ -1,6 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min } from 'class-validator';
+import {
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Matches,
+  Max,
+  Min,
+} from 'class-validator';
 
 // Số tiền, mã chuyển khoản, tài khoản nhận và thời hạn đều do backend xác định.
 export class CreatePaymentRequestDto {
@@ -12,7 +21,8 @@ export class CreatePaymentRequestDto {
   contractId!: string;
 
   @ApiPropertyOptional({
-    description: 'UUID của phụ lục hợp đồng (nếu thanh toán cho phụ lục phát sinh)',
+    description:
+      'UUID của phụ lục hợp đồng (nếu thanh toán cho phụ lục phát sinh)',
     example: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
   })
   @IsOptional()
@@ -29,8 +39,14 @@ export class AdminPaymentRequestDto extends CreatePaymentRequestDto {
   })
   amountVnd!: number;
 
-  @ApiProperty({ description: 'Phần mô tả ngân hàng. Hệ thống thêm mã FD của hóa đơn.' })
-  @Transform(({ value }) => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toUpperCase() : value)
+  @ApiProperty({
+    description: 'Phần mô tả ngân hàng. Hệ thống thêm mã FD của hóa đơn.',
+  })
+  @Transform(({ value }) =>
+    typeof value === 'string'
+      ? value.trim().replace(/\s+/g, ' ').toUpperCase()
+      : value,
+  )
   @IsString({ message: 'Nội dung chuyển khoản phải là chuỗi ký tự.' })
   // VietQR nhận tối đa 94 ký tự, chừa 1 dấu cách và 8 ký tự cho mã FD.
   @Length(1, 85, {
@@ -43,7 +59,7 @@ export class AdminPaymentRequestDto extends CreatePaymentRequestDto {
   transferDescription!: string;
 
   @ApiProperty({ description: 'Lý do điều chỉnh để ghi vào nhật ký Audit' })
-  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString({ message: 'Lý do tạo hoặc đổi mã phải là chuỗi ký tự.' })
   @Length(5, 500, {
     message: 'Lý do tạo hoặc đổi mã phải từ 5 đến 500 ký tự.',

@@ -42,7 +42,10 @@ export class CreateVitalSignDto {
   @Max(300)
   systolicBp?: number;
 
-  @ApiPropertyOptional({ description: 'Huyết áp tâm trương (mmHg)', example: 80 })
+  @ApiPropertyOptional({
+    description: 'Huyết áp tâm trương (mmHg)',
+    example: 80,
+  })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
@@ -66,7 +69,10 @@ export class CreateVitalSignDto {
   @Max(45)
   temperature?: number;
 
-  @ApiPropertyOptional({ description: 'Độ bão hòa oxy máu SpO2 (%)', example: 98 })
+  @ApiPropertyOptional({
+    description: 'Độ bão hòa oxy máu SpO2 (%)',
+    example: 98,
+  })
   @IsOptional()
   @Type(() => Number)
   @IsInt()

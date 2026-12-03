@@ -36,7 +36,10 @@ describe('otp-email.template', () => {
   });
 
   it('tạo email OTP khôi phục mật khẩu có đủ subject, text và html dùng layout chung', () => {
-    const email = buildPasswordResetOtpEmail({ otp: '112233', expiresInMinutes: 10 });
+    const email = buildPasswordResetOtpEmail({
+      otp: '112233',
+      expiresInMinutes: 10,
+    });
 
     expect(email.subject).toBe('FamiDoc - Mã xác thực đặt lại mật khẩu');
     expect(email.text).toContain('112233');

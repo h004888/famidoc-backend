@@ -92,8 +92,11 @@ export interface RotateAuthSessionResult {
   session: AuthSessionRecord | null;
 }
 
-export interface IAuthRepository
-  extends IBaseRepository<AuthEntity, CreateAuthDto, UpdateAuthDto> {
+export interface IAuthRepository extends IBaseRepository<
+  AuthEntity,
+  CreateAuthDto,
+  UpdateAuthDto
+> {
   findByEmail(email: string): Promise<AuthEntity | null>;
   findByPhone(phone: string): Promise<AuthEntity | null>;
   createFamilyRepWithProfile(data: CreateFamilyRepDbData): Promise<AuthEntity>;

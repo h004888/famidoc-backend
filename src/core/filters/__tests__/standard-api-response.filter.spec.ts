@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { StandardApiResponseFilter } from '../standard-api-response.filter';
-import { ResourceNotFoundException, ValidationException } from '../../exceptions/api.exception';
+import { ResourceNotFoundException } from '../../exceptions/api.exception';
 
 describe('StandardApiResponseFilter (RFC 9457 Compliance)', () => {
   let filter: StandardApiResponseFilter;
@@ -66,7 +66,10 @@ describe('StandardApiResponseFilter (RFC 9457 Compliance)', () => {
       url: '/api/v1/users/usr_404',
     });
 
-    const ex = new ResourceNotFoundException('USER_NOT_FOUND', 'Người dùng không tồn tại');
+    const ex = new ResourceNotFoundException(
+      'USER_NOT_FOUND',
+      'Người dùng không tồn tại',
+    );
     filter.catch(ex, host);
 
     expect(getStatus()).toBe(HttpStatus.NOT_FOUND);
@@ -147,8 +150,12 @@ describe('StandardApiResponseFilter (RFC 9457 Compliance)', () => {
     expect(json.success).toBe(false);
     expect(json.code).toBe(HttpStatus.CONFLICT);
     expect(json.error.errorCode).toBe('CONFLICT_ERROR');
-    expect(json.error.detail).toBe('Dữ liệu đang xung đột với trạng thái hiện tại.');
-    expect(json.error.blockingReasons).toEqual(['DOCTOR_VERIFICATION_REQUIRED']);
+    expect(json.error.detail).toBe(
+      'Dữ liệu đang xung đột với trạng thái hiện tại.',
+    );
+    expect(json.error.blockingReasons).toEqual([
+      'DOCTOR_VERIFICATION_REQUIRED',
+    ]);
   });
 
   it('giữ mã hồ sơ đã có trong phản hồi báo trùng 409', () => {
@@ -156,21 +163,35 @@ describe('StandardApiResponseFilter (RFC 9457 Compliance)', () => {
       url: '/api/v1/support-cases/payment-issue',
     });
 
-    filter.catch(new ConflictException({
-      message: 'Hồ sơ đã tồn tại.',
-      existingCaseId: '88888888-8888-4888-8888-888888888888',
-    }), host);
+    filter.catch(
+      new ConflictException({
+        message: 'Hồ sơ đã tồn tại.',
+        existingCaseId: '88888888-8888-4888-8888-888888888888',
+      }),
+      host,
+    );
 
     expect(getStatus()).toBe(HttpStatus.CONFLICT);
-    expect(getJson().error.existingCaseId).toBe('88888888-8888-4888-8888-888888888888');
+    expect(getJson().error.existingCaseId).toBe(
+      '88888888-8888-4888-8888-888888888888',
+    );
   });
 
   it('không gắn blockingReasons khi payload không có hoặc là mảng rỗng', () => {
-    const withoutReasons = createMockArgumentsHost({ url: '/api/v1/payments/requests' });
-    filter.catch(new ConflictException('Contract is not ready for payment'), withoutReasons.host);
-    expect(withoutReasons.getJson().error).not.toHaveProperty('blockingReasons');
+    const withoutReasons = createMockArgumentsHost({
+      url: '/api/v1/payments/requests',
+    });
+    filter.catch(
+      new ConflictException('Contract is not ready for payment'),
+      withoutReasons.host,
+    );
+    expect(withoutReasons.getJson().error).not.toHaveProperty(
+      'blockingReasons',
+    );
 
-    const emptyReasons = createMockArgumentsHost({ url: '/api/v1/payments/requests' });
+    const emptyReasons = createMockArgumentsHost({
+      url: '/api/v1/payments/requests',
+    });
     filter.catch(
       new ConflictException({
         message: 'Contract is not ready for payment',
@@ -183,23 +204,38 @@ describe('StandardApiResponseFilter (RFC 9457 Compliance)', () => {
 
   it('nên tự động suy luận domain error code theo URL instance khi nhận HttpException thuần', () => {
     // 1. NotFoundException tại /api/v1/contracts/123 -> CONTRACT_NOT_FOUND
-    const hostContract = createMockArgumentsHost({ url: '/api/v1/contracts/123' });
-    filter.catch(new NotFoundException('Hợp đồng không tồn tại'), hostContract.host);
+    const hostContract = createMockArgumentsHost({
+      url: '/api/v1/contracts/123',
+    });
+    filter.catch(
+      new NotFoundException('Hợp đồng không tồn tại'),
+      hostContract.host,
+    );
     expect(hostContract.getJson().error.errorCode).toBe('CONTRACT_NOT_FOUND');
 
     // 2. NotFoundException tại /api/v1/doctors/456 -> DOCTOR_NOT_FOUND
     const hostDoctor = createMockArgumentsHost({ url: '/api/v1/doctors/456' });
-    filter.catch(new NotFoundException('Bác sĩ không tồn tại'), hostDoctor.host);
+    filter.catch(
+      new NotFoundException('Bác sĩ không tồn tại'),
+      hostDoctor.host,
+    );
     expect(hostDoctor.getJson().error.errorCode).toBe('DOCTOR_NOT_FOUND');
 
     // 3. NotFoundException tại /api/v1/care-packages/789 -> CARE_PACKAGE_NOT_FOUND
-    const hostPackage = createMockArgumentsHost({ url: '/api/v1/care-packages/789' });
+    const hostPackage = createMockArgumentsHost({
+      url: '/api/v1/care-packages/789',
+    });
     filter.catch(new NotFoundException('Gói không tồn tại'), hostPackage.host);
-    expect(hostPackage.getJson().error.errorCode).toBe('CARE_PACKAGE_NOT_FOUND');
+    expect(hostPackage.getJson().error.errorCode).toBe(
+      'CARE_PACKAGE_NOT_FOUND',
+    );
 
     // 4. NotFoundException tại /api/v1/unknown -> RESOURCE_NOT_FOUND
     const hostUnknown = createMockArgumentsHost({ url: '/api/v1/unknown' });
-    filter.catch(new NotFoundException('Không tìm thấy tài nguyên'), hostUnknown.host);
+    filter.catch(
+      new NotFoundException('Không tìm thấy tài nguyên'),
+      hostUnknown.host,
+    );
     expect(hostUnknown.getJson().error.errorCode).toBe('RESOURCE_NOT_FOUND');
   });
 
@@ -209,7 +245,11 @@ describe('StandardApiResponseFilter (RFC 9457 Compliance)', () => {
     });
 
     filter.catch(
-      { code: 'P2002', meta: { target: ['package_code'] }, message: 'Unique constraint failed' },
+      {
+        code: 'P2002',
+        meta: { target: ['package_code'] },
+        message: 'Unique constraint failed',
+      },
       host,
     );
 
@@ -231,14 +271,19 @@ describe('StandardApiResponseFilter (RFC 9457 Compliance)', () => {
     });
 
     filter.catch(
-      { message: 'new row for relation "service_packages" violates check constraint "service_packages_schedule_cap_chk"' },
+      {
+        message:
+          'new row for relation "service_packages" violates check constraint "service_packages_schedule_cap_chk"',
+      },
       host,
     );
 
     expect(getStatus()).toBe(HttpStatus.BAD_REQUEST);
     const json = getJson();
     expect(json.error.errorCode).toBe('DB_CONSTRAINT_VIOLATION');
-    expect(json.error.detail).toContain('ít nhất 1 lượt khám nhà, 1 lượt tư vấn video');
+    expect(json.error.detail).toContain(
+      'ít nhất 1 lượt khám nhà, 1 lượt tư vấn video',
+    );
     expect(json.error.detail).not.toContain('500.000');
   });
 

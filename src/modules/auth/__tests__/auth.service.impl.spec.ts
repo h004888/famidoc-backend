@@ -160,7 +160,9 @@ describe('AuthServiceImpl', () => {
     const saved = repository.upsertOtpChallenge.mock.calls[0][0];
     expect(saved.payload?.fullName).toBe('Nguyen Van A');
     expect(saved.payload?.password).toBeUndefined();
-    expect(compareSync('Password@123', String(saved.payload?.passwordHash))).toBe(true);
+    expect(
+      compareSync('Password@123', String(saved.payload?.passwordHash)),
+    ).toBe(true);
     expect(saved.otpHash).toMatch(/^[a-f0-9]{64}$/);
     expect(mailerService.sendMail).toHaveBeenCalled();
   });
@@ -171,7 +173,9 @@ describe('AuthServiceImpl', () => {
     repository.findOtpChallenge.mockResolvedValue(null);
     repository.upsertOtpChallenge.mockResolvedValue({} as any);
     repository.deleteOtpChallenge.mockResolvedValue(undefined);
-    mailerService.sendMail.mockRejectedValueOnce(new ServiceUnavailableException('Mail down'));
+    mailerService.sendMail.mockRejectedValueOnce(
+      new ServiceUnavailableException('Mail down'),
+    );
 
     await expect(
       service.registerFamilyRepresentative({
@@ -320,7 +324,11 @@ describe('AuthServiceImpl', () => {
   });
 
   it('[UT-S-05] Xác thực Email OTP đăng ký thành công (Khởi tạo tài khoản và xóa challenge)', async () => {
-    const otpHash = (service as any).hashOtp('REGISTER_FAMILY_REP', 'a@famidoc.vn', '123456');
+    const otpHash = (service as any).hashOtp(
+      'REGISTER_FAMILY_REP',
+      'a@famidoc.vn',
+      '123456',
+    );
     repository.findOtpChallenge.mockResolvedValue({
       id: 'ch-1',
       purpose: 'REGISTER_FAMILY_REP',
@@ -360,7 +368,11 @@ describe('AuthServiceImpl', () => {
   });
 
   it('[UT-S-06] Xác thực Email OTP thất bại do mã OTP sai và tăng số lần thử sai', async () => {
-    const otpHash = (service as any).hashOtp('REGISTER_FAMILY_REP', 'a@famidoc.vn', '123456');
+    const otpHash = (service as any).hashOtp(
+      'REGISTER_FAMILY_REP',
+      'a@famidoc.vn',
+      '123456',
+    );
     repository.findOtpChallenge.mockResolvedValue({
       id: 'ch-1',
       purpose: 'REGISTER_FAMILY_REP',
@@ -380,12 +392,18 @@ describe('AuthServiceImpl', () => {
     await expect(
       service.verifyEmailOtp({ email: 'a@famidoc.vn', otp: '999999' }),
     ).rejects.toThrow(UnauthorizedException);
-    expect(repository.incrementOtpChallengeAttempts).toHaveBeenCalledWith('ch-1');
+    expect(repository.incrementOtpChallengeAttempts).toHaveBeenCalledWith(
+      'ch-1',
+    );
     expect(repository.completeFamilyRepRegistration).not.toHaveBeenCalled();
   });
 
   it('[UT-S-06b] Xác thực Email OTP bị từ chối khi nhập sai vượt quá maxAttempts', async () => {
-    const otpHash = (service as any).hashOtp('REGISTER_FAMILY_REP', 'a@famidoc.vn', '123456');
+    const otpHash = (service as any).hashOtp(
+      'REGISTER_FAMILY_REP',
+      'a@famidoc.vn',
+      '123456',
+    );
     repository.findOtpChallenge.mockResolvedValue({
       id: 'ch-1',
       purpose: 'REGISTER_FAMILY_REP',
@@ -750,7 +768,10 @@ describe('AuthServiceImpl', () => {
     const res = await service.forgotPassword({ email: 'a@famidoc.vn' });
     expect(res.success).toBe(true);
     expect(repository.upsertOtpChallenge).toHaveBeenCalledWith(
-      expect.objectContaining({ purpose: 'RESET_PASSWORD', email: 'a@famidoc.vn' }),
+      expect.objectContaining({
+        purpose: 'RESET_PASSWORD',
+        email: 'a@famidoc.vn',
+      }),
     );
     expect(mailerService.sendMail).toHaveBeenCalled();
   });
@@ -781,7 +802,9 @@ describe('AuthServiceImpl', () => {
     repository.upsertOtpChallenge.mockResolvedValue({} as any);
     mailerService.sendMail.mockResolvedValue(true);
 
-    const res = await service.requestForgotPassword({ email: '  A@FAMIDOC.VN  ' });
+    const res = await service.requestForgotPassword({
+      email: '  A@FAMIDOC.VN  ',
+    });
     expect(repository.findByEmail).toHaveBeenCalledWith('a@famidoc.vn');
     expect(res.success).toBe(true);
   });
@@ -796,7 +819,11 @@ describe('AuthServiceImpl', () => {
   });
 
   it('[UT-S-20] Đặt lại mật khẩu (Reset Password) thành công bằng OTP', async () => {
-    const otpHash = (service as any).hashOtp('RESET_PASSWORD', 'a@famidoc.vn', '654321');
+    const otpHash = (service as any).hashOtp(
+      'RESET_PASSWORD',
+      'a@famidoc.vn',
+      '654321',
+    );
     repository.findOtpChallenge.mockResolvedValue({
       id: 'ch-r1',
       purpose: 'RESET_PASSWORD',
@@ -833,7 +860,11 @@ describe('AuthServiceImpl', () => {
   });
 
   it('[UT-S-20b] Đặt lại mật khẩu thất bại do mã OTP không khớp', async () => {
-    const otpHash = (service as any).hashOtp('RESET_PASSWORD', 'a@famidoc.vn', '123456');
+    const otpHash = (service as any).hashOtp(
+      'RESET_PASSWORD',
+      'a@famidoc.vn',
+      '123456',
+    );
     repository.findOtpChallenge.mockResolvedValue({
       id: 'ch-r1',
       purpose: 'RESET_PASSWORD',
@@ -867,7 +898,11 @@ describe('AuthServiceImpl', () => {
   });
 
   it('[UT-S-20d] Đặt lại mật khẩu thất bại do email không tồn tại trong DB', async () => {
-    const otpHash = (service as any).hashOtp('RESET_PASSWORD', 'notfound@famidoc.vn', '123456');
+    const otpHash = (service as any).hashOtp(
+      'RESET_PASSWORD',
+      'notfound@famidoc.vn',
+      '123456',
+    );
     repository.findOtpChallenge.mockResolvedValue({
       id: 'ch-r1',
       purpose: 'RESET_PASSWORD',
@@ -890,7 +925,11 @@ describe('AuthServiceImpl', () => {
   });
 
   it('[UT-S-20e] Đặt lại mật khẩu tự động mở khóa brute-force và reset failed attempts khi thành công', async () => {
-    const otpHash = (service as any).hashOtp('RESET_PASSWORD', 'a@famidoc.vn', '654321');
+    const otpHash = (service as any).hashOtp(
+      'RESET_PASSWORD',
+      'a@famidoc.vn',
+      '654321',
+    );
     repository.findOtpChallenge.mockResolvedValue({
       id: 'ch-r1',
       purpose: 'RESET_PASSWORD',
@@ -1154,7 +1193,9 @@ describe('AuthServiceImpl', () => {
       });
       jwtService.sign.mockReturnValue('new-access-jwt');
 
-      const res = await (service as any).refresh({ refreshToken: 'raw-refresh-token' });
+      const res = await (service as any).refresh({
+        refreshToken: 'raw-refresh-token',
+      });
       expect(res.accessToken).toBe('new-access-jwt');
       expect(typeof res.refreshToken).toBe('string');
       expect(res.refreshToken).not.toBe('raw-refresh-token');

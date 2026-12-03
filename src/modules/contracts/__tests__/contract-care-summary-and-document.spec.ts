@@ -173,7 +173,8 @@ describe('Care Needs Summary & Document API (Task 6)', () => {
         contractId: 'contract-uuid-1',
         signerRole: 'FAMILY_REP',
         signerUserId: 'user-rep-1',
-        termsHash: '6fbc551699981880092f65a12ef6e91cb32616238356bcfb01a1d9571e164478',
+        termsHash:
+          '6fbc551699981880092f65a12ef6e91cb32616238356bcfb01a1d9571e164478',
         signatureHash: 'sig-hash-family-1234567890abcdef',
         signedAt: new Date('2026-01-01T08:30:00Z'),
         ipAddress: '192.168.1.10',
@@ -183,7 +184,8 @@ describe('Care Needs Summary & Document API (Task 6)', () => {
         contractId: 'contract-uuid-1',
         signerRole: 'ADMIN',
         signerUserId: 'admin-uuid-1',
-        termsHash: '6fbc551699981880092f65a12ef6e91cb32616238356bcfb01a1d9571e164478',
+        termsHash:
+          '6fbc551699981880092f65a12ef6e91cb32616238356bcfb01a1d9571e164478',
         signatureHash: 'sig-hash-admin-1234567890abcdef',
         signedAt: new Date('2026-01-01T09:00:00Z'),
         ipAddress: '10.0.0.1',
@@ -193,7 +195,8 @@ describe('Care Needs Summary & Document API (Task 6)', () => {
         contractId: 'contract-uuid-1',
         signerRole: 'HEALTHCARE_FACILITY',
         signerUserId: 'facility-user-1',
-        termsHash: '6fbc551699981880092f65a12ef6e91cb32616238356bcfb01a1d9571e164478',
+        termsHash:
+          '6fbc551699981880092f65a12ef6e91cb32616238356bcfb01a1d9571e164478',
         signatureHash: 'sig-hash-facility-1234567890abcdef',
         signedAt: new Date('2026-01-01T10:15:00Z'),
         ipAddress: '118.69.1.50',
@@ -203,7 +206,8 @@ describe('Care Needs Summary & Document API (Task 6)', () => {
         contractId: 'contract-uuid-1',
         signerRole: 'ASSIGNED_DOCTOR',
         signerUserId: 'doctor-user-1',
-        termsHash: '6fbc551699981880092f65a12ef6e91cb32616238356bcfb01a1d9571e164478',
+        termsHash:
+          '6fbc551699981880092f65a12ef6e91cb32616238356bcfb01a1d9571e164478',
         signatureHash: 'sig-hash-doctor-1234567890abcdef',
         signedAt: new Date('2026-01-01T11:45:00Z'),
         ipAddress: '118.69.1.80',
@@ -217,7 +221,8 @@ describe('Care Needs Summary & Document API (Task 6)', () => {
 
     sessionMock = {
       findMedicalContractById: jest.fn().mockImplementation((id: string) => {
-        if (id === 'contract-uuid-1') return Promise.resolve(mockContractDetail);
+        if (id === 'contract-uuid-1')
+          return Promise.resolve(mockContractDetail);
         return Promise.resolve(null);
       }),
       findPatientsWithClinicalProfile: jest
@@ -238,7 +243,7 @@ describe('Care Needs Summary & Document API (Task 6)', () => {
       controllers: [ContractsController],
       providers: [
         { provide: SlotLedgerService, useValue: undefined },
-          {
+        {
           provide: CONTRACTS_SERVICE_TOKEN,
           useClass: ContractsServiceImpl,
         },
@@ -274,7 +279,9 @@ describe('Care Needs Summary & Document API (Task 6)', () => {
       expect(summary.contractNumber).toBe('CTR-2026-000001');
       expect(summary.members).toHaveLength(2);
 
-      const child = summary.members.find((m: any) => m.patientId === 'patient-child')!;
+      const child = summary.members.find(
+        (m: any) => m.patientId === 'patient-child',
+      )!;
       expect(child).toBeDefined();
       expect(child.fullName).toBe('Nguyễn Văn Con');
       expect(child.ageGroup).toBe('CHILD');
@@ -283,7 +290,9 @@ describe('Care Needs Summary & Document API (Task 6)', () => {
       expect(child.documents).toHaveLength(1);
       expect(child.documents[0].documentName).toBe('Sổ tiêm chủng mở rộng');
 
-      const adult = summary.members.find((m: any) => m.patientId === 'patient-adult')!;
+      const adult = summary.members.find(
+        (m: any) => m.patientId === 'patient-adult',
+      )!;
       expect(adult).toBeDefined();
       expect(adult.ageGroup).toBe('ADULT');
     });

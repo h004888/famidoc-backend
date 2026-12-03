@@ -69,4 +69,3 @@ describe('UsersController (/me and /users aliases)', () => {
     expect(service.updateUserProfile).toHaveBeenCalledWith('user-uuid-1', dto);
   });
 });
-

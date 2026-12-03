@@ -9,18 +9,12 @@ import {
   OnModuleDestroy,
   Optional,
 } from '@nestjs/common';
-import {
-  DoctorClinicalTier,
-  MatchingQueueStatus,
-  Prisma,
-} from '@prisma/client';
+import { DoctorClinicalTier, Prisma } from '@prisma/client';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 import { PrismaService } from '../../../core/database/prisma.service';
 import { CoreMailerService } from '../../../core/mailer/core-mailer.service';
 import { resolveAppPublicUrl } from '../../../core/mailer/templates/famidoc-email-layout';
-import {
-  buildMatchingQueueAssignedEmail,
-} from '../../../core/mailer/templates/matching-email.templates';
+import { buildMatchingQueueAssignedEmail } from '../../../core/mailer/templates/matching-email.templates';
 import {
   buildActiveAndHeldWhere,
   computeQuotaMetrics,
@@ -165,14 +159,46 @@ const MATCHING_CARE_CATEGORIES = [
 ] as const;
 
 const MATCHING_ACADEMIC_TITLES = [
-  { value: 'BS', label: 'Bác sĩ (BS)', desc: 'Bác sĩ đa khoa có chứng chỉ hành nghề' },
-  { value: 'BSNT', label: 'Bác sĩ Nội trú (BSNT)', desc: 'Đào tạo nội trú chuyên sâu tại bệnh viện lớn' },
-  { value: 'ThS.BS', label: 'Thạc sĩ Bác sĩ (ThS.BS)', desc: 'Trình độ Thạc sĩ Y học' },
-  { value: 'BS.CKI', label: 'Bác sĩ Chuyên khoa I (BS.CKI)', desc: 'Chuyên khoa cấp I thực hành lâm sàng' },
-  { value: 'BS.CKII', label: 'Bác sĩ Chuyên khoa II (BS.CKII)', desc: 'Chuyên khoa cấp II chuyên sâu' },
-  { value: 'TS.BS', label: 'Tiến sĩ Bác sĩ (TS.BS)', desc: 'Học vị Tiến sĩ Y học' },
-  { value: 'PGS.TS.BS', label: 'Phó Giáo sư · Tiến sĩ (PGS.TS.BS)', desc: 'Học hàm Phó Giáo sư' },
-  { value: 'GS.TS.BS', label: 'Giáo sư · Tiến sĩ (GS.TS.BS)', desc: 'Học hàm Giáo sư' },
+  {
+    value: 'BS',
+    label: 'Bác sĩ (BS)',
+    desc: 'Bác sĩ đa khoa có chứng chỉ hành nghề',
+  },
+  {
+    value: 'BSNT',
+    label: 'Bác sĩ Nội trú (BSNT)',
+    desc: 'Đào tạo nội trú chuyên sâu tại bệnh viện lớn',
+  },
+  {
+    value: 'ThS.BS',
+    label: 'Thạc sĩ Bác sĩ (ThS.BS)',
+    desc: 'Trình độ Thạc sĩ Y học',
+  },
+  {
+    value: 'BS.CKI',
+    label: 'Bác sĩ Chuyên khoa I (BS.CKI)',
+    desc: 'Chuyên khoa cấp I thực hành lâm sàng',
+  },
+  {
+    value: 'BS.CKII',
+    label: 'Bác sĩ Chuyên khoa II (BS.CKII)',
+    desc: 'Chuyên khoa cấp II chuyên sâu',
+  },
+  {
+    value: 'TS.BS',
+    label: 'Tiến sĩ Bác sĩ (TS.BS)',
+    desc: 'Học vị Tiến sĩ Y học',
+  },
+  {
+    value: 'PGS.TS.BS',
+    label: 'Phó Giáo sư · Tiến sĩ (PGS.TS.BS)',
+    desc: 'Học hàm Phó Giáo sư',
+  },
+  {
+    value: 'GS.TS.BS',
+    label: 'Giáo sư · Tiến sĩ (GS.TS.BS)',
+    desc: 'Học hàm Giáo sư',
+  },
 ] as const;
 
 const PROVINCES_V2_URL = 'https://provinces.open-api.vn/api/v2/?depth=2';
@@ -189,7 +215,11 @@ interface ProvinceV2Item {
 
 function normalizeCityLabel(raw: string): string {
   const cleaned = raw.trim();
-  if (/^(tp\.?\s*hcm|hcm|tp\.?\s*hồ chí minh|thành phố hồ chí minh|hồ chí minh)$/i.test(cleaned)) {
+  if (
+    /^(tp\.?\s*hcm|hcm|tp\.?\s*hồ chí minh|thành phố hồ chí minh|hồ chí minh)$/i.test(
+      cleaned,
+    )
+  ) {
     return 'Hồ Chí Minh';
   }
   if (/^(hn|hà nội|tp\.?\s*hà nội|thành phố hà nội)$/i.test(cleaned)) {
@@ -198,9 +228,7 @@ function normalizeCityLabel(raw: string): string {
   if (/^(đn|đà nẵng|tp\.?\s*đà nẵng|thành phố đà nẵng)$/i.test(cleaned)) {
     return 'Đà Nẵng';
   }
-  return cleaned
-    .replace(/^(thành phố|tỉnh|tp\.?)\s+/i, '')
-    .trim();
+  return cleaned.replace(/^(thành phố|tỉnh|tp\.?)\s+/i, '').trim();
 }
 
 function normalizeWardLabel(raw: string): string {
@@ -304,7 +332,9 @@ function buildFallbackRationale(params: {
   if (params.specialtyKeywordMatch > 0) {
     parts.push(`Sát nhu cầu với chuyên khoa ${params.specialty}`);
   } else {
-    parts.push(`Chuyên khoa ${params.specialty} (${params.experienceYears} năm kinh nghiệm)`);
+    parts.push(
+      `Chuyên khoa ${params.specialty} (${params.experienceYears} năm kinh nghiệm)`,
+    );
   }
   parts.push(
     `Còn ${params.remainingSlots}/${params.maxCapacity} chỗ trống tại ${params.facilityName}`,
@@ -312,7 +342,9 @@ function buildFallbackRationale(params: {
   return parts.join(' · ');
 }
 
-function parseAddressArea(address: string): { city: string; district: string } | null {
+function parseAddressArea(
+  address: string,
+): { city: string; district: string } | null {
   const parts = address
     .split(',')
     .map((p) => p.trim())
@@ -369,13 +401,11 @@ export class DoctorMatchingService
     return Number.isFinite(num) && num >= 0 ? num : fallback;
   }
 
-  private async fetchProvincesV2Areas(): Promise<
-    Array<{ city: string; districts: string[] }> | null
-  > {
-    if (
-      this.provincesV2Cache &&
-      this.provincesV2Cache.expiresAt > Date.now()
-    ) {
+  private async fetchProvincesV2Areas(): Promise<Array<{
+    city: string;
+    districts: string[];
+  }> | null> {
+    if (this.provincesV2Cache && this.provincesV2Cache.expiresAt > Date.now()) {
       return this.provincesV2Cache.areas;
     }
 
@@ -468,7 +498,9 @@ export class DoctorMatchingService
     const areas = Array.from(cityDistrictMap.entries())
       .map(([city, districts]) => ({
         city,
-        districts: Array.from(districts).sort((a, b) => a.localeCompare(b, 'vi')),
+        districts: Array.from(districts).sort((a, b) =>
+          a.localeCompare(b, 'vi'),
+        ),
       }))
       .sort((a, b) => a.city.localeCompare(b.city, 'vi'));
 
@@ -480,10 +512,7 @@ export class DoctorMatchingService
     };
   }
 
-  async matchDoctors(
-    actor: AuthenticatedUser | undefined,
-    dto: MatchDoctorsIntakeDto,
-  ): Promise<MatchedDoctorPreview | PlatformFullMatchingResult> {
+  private async validateMatchingIntake(dto: MatchDoctorsIntakeDto) {
     const pkg = await this.prisma.servicePackage.findUnique({
       where: { id: dto.packageId },
     });
@@ -502,7 +531,9 @@ export class DoctorMatchingService
       );
     }
 
-    const ageGroups = (dto.ageGroups ?? []).map((s) => s.trim()).filter(Boolean);
+    const ageGroups = (dto.ageGroups ?? [])
+      .map((s) => s.trim())
+      .filter(Boolean);
     const careCategories = (dto.careCategories ?? [])
       .map((s) => s.trim())
       .filter(Boolean);
@@ -520,8 +551,21 @@ export class DoctorMatchingService
       );
     }
 
-    // 1. Truy vấn nới lỏng 2 tầng (Progressive 2-Tier Query)
-    const requestedAcademicTitle = dto.requestedAcademicTitle?.trim() || null;
+    return {
+      pkg,
+      ageGroups,
+      careCategories,
+      districtArea,
+      sanitizedDescription,
+    };
+  }
+
+  private async loadOpenMatchingCandidates(
+    dto: MatchDoctorsIntakeDto,
+    requestedAcademicTitle: string | null,
+    districtArea: string | null,
+    careCategories: string[],
+  ) {
     const doctorInclude = {
       facility: {
         select: {
@@ -569,9 +613,7 @@ export class DoctorMatchingService
         where: {
           onboardingStatus: 'ACTIVE',
           facility: { verificationStatus: 'ACTIVE' },
-          ...(tier1Ids.size > 0
-            ? { id: { notIn: Array.from(tier1Ids) } }
-            : {}),
+          ...(tier1Ids.size > 0 ? { id: { notIn: Array.from(tier1Ids) } } : {}),
         },
         include: doctorInclude,
       });
@@ -634,89 +676,32 @@ export class DoctorMatchingService
       relaxedAcademicTitle = true;
     }
 
-    const runtimeConfig = this.matchingConfig
-      ? await this.matchingConfig.getEffectiveConfig()
-      : null;
+    return { openCandidates, relaxedAcademicTitle };
+  }
 
-    const maxJevCandidates = Math.max(
-      4,
-      Math.floor(
-        runtimeConfig?.maxCandidates ??
-          this.resolveNumberEnv(
-            'MAX_JEV_CANDIDATES',
-            DEFAULT_MAX_JEV_CANDIDATES,
-          ),
-      ),
-    );
-    const shortlisted = openCandidates.slice(0, maxJevCandidates);
-
-    const now = new Date();
-    const sessionTtlHours = this.resolveNumberEnv(
-      'MATCHING_SESSION_TTL_HOURS',
-      DEFAULT_SESSION_TTL_HOURS,
-    );
-    const expiresAt = new Date(now.getTime() + sessionTtlHours * 3_600_000);
-
-    if (shortlisted.length === 0) {
-      return {
-        outcome: 'PLATFORM_FULL',
-        packageId: pkg.id,
-        memberCount: dto.memberCount,
-        hotline: '1900 8821',
-        message:
-          'Hiện toàn bộ bác sĩ trên hệ thống đều đã kín lịch nhận gia đình. Vui lòng gọi Hotline 1900 8821 để được hỗ trợ hoặc xem lại danh sách bác sĩ sau.',
-      };
-    }
-
-    // 2. Đánh giá phù hợp bằng TypeSafe Jev (Zero-PII)
-    const jevResult = await this.jevClient.scoreCandidates({
-      packageName: pkg.packageName,
-      durationMonths: pkg.durationMonths,
-      periodicVisitsQuota: pkg.periodicVisitsQuota,
-      telehealthQuota: pkg.telehealthQuota,
-      memberCount: dto.memberCount,
-      requestedTier: dto.requestedTier ?? null,
-      ageGroups,
-      careCategories,
-      districtArea,
-      sanitizedDescription,
-      candidates: shortlisted.map(({ doc }) => ({
-        id: doc.id,
-        clinicalTier: doc.clinicalTier,
-        specialty: doc.specialty,
-        academicTitle: doc.academicTitle,
-        experienceYears: doc.experienceYears,
-        bio: doc.bio,
-        treatedCases: doc.treatedCases.map((tc) => tc.summary),
-        facilityAddress: doc.facility.address,
-        ratingAvg: Number(doc.ratingAvg),
-      })),
-    });
-
-    // 3. Xếp hạng Top 1 + Top 2-4 (AI hoặc Fallback tất định khi AI lỗi/tắt)
-    const fitWeight =
-      runtimeConfig?.fitWeight ??
-      this.resolveNumberEnv('JEV_FIT_WEIGHT', DEFAULT_FIT_WEIGHT);
-    const vacancyWeight =
-      runtimeConfig?.vacancyWeight ??
-      this.resolveNumberEnv('JEV_VACANCY_WEIGHT', DEFAULT_VACANCY_WEIGHT);
-
+  private rankMatchedCandidates<
+    T extends {
+      doc: any;
+      tierRank: 1 | 2;
+      quota: ReturnType<typeof computeQuotaMetrics>;
+      vacancyScore: number;
+      areaMatch: number;
+      specialtyKeywordMatch: number;
+    },
+  >(
+    shortlisted: T[],
+    jevResult: Awaited<ReturnType<JevClientService['scoreCandidates']>>,
+    fitWeight: number,
+    vacancyWeight: number,
+  ) {
     let rankingSource: 'AI' | 'FALLBACK' = 'AI';
     let jevModelVersion = jevResult.modelVersion || 'deterministic-fallback';
-
-    let ranked: Array<
-      (typeof shortlisted)[number] & {
-        jevFitScore: number;
-        compositeScore: number;
-        rationale: string;
-      }
-    >;
 
     if (jevResult.ok) {
       const scoreMap = new Map(
         jevResult.scores.map((item) => [item.doctorId, item]),
       );
-      ranked = shortlisted
+      const ranked = shortlisted
         .map((candidate) => {
           const jevEntry = scoreMap.get(candidate.doc.id);
           const jevFitScore = jevEntry?.fitScore ?? 0;
@@ -745,81 +730,90 @@ export class DoctorMatchingService
           }
           return Number(b.doc.ratingAvg) - Number(a.doc.ratingAvg);
         });
-    } else {
-      rankingSource = 'FALLBACK';
-      jevModelVersion = 'deterministic-fallback';
-      ranked = [...shortlisted]
-        .sort((a, b) => {
-          if (a.areaMatch !== b.areaMatch) return b.areaMatch - a.areaMatch;
-          if (a.specialtyKeywordMatch !== b.specialtyKeywordMatch) {
-            return b.specialtyKeywordMatch - a.specialtyKeywordMatch;
-          }
-          if (a.vacancyScore !== b.vacancyScore) {
-            return b.vacancyScore - a.vacancyScore;
-          }
-          return Number(b.doc.ratingAvg) - Number(a.doc.ratingAvg);
-        })
-        .map((candidate) => {
-          const areaFactor = candidate.areaMatch / 2;
-          const keywordFactor = Math.min(1, candidate.specialtyKeywordMatch / 3);
-          const jevFitScore = Number(
-            (0.5 * areaFactor + 0.5 * keywordFactor).toFixed(4),
-          );
-          const compositeScore = Number(
-            (
-              fitWeight * jevFitScore +
-              vacancyWeight * candidate.vacancyScore
-            ).toFixed(4),
-          );
-          return {
-            ...candidate,
-            jevFitScore,
-            compositeScore,
-            rationale: buildFallbackRationale({
-              specialty: candidate.doc.specialty,
-              experienceYears: candidate.doc.experienceYears,
-              facilityName: candidate.doc.facility.facilityName,
-              facilityAddress: candidate.doc.facility.address,
-              areaMatch: candidate.areaMatch,
-              specialtyKeywordMatch: candidate.specialtyKeywordMatch,
-              remainingSlots: candidate.quota.remainingSlots,
-              maxCapacity: candidate.quota.maxCapacity,
-            }),
-          };
-        });
+      return { rankingSource, jevModelVersion, ranked };
     }
 
+    rankingSource = 'FALLBACK';
+    jevModelVersion = 'deterministic-fallback';
+    const ranked = [...shortlisted]
+      .sort((a, b) => {
+        if (a.areaMatch !== b.areaMatch) return b.areaMatch - a.areaMatch;
+        if (a.specialtyKeywordMatch !== b.specialtyKeywordMatch) {
+          return b.specialtyKeywordMatch - a.specialtyKeywordMatch;
+        }
+        if (a.vacancyScore !== b.vacancyScore) {
+          return b.vacancyScore - a.vacancyScore;
+        }
+        return Number(b.doc.ratingAvg) - Number(a.doc.ratingAvg);
+      })
+      .map((candidate) => {
+        const areaFactor = candidate.areaMatch / 2;
+        const keywordFactor = Math.min(1, candidate.specialtyKeywordMatch / 3);
+        const jevFitScore = Number(
+          (0.5 * areaFactor + 0.5 * keywordFactor).toFixed(4),
+        );
+        const compositeScore = Number(
+          (
+            fitWeight * jevFitScore +
+            vacancyWeight * candidate.vacancyScore
+          ).toFixed(4),
+        );
+        return {
+          ...candidate,
+          jevFitScore,
+          compositeScore,
+          rationale: buildFallbackRationale({
+            specialty: candidate.doc.specialty,
+            experienceYears: candidate.doc.experienceYears,
+            facilityName: candidate.doc.facility.facilityName,
+            facilityAddress: candidate.doc.facility.address,
+            areaMatch: candidate.areaMatch,
+            specialtyKeywordMatch: candidate.specialtyKeywordMatch,
+            remainingSlots: candidate.quota.remainingSlots,
+            maxCapacity: candidate.quota.maxCapacity,
+          }),
+        };
+      });
+
+    return { rankingSource, jevModelVersion, ranked };
+  }
+
+  private buildMatchedDoctorPreview(params: {
+    sessionRecord: { id: string; expiresAt: Date };
+    jevModelVersion: string;
+    rankingSource: 'AI' | 'FALLBACK';
+    relaxedAcademicTitle: boolean;
+    requestedAcademicTitle: string | null;
+    careCategories: string[];
+    districtArea: string | null;
+    pkg: any;
+    memberCount: number;
+    ranked: Array<{
+      doc: any;
+      tierRank: 1 | 2;
+      quota: ReturnType<typeof computeQuotaMetrics>;
+      vacancyScore: number;
+      areaMatch: number;
+      specialtyKeywordMatch: number;
+      jevFitScore: number;
+      compositeScore: number;
+      rationale: string;
+    }>;
+  }): MatchedDoctorPreview {
+    const {
+      sessionRecord,
+      jevModelVersion,
+      rankingSource,
+      relaxedAcademicTitle,
+      requestedAcademicTitle,
+      careCategories,
+      districtArea,
+      pkg,
+      memberCount,
+      ranked,
+    } = params;
     const winner = ranked[0]!;
     const defaultRationale = winner.rationale;
-
-    const sessionRecord = await this.prisma.matchingSession.create({
-      data: {
-        userId: actor?.id ?? null,
-        familyId: actor?.familyUnitId ?? null,
-        packageId: pkg.id,
-        memberCount: dto.memberCount,
-        requestedTier: dto.requestedTier ?? null,
-        ageGroups: ageGroups as unknown as Prisma.InputJsonValue,
-        careCategories: careCategories as unknown as Prisma.InputJsonValue,
-        districtArea,
-        sanitizedDescription,
-        matchedDoctorId: winner.doc.id,
-        inferredFacilityId: winner.doc.facility.id,
-        jevModelVersion,
-        jevFitScore: winner.jevFitScore.toFixed(4),
-        vacancyScore: winner.vacancyScore.toFixed(4),
-        compositeScore: winner.compositeScore.toFixed(4),
-        rationale: defaultRationale,
-        candidateSnapshots: ranked.slice(0, 4).map((r) => ({
-          doctorId: r.doc.id,
-          jevFitScore: Number(r.jevFitScore.toFixed(4)),
-          vacancyScore: Number(r.vacancyScore.toFixed(4)),
-          compositeScore: Number(r.compositeScore.toFixed(4)),
-        })) as unknown as Prisma.InputJsonValue,
-        status: 'MATCHED',
-        expiresAt,
-      },
-    });
 
     const toDoctorSummary = (
       entry: (typeof ranked)[number],
@@ -864,7 +858,8 @@ export class DoctorMatchingService
           winner.specialtyKeywordMatch > 0
             ? `Khớp chuyên khoa ${winner.doc.specialty}`
             : `Chuyên khoa ${winner.doc.specialty} (${winner.doc.experienceYears} năm KN)`,
-        isMatched: winner.specialtyKeywordMatch > 0 || winner.jevFitScore >= 0.6,
+        isMatched:
+          winner.specialtyKeywordMatch > 0 || winner.jevFitScore >= 0.6,
       },
       {
         criterion: 'Khu vực sống',
@@ -941,10 +936,204 @@ export class DoctorMatchingService
         periodicVisitsQuota: pkg.periodicVisitsQuota,
         telehealthQuota: pkg.telehealthQuota,
       },
-      memberCount: dto.memberCount,
+      memberCount,
       doctor: toDoctorSummary(winner),
       facility: winner.doc.facility,
       alternatives,
+    };
+  }
+
+  async matchDoctors(
+    actor: AuthenticatedUser | undefined,
+    dto: MatchDoctorsIntakeDto,
+  ): Promise<MatchedDoctorPreview | PlatformFullMatchingResult> {
+    const {
+      pkg,
+      ageGroups,
+      careCategories,
+      districtArea,
+      sanitizedDescription,
+    } = await this.validateMatchingIntake(dto);
+
+    // 1. Truy vấn nới lỏng 2 tầng (Progressive 2-Tier Query)
+    const requestedAcademicTitle = dto.requestedAcademicTitle?.trim() || null;
+    const { openCandidates, relaxedAcademicTitle } =
+      await this.loadOpenMatchingCandidates(
+        dto,
+        requestedAcademicTitle,
+        districtArea,
+        careCategories,
+      );
+
+    const runtimeConfig = this.matchingConfig
+      ? await this.matchingConfig.getEffectiveConfig()
+      : null;
+
+    const maxJevCandidates = Math.max(
+      4,
+      Math.floor(
+        runtimeConfig?.maxCandidates ??
+          this.resolveNumberEnv(
+            'MAX_JEV_CANDIDATES',
+            DEFAULT_MAX_JEV_CANDIDATES,
+          ),
+      ),
+    );
+    const shortlisted = openCandidates.slice(0, maxJevCandidates);
+
+    const now = new Date();
+    const sessionTtlHours = this.resolveNumberEnv(
+      'MATCHING_SESSION_TTL_HOURS',
+      DEFAULT_SESSION_TTL_HOURS,
+    );
+    const expiresAt = new Date(now.getTime() + sessionTtlHours * 3_600_000);
+
+    if (shortlisted.length === 0) {
+      return {
+        outcome: 'PLATFORM_FULL',
+        packageId: pkg.id,
+        memberCount: dto.memberCount,
+        hotline: '1900 8821',
+        message:
+          'Hiện toàn bộ bác sĩ trên hệ thống đều đã kín lịch nhận gia đình. Vui lòng gọi Hotline 1900 8821 để được hỗ trợ hoặc xem lại danh sách bác sĩ sau.',
+      };
+    }
+
+    // 2. Đánh giá phù hợp bằng TypeSafe Jev (Zero-PII)
+    const jevResult = await this.jevClient.scoreCandidates({
+      packageName: pkg.packageName,
+      durationMonths: pkg.durationMonths,
+      periodicVisitsQuota: pkg.periodicVisitsQuota,
+      telehealthQuota: pkg.telehealthQuota,
+      memberCount: dto.memberCount,
+      requestedTier: dto.requestedTier ?? null,
+      ageGroups,
+      careCategories,
+      districtArea,
+      sanitizedDescription,
+      candidates: shortlisted.map(({ doc }) => ({
+        id: doc.id,
+        clinicalTier: doc.clinicalTier,
+        specialty: doc.specialty,
+        academicTitle: doc.academicTitle,
+        experienceYears: doc.experienceYears,
+        bio: doc.bio,
+        treatedCases: doc.treatedCases.map((tc) => tc.summary),
+        facilityAddress: doc.facility.address,
+        ratingAvg: Number(doc.ratingAvg),
+      })),
+    });
+
+    // 3. Xếp hạng Top 1 + Top 2-4 (AI hoặc Fallback tất định khi AI lỗi/tắt)
+    const fitWeight =
+      runtimeConfig?.fitWeight ??
+      this.resolveNumberEnv('JEV_FIT_WEIGHT', DEFAULT_FIT_WEIGHT);
+    const vacancyWeight =
+      runtimeConfig?.vacancyWeight ??
+      this.resolveNumberEnv('JEV_VACANCY_WEIGHT', DEFAULT_VACANCY_WEIGHT);
+
+    const { rankingSource, jevModelVersion, ranked } =
+      this.rankMatchedCandidates(
+        shortlisted,
+        jevResult,
+        fitWeight,
+        vacancyWeight,
+      );
+
+    const winner = ranked[0]!;
+    const sessionRecord = await this.prisma.matchingSession.create({
+      data: {
+        userId: actor?.id ?? null,
+        familyId: actor?.familyUnitId ?? null,
+        packageId: pkg.id,
+        memberCount: dto.memberCount,
+        requestedTier: dto.requestedTier ?? null,
+        ageGroups: ageGroups as unknown as Prisma.InputJsonValue,
+        careCategories: careCategories as unknown as Prisma.InputJsonValue,
+        districtArea,
+        sanitizedDescription,
+        matchedDoctorId: winner.doc.id,
+        inferredFacilityId: winner.doc.facility.id,
+        jevModelVersion,
+        jevFitScore: winner.jevFitScore.toFixed(4),
+        vacancyScore: winner.vacancyScore.toFixed(4),
+        compositeScore: winner.compositeScore.toFixed(4),
+        rationale: winner.rationale,
+        candidateSnapshots: ranked.slice(0, 4).map((r) => ({
+          doctorId: r.doc.id,
+          jevFitScore: Number(r.jevFitScore.toFixed(4)),
+          vacancyScore: Number(r.vacancyScore.toFixed(4)),
+          compositeScore: Number(r.compositeScore.toFixed(4)),
+        })) as unknown as Prisma.InputJsonValue,
+        status: 'MATCHED',
+        expiresAt,
+      },
+    });
+
+    return this.buildMatchedDoctorPreview({
+      sessionRecord,
+      jevModelVersion,
+      rankingSource,
+      relaxedAcademicTitle,
+      requestedAcademicTitle,
+      careCategories,
+      districtArea,
+      pkg,
+      memberCount: dto.memberCount,
+      ranked,
+    });
+  }
+
+  private formatMatchingSessionResponse(
+    session: any,
+    remainingSlots: number,
+    isQuotaFull: boolean,
+  ) {
+    return {
+      id: session.id,
+      status: session.status,
+      memberCount: session.memberCount,
+      rationale: session.rationale,
+      jevModelVersion: session.jevModelVersion,
+      jevFitScore: session.jevFitScore ? Number(session.jevFitScore) : null,
+      vacancyScore: session.vacancyScore ? Number(session.vacancyScore) : null,
+      compositeScore: session.compositeScore
+        ? Number(session.compositeScore)
+        : null,
+      expiresAt: session.expiresAt,
+      contractId: session.contractId,
+      package: {
+        id: session.servicePackage.id,
+        packageCode: session.servicePackage.packageCode,
+        packageName: session.servicePackage.packageName,
+        durationMonths: session.servicePackage.durationMonths,
+        basePrice: Number(session.servicePackage.basePrice),
+        includedMembers: session.servicePackage.includedMembers,
+        maxMembers: session.servicePackage.maxMembers,
+        additionalMemberMonthlyPrice: Number(
+          session.servicePackage.additionalMemberMonthlyPrice,
+        ),
+        periodicVisitsQuota: session.servicePackage.periodicVisitsQuota,
+        telehealthQuota: session.servicePackage.telehealthQuota,
+      },
+      doctor: session.matchedDoctor
+        ? {
+            id: session.matchedDoctor.id,
+            doctorName: session.matchedDoctor.doctorName,
+            specialty: session.matchedDoctor.specialty,
+            academicTitle: session.matchedDoctor.academicTitle,
+            experienceYears: session.matchedDoctor.experienceYears,
+            clinicalTier: session.matchedDoctor.clinicalTier,
+            ratingAvg: Number(session.matchedDoctor.ratingAvg),
+            totalReviews: session.matchedDoctor.totalReviews,
+            remainingSlots,
+            isQuotaFull,
+            maxPanelCapacity: session.matchedDoctor.maxPanelCapacity,
+            avatarUrl: session.matchedDoctor.user?.avatarUrl ?? null,
+          }
+        : null,
+      facility:
+        session.inferredFacility ?? session.matchedDoctor?.facility ?? null,
     };
   }
 
@@ -1023,52 +1212,11 @@ export class DoctorMatchingService
       isQuotaFull = quota.isQuotaFull;
     }
 
-    return {
-      id: session.id,
-      status: session.status,
-      memberCount: session.memberCount,
-      rationale: session.rationale,
-      jevModelVersion: session.jevModelVersion,
-      jevFitScore: session.jevFitScore ? Number(session.jevFitScore) : null,
-      vacancyScore: session.vacancyScore ? Number(session.vacancyScore) : null,
-      compositeScore: session.compositeScore
-        ? Number(session.compositeScore)
-        : null,
-      expiresAt: session.expiresAt,
-      contractId: session.contractId,
-      package: {
-        id: session.servicePackage.id,
-        packageCode: session.servicePackage.packageCode,
-        packageName: session.servicePackage.packageName,
-        durationMonths: session.servicePackage.durationMonths,
-        basePrice: Number(session.servicePackage.basePrice),
-        includedMembers: session.servicePackage.includedMembers,
-        maxMembers: session.servicePackage.maxMembers,
-        additionalMemberMonthlyPrice: Number(
-          session.servicePackage.additionalMemberMonthlyPrice,
-        ),
-        periodicVisitsQuota: session.servicePackage.periodicVisitsQuota,
-        telehealthQuota: session.servicePackage.telehealthQuota,
-      },
-      doctor: session.matchedDoctor
-        ? {
-            id: session.matchedDoctor.id,
-            doctorName: session.matchedDoctor.doctorName,
-            specialty: session.matchedDoctor.specialty,
-            academicTitle: session.matchedDoctor.academicTitle,
-            experienceYears: session.matchedDoctor.experienceYears,
-            clinicalTier: session.matchedDoctor.clinicalTier,
-            ratingAvg: Number(session.matchedDoctor.ratingAvg),
-            totalReviews: session.matchedDoctor.totalReviews,
-            remainingSlots,
-            isQuotaFull,
-            maxPanelCapacity: session.matchedDoctor.maxPanelCapacity,
-            avatarUrl: session.matchedDoctor.user?.avatarUrl ?? null,
-          }
-        : null,
-      facility:
-        session.inferredFacility ?? session.matchedDoctor?.facility ?? null,
-    };
+    return this.formatMatchingSessionResponse(
+      session,
+      remainingSlots,
+      isQuotaFull,
+    );
   }
 
   async listMyQueueRequests(actor: AuthenticatedUser) {
@@ -1319,6 +1467,136 @@ export class DoctorMatchingService
     return { items, total, page, limit };
   }
 
+  private async validateAndLockQueueDoctor(
+    tx: Prisma.TransactionClient,
+    queueId: string,
+    doctorId: string,
+    now: Date,
+  ) {
+    const queue = await tx.matchingQueueRequest.findUnique({
+      where: { id: queueId },
+      include: {
+        servicePackage: {
+          select: { id: true, packageName: true },
+        },
+        user: {
+          select: { id: true, email: true, fullName: true },
+        },
+        familyUnit: {
+          select: {
+            id: true,
+            representativeUser: {
+              select: { id: true, email: true, fullName: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!queue) {
+      throw new NotFoundException('Không tìm thấy yêu cầu hàng chờ');
+    }
+
+    if (queue.status !== 'QUEUED') {
+      throw new ConflictException(
+        'Yêu cầu hàng chờ không ở trạng thái QUEUED để phân công',
+      );
+    }
+
+    if (queue.slaExpiresAt <= now) {
+      await tx.matchingQueueRequest.update({
+        where: { id: queue.id },
+        data: { status: 'EXPIRED' },
+      });
+      throw new ConflictException('Yêu cầu hàng chờ đã quá hạn SLA');
+    }
+
+    await tx.$queryRaw`SELECT id FROM doctors WHERE id=${doctorId}::uuid FOR UPDATE`;
+    const doctor = await tx.doctor.findUnique({
+      where: { id: doctorId },
+      include: {
+        facility: {
+          select: {
+            id: true,
+            facilityName: true,
+            verificationStatus: true,
+          },
+        },
+      },
+    });
+
+    if (
+      !doctor ||
+      doctor.onboardingStatus !== 'ACTIVE' ||
+      doctor.facility?.verificationStatus !== 'ACTIVE'
+    ) {
+      throw new BadRequestException(
+        'Bác sĩ hoặc cơ sở y tế chưa ở trạng thái ACTIVE',
+      );
+    }
+
+    const activeAndHeldCount = await tx.medicalContract.count({
+      where: buildActiveAndHeldWhere(doctor.id, { now }),
+    });
+    const quota = computeQuotaMetrics(
+      doctor.maxPanelCapacity,
+      activeAndHeldCount,
+    );
+
+    if (quota.isQuotaFull) {
+      throw new ConflictException(
+        `Bác sĩ ${doctor.doctorName} đã kín slot hộ gia đình (${quota.maxCapacity}/${quota.maxCapacity}). Vui lòng chọn bác sĩ còn slot trống.`,
+      );
+    }
+
+    return { queue, doctor };
+  }
+
+  private async recordQueueAssignmentEffects(
+    tx: Prisma.TransactionClient,
+    actorId: string,
+    ip: string,
+    now: Date,
+    queue: any,
+    doctor: any,
+  ) {
+    const targetUserId =
+      queue.userId ?? queue.familyUnit?.representativeUser?.id ?? null;
+    const targetEmail =
+      queue.user?.email ??
+      queue.familyUnit?.representativeUser?.email ??
+      null;
+    const targetName =
+      queue.user?.fullName ??
+      queue.familyUnit?.representativeUser?.fullName ??
+      'Quý khách';
+
+    if (targetUserId) {
+      await tx.notification.create({
+        data: {
+          userId: targetUserId,
+          title: 'Quản trị viên đã phân công bác sĩ cho yêu cầu của bạn',
+          content: `Bác sĩ ${doctor.doctorName} (${doctor.facility.facilityName}) đã được phân công cho gói ${queue.servicePackage.packageName}. Vui lòng kiểm tra và xác nhận khởi tạo hợp đồng.`,
+          type: 'MATCHING_QUEUE_ASSIGNED',
+          referenceId: queue.id,
+        },
+      });
+    }
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: actorId,
+        action: 'ASSIGN_MATCHING_QUEUE_DOCTOR',
+        resourceName: 'MatchingQueueRequest',
+        resourceId: queue.id,
+        clientIp: ip || '127.0.0.1',
+        timestamp: now,
+      },
+    });
+
+    return { targetEmail, targetName };
+  }
+
   async assignQueueDoctor(
     actor: AuthenticatedUser,
     queueId: string,
@@ -1332,82 +1610,13 @@ export class DoctorMatchingService
     }
 
     const result = await this.prisma.$transaction(async (tx) => {
-      const queue = await tx.matchingQueueRequest.findUnique({
-        where: { id: queueId },
-        include: {
-          servicePackage: {
-            select: { id: true, packageName: true },
-          },
-          user: {
-            select: { id: true, email: true, fullName: true },
-          },
-          familyUnit: {
-            select: {
-              id: true,
-              representativeUser: {
-                select: { id: true, email: true, fullName: true },
-              },
-            },
-          },
-        },
-      });
-
-      if (!queue) {
-        throw new NotFoundException('Không tìm thấy yêu cầu hàng chờ');
-      }
-
-      if (queue.status !== 'QUEUED') {
-        throw new ConflictException(
-          'Yêu cầu hàng chờ không ở trạng thái QUEUED để phân công',
-        );
-      }
-
       const now = new Date();
-      if (queue.slaExpiresAt <= now) {
-        await tx.matchingQueueRequest.update({
-          where: { id: queue.id },
-          data: { status: 'EXPIRED' },
-        });
-        throw new ConflictException('Yêu cầu hàng chờ đã quá hạn SLA');
-      }
-
-      await tx.$queryRaw`SELECT id FROM doctors WHERE id=${dto.doctorId}::uuid FOR UPDATE`;
-      const doctor = await tx.doctor.findUnique({
-        where: { id: dto.doctorId },
-        include: {
-          facility: {
-            select: {
-              id: true,
-              facilityName: true,
-              verificationStatus: true,
-            },
-          },
-        },
-      });
-
-      if (
-        !doctor ||
-        doctor.onboardingStatus !== 'ACTIVE' ||
-        doctor.facility?.verificationStatus !== 'ACTIVE'
-      ) {
-        throw new BadRequestException(
-          'Bác sĩ hoặc cơ sở y tế chưa ở trạng thái ACTIVE',
-        );
-      }
-
-      const activeAndHeldCount = await tx.medicalContract.count({
-        where: buildActiveAndHeldWhere(doctor.id, { now }),
-      });
-      const quota = computeQuotaMetrics(
-        doctor.maxPanelCapacity,
-        activeAndHeldCount,
+      const { queue, doctor } = await this.validateAndLockQueueDoctor(
+        tx,
+        queueId,
+        dto.doctorId,
+        now,
       );
-
-      if (quota.isQuotaFull) {
-        throw new ConflictException(
-          `Bác sĩ ${doctor.doctorName} đã kín slot hộ gia đình (${quota.maxCapacity}/${quota.maxCapacity}). Vui lòng chọn bác sĩ còn slot trống.`,
-        );
-      }
 
       const updated = await tx.matchingQueueRequest.update({
         where: { id: queue.id },
@@ -1438,37 +1647,15 @@ export class DoctorMatchingService
         },
       });
 
-      const targetUserId =
-        queue.userId ?? queue.familyUnit?.representativeUser?.id ?? null;
-      const targetEmail =
-        queue.user?.email ?? queue.familyUnit?.representativeUser?.email ?? null;
-      const targetName =
-        queue.user?.fullName ??
-        queue.familyUnit?.representativeUser?.fullName ??
-        'Quý khách';
-
-      if (targetUserId) {
-        await tx.notification.create({
-          data: {
-            userId: targetUserId,
-            title: 'Quản trị viên đã phân công bác sĩ cho yêu cầu của bạn',
-            content: `Bác sĩ ${doctor.doctorName} (${doctor.facility.facilityName}) đã được phân công cho gói ${queue.servicePackage.packageName}. Vui lòng kiểm tra và xác nhận khởi tạo hợp đồng.`,
-            type: 'MATCHING_QUEUE_ASSIGNED',
-            referenceId: queue.id,
-          },
-        });
-      }
-
-      await tx.auditLog.create({
-        data: {
-          actorUserId: actor.id,
-          action: 'ASSIGN_MATCHING_QUEUE_DOCTOR',
-          resourceName: 'MatchingQueueRequest',
-          resourceId: queue.id,
-          clientIp: ip || '127.0.0.1',
-          timestamp: now,
-        },
-      });
+      const { targetEmail, targetName } =
+        await this.recordQueueAssignmentEffects(
+          tx,
+          actor.id,
+          ip,
+          now,
+          queue,
+          doctor,
+        );
 
       return {
         updated,

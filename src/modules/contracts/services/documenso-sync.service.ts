@@ -248,6 +248,228 @@ export class DocumensoSyncService {
     return run;
   }
 
+  private async resolveContractSignerUserId(
+    tx: Prisma.TransactionClient,
+    contract: {
+      familyUnit: { representativeUserId: string };
+      facility: { userId: string };
+      doctor: { userId: string } | null;
+    },
+    role: SignerRole,
+    cachedAdminUserId: { value: string | null },
+  ): Promise<string | null> {
+    switch (role) {
+      case 'FAMILY_REP':
+        return contract.familyUnit.representativeUserId;
+      case 'HEALTHCARE_FACILITY':
+        return contract.facility.userId;
+      case 'ASSIGNED_DOCTOR':
+        return contract.doctor?.userId ?? null;
+      case 'ADMIN': {
+        if (!cachedAdminUserId.value) {
+          const admin = await tx.user.findFirst({
+            where: { role: 'ADMIN' },
+            select: { id: true },
+            orderBy: { createdAt: 'asc' },
+          });
+          cachedAdminUserId.value = admin?.id ?? null;
+        }
+        return cachedAdminUserId.value;
+      }
+    }
+  }
+
+  private async processMatchedContractSigners(
+    tx: Prisma.TransactionClient,
+    contract: any,
+    rawRecipients: Array<{
+      recipientId?: number;
+      signingStatus?: string;
+      status?: string;
+      completedAt?: string | null;
+    }>,
+    ipAddress: string,
+    completeSnapshot: boolean,
+  ) {
+    const signerByRecipientId = new Map<number, any>(
+      contract.documensoSigners.map((s: any) => [s.documensoRecipientId, s]),
+    );
+    const signedRoles = new Set<SignerRole>(
+      contract.signatures.map((s: any) => s.signerRole),
+    );
+    const termsHash = calculateContractTermsHash(contract);
+
+    const matchedEntries = rawRecipients
+      .map((remote) => {
+        const matched =
+          typeof remote.recipientId === 'number'
+            ? signerByRecipientId.get(remote.recipientId)
+            : undefined;
+        return matched ? { remote, matched } : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x))
+      .sort((a, b) =>
+        a.matched.signerRole === 'FAMILY_REP'
+          ? -1
+          : b.matched.signerRole === 'FAMILY_REP'
+            ? 1
+            : 0,
+      );
+
+    const cachedAdminUserId = { value: null as string | null };
+    const familyAlreadySigned = signedRoles.has('FAMILY_REP');
+    let signingEvidenceIncomplete = Boolean(
+      contract.signingDeadlineAt &&
+      completeSnapshot &&
+      !(
+        [
+          'FAMILY_REP',
+          'HEALTHCARE_FACILITY',
+          'ASSIGNED_DOCTOR',
+          'ADMIN',
+        ] as const
+      ).every(
+        (role) =>
+          signedRoles.has(role) ||
+          matchedEntries.some(
+            ({ matched, remote }) =>
+              matched.signerRole === role &&
+              Boolean(remote.signingStatus ?? remote.status),
+          ),
+      ),
+    );
+
+    for (const { remote, matched } of matchedEntries) {
+      const remoteStatus = remote.signingStatus ?? remote.status;
+      const isCompleted =
+        remoteStatus === 'SIGNED' ||
+        remoteStatus === 'COMPLETED' ||
+        Boolean(remote.completedAt);
+      if (!isCompleted) continue;
+
+      const role: SignerRole = matched.signerRole;
+      if (contract.signingDeadlineAt && !signedRoles.has(role)) {
+        const signedTime = Date.parse(remote.completedAt ?? '');
+        if (!Number.isFinite(signedTime)) {
+          signingEvidenceIncomplete = true;
+          continue;
+        }
+        if (signedTime >= contract.signingDeadlineAt.getTime()) continue;
+      }
+      if (role !== 'FAMILY_REP' && !signedRoles.has('FAMILY_REP')) {
+        continue;
+      }
+
+      const completedAt = remote.completedAt
+        ? new Date(remote.completedAt)
+        : new Date();
+
+      if (matched.status !== 'COMPLETED') {
+        await tx.contractDocumensoSigner.update({
+          where: { id: matched.id },
+          data: { status: 'COMPLETED', completedAt },
+        });
+      }
+
+      if (!signedRoles.has(role)) {
+        const signerUserId = await this.resolveContractSignerUserId(
+          tx,
+          contract,
+          role,
+          cachedAdminUserId,
+        );
+        if (!signerUserId) continue;
+
+        try {
+          await tx.contractSignature.create({
+            data: {
+              contractId: contract.id,
+              signerRole: role,
+              signerUserId,
+              documensoRecipientId: matched.documensoRecipientId,
+              termsHash,
+              signatureHash: createTermsHash({
+                source: 'DOCUMENSO',
+                contractId: contract.id,
+                role,
+                recipientId: matched.documensoRecipientId,
+                completedAt: completedAt.toISOString(),
+              }),
+              signedAt: completedAt,
+              ipAddress: ipAddress.slice(0, 45),
+            },
+          });
+          signedRoles.add(role);
+        } catch (err) {
+          if ((err as Prisma.PrismaClientKnownRequestError)?.code !== 'P2002') {
+            throw err;
+          }
+          signedRoles.add(role);
+        }
+      }
+    }
+
+    const allFourSigned = hasAllFourSignatures(signedRoles);
+    if (
+      contract.signingDeadlineAt &&
+      !familyAlreadySigned &&
+      signedRoles.has('FAMILY_REP') &&
+      !allFourSigned
+    ) {
+      await queueSigningNotices(tx, contract.id, contract.signingDeadlineAt);
+    }
+
+    return { signedRoles, allFourSigned, signingEvidenceIncomplete };
+  }
+
+  private async applyContractStatusAfterSigning(
+    tx: Prisma.TransactionClient,
+    contract: any,
+    allFourSigned: boolean,
+  ) {
+    let finalStatus = contract.contractStatus;
+    let shouldSendPaymentNotice = false;
+    const updateData: Prisma.MedicalContractUpdateInput = {};
+
+    if (allFourSigned && contract.contractStatus === 'PENDING_APPROVAL') {
+      if (
+        (contract as { creditSourceContractId?: string | null })
+          .creditSourceContractId
+      ) {
+        updateData.contractStatus = 'PAID_PENDING_APPROVAL';
+        updateData.approvalDeadlineAt = new Date(
+          Date.now() + 24 * 60 * 60 * 1000,
+        );
+        finalStatus = 'PAID_PENDING_APPROVAL';
+      } else {
+        updateData.contractStatus = 'PENDING_PAYMENT';
+        if (contract.signingDeadlineAt)
+          updateData.holdExpiresAt = computeContractHoldExpiresAt();
+        finalStatus = 'PENDING_PAYMENT';
+        shouldSendPaymentNotice = true;
+      }
+    } else if (
+      allFourSigned &&
+      contract.contractStatus === 'PAID_PENDING_APPROVAL'
+    ) {
+      const now = new Date();
+      updateData.contractStatus = 'ACTIVE';
+      updateData.documensoSignedAt = now;
+      updateData.startDate = now;
+      updateData.platformSignRetryPending = false;
+      finalStatus = 'ACTIVE';
+    }
+
+    if (Object.keys(updateData).length > 0) {
+      await tx.medicalContract.update({
+        where: { id: contract.id },
+        data: updateData,
+      });
+    }
+
+    return { finalStatus, shouldSendPaymentNotice };
+  }
+
   async applySignedRecipients(
     contractId: string,
     rawRecipients: Array<{
@@ -290,178 +512,24 @@ export class DocumensoSyncService {
         };
       }
 
-      const signerByRecipientId = new Map(
-        contract.documensoSigners.map((s) => [s.documensoRecipientId, s]),
-      );
-      const signedRoles = new Set<SignerRole>(
-        contract.signatures.map((s) => s.signerRole),
-      );
-      const termsHash = calculateContractTermsHash(contract);
-
-      const matchedEntries = rawRecipients
-        .map((remote) => {
-          const matched =
-            typeof remote.recipientId === 'number'
-              ? signerByRecipientId.get(remote.recipientId)
-              : undefined;
-          return matched ? { remote, matched } : null;
-        })
-        .filter((x): x is NonNullable<typeof x> => Boolean(x))
-        .sort((a, b) =>
-          a.matched.signerRole === 'FAMILY_REP'
-            ? -1
-            : b.matched.signerRole === 'FAMILY_REP'
-              ? 1
-              : 0,
+      const { signedRoles, allFourSigned, signingEvidenceIncomplete } =
+        await this.processMatchedContractSigners(
+          tx,
+          contract,
+          rawRecipients,
+          ipAddress,
+          completeSnapshot,
         );
-
-      let fallbackAdminUserId: string | null = null;
-      const resolveUserId = async (role: SignerRole): Promise<string | null> => {
-        switch (role) {
-          case 'FAMILY_REP':
-            return contract.familyUnit.representativeUserId;
-          case 'HEALTHCARE_FACILITY':
-            return contract.facility.userId;
-          case 'ASSIGNED_DOCTOR':
-            return contract.doctor?.userId ?? null;
-          case 'ADMIN': {
-            if (!fallbackAdminUserId) {
-              const admin = await tx.user.findFirst({
-                where: { role: 'ADMIN' },
-                select: { id: true },
-                orderBy: { createdAt: 'asc' },
-              });
-              fallbackAdminUserId = admin?.id ?? null;
-            }
-            return fallbackAdminUserId;
-          }
-        }
-      };
-
-      const familyAlreadySigned = signedRoles.has('FAMILY_REP');
-      let signingEvidenceIncomplete = Boolean(
-        contract.signingDeadlineAt && completeSnapshot &&
-        !(['FAMILY_REP', 'HEALTHCARE_FACILITY', 'ASSIGNED_DOCTOR', 'ADMIN'] as const)
-          .every(role => signedRoles.has(role) || matchedEntries.some(({ matched, remote }) =>
-            matched.signerRole === role && Boolean(remote.signingStatus ?? remote.status),
-          )),
-      );
-      for (const { remote, matched } of matchedEntries) {
-        const remoteStatus = remote.signingStatus ?? remote.status;
-        const isCompleted =
-          remoteStatus === 'SIGNED' ||
-          remoteStatus === 'COMPLETED' ||
-          Boolean(remote.completedAt);
-        if (!isCompleted) continue;
-
-        const role = matched.signerRole;
-        if (contract.signingDeadlineAt && !signedRoles.has(role)) {
-          const signedTime = Date.parse(remote.completedAt ?? '');
-          if (!Number.isFinite(signedTime)) {
-            signingEvidenceIncomplete = true;
-            continue;
-          }
-          if (signedTime >= contract.signingDeadlineAt.getTime()) continue;
-        }
-        if (role !== 'FAMILY_REP' && !signedRoles.has('FAMILY_REP')) {
-          continue;
-        }
-
-        const completedAt = remote.completedAt
-          ? new Date(remote.completedAt)
-          : new Date();
-
-        if (matched.status !== 'COMPLETED') {
-          await tx.contractDocumensoSigner.update({
-            where: { id: matched.id },
-            data: { status: 'COMPLETED', completedAt },
-          });
-        }
-
-        if (!signedRoles.has(role)) {
-          const signerUserId = await resolveUserId(role);
-          if (!signerUserId) continue;
-
-          try {
-            await tx.contractSignature.create({
-              data: {
-                contractId: contract.id,
-                signerRole: role,
-                signerUserId,
-                documensoRecipientId: matched.documensoRecipientId,
-                termsHash,
-                signatureHash: createTermsHash({
-                  source: 'DOCUMENSO',
-                  contractId: contract.id,
-                  role,
-                  recipientId: matched.documensoRecipientId,
-                  completedAt: completedAt.toISOString(),
-                }),
-                signedAt: completedAt,
-                ipAddress: ipAddress.slice(0, 45),
-              },
-            });
-            signedRoles.add(role);
-          } catch (err) {
-            if (
-              (err as Prisma.PrismaClientKnownRequestError)?.code !== 'P2002'
-            ) {
-              throw err;
-            }
-            signedRoles.add(role);
-          }
-        }
-      }
-
-      const allFourSigned = hasAllFourSignatures(signedRoles);
-      if (contract.signingDeadlineAt && !familyAlreadySigned && signedRoles.has('FAMILY_REP') && !allFourSigned) {
-        await queueSigningNotices(tx, contract.id, contract.signingDeadlineAt);
-      }
-
-      let finalStatus = contract.contractStatus;
-      let shouldSendPaymentNotice = false;
-      const updateData: Prisma.MedicalContractUpdateInput = {};
-
-      if (
-        allFourSigned &&
-        contract.contractStatus === 'PENDING_APPROVAL'
-      ) {
-        if ((contract as { creditSourceContractId?: string | null }).creditSourceContractId) {
-          updateData.contractStatus = 'PAID_PENDING_APPROVAL';
-          updateData.approvalDeadlineAt = new Date(
-            Date.now() + 24 * 60 * 60 * 1000,
-          );
-          finalStatus = 'PAID_PENDING_APPROVAL';
-        } else {
-          updateData.contractStatus = 'PENDING_PAYMENT';
-          if (contract.signingDeadlineAt) updateData.holdExpiresAt = computeContractHoldExpiresAt();
-          finalStatus = 'PENDING_PAYMENT';
-          shouldSendPaymentNotice = true;
-        }
-      } else if (
-        allFourSigned &&
-        contract.contractStatus === 'PAID_PENDING_APPROVAL'
-      ) {
-        const now = new Date();
-        updateData.contractStatus = 'ACTIVE';
-        updateData.documensoSignedAt = now;
-        updateData.startDate = now;
-        updateData.platformSignRetryPending = false;
-        finalStatus = 'ACTIVE';
-      }
-
-      if (Object.keys(updateData).length > 0) {
-        await tx.medicalContract.update({
-          where: { id: contract.id },
-          data: updateData,
-        });
-      }
+      const { finalStatus, shouldSendPaymentNotice } =
+        await this.applyContractStatusAfterSigning(tx, contract, allFourSigned);
 
       return {
         shouldSendPaymentNotice,
         result: {
           synced: true,
-          ...(signingEvidenceIncomplete ? { signingEvidenceIncomplete: true } : {}),
+          ...(signingEvidenceIncomplete
+            ? { signingEvidenceIncomplete: true }
+            : {}),
           contractId: contract.id,
           contractStatus: finalStatus,
           signedRoles: Array.from(signedRoles),
@@ -548,6 +616,57 @@ export class DocumensoSyncService {
     );
   }
 
+  private async recordStaffingSignatureEffects(
+    tx: Prisma.TransactionClient,
+    contract: {
+      id: string;
+      contractCode: string;
+      facility: { userId: string; facilityName: string };
+    },
+    nextStatus: string,
+    ipAddress: string,
+  ): Promise<void> {
+    await tx.auditLog.create({
+      data: {
+        actorUserId: contract.facility.userId,
+        action:
+          nextStatus === 'ACTIVE'
+            ? 'STAFFING_CONTRACT_ACTIVATED_DOCUMENSO'
+            : 'STAFFING_CONTRACT_FACILITY_SIGNED_DOCUMENSO',
+        resourceName: 'B2bStaffingContract',
+        resourceId: contract.id,
+        clientIp: ipAddress.slice(0, 45) || 'documenso-sync',
+        timestamp: new Date(),
+      },
+    });
+
+    if (nextStatus === 'PENDING_ADMIN_SIGNATURE') {
+      const admins = await tx.user.findMany({
+        where: { role: 'ADMIN', status: 'ACTIVE' },
+        select: { id: true },
+      });
+      for (const admin of admins) {
+        await tx.notification.create({
+          data: {
+            userId: admin.id,
+            title: 'CSYT đã ký hợp đồng B2B — Chờ Admin ký kích hoạt',
+            content: `${contract.facility.facilityName} đã ký hợp đồng B2B ${contract.contractCode}. Vui lòng kiểm tra và ký số bước cuối.`,
+            type: 'STAFFING_CONTRACT_FACILITY_SIGNED',
+          },
+        });
+      }
+    } else if (nextStatus === 'ACTIVE' && contract.facility.userId) {
+      await tx.notification.create({
+        data: {
+          userId: contract.facility.userId,
+          title: 'Hợp đồng B2B đã chính thức có hiệu lực',
+          content: `Hợp đồng B2B ${contract.contractCode} đã được cả hai bên ký số hoàn tất. Bạn có thể bắt đầu tạo tài khoản bác sĩ.`,
+          type: 'STAFFING_CONTRACT_ACTIVE',
+        },
+      });
+    }
+  }
+
   async applyStaffingSignedRecipients(
     contractId: string,
     rawRecipients: Array<{
@@ -574,7 +693,9 @@ export class DocumensoSyncService {
       });
 
       if (!contract) {
-        throw new NotFoundException('Không tìm thấy hợp đồng cung ứng nhân lực');
+        throw new NotFoundException(
+          'Không tìm thấy hợp đồng cung ứng nhân lực',
+        );
       }
 
       if (
@@ -656,46 +777,12 @@ export class DocumensoSyncService {
           where: { id: contract.id },
           data: updateData,
         });
-
-        await tx.auditLog.create({
-          data: {
-            actorUserId: contract.facility.userId,
-            action:
-              nextStatus === 'ACTIVE'
-                ? 'STAFFING_CONTRACT_ACTIVATED_DOCUMENSO'
-                : 'STAFFING_CONTRACT_FACILITY_SIGNED_DOCUMENSO',
-            resourceName: 'B2bStaffingContract',
-            resourceId: contract.id,
-            clientIp: ipAddress.slice(0, 45) || 'documenso-sync',
-            timestamp: new Date(),
-          },
-        });
-
-        if (nextStatus === 'PENDING_ADMIN_SIGNATURE') {
-          const admins = await tx.user.findMany({
-            where: { role: 'ADMIN', status: 'ACTIVE' },
-            select: { id: true },
-          });
-          for (const admin of admins) {
-            await tx.notification.create({
-              data: {
-                userId: admin.id,
-                title: 'CSYT đã ký hợp đồng B2B — Chờ Admin ký kích hoạt',
-                content: `${contract.facility.facilityName} đã ký hợp đồng B2B ${contract.contractCode}. Vui lòng kiểm tra và ký số bước cuối.`,
-                type: 'STAFFING_CONTRACT_FACILITY_SIGNED',
-              },
-            });
-          }
-        } else if (nextStatus === 'ACTIVE' && contract.facility.userId) {
-          await tx.notification.create({
-            data: {
-              userId: contract.facility.userId,
-              title: 'Hợp đồng B2B đã chính thức có hiệu lực',
-              content: `Hợp đồng B2B ${contract.contractCode} đã được cả hai bên ký số hoàn tất. Bạn có thể bắt đầu tạo tài khoản bác sĩ.`,
-              type: 'STAFFING_CONTRACT_ACTIVE',
-            },
-          });
-        }
+        await this.recordStaffingSignatureEffects(
+          tx,
+          contract,
+          nextStatus,
+          ipAddress,
+        );
       }
 
       return {

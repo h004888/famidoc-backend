@@ -260,7 +260,8 @@ export class MedicalBooksController {
   @Roles('DOCTOR')
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({
-    summary: 'Lấy thông tin môi trường sống của lần khám trước trong cùng hợp đồng',
+    summary:
+      'Lấy thông tin môi trường sống của lần khám trước trong cùng hợp đồng',
   })
   previousHomeEnvironment(
     @Req() req: AuthenticatedRequest,
@@ -286,7 +287,8 @@ export class MedicalBooksController {
   @Roles('DOCTOR')
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({
-    summary: 'Bác sĩ lưu thông tin môi trường sống và trạng thái tham gia buổi khám',
+    summary:
+      'Bác sĩ lưu thông tin môi trường sống và trạng thái tham gia buổi khám',
   })
   saveHomeEnvironment(
     @Req() req: AuthenticatedRequest,

@@ -120,11 +120,13 @@ describe('Contract Renewal Workflow (R1–R9)', () => {
       hasPendingMemberAddendum: jest.fn(),
       getRenewalGraceDays: jest.fn(),
       lockDoctorAndCountActiveAndHeld: jest.fn(),
-      createUpgrade: jest.fn((data: Prisma.MedicalContractUncheckedCreateInput) => ({
-        ...makeOldContract(),
-        id: 'new-renewal-1',
-        ...data,
-      })),
+      createUpgrade: jest.fn(
+        (data: Prisma.MedicalContractUncheckedCreateInput) => ({
+          ...makeOldContract(),
+          id: 'new-renewal-1',
+          ...data,
+        }),
+      ),
       createContractMembers: jest.fn().mockResolvedValue(undefined),
       saveUpgradeSignature: jest.fn().mockResolvedValue({ id: 'sig-1' }),
       updateContractStatus: jest.fn().mockResolvedValue(undefined),
@@ -134,7 +136,9 @@ describe('Contract Renewal Workflow (R1–R9)', () => {
       cancelPendingInvoices: jest.fn().mockResolvedValue(undefined),
       hasPaidInvoice: jest.fn().mockResolvedValue(false),
       hasEncounterInProgress: jest.fn().mockResolvedValue(false),
-      updateTermination: jest.fn().mockResolvedValue({ id: 'term-1', status: 'APPROVED' }),
+      updateTermination: jest
+        .fn()
+        .mockResolvedValue({ id: 'term-1', status: 'APPROVED' }),
       findTermination: jest.fn(),
       refreshDoctorPanel: jest.fn().mockResolvedValue(undefined),
       recordChange: jest.fn().mockResolvedValue(undefined),
@@ -180,7 +184,10 @@ describe('Contract Renewal Workflow (R1–R9)', () => {
   });
 
   it('Case A (ACTIVE): getRenewalPreview trả về nối tiếp endDate cũ + 1, giá hiện hành, thành viên ACTIVE và không cộng dồn lượt dư', async () => {
-    const preview = await (service as any).getRenewalPreview(actor, 'old-ctr-1');
+    const preview = await (service as any).getRenewalPreview(
+      actor,
+      'old-ctr-1',
+    );
 
     expect(preview.eligible).toBe(true);
     expect(preview.caseType).toBe('CASE_A');
@@ -194,7 +201,10 @@ describe('Contract Renewal Workflow (R1–R9)', () => {
   });
 
   it('Case A (ACTIVE): confirmContractRenewal tạo kỳ mới PENDING_PAYMENT, không Documenso, lưu 1 chữ ký FAMILY_REP, không đổi trạng thái kỳ cũ', async () => {
-    const preview = await (service as any).getRenewalPreview(actor, 'old-ctr-1');
+    const preview = await (service as any).getRenewalPreview(
+      actor,
+      'old-ctr-1',
+    );
     const created = await (service as any).confirmContractRenewal(
       actor,
       'old-ctr-1',
@@ -208,7 +218,10 @@ describe('Contract Renewal Workflow (R1–R9)', () => {
     expect(created.remainingHomeVisits).toBe(3);
     expect(created.remainingTelehealth).toBe(20);
     expect(session.updateContractStatus).not.toHaveBeenCalled();
-    expect(session.createContractMembers).toHaveBeenCalledWith('new-renewal-1', ['pat-1', 'pat-2']);
+    expect(session.createContractMembers).toHaveBeenCalledWith(
+      'new-renewal-1',
+      ['pat-1', 'pat-2'],
+    );
     expect(session.saveUpgradeSignature).toHaveBeenCalledWith(
       expect.objectContaining({
         contractId: 'new-renewal-1',
@@ -224,7 +237,9 @@ describe('Contract Renewal Workflow (R1–R9)', () => {
         termsHash: preview.termsHash,
       },
     });
-    expect(createArg.holdExpiresAt).toEqual(new Date('2026-11-27T05:00:00.000Z'));
+    expect(createArg.holdExpiresAt).toEqual(
+      new Date('2026-11-27T05:00:00.000Z'),
+    );
   });
 
   it('Case B (EXPIRED trong ân hạn): getRenewalPreview trả về CASE_B và confirmContractRenewal cắt holdExpiresAt không vượt cuối ngày cuối ân hạn (R9)', async () => {
@@ -237,7 +252,10 @@ describe('Contract Renewal Workflow (R1–R9)', () => {
     // Hôm nay 2026-11-29 17:00 VN (= 10:00 UTC)
     jest.setSystemTime(new Date('2026-11-29T10:00:00.000Z'));
 
-    const preview = await (service as any).getRenewalPreview(actor, 'old-ctr-1');
+    const preview = await (service as any).getRenewalPreview(
+      actor,
+      'old-ctr-1',
+    );
     expect(preview.eligible).toBe(true);
     expect(preview.caseType).toBe('CASE_B');
     expect(preview.expectedStartDate).toBe('2026-11-29');
@@ -249,7 +267,9 @@ describe('Contract Renewal Workflow (R1–R9)', () => {
       '10.0.0.2',
     );
     const [createArg] = session.createUpgrade.mock.calls[0];
-    expect(createArg.holdExpiresAt).toEqual(new Date('2026-11-29T16:59:59.999Z'));
+    expect(createArg.holdExpiresAt).toEqual(
+      new Date('2026-11-29T16:59:59.999Z'),
+    );
   });
 
   it('Chặn hợp đồng EXPIRED quá thời gian ân hạn với GRACE_PERIOD_EXPIRED và suggestBuyNew: true', async () => {
@@ -259,28 +279,43 @@ describe('Contract Renewal Workflow (R1–R9)', () => {
         endDate: new Date('2026-11-10T00:00:00.000Z'), // > 7 ngày
       }),
     );
-    const preview = await (service as any).getRenewalPreview(actor, 'old-ctr-1');
+    const preview = await (service as any).getRenewalPreview(
+      actor,
+      'old-ctr-1',
+    );
     expect(preview.eligible).toBe(false);
     expect(preview.suggestBuyNew).toBe(true);
-    expect(preview.blockingReasons.map((r: any) => r.code)).toContain('GRACE_PERIOD_EXPIRED');
+    expect(preview.blockingReasons.map((r: any) => r.code)).toContain(
+      'GRACE_PERIOD_EXPIRED',
+    );
   });
 
   it('Chặn hợp đồng TERMINATED (R4) và PENDING_* chưa kích hoạt', async () => {
     session.findContractForUpdate.mockResolvedValue(
       makeOldContract({ contractStatus: 'TERMINATED' }),
     );
-    const terminated = await (service as any).getRenewalPreview(actor, 'old-ctr-1');
+    const terminated = await (service as any).getRenewalPreview(
+      actor,
+      'old-ctr-1',
+    );
     expect(terminated.eligible).toBe(false);
     expect(terminated.suggestBuyNew).toBe(true);
-    expect(terminated.blockingReasons.map((r: any) => r.code)).toContain('CONTRACT_TERMINATED');
+    expect(terminated.blockingReasons.map((r: any) => r.code)).toContain(
+      'CONTRACT_TERMINATED',
+    );
 
     session.findContractForUpdate.mockResolvedValue(
       makeOldContract({ contractStatus: 'PENDING_PAYMENT' }),
     );
-    const pending = await (service as any).getRenewalPreview(actor, 'old-ctr-1');
+    const pending = await (service as any).getRenewalPreview(
+      actor,
+      'old-ctr-1',
+    );
     expect(pending.eligible).toBe(false);
     expect(pending.suggestBuyNew).toBe(false);
-    expect(pending.blockingReasons.map((r: any) => r.code)).toContain('CONTRACT_NOT_ACTIVE_YET');
+    expect(pending.blockingReasons.map((r: any) => r.code)).toContain(
+      'CONTRACT_NOT_ACTIVE_YET',
+    );
   });
 
   it('Chặn 4 điều kiện bổ sung: đã có kỳ gia hạn, gói ngừng bán, bác sĩ nghỉ/đủ 5 gia đình, đang có yêu cầu chấm dứt/phụ lục', async () => {
@@ -291,14 +326,21 @@ describe('Contract Renewal Workflow (R1–R9)', () => {
     });
     let p = await (service as any).getRenewalPreview(actor, 'old-ctr-1');
     expect(p.eligible).toBe(false);
-    expect(p.blockingReasons.map((r: any) => r.code)).toContain('RENEWAL_ALREADY_EXISTS');
-    expect(p.existingRenewal).toMatchObject({ id: 'ren-open', contractStatus: 'PENDING_ACTIVATION' });
+    expect(p.blockingReasons.map((r: any) => r.code)).toContain(
+      'RENEWAL_ALREADY_EXISTS',
+    );
+    expect(p.existingRenewal).toMatchObject({
+      id: 'ren-open',
+      contractStatus: 'PENDING_ACTIVATION',
+    });
 
     session.findActivePackageByLineage.mockResolvedValueOnce(null);
     p = await (service as any).getRenewalPreview(actor, 'old-ctr-1');
     expect(p.eligible).toBe(false);
     expect(p.suggestBuyNew).toBe(true);
-    expect(p.blockingReasons.map((r: any) => r.code)).toContain('PACKAGE_UNAVAILABLE');
+    expect(p.blockingReasons.map((r: any) => r.code)).toContain(
+      'PACKAGE_UNAVAILABLE',
+    );
 
     session.findContractForUpdate.mockResolvedValueOnce(
       makeOldContract({
@@ -307,20 +349,32 @@ describe('Contract Renewal Workflow (R1–R9)', () => {
       }),
     );
     session.lockDoctorAndCountActiveAndHeld.mockResolvedValueOnce({
-      doctor: { id: 'doctor-1', onboardingStatus: 'ACTIVE', maxPanelCapacity: 5 },
+      doctor: {
+        id: 'doctor-1',
+        onboardingStatus: 'ACTIVE',
+        maxPanelCapacity: 5,
+      },
       activeAndHeldCount: 5,
     });
     p = await (service as any).getRenewalPreview(actor, 'old-ctr-1');
     expect(p.eligible).toBe(false);
     expect(p.suggestBuyNew).toBe(true);
-    expect(p.blockingReasons.map((r: any) => r.code)).toContain('DOCTOR_PANEL_FULL');
+    expect(p.blockingReasons.map((r: any) => r.code)).toContain(
+      'DOCTOR_PANEL_FULL',
+    );
 
-    session.findPendingTermination.mockResolvedValueOnce({ id: 'term-1', status: 'PENDING' });
+    session.findPendingTermination.mockResolvedValueOnce({
+      id: 'term-1',
+      status: 'PENDING',
+    });
     session.hasPendingMemberAddendum.mockResolvedValueOnce(true);
     p = await (service as any).getRenewalPreview(actor, 'old-ctr-1');
     expect(p.eligible).toBe(false);
     expect(p.blockingReasons.map((r: any) => r.code)).toEqual(
-      expect.arrayContaining(['PENDING_TERMINATION_REQUEST', 'PENDING_MEMBER_ADDENDUM']),
+      expect.arrayContaining([
+        'PENDING_TERMINATION_REQUEST',
+        'PENDING_MEMBER_ADDENDUM',
+      ]),
     );
   });
 
@@ -437,18 +491,24 @@ describe('Contract Renewal Workflow (R1–R9)', () => {
         }),
       },
       contractRefundRequest: {
-        create: jest.fn((args: any) => Promise.resolve({ id: 'rf-1', ...args.data })),
+        create: jest.fn((args: any) =>
+          Promise.resolve({ id: 'rf-1', ...args.data }),
+        ),
       },
     };
     const svcWithPrisma = new ContractsServiceImpl({
       prisma: mockPrisma,
       transaction: (w: any) => w(session as unknown as ContractsSession),
     } as any);
-    const refund = await svcWithPrisma.createRefundRequest(actor, 'ren-pending-act', {
-      bankName: 'Vietcombank',
-      accountNumber: '0123456789',
-      accountHolder: 'NGUYEN VAN A',
-    });
+    const refund = await svcWithPrisma.createRefundRequest(
+      actor,
+      'ren-pending-act',
+      {
+        bankName: 'Vietcombank',
+        accountNumber: '0123456789',
+        accountHolder: 'NGUYEN VAN A',
+      },
+    );
     expect(refund.amountVnd).toBe(3_500_000);
   });
 });

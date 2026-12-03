@@ -3,7 +3,8 @@ import { IsBoolean, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class FacilityVerifyCredentialsDto {
   @ApiProperty({
-    description: 'Kết quả thẩm định cấp 1 của CSYT (true: Duyệt, false: Từ chối)',
+    description:
+      'Kết quả thẩm định cấp 1 của CSYT (true: Duyệt, false: Từ chối)',
     example: true,
   })
   @IsNotEmpty()
@@ -56,7 +57,8 @@ export class PlatformApproveCredentialsDto {
 
 export class ReviewDoctorCredentialsDto {
   @ApiProperty({
-    description: 'Cấp thẩm định (1: CSYT thẩm định cấp 1, 2: Quản trị viên phê duyệt cấp 2)',
+    description:
+      'Cấp thẩm định (1: CSYT thẩm định cấp 1, 2: Quản trị viên phê duyệt cấp 2)',
     example: 1,
     enum: [1, 2],
   })
@@ -88,7 +90,8 @@ export class ReviewDoctorCredentialsDto {
   verificationNotes?: string;
 
   @ApiPropertyOptional({
-    description: 'Đồng thuận kiểm tra lý lịch / tư pháp ngành y tế (dành cho Tier 2)',
+    description:
+      'Đồng thuận kiểm tra lý lịch / tư pháp ngành y tế (dành cho Tier 2)',
     example: true,
   })
   @IsOptional()

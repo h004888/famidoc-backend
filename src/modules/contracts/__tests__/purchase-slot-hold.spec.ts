@@ -97,7 +97,9 @@ function buildService(opts: {
   };
   const service = new ContractsServiceImpl(
     {
-      transaction: jest.fn().mockImplementation(async (cb) => cb(session as any)),
+      transaction: jest
+        .fn()
+        .mockImplementation(async (cb) => cb(session as any)),
     } as any,
     undefined,
     undefined,
@@ -117,11 +119,14 @@ describe('mua gói → lập kế hoạch và giữ chỗ ca', () => {
 
   it('đủ ngày → chỉ hold 2 ca khám tại nhà (video do gia đình tự đặt), hết hạn sau 24h', async () => {
     const { service, slotLedger, createMedicalContract, tx } = buildService({});
-    await service.createInitialMedicalContract(familyRep as any, {
-      packageId: 'pkg-1',
-      doctorId: 'doc-1',
-      memberCount: 4,
-    } as any);
+    await service.createInitialMedicalContract(
+      familyRep as any,
+      {
+        packageId: 'pkg-1',
+        doctorId: 'doc-1',
+        memberCount: 4,
+      } as any,
+    );
 
     expect(createMedicalContract).toHaveBeenCalledTimes(1);
     expect(slotLedger.hold).toHaveBeenCalledTimes(1);
@@ -130,9 +135,9 @@ describe('mua gói → lập kế hoạch và giữ chỗ ca', () => {
     expect(input.doctorId).toBe('doc-1');
     expect(input.contractId).toBe('contract-1');
     expect(input.slots).toHaveLength(2);
-    expect(
-      input.slots.every((s: any) => s.visitType === 'HOME_VISIT'),
-    ).toBe(true);
+    expect(input.slots.every((s: any) => s.visitType === 'HOME_VISIT')).toBe(
+      true,
+    );
     expect(input.expiresAt.getTime()).toBe(
       new Date('2026-12-02T03:00:00.000Z').getTime(),
     );
@@ -152,11 +157,14 @@ describe('mua gói → lập kế hoạch và giữ chỗ ca', () => {
     });
 
     await expect(
-      service.createInitialMedicalContract(familyRep as any, {
-        packageId: 'pkg-1',
-        doctorId: 'doc-1',
-        memberCount: 4,
-      } as any),
+      service.createInitialMedicalContract(
+        familyRep as any,
+        {
+          packageId: 'pkg-1',
+          doctorId: 'doc-1',
+          memberCount: 4,
+        } as any,
+      ),
     ).rejects.toMatchObject({
       errorCode: 'DOCTOR_SCHEDULE_FULL',
       conditions: [expect.objectContaining({ code: 'HOME_SLOT_CAPACITY' })],
@@ -169,11 +177,14 @@ describe('mua gói → lập kế hoạch và giữ chỗ ca', () => {
     const taken = new ConflictException({ code: 'SLOT_TAKEN' });
     const { service } = buildService({ holdError: taken });
     await expect(
-      service.createInitialMedicalContract(familyRep as any, {
-        packageId: 'pkg-1',
-        doctorId: 'doc-1',
-        memberCount: 4,
-      } as any),
+      service.createInitialMedicalContract(
+        familyRep as any,
+        {
+          packageId: 'pkg-1',
+          doctorId: 'doc-1',
+          memberCount: 4,
+        } as any,
+      ),
     ).rejects.toBe(taken);
   });
 
@@ -182,11 +193,14 @@ describe('mua gói → lập kế hoạch và giữ chỗ ca', () => {
       openContract: { id: 'old-contract', contractStatus: 'PENDING_PAYMENT' },
     });
     await expect(
-      service.createInitialMedicalContract(familyRep as any, {
-        packageId: 'pkg-1',
-        doctorId: 'doc-1',
-        memberCount: 4,
-      } as any),
+      service.createInitialMedicalContract(
+        familyRep as any,
+        {
+          packageId: 'pkg-1',
+          doctorId: 'doc-1',
+          memberCount: 4,
+        } as any,
+      ),
     ).rejects.toMatchObject({
       response: { code: 'FAMILY_ALREADY_HAS_OPEN_CONTRACT' },
     });

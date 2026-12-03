@@ -29,15 +29,29 @@ describe('Swagger Envelope Transformer (OpenAPI Auto-Enveloping)', () => {
 
     const transformed = transformOpenApiWithEnvelope(rawDoc);
     const op = transformed.paths['/api/v1/doctors/{id}']?.get;
-    const res200Schema = (op?.responses?.['200'] as any)?.content?.['application/json']?.schema;
+    const res200Schema = (op?.responses?.['200'] as any)?.content?.[
+      'application/json'
+    ]?.schema;
 
     expect(res200Schema).toBeDefined();
     expect(res200Schema.type).toBe('object');
     expect(res200Schema.required).toEqual(
-      expect.arrayContaining(['success', 'code', 'data', 'timestamp', 'requestId']),
+      expect.arrayContaining([
+        'success',
+        'code',
+        'data',
+        'timestamp',
+        'requestId',
+      ]),
     );
-    expect(res200Schema.properties.success).toMatchObject({ type: 'boolean', example: true });
-    expect(res200Schema.properties.code).toMatchObject({ type: 'number', example: 200 });
+    expect(res200Schema.properties.success).toMatchObject({
+      type: 'boolean',
+      example: true,
+    });
+    expect(res200Schema.properties.code).toMatchObject({
+      type: 'number',
+      example: 200,
+    });
     expect(res200Schema.properties.data).toEqual({
       $ref: '#/components/schemas/DoctorResponseDto',
     });
@@ -60,7 +74,9 @@ describe('Swagger Envelope Transformer (OpenAPI Auto-Enveloping)', () => {
                   'application/json': {
                     schema: {
                       type: 'array',
-                      items: { $ref: '#/components/schemas/CarePackageListItemDto' },
+                      items: {
+                        $ref: '#/components/schemas/CarePackageListItemDto',
+                      },
                     },
                   },
                 },
@@ -73,13 +89,22 @@ describe('Swagger Envelope Transformer (OpenAPI Auto-Enveloping)', () => {
 
     const transformed = transformOpenApiWithEnvelope(rawDoc);
     const op = transformed.paths['/api/v1/care-packages']?.get;
-    const res200Schema = (op?.responses?.['200'] as any)?.content?.['application/json']?.schema;
+    const res200Schema = (op?.responses?.['200'] as any)?.content?.[
+      'application/json'
+    ]?.schema;
 
     expect(res200Schema.properties.meta).toBeDefined();
     expect(res200Schema.properties.meta.properties.pagination).toBeDefined();
-    expect(res200Schema.properties.meta.properties.pagination.properties.page).toBeDefined();
-    expect(res200Schema.properties.meta.properties.pagination.properties.pageSize).toBeDefined();
-    expect(res200Schema.properties.meta.properties.pagination.properties.totalRecords).toBeDefined();
+    expect(
+      res200Schema.properties.meta.properties.pagination.properties.page,
+    ).toBeDefined();
+    expect(
+      res200Schema.properties.meta.properties.pagination.properties.pageSize,
+    ).toBeDefined();
+    expect(
+      res200Schema.properties.meta.properties.pagination.properties
+        .totalRecords,
+    ).toBeDefined();
   });
 
   it('nên bỏ qua không bọc envelope cho các route webhook hoặc có x-bypass-transform', () => {
@@ -110,7 +135,9 @@ describe('Swagger Envelope Transformer (OpenAPI Auto-Enveloping)', () => {
 
     const transformed = transformOpenApiWithEnvelope(rawDoc);
     const op = transformed.paths['/api/v1/payments/webhook/vietqr']?.post;
-    const res200Schema = (op?.responses?.['200'] as any)?.content?.['application/json']?.schema;
+    const res200Schema = (op?.responses?.['200'] as any)?.content?.[
+      'application/json'
+    ]?.schema;
 
     expect(res200Schema.properties.requestId).toBeUndefined();
     expect(res200Schema.properties.data).toBeUndefined();
@@ -140,7 +167,13 @@ describe('Swagger Envelope Transformer (OpenAPI Auto-Enveloping)', () => {
                         timestamp: { type: 'string' },
                         requestId: { type: 'string' },
                       },
-                      required: ['success', 'code', 'data', 'timestamp', 'requestId'],
+                      required: [
+                        'success',
+                        'code',
+                        'data',
+                        'timestamp',
+                        'requestId',
+                      ],
                     },
                   },
                 },
@@ -153,7 +186,9 @@ describe('Swagger Envelope Transformer (OpenAPI Auto-Enveloping)', () => {
 
     const transformed = transformOpenApiWithEnvelope(rawDoc);
     const op = transformed.paths['/api/v1/auth/login']?.post;
-    const res200Schema = (op?.responses?.['200'] as any)?.content?.['application/json']?.schema;
+    const res200Schema = (op?.responses?.['200'] as any)?.content?.[
+      'application/json'
+    ]?.schema;
 
     expect(res200Schema.properties.data).toEqual({
       $ref: '#/components/schemas/LoginDataDto',

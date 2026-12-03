@@ -70,10 +70,30 @@ describe('DocumensoWebhookAndSync', () => {
               doctor: { userId: 'user-doctor' },
               signatures: [...existingSignatures],
               documensoSigners: [
-                { id: 's1', documensoRecipientId: 101, signerRole: 'FAMILY_REP', status: 'PENDING' },
-                { id: 's2', documensoRecipientId: 102, signerRole: 'HEALTHCARE_FACILITY', status: 'PENDING' },
-                { id: 's3', documensoRecipientId: 103, signerRole: 'ASSIGNED_DOCTOR', status: 'PENDING' },
-                { id: 's4', documensoRecipientId: 104, signerRole: 'ADMIN', status: 'PENDING' },
+                {
+                  id: 's1',
+                  documensoRecipientId: 101,
+                  signerRole: 'FAMILY_REP',
+                  status: 'PENDING',
+                },
+                {
+                  id: 's2',
+                  documensoRecipientId: 102,
+                  signerRole: 'HEALTHCARE_FACILITY',
+                  status: 'PENDING',
+                },
+                {
+                  id: 's3',
+                  documensoRecipientId: 103,
+                  signerRole: 'ASSIGNED_DOCTOR',
+                  status: 'PENDING',
+                },
+                {
+                  id: 's4',
+                  documensoRecipientId: 104,
+                  signerRole: 'ADMIN',
+                  status: 'PENDING',
+                },
               ],
             })),
             update: contractUpdateMock,
@@ -88,7 +108,9 @@ describe('DocumensoWebhookAndSync', () => {
     };
 
     client = new DocumensoClientService();
-    paymentNoticeMock = { sendPaymentNotice: jest.fn().mockResolvedValue(undefined) };
+    paymentNoticeMock = {
+      sendPaymentNotice: jest.fn().mockResolvedValue(undefined),
+    };
     service = new DocumensoSyncService(
       mockPrisma,
       client,
@@ -98,12 +120,25 @@ describe('DocumensoWebhookAndSync', () => {
 
   it('uses the signing timestamp, rejects signatures at the deadline and waits for missing evidence', async () => {
     signingDeadlineAt = new Date(Date.now() - 60_000);
-    const result = await service.applySignedRecipients('contract-1', [
-      { recipientId: 101, signingStatus: 'SIGNED', completedAt: new Date(signingDeadlineAt.getTime() - 1).toISOString() },
-      { recipientId: 102, signingStatus: 'SIGNED', completedAt: signingDeadlineAt.toISOString() },
-      { recipientId: 103, signingStatus: 'SIGNED' },
-      { recipientId: 104, signingStatus: 'NOT_SIGNED' },
-    ], 'test', true);
+    const result = await service.applySignedRecipients(
+      'contract-1',
+      [
+        {
+          recipientId: 101,
+          signingStatus: 'SIGNED',
+          completedAt: new Date(signingDeadlineAt.getTime() - 1).toISOString(),
+        },
+        {
+          recipientId: 102,
+          signingStatus: 'SIGNED',
+          completedAt: signingDeadlineAt.toISOString(),
+        },
+        { recipientId: 103, signingStatus: 'SIGNED' },
+        { recipientId: 104, signingStatus: 'NOT_SIGNED' },
+      ],
+      'test',
+      true,
+    );
     expect(result.signedRoles).toEqual(['FAMILY_REP']);
     expect(result.signingEvidenceIncomplete).toBe(true);
     expect(queueNotices).not.toHaveBeenCalled();
@@ -111,18 +146,30 @@ describe('DocumensoWebhookAndSync', () => {
 
   it('queues notice and reminder once for each remaining role', async () => {
     signingDeadlineAt = new Date(Date.now() + 2 * 3_600_000);
-    const recipient = { recipientId: 101, signingStatus: 'SIGNED', completedAt: new Date().toISOString() };
+    const recipient = {
+      recipientId: 101,
+      signingStatus: 'SIGNED',
+      completedAt: new Date().toISOString(),
+    };
     await service.applySignedRecipients('contract-1', [recipient], 'test');
     await service.applySignedRecipients('contract-1', [recipient], 'test');
     expect(queueNotices).toHaveBeenCalledTimes(1);
     const jobs = queueNotices.mock.calls[0][0].data;
-    expect(jobs.filter((job: { kind: string }) => job.kind === 'OPEN')).toHaveLength(3);
-    expect(jobs.filter((job: { kind: string }) => job.kind === 'REMINDER')).toHaveLength(3);
+    expect(
+      jobs.filter((job: { kind: string }) => job.kind === 'OPEN'),
+    ).toHaveLength(3);
+    expect(
+      jobs.filter((job: { kind: string }) => job.kind === 'REMINDER'),
+    ).toHaveLength(3);
   });
 
   it('handleWebhook(): từ chối HTTP 401 khi sai hoặc thiếu X-Documenso-Secret', async () => {
     await expect(
-      service.handleWebhook('wrong_secret', { event: 'DOCUMENT_SIGNED' }, '127.0.0.1'),
+      service.handleWebhook(
+        'wrong_secret',
+        { event: 'DOCUMENT_SIGNED' },
+        '127.0.0.1',
+      ),
     ).rejects.toThrow(UnauthorizedException);
   });
 
@@ -134,7 +181,12 @@ describe('DocumensoWebhookAndSync', () => {
         payload: {
           envelopeId: 'envelope_1',
           recipients: [
-            { id: 101, role: 'SIGNER', signingStatus: 'SIGNED', signedAt: '2026-11-15T00:00:00Z' },
+            {
+              id: 101,
+              role: 'SIGNER',
+              signingStatus: 'SIGNED',
+              signedAt: '2026-11-15T00:00:00Z',
+            },
           ],
         },
       },
@@ -151,7 +203,12 @@ describe('DocumensoWebhookAndSync', () => {
         payload: {
           envelopeId: 'envelope_1',
           recipients: [
-            { id: 101, role: 'SIGNER', signingStatus: 'SIGNED', signedAt: '2026-11-15T00:00:00Z' },
+            {
+              id: 101,
+              role: 'SIGNER',
+              signingStatus: 'SIGNED',
+              signedAt: '2026-11-15T00:00:00Z',
+            },
           ],
         },
       },
@@ -164,7 +221,13 @@ describe('DocumensoWebhookAndSync', () => {
   it('chặn ghi nhận B/C/D trước khi FAMILY_REP ký', async () => {
     const result = await service.applySignedRecipients(
       'contract-1',
-      [{ recipientId: 102, signingStatus: 'SIGNED', completedAt: '2026-11-15T00:00:00Z' }],
+      [
+        {
+          recipientId: 102,
+          signingStatus: 'SIGNED',
+          completedAt: '2026-11-15T00:00:00Z',
+        },
+      ],
       '127.0.0.1',
     );
 
@@ -176,7 +239,11 @@ describe('DocumensoWebhookAndSync', () => {
     const result = await service.applySignedRecipients(
       'contract-1',
       [
-        { recipientId: 101, signingStatus: 'SIGNED', completedAt: '2026-11-15T00:00:00Z' },
+        {
+          recipientId: 101,
+          signingStatus: 'SIGNED',
+          completedAt: '2026-11-15T00:00:00Z',
+        },
       ],
       '127.0.0.1',
     );
@@ -197,9 +264,21 @@ describe('DocumensoWebhookAndSync', () => {
     const result = await service.applySignedRecipients(
       'contract-1',
       [
-        { recipientId: 101, signingStatus: 'SIGNED', completedAt: '2026-11-15T00:00:00Z' },
-        { recipientId: 102, signingStatus: 'SIGNED', completedAt: '2026-11-15T00:01:00Z' },
-        { recipientId: 103, signingStatus: 'SIGNED', completedAt: '2026-11-15T00:02:00Z' },
+        {
+          recipientId: 101,
+          signingStatus: 'SIGNED',
+          completedAt: '2026-11-15T00:00:00Z',
+        },
+        {
+          recipientId: 102,
+          signingStatus: 'SIGNED',
+          completedAt: '2026-11-15T00:01:00Z',
+        },
+        {
+          recipientId: 103,
+          signingStatus: 'SIGNED',
+          completedAt: '2026-11-15T00:02:00Z',
+        },
         { recipientId: 104, signingStatus: 'NOT_SIGNED' },
       ],
       '127.0.0.1',
@@ -218,14 +297,48 @@ describe('DocumensoWebhookAndSync', () => {
       title: 'Contract',
       envelopeItems: [{ id: 'item_1' }],
       recipients: [
-        { id: 101, email: 'a@test.com', name: 'A', token: 't1', role: 'SIGNER', signingStatus: 'SIGNED', signedAt: '2026-11-15T00:00:00Z' },
-        { id: 102, email: 'b@test.com', name: 'B', token: 't2', role: 'SIGNER', signingStatus: 'SIGNED', signedAt: '2026-11-15T00:01:00Z' },
-        { id: 103, email: 'c@test.com', name: 'C', token: 't3', role: 'SIGNER', signingStatus: 'SIGNED', signedAt: '2026-11-15T00:02:00Z' },
-        { id: 104, email: 'd@test.com', name: 'D', token: 't4', role: 'SIGNER', signingStatus: 'NOT_SIGNED' },
+        {
+          id: 101,
+          email: 'a@test.com',
+          name: 'A',
+          token: 't1',
+          role: 'SIGNER',
+          signingStatus: 'SIGNED',
+          signedAt: '2026-11-15T00:00:00Z',
+        },
+        {
+          id: 102,
+          email: 'b@test.com',
+          name: 'B',
+          token: 't2',
+          role: 'SIGNER',
+          signingStatus: 'SIGNED',
+          signedAt: '2026-11-15T00:01:00Z',
+        },
+        {
+          id: 103,
+          email: 'c@test.com',
+          name: 'C',
+          token: 't3',
+          role: 'SIGNER',
+          signingStatus: 'SIGNED',
+          signedAt: '2026-11-15T00:02:00Z',
+        },
+        {
+          id: 104,
+          email: 'd@test.com',
+          name: 'D',
+          token: 't4',
+          role: 'SIGNER',
+          signingStatus: 'NOT_SIGNED',
+        },
       ],
     });
 
-    const result = await service.syncContractFromDocumenso('contract-1', '127.0.0.1');
+    const result = await service.syncContractFromDocumenso(
+      'contract-1',
+      '127.0.0.1',
+    );
 
     expect(result.signedRoles).toHaveLength(3);
     expect(result.contractStatus).toBe('PENDING_APPROVAL');
@@ -240,19 +353,58 @@ describe('DocumensoWebhookAndSync', () => {
       title: 'Contract',
       envelopeItems: [{ id: 'item_1' }],
       recipients: [
-        { id: 101, email: 'a@test.com', name: 'A', token: 't1', role: 'SIGNER', signingStatus: 'SIGNED', signedAt: '2026-11-15T00:00:00Z' },
-        { id: 102, email: 'b@test.com', name: 'B', token: 't2', role: 'SIGNER', signingStatus: 'SIGNED', signedAt: '2026-11-15T00:01:00Z' },
-        { id: 103, email: 'c@test.com', name: 'C', token: 't3', role: 'SIGNER', signingStatus: 'SIGNED', signedAt: '2026-11-15T00:02:00Z' },
-        { id: 104, email: 'd@test.com', name: 'D', token: 't4', role: 'SIGNER', signingStatus: 'SIGNED', signedAt: '2026-11-15T00:03:00Z' },
+        {
+          id: 101,
+          email: 'a@test.com',
+          name: 'A',
+          token: 't1',
+          role: 'SIGNER',
+          signingStatus: 'SIGNED',
+          signedAt: '2026-11-15T00:00:00Z',
+        },
+        {
+          id: 102,
+          email: 'b@test.com',
+          name: 'B',
+          token: 't2',
+          role: 'SIGNER',
+          signingStatus: 'SIGNED',
+          signedAt: '2026-11-15T00:01:00Z',
+        },
+        {
+          id: 103,
+          email: 'c@test.com',
+          name: 'C',
+          token: 't3',
+          role: 'SIGNER',
+          signingStatus: 'SIGNED',
+          signedAt: '2026-11-15T00:02:00Z',
+        },
+        {
+          id: 104,
+          email: 'd@test.com',
+          name: 'D',
+          token: 't4',
+          role: 'SIGNER',
+          signingStatus: 'SIGNED',
+          signedAt: '2026-11-15T00:03:00Z',
+        },
       ],
     });
 
-    const result = await service.syncContractFromDocumenso('contract-1', '127.0.0.1');
+    const result = await service.syncContractFromDocumenso(
+      'contract-1',
+      '127.0.0.1',
+    );
 
     expect(result.contractStatus).toBe('PENDING_PAYMENT');
     expect(result.signedRoles).toHaveLength(4);
-    expect(result.signedPdfUrl).toBe('/api/v1/contracts/medical/contract-1/signed-pdf');
-    expect(paymentNoticeMock.sendPaymentNotice).toHaveBeenCalledWith('contract-1');
+    expect(result.signedPdfUrl).toBe(
+      '/api/v1/contracts/medical/contract-1/signed-pdf',
+    );
+    expect(paymentNoticeMock.sendPaymentNotice).toHaveBeenCalledWith(
+      'contract-1',
+    );
   });
 
   describe('syncContractIfNeeded()', () => {
@@ -262,10 +414,39 @@ describe('DocumensoWebhookAndSync', () => {
       title: 'Contract',
       envelopeItems: [{ id: 'item_1' }],
       recipients: [
-        { id: 101, email: 'a@test.com', name: 'A', token: 't1', role: 'SIGNER', signingStatus: 'SIGNED', signedAt: '2026-11-15T00:00:00Z' },
-        { id: 102, email: 'b@test.com', name: 'B', token: 't2', role: 'SIGNER', signingStatus: 'NOT_SIGNED' },
-        { id: 103, email: 'c@test.com', name: 'C', token: 't3', role: 'SIGNER', signingStatus: 'NOT_SIGNED' },
-        { id: 104, email: 'd@test.com', name: 'D', token: 't4', role: 'SIGNER', signingStatus: 'NOT_SIGNED' },
+        {
+          id: 101,
+          email: 'a@test.com',
+          name: 'A',
+          token: 't1',
+          role: 'SIGNER',
+          signingStatus: 'SIGNED',
+          signedAt: '2026-11-15T00:00:00Z',
+        },
+        {
+          id: 102,
+          email: 'b@test.com',
+          name: 'B',
+          token: 't2',
+          role: 'SIGNER',
+          signingStatus: 'NOT_SIGNED',
+        },
+        {
+          id: 103,
+          email: 'c@test.com',
+          name: 'C',
+          token: 't3',
+          role: 'SIGNER',
+          signingStatus: 'NOT_SIGNED',
+        },
+        {
+          id: 104,
+          email: 'd@test.com',
+          name: 'D',
+          token: 't4',
+          role: 'SIGNER',
+          signingStatus: 'NOT_SIGNED',
+        },
       ],
     };
 
@@ -317,7 +498,9 @@ describe('DocumensoWebhookAndSync', () => {
         .spyOn(client, 'getEnvelope')
         .mockRejectedValue(new Error('Documenso timeout'));
 
-      await expect(service.syncContractIfNeeded('contract-1')).resolves.toBeNull();
+      await expect(
+        service.syncContractIfNeeded('contract-1'),
+      ).resolves.toBeNull();
     });
   });
 
@@ -357,7 +540,10 @@ describe('DocumensoWebhookAndSync', () => {
     expect(webhookRes).toEqual({ ok: true, ignored: true });
     expect(prisma.$transaction).not.toHaveBeenCalled();
 
-    const syncRes = await svc.syncContractFromDocumenso('contract-exp', '127.0.0.1');
+    const syncRes = await svc.syncContractFromDocumenso(
+      'contract-exp',
+      '127.0.0.1',
+    );
     expect(syncRes).toEqual({
       synced: false,
       contractId: 'contract-exp',

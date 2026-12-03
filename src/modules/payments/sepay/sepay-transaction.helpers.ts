@@ -1,7 +1,4 @@
-import {
-  BadRequestException,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import { createHash, randomInt } from 'node:crypto';
 import type { SePayWebhookDto } from '../dtos/sepay-webhook.dto';
 

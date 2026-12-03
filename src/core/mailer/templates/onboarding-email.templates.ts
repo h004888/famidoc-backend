@@ -71,8 +71,7 @@ export function buildDoctorLevel2ApprovedEmail(params: {
   loginUrl?: string;
 }): FamiDocEmailPayload {
   const doctorName = params.doctorName.trim() || 'Bác sĩ';
-  const subject =
-    'FamiDoc - Hồ sơ bác sĩ của bạn đã được phê duyệt thành công';
+  const subject = 'FamiDoc - Hồ sơ bác sĩ của bạn đã được phê duyệt thành công';
 
   const textLines = [
     `Kính gửi Bác sĩ ${doctorName},`,
@@ -273,8 +272,7 @@ export function buildFacilityProvisioningEmail(params: {
   initialPassword: string;
   loginUrl?: string;
 }): FamiDocEmailPayload {
-  const recipientDisplay =
-    params.recipientName?.trim() || params.facilityName;
+  const recipientDisplay = params.recipientName?.trim() || params.facilityName;
   const subject = 'FamiDoc - Thông báo cấp tài khoản Cơ sở y tế đối tác';
 
   const textLines = [
@@ -333,8 +331,7 @@ export function buildFacilityLegalApprovedEmail(params: {
   facilityName: string;
   loginUrl?: string;
 }): FamiDocEmailPayload {
-  const recipientDisplay =
-    params.recipientName?.trim() || params.facilityName;
+  const recipientDisplay = params.recipientName?.trim() || params.facilityName;
   const subject =
     'FamiDoc - Chúc mừng! Hồ sơ pháp lý cơ sở y tế đã được kích hoạt thành công';
 
@@ -391,8 +388,7 @@ export function buildFacilityLegalRejectedEmail(params: {
   reason: string;
   loginUrl?: string;
 }): FamiDocEmailPayload {
-  const recipientDisplay =
-    params.recipientName?.trim() || params.facilityName;
+  const recipientDisplay = params.recipientName?.trim() || params.facilityName;
   const subject = 'FamiDoc - Yêu cầu bổ sung hồ sơ pháp lý Cơ sở y tế';
 
   const textLines = [

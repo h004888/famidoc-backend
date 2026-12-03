@@ -27,5 +27,8 @@ export interface ICarePackagesService {
   publish(id: string): Promise<CarePackage>;
   reopen(id: string): Promise<CarePackage>;
   retire(id: string): Promise<CarePackage>;
-  remove(id: string, actor?: { actorUserId?: string; clientIp?: string }): Promise<{ id: string; deletedAt: string }>;
+  remove(
+    id: string,
+    actor?: { actorUserId?: string; clientIp?: string },
+  ): Promise<{ id: string; deletedAt: string }>;
 }

@@ -122,7 +122,11 @@ export function extractExcelCellText(value: ExcelJS.CellValue): string {
         .join('')
         .trim();
     }
-    if ('result' in value && value.result !== undefined && value.result !== null) {
+    if (
+      'result' in value &&
+      value.result !== undefined &&
+      value.result !== null
+    ) {
       if (typeof value.result === 'object' && 'error' in value.result) {
         return '';
       }
@@ -139,72 +143,7 @@ export function normalizeEmailValue(raw: string): string {
   return raw.trim().toLowerCase();
 }
 
-export async function buildDoctorImportTemplateWorkbookBuffer(): Promise<Buffer> {
-  const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'FamiDoc';
-  workbook.created = new Date();
-
-  const sheet = workbook.addWorksheet('Danh sách bác sĩ', {
-    views: [{ state: 'frozen', ySplit: 1 }],
-  });
-
-  sheet.columns = [
-    { header: 'Họ và tên (*)', key: 'doctorName', width: 28 },
-    { header: 'Email (*)', key: 'email', width: 30 },
-    {
-      header: 'Số điện thoại (*)',
-      key: 'phone',
-      width: 20,
-      style: { numFmt: '@' },
-    },
-    { header: 'Chuyên khoa', key: 'specialty', width: 28 },
-    { header: 'Học hàm / Học vị', key: 'academicTitle', width: 20 },
-    { header: 'Số năm kinh nghiệm', key: 'experienceYears', width: 20 },
-    { header: 'Tiểu sử chuyên môn', key: 'bio', width: 42 },
-  ];
-
-  const headerRow = sheet.getRow(1);
-  headerRow.height = 26;
-  headerRow.eachCell((cell: ExcelJS.Cell) => {
-    cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
-    cell.fill = {
-      type: 'pattern',
-      pattern: 'solid',
-      fgColor: { argb: 'FF0037C1' },
-    };
-    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
-    cell.border = {
-      top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-      bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-      left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-      right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
-    };
-  });
-
-  const specialtyFormula = `"${SUGGESTED_SPECIALTIES.join(',')}"`;
-  const academicFormula = `"${SUGGESTED_ACADEMIC_TITLES.join(',')}"`;
-
-  for (let rowIdx = 2; rowIdx <= MAX_BULK_IMPORT_READ_ROWS + 1; rowIdx += 1) {
-    const phoneCell = sheet.getCell(rowIdx, 3);
-    phoneCell.numFmt = '@';
-
-    const specialtyCell = sheet.getCell(rowIdx, 4);
-    specialtyCell.dataValidation = {
-      type: 'list',
-      allowBlank: true,
-      showErrorMessage: false,
-      formulae: [specialtyFormula],
-    };
-
-    const academicCell = sheet.getCell(rowIdx, 5);
-    academicCell.dataValidation = {
-      type: 'list',
-      allowBlank: true,
-      showErrorMessage: false,
-      formulae: [academicFormula],
-    };
-  }
-
+function appendDoctorImportGuideSheet(workbook: ExcelJS.Workbook): void {
   const guideSheet = workbook.addWorksheet('Hướng dẫn');
   guideSheet.columns = [
     { header: 'Mục', key: 'topic', width: 28 },
@@ -253,6 +192,79 @@ export async function buildDoctorImportTemplateWorkbookBuffer(): Promise<Buffer>
   ];
 
   guideRows.forEach((row) => guideSheet.addRow(row));
+}
+
+export async function buildDoctorImportTemplateWorkbookBuffer(): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'FamiDoc';
+  workbook.created = new Date();
+
+  const sheet = workbook.addWorksheet('Danh sách bác sĩ', {
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
+
+  sheet.columns = [
+    { header: 'Họ và tên (*)', key: 'doctorName', width: 28 },
+    { header: 'Email (*)', key: 'email', width: 30 },
+    {
+      header: 'Số điện thoại (*)',
+      key: 'phone',
+      width: 20,
+      style: { numFmt: '@' },
+    },
+    { header: 'Chuyên khoa', key: 'specialty', width: 28 },
+    { header: 'Học hàm / Học vị', key: 'academicTitle', width: 20 },
+    { header: 'Số năm kinh nghiệm', key: 'experienceYears', width: 20 },
+    { header: 'Tiểu sử chuyên môn', key: 'bio', width: 42 },
+  ];
+
+  const headerRow = sheet.getRow(1);
+  headerRow.height = 26;
+  headerRow.eachCell((cell: ExcelJS.Cell) => {
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
+    cell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FF0037C1' },
+    };
+    cell.alignment = {
+      vertical: 'middle',
+      horizontal: 'center',
+      wrapText: true,
+    };
+    cell.border = {
+      top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+      right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+    };
+  });
+
+  const specialtyFormula = `"${SUGGESTED_SPECIALTIES.join(',')}"`;
+  const academicFormula = `"${SUGGESTED_ACADEMIC_TITLES.join(',')}"`;
+
+  for (let rowIdx = 2; rowIdx <= MAX_BULK_IMPORT_READ_ROWS + 1; rowIdx += 1) {
+    const phoneCell = sheet.getCell(rowIdx, 3);
+    phoneCell.numFmt = '@';
+
+    const specialtyCell = sheet.getCell(rowIdx, 4);
+    specialtyCell.dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      showErrorMessage: false,
+      formulae: [specialtyFormula],
+    };
+
+    const academicCell = sheet.getCell(rowIdx, 5);
+    academicCell.dataValidation = {
+      type: 'list',
+      allowBlank: true,
+      showErrorMessage: false,
+      formulae: [academicFormula],
+    };
+  }
+
+  appendDoctorImportGuideSheet(workbook);
 
   const output = await workbook.xlsx.writeBuffer();
   return Buffer.isBuffer(output) ? output : Buffer.from(output);
@@ -267,22 +279,144 @@ function validateZipSignature(buffer: Buffer): boolean {
   );
 }
 
+function buildDoctorImportColumnMap(
+  headerRow: ExcelJS.Row,
+): Map<number, MappedColumnField> {
+  const columnMap = new Map<number, MappedColumnField>();
+  headerRow.eachCell(
+    { includeEmpty: false },
+    (cell: ExcelJS.Cell, colNumber: number) => {
+      const text = extractExcelCellText(cell.value);
+      const normalized = normalizeHeaderKey(text);
+      const mappedField = HEADER_ALIASES[normalized];
+      if (
+        mappedField &&
+        !Array.from(columnMap.values()).includes(mappedField)
+      ) {
+        columnMap.set(colNumber, mappedField);
+      }
+    },
+  );
+
+  const mappedFields = new Set(columnMap.values());
+  const missingHeaders: string[] = [];
+  if (!mappedFields.has('doctorName')) missingHeaders.push('Họ và tên');
+  if (!mappedFields.has('email')) missingHeaders.push('Email');
+  if (!mappedFields.has('phone')) missingHeaders.push('Số điện thoại');
+
+  if (missingHeaders.length > 0) {
+    throw new BadRequestException(
+      `File Excel thiếu cột bắt buộc ở dòng tiêu đề: ${missingHeaders.join(', ')}. Vui lòng dùng đúng file mẫu của hệ thống`,
+    );
+  }
+  return columnMap;
+}
+
+function validateAndBuildParsedDoctorRow(
+  rowNumber: number,
+  rawValues: Record<MappedColumnField, string>,
+): ParsedExcelRowResult {
+  const errors: string[] = [];
+  const doctorName = rawValues.doctorName.trim();
+  const email = normalizeEmailValue(rawValues.email);
+  const phone = normalizeVietnameseMobilePhone(rawValues.phone);
+  const specialty = rawValues.specialty.trim() || DEFAULT_DOCTOR_SPECIALTY;
+  const academicTitle = rawValues.academicTitle.trim() || undefined;
+  const bio = rawValues.bio.trim() || undefined;
+
+  if (!doctorName) {
+    errors.push('Thiếu họ và tên bác sĩ');
+  } else if (doctorName.length < 2 || doctorName.length > 100) {
+    errors.push('Họ và tên bác sĩ phải từ 2 đến 100 ký tự');
+  }
+
+  if (!email) {
+    errors.push('Thiếu email');
+  } else if (!EMAIL_REGEX.test(email) || email.length > 150) {
+    errors.push('Email không đúng định dạng hợp lệ');
+  }
+
+  if (!phone) {
+    errors.push('Thiếu số điện thoại');
+  } else if (!VN_MOBILE_PHONE_REGEX.test(phone)) {
+    errors.push('Số điện thoại không đúng định dạng di động Việt Nam');
+  }
+
+  if (specialty.length > 100) {
+    errors.push('Chuyên khoa tối đa 100 ký tự');
+  }
+
+  if (academicTitle && academicTitle.length > 50) {
+    errors.push('Học hàm / học vị tối đa 50 ký tự');
+  }
+
+  if (bio && bio.length > 2000) {
+    errors.push('Tiểu sử chuyên môn tối đa 2000 ký tự');
+  }
+
+  let experienceYears = 0;
+  if (rawValues.experienceYears !== '') {
+    if (!/^-?\d+$/.test(rawValues.experienceYears)) {
+      errors.push('Số năm kinh nghiệm phải là số nguyên');
+    } else {
+      const parsedExp = Number(rawValues.experienceYears);
+      if (!Number.isInteger(parsedExp) || parsedExp < 0 || parsedExp > 60) {
+        errors.push('Số năm kinh nghiệm phải từ 0 đến 60');
+      } else {
+        experienceYears = parsedExp;
+      }
+    }
+  }
+
+  if (errors.length > 0) {
+    return {
+      isValid: false,
+      invalidRow: {
+        rowNumber,
+        raw: {
+          doctorName: rawValues.doctorName || undefined,
+          email: rawValues.email || undefined,
+          phone: rawValues.phone || undefined,
+          specialty: rawValues.specialty || undefined,
+          academicTitle: rawValues.academicTitle || undefined,
+          experienceYears: rawValues.experienceYears || undefined,
+          bio: rawValues.bio || undefined,
+        },
+        errors,
+      },
+    };
+  }
+
+  return {
+    isValid: true,
+    row: {
+      rowNumber,
+      doctorName,
+      email,
+      phone,
+      specialty,
+      ...(academicTitle ? { academicTitle } : {}),
+      experienceYears,
+      ...(bio ? { bio } : {}),
+    },
+  };
+}
+
 export async function parseDoctorsExcelBuffer(
   buffer: Buffer,
   originalName?: string,
 ): Promise<ParsedDoctorsExcelResult> {
   if (!buffer || buffer.length === 0) {
-    throw new BadRequestException('Vui lòng chọn file Excel (.xlsx) hợp lệ để kiểm tra');
+    throw new BadRequestException(
+      'Vui lòng chọn file Excel (.xlsx) hợp lệ để kiểm tra',
+    );
   }
   if (buffer.length > MAX_BULK_IMPORT_FILE_BYTES) {
     throw new BadRequestException(
       'Dung lượng file Excel vượt quá giới hạn tối đa 2MB',
     );
   }
-  if (
-    originalName &&
-    !/\.xlsx$/i.test(originalName.trim())
-  ) {
+  if (originalName && !/\.xlsx$/i.test(originalName.trim())) {
     throw new BadRequestException(
       'Chỉ hỗ trợ định dạng file Excel (.xlsx). Vui lòng tải file mẫu chuẩn và lưu dưới dạng .xlsx',
     );
@@ -307,28 +441,7 @@ export async function parseDoctorsExcelBuffer(
     throw new BadRequestException('File Excel không có dữ liệu');
   }
 
-  const headerRow = worksheet.getRow(1);
-  const columnMap = new Map<number, MappedColumnField>();
-  headerRow.eachCell({ includeEmpty: false }, (cell: ExcelJS.Cell, colNumber: number) => {
-    const text = extractExcelCellText(cell.value);
-    const normalized = normalizeHeaderKey(text);
-    const mappedField = HEADER_ALIASES[normalized];
-    if (mappedField && !Array.from(columnMap.values()).includes(mappedField)) {
-      columnMap.set(colNumber, mappedField);
-    }
-  });
-
-  const mappedFields = new Set(columnMap.values());
-  const missingHeaders: string[] = [];
-  if (!mappedFields.has('doctorName')) missingHeaders.push('Họ và tên');
-  if (!mappedFields.has('email')) missingHeaders.push('Email');
-  if (!mappedFields.has('phone')) missingHeaders.push('Số điện thoại');
-
-  if (missingHeaders.length > 0) {
-    throw new BadRequestException(
-      `File Excel thiếu cột bắt buộc ở dòng tiêu đề: ${missingHeaders.join(', ')}. Vui lòng dùng đúng file mẫu của hệ thống`,
-    );
-  }
+  const columnMap = buildDoctorImportColumnMap(worksheet.getRow(1));
 
   const parsedRows: ParsedExcelRowResult[] = [];
   let nonEmptyCount = 0;
@@ -359,90 +472,7 @@ export async function parseDoctorsExcelBuffer(
       );
     }
 
-    const errors: string[] = [];
-    const doctorName = rawValues.doctorName.trim();
-    const email = normalizeEmailValue(rawValues.email);
-    const phone = normalizeVietnameseMobilePhone(rawValues.phone);
-    const specialty = rawValues.specialty.trim() || DEFAULT_DOCTOR_SPECIALTY;
-    const academicTitle = rawValues.academicTitle.trim() || undefined;
-    const bio = rawValues.bio.trim() || undefined;
-
-    if (!doctorName) {
-      errors.push('Thiếu họ và tên bác sĩ');
-    } else if (doctorName.length < 2 || doctorName.length > 100) {
-      errors.push('Họ và tên bác sĩ phải từ 2 đến 100 ký tự');
-    }
-
-    if (!email) {
-      errors.push('Thiếu email');
-    } else if (!EMAIL_REGEX.test(email) || email.length > 150) {
-      errors.push('Email không đúng định dạng hợp lệ');
-    }
-
-    if (!phone) {
-      errors.push('Thiếu số điện thoại');
-    } else if (!VN_MOBILE_PHONE_REGEX.test(phone)) {
-      errors.push('Số điện thoại không đúng định dạng di động Việt Nam');
-    }
-
-    if (specialty.length > 100) {
-      errors.push('Chuyên khoa tối đa 100 ký tự');
-    }
-
-    if (academicTitle && academicTitle.length > 50) {
-      errors.push('Học hàm / học vị tối đa 50 ký tự');
-    }
-
-    if (bio && bio.length > 2000) {
-      errors.push('Tiểu sử chuyên môn tối đa 2000 ký tự');
-    }
-
-    let experienceYears = 0;
-    if (rawValues.experienceYears !== '') {
-      if (!/^-?\d+$/.test(rawValues.experienceYears)) {
-        errors.push('Số năm kinh nghiệm phải là số nguyên');
-      } else {
-        const parsedExp = Number(rawValues.experienceYears);
-        if (!Number.isInteger(parsedExp) || parsedExp < 0 || parsedExp > 60) {
-          errors.push('Số năm kinh nghiệm phải từ 0 đến 60');
-        } else {
-          experienceYears = parsedExp;
-        }
-      }
-    }
-
-    if (errors.length > 0) {
-      parsedRows.push({
-        isValid: false,
-        invalidRow: {
-          rowNumber,
-          raw: {
-            doctorName: rawValues.doctorName || undefined,
-            email: rawValues.email || undefined,
-            phone: rawValues.phone || undefined,
-            specialty: rawValues.specialty || undefined,
-            academicTitle: rawValues.academicTitle || undefined,
-            experienceYears: rawValues.experienceYears || undefined,
-            bio: rawValues.bio || undefined,
-          },
-          errors,
-        },
-      });
-    } else {
-      parsedRows.push({
-        isValid: true,
-        row: {
-          rowNumber,
-          doctorName,
-          email,
-          phone,
-          specialty,
-          ...(academicTitle ? { academicTitle } : {}),
-          experienceYears,
-          ...(bio ? { bio } : {}),
-        },
-      });
-    }
+    parsedRows.push(validateAndBuildParsedDoctorRow(rowNumber, rawValues));
   }
 
   if (nonEmptyCount === 0) {

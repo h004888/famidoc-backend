@@ -1,5 +1,11 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEnum, IsIn, IsOptional, IsString, ValidateIf } from 'class-validator';
+import {
+  IsEnum,
+  IsIn,
+  IsOptional,
+  IsString,
+  ValidateIf,
+} from 'class-validator';
 import { ListCarePackagesDto } from '../../care-packages/dtos/list-care-packages.dto';
 import { TransactionOutcome } from '../entities/payment.entity';
 
@@ -22,7 +28,8 @@ export class ListTransactionsDto extends ListCarePackagesDto {
   transferType?: 'in' | 'out';
 
   @ApiPropertyOptional({
-    description: 'Từ khóa tìm kiếm theo mã giao dịch, mã hóa đơn, tham chiếu hoặc nội dung CK',
+    description:
+      'Từ khóa tìm kiếm theo mã giao dịch, mã hóa đơn, tham chiếu hoặc nội dung CK',
   })
   @IsOptional()
   @IsString()

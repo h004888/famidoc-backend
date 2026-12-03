@@ -167,7 +167,11 @@ describe('Task 7: MedicalBooksService.visitDetail mở rộng MS 15/BV1', () => 
     };
 
     const service = new MedicalBooksService(prisma, {} as any);
-    const result: any = await service.visitDetail(doctorActor, 'enc-1', 'pat-1');
+    const result: any = await service.visitDetail(
+      doctorActor,
+      'enc-1',
+      'pat-1',
+    );
 
     expect(result.diagnoses).toHaveLength(2);
     expect(result.diagnoses[0]).toMatchObject({
@@ -251,7 +255,11 @@ describe('Task 7: MedicalBooksService.visitDetail mở rộng MS 15/BV1', () => 
     };
 
     const service = new MedicalBooksService(prisma, {} as any);
-    const result: any = await service.visitDetail(doctorActor, 'enc-2', 'pat-1');
+    const result: any = await service.visitDetail(
+      doctorActor,
+      'enc-2',
+      'pat-1',
+    );
 
     expect(result.prescription).toBeNull();
     expect(result.activePrescription).toEqual(activeRx);
@@ -354,7 +362,14 @@ describe('Task 7: MedicalBooksService.visitDetail mở rộng MS 15/BV1', () => 
       replacementReason: null,
       replaces: null,
       replacedBy: { id: 'rx-new', prescriptionCode: 'FMD-NEW' },
-      details: [{ id: 'd-1', medicationName: 'Amlodipin 5mg', durationDays: 30, changeType: 'NEW' }],
+      details: [
+        {
+          id: 'd-1',
+          medicationName: 'Amlodipin 5mg',
+          durationDays: 30,
+          changeType: 'NEW',
+        },
+      ],
     };
 
     const prisma: any = {
@@ -370,7 +385,11 @@ describe('Task 7: MedicalBooksService.visitDetail mở rộng MS 15/BV1', () => 
     };
 
     const service = new MedicalBooksService(prisma, {} as any);
-    const result: any = await service.visitDetail(doctorActor, 'enc-3', 'pat-1');
+    const result: any = await service.visitDetail(
+      doctorActor,
+      'enc-3',
+      'pat-1',
+    );
 
     expect(result.prescription.id).toBe('rx-new');
     expect(result.prescriptionHistory).toHaveLength(1);

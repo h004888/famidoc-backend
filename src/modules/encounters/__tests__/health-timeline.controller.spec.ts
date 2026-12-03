@@ -25,10 +25,14 @@ describe('TimelineQuery & MedicalBooksController.patientTimeline', () => {
     });
 
     it('rejects out-of-range limit and overly long cursor', async () => {
-      const zero = await validate(plainToInstance(TimelineQuery, { limit: '0' }));
+      const zero = await validate(
+        plainToInstance(TimelineQuery, { limit: '0' }),
+      );
       expect(zero.some((e) => e.property === 'limit')).toBe(true);
 
-      const over = await validate(plainToInstance(TimelineQuery, { limit: '51' }));
+      const over = await validate(
+        plainToInstance(TimelineQuery, { limit: '51' }),
+      );
       expect(over.some((e) => e.property === 'limit')).toBe(true);
 
       const longCursor = await validate(

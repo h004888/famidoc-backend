@@ -40,7 +40,9 @@ describe('TelehealthService - Attachments', () => {
       sendRoomData: jest.fn().mockResolvedValue(undefined),
     } as any;
     storage = {
-      uploadFile: jest.fn().mockResolvedValue('telehealth-attachments/enc-1/bp.png'),
+      uploadFile: jest
+        .fn()
+        .mockResolvedValue('telehealth-attachments/enc-1/bp.png'),
       downloadFile: jest.fn().mockResolvedValue({
         bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
         contentType: 'image/png',
@@ -51,7 +53,9 @@ describe('TelehealthService - Attachments', () => {
   });
 
   it('upload ảnh PNG hợp lệ lên StorageService và lưu TelehealthMessage', async () => {
-    const pngBuffer = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+    const pngBuffer = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00,
+    ]);
     const file = {
       originalname: 'bp-monitor.png',
       mimetype: 'image/png',
@@ -68,7 +72,11 @@ describe('TelehealthService - Attachments', () => {
       attachmentSizeBytes: pngBuffer.length,
     } as any);
 
-    const res = await service.uploadAttachment('enc-1', { id: 'fam-user-1', role: 'FAMILY_REP' }, file);
+    const res = await service.uploadAttachment(
+      'enc-1',
+      { id: 'fam-user-1', role: 'FAMILY_REP' },
+      file,
+    );
     expect(storage.uploadFile).toHaveBeenCalled();
     expect(res.attachmentName).toBe('bp-monitor.png');
   });
@@ -82,13 +90,20 @@ describe('TelehealthService - Attachments', () => {
     } as Express.Multer.File;
 
     await expect(
-      service.uploadAttachment('enc-1', { id: 'fam-user-1', role: 'FAMILY_REP' }, fakeFile),
+      service.uploadAttachment(
+        'enc-1',
+        { id: 'fam-user-1', role: 'FAMILY_REP' },
+        fakeFile,
+      ),
     ).rejects.toThrow(BadRequestException);
   });
 
   it('từ chối 403 nếu người ngoài phiên tải tệp đính kèm', async () => {
     await expect(
-      service.downloadAttachment('enc-1', 'msg-img-1', { id: 'outsider', role: 'DOCTOR' }),
+      service.downloadAttachment('enc-1', 'msg-img-1', {
+        id: 'outsider',
+        role: 'DOCTOR',
+      }),
     ).rejects.toThrow(ForbiddenException);
   });
 });

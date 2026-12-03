@@ -114,7 +114,11 @@ describe('PaymentsController (recheck-activation HTTP route)', () => {
 
   it('checks admin payment eligibility without creating a request and rechecks it when issuing', async () => {
     const familyId = randomUUID();
-    const contract = await service.createDemoContract({ familyId, packageId, memberCount: 2 });
+    const contract = await service.createDemoContract({
+      familyId,
+      packageId,
+      memberCount: 2,
+    });
     await service.updateDemoRequirements(contract.id, {
       familySigned: true,
       adminSigned: true,
@@ -126,8 +130,15 @@ describe('PaymentsController (recheck-activation HTTP route)', () => {
       panelCapacityAvailable: true,
     });
     const eligibilityPath = '/api/v1/payments/admin/eligibility';
-    currentUser = { id: randomUUID(), role: 'FAMILY_REP', familyUnitId: familyId };
-    await request(app.getHttpServer()).get(eligibilityPath).query({ contractId: contract.id }).expect(403);
+    currentUser = {
+      id: randomUUID(),
+      role: 'FAMILY_REP',
+      familyUnitId: familyId,
+    };
+    await request(app.getHttpServer())
+      .get(eligibilityPath)
+      .query({ contractId: contract.id })
+      .expect(403);
 
     currentUser = { id: randomUUID(), role: 'ADMIN', familyUnitId: null };
     const eligible = await request(app.getHttpServer())
@@ -137,7 +148,9 @@ describe('PaymentsController (recheck-activation HTTP route)', () => {
       .expect(200);
     expect(eligible.body.data).toEqual({ eligible: true, blockingReasons: [] });
 
-    await service.updateDemoRequirements(contract.id, { doctorVerified: false });
+    await service.updateDemoRequirements(contract.id, {
+      doctorVerified: false,
+    });
     const blocked = await request(app.getHttpServer())
       .get(eligibilityPath)
       .query({ contractId: contract.id })
@@ -148,10 +161,21 @@ describe('PaymentsController (recheck-activation HTTP route)', () => {
     });
     const rejected = await request(app.getHttpServer())
       .post('/api/v1/payments/admin/requests')
-      .send({ contractId: contract.id, amountVnd: 100000, transferDescription: 'THU PHI', reason: 'Kiểm thử điều kiện' })
+      .send({
+        contractId: contract.id,
+        amountVnd: 100000,
+        transferDescription: 'THU PHI',
+        reason: 'Kiểm thử điều kiện',
+      })
       .expect(409);
-    expect(rejected.body.error.blockingReasons).toEqual(blocked.body.data.blockingReasons);
-    expect(await repository.transaction((session) => session.listRequests(contract.id))).toEqual([]);
+    expect(rejected.body.error.blockingReasons).toEqual(
+      blocked.body.data.blockingReasons,
+    );
+    expect(
+      await repository.transaction((session) =>
+        session.listRequests(contract.id),
+      ),
+    ).toEqual([]);
   });
 
   it('returns HTTP 200 with activated:false and blockingReasons for owner FAMILY_REP on PAID blocked contract', async () => {

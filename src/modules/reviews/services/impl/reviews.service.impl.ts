@@ -34,9 +34,7 @@ export class ReviewsServiceImpl implements IReviewsService {
           encounter.encounterStatus,
         )
       )
-        throw new ConflictException(
-          'This encounter status cannot be reviewed',
-        );
+        throw new ConflictException('This encounter status cannot be reviewed');
       if (await session.findReview(encounter.id))
         throw new ConflictException('This encounter already has a review');
       const review = await session.createReview({

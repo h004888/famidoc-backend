@@ -54,7 +54,10 @@ describe('UsersRepositoryImpl', () => {
             dateOfBirth: new Date('1990-08-20T00:00:00.000Z'),
             gender: 'MALE',
             bloodType: 'O+',
-            allergies: [{ allergenName: 'Penicillin' }, { allergenName: 'Hải sản' }],
+            allergies: [
+              { allergenName: 'Penicillin' },
+              { allergenName: 'Hải sản' },
+            ],
           },
         ],
       },
@@ -101,7 +104,10 @@ describe('UsersRepositoryImpl', () => {
             dateOfBirth: new Date('1990-08-20T00:00:00.000Z'),
             gender: 'MALE',
             bloodType: 'A+',
-            allergies: [{ allergenName: 'Penicillin' }, { allergenName: 'Hải sản' }],
+            allergies: [
+              { allergenName: 'Penicillin' },
+              { allergenName: 'Hải sản' },
+            ],
           },
         ],
       },

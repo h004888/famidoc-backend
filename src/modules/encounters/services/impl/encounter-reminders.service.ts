@@ -4,7 +4,6 @@ import {
   Logger,
   OnApplicationBootstrap,
   OnModuleDestroy,
-  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../../../core/database/prisma.service';
 import {
@@ -45,16 +44,93 @@ export class EncounterRemindersService
     if (this.timer) clearInterval(this.timer);
   }
 
+  private async collectEncounterReminderNotifications(
+    enc: any,
+    now: Date,
+    notificationsToCreate: Array<{
+      userId: string;
+      title: string;
+      content: string;
+      type: string;
+      referenceId: string;
+    }>,
+  ): Promise<void> {
+    // Calculate appointment exact timestamp
+    const encDate = new Date(enc.scheduledDate);
+    const encTime = new Date(enc.scheduledTime);
+    const exactTime = new Date(
+      Date.UTC(
+        encDate.getUTCFullYear(),
+        encDate.getUTCMonth(),
+        encDate.getUTCDate(),
+        encTime.getUTCHours(),
+        encTime.getUTCMinutes(),
+      ),
+    );
+
+    const diffMs = exactTime.getTime() - now.getTime();
+    const diffHours = diffMs / 3600_000;
+
+    const timeStr = enc.scheduledTime.toISOString().slice(11, 16);
+    const participantLabel =
+      enc.participants.length > 0
+        ? enc.participants.map((p: any) => p.patient.fullName).join(', ')
+        : `hộ gia đình ${enc.contract.familyUnit.representativeUser.fullName}`;
+
+    // Check 24-hour reminder window (23.0h <= diff <= 25.0h)
+    if (!enc.reminder24hSentAt && diffHours >= 23 && diffHours <= 25) {
+      notificationsToCreate.push({
+        userId: enc.contract.familyUnit.representativeUserId,
+        title: 'Nhắc lịch khám trước 24 giờ',
+        content: `Bạn có lịch khám ${enc.encounterType} cho ${participantLabel} vào ngày mai lúc ${timeStr}. Vui lòng kiểm tra lại thời gian.`,
+        type: 'ENCOUNTER_REMINDER_24H',
+        referenceId: enc.id,
+      });
+
+      if (enc.doctor.user?.id) {
+        notificationsToCreate.push({
+          userId: enc.doctor.user.id,
+          title: 'Nhắc lịch khám bệnh nhân trước 24 giờ',
+          content: `Bác sĩ có lịch khám ${enc.encounterType} cho ${participantLabel} vào ngày mai lúc ${timeStr}.`,
+          type: 'ENCOUNTER_REMINDER_24H',
+          referenceId: enc.id,
+        });
+      }
+
+      await this.prisma.encounter.update({
+        where: { id: enc.id },
+        data: { reminder24hSentAt: now },
+      });
+    }
+
+    // Check 2-hour reminder window (1.75h <= diff <= 2.25h)
+    if (!enc.reminder2hSentAt && diffHours >= 1.75 && diffHours <= 2.25) {
+      notificationsToCreate.push({
+        userId: enc.contract.familyUnit.representativeUserId,
+        title: 'Nhắc lịch khám trước 2 giờ',
+        content: `Lịch khám ${enc.encounterType} của bạn sẽ bắt đầu sau 2 giờ nữa (${timeStr}). Xin chuẩn bị sẵn sàng.`,
+        type: 'ENCOUNTER_REMINDER_2H',
+        referenceId: enc.id,
+      });
+
+      if (enc.doctor.user?.id) {
+        notificationsToCreate.push({
+          userId: enc.doctor.user.id,
+          title: 'Nhắc ca khám sắp diễn ra trong 2 giờ',
+          content: `Ca khám ${enc.encounterType} cho ${participantLabel} sẽ bắt đầu lúc ${timeStr}.`,
+          type: 'ENCOUNTER_REMINDER_2H',
+          referenceId: enc.id,
+        });
+      }
+
+      await this.prisma.encounter.update({
+        where: { id: enc.id },
+        data: { reminder2hSentAt: now },
+      });
+    }
+  }
+
   async runReminders(now: Date = new Date()) {
-
-    // 1. T-24 Hours Reminder Window (between 23h and 25h from now)
-    const start24h = new Date(now.getTime() + 23 * 3600_000);
-    const end24h = new Date(now.getTime() + 25 * 3600_000);
-
-    // 2. T-2 Hours Reminder Window (between 1h45m and 2h15m from now)
-    const start2h = new Date(now.getTime() + 105 * 60_000);
-    const end2h = new Date(now.getTime() + 135 * 60_000);
-
     const minDate = new Date(now.getTime() - 24 * 3600_000);
     const maxDate = new Date(now.getTime() + 3 * 86_400_000);
 
@@ -92,82 +168,11 @@ export class EncounterRemindersService
     }> = [];
 
     for (const enc of upcomingEncounters) {
-      // Calculate appointment exact timestamp
-      const encDate = new Date(enc.scheduledDate);
-      const encTime = new Date(enc.scheduledTime);
-      const exactTime = new Date(
-        Date.UTC(
-          encDate.getUTCFullYear(),
-          encDate.getUTCMonth(),
-          encDate.getUTCDate(),
-          encTime.getUTCHours(),
-          encTime.getUTCMinutes(),
-        ),
+      await this.collectEncounterReminderNotifications(
+        enc,
+        now,
+        notificationsToCreate,
       );
-
-      const diffMs = exactTime.getTime() - now.getTime();
-      const diffHours = diffMs / 3600_000;
-
-      const dateStr = enc.scheduledDate.toISOString().slice(0, 10);
-      const timeStr = enc.scheduledTime.toISOString().slice(11, 16);
-      const participantLabel =
-        enc.participants.length > 0
-          ? enc.participants.map((p) => p.patient.fullName).join(', ')
-          : `hộ gia đình ${enc.contract.familyUnit.representativeUser.fullName}`;
-
-      // Check 24-hour reminder window (23.0h <= diff <= 25.0h)
-      if (!enc.reminder24hSentAt && diffHours >= 23 && diffHours <= 25) {
-        // Family reminder
-        notificationsToCreate.push({
-          userId: enc.contract.familyUnit.representativeUserId,
-          title: 'Nhắc lịch khám trước 24 giờ',
-          content: `Bạn có lịch khám ${enc.encounterType} cho ${participantLabel} vào ngày mai lúc ${timeStr}. Vui lòng kiểm tra lại thời gian.`,
-          type: 'ENCOUNTER_REMINDER_24H',
-          referenceId: enc.id,
-        });
-
-        // Doctor reminder
-        if (enc.doctor.user?.id) {
-          notificationsToCreate.push({
-            userId: enc.doctor.user.id,
-            title: 'Nhắc lịch khám bệnh nhân trước 24 giờ',
-            content: `Bác sĩ có lịch khám ${enc.encounterType} cho ${participantLabel} vào ngày mai lúc ${timeStr}.`,
-            type: 'ENCOUNTER_REMINDER_24H',
-            referenceId: enc.id,
-          });
-        }
-
-        await this.prisma.encounter.update({
-          where: { id: enc.id },
-          data: { reminder24hSentAt: now },
-        });
-      }
-
-      // Check 2-hour reminder window (1.75h <= diff <= 2.25h)
-      if (!enc.reminder2hSentAt && diffHours >= 1.75 && diffHours <= 2.25) {
-        notificationsToCreate.push({
-          userId: enc.contract.familyUnit.representativeUserId,
-          title: 'Nhắc lịch khám trước 2 giờ',
-          content: `Lịch khám ${enc.encounterType} của bạn sẽ bắt đầu sau 2 giờ nữa (${timeStr}). Xin chuẩn bị sẵn sàng.`,
-          type: 'ENCOUNTER_REMINDER_2H',
-          referenceId: enc.id,
-        });
-
-        if (enc.doctor.user?.id) {
-          notificationsToCreate.push({
-            userId: enc.doctor.user.id,
-            title: 'Nhắc ca khám sắp diễn ra trong 2 giờ',
-            content: `Ca khám ${enc.encounterType} cho ${participantLabel} sẽ bắt đầu lúc ${timeStr}.`,
-            type: 'ENCOUNTER_REMINDER_2H',
-            referenceId: enc.id,
-          });
-        }
-
-        await this.prisma.encounter.update({
-          where: { id: enc.id },
-          data: { reminder2hSentAt: now },
-        });
-      }
     }
 
     if (notificationsToCreate.length > 0) {
@@ -175,7 +180,9 @@ export class EncounterRemindersService
         data: notificationsToCreate,
         skipDuplicates: true,
       });
-      this.logger.log(`Created ${notificationsToCreate.length} automated encounter reminders.`);
+      this.logger.log(
+        `Created ${notificationsToCreate.length} automated encounter reminders.`,
+      );
     }
 
     const reconciledCount = await this.reconcilePostVisitEncounters(now);
@@ -210,16 +217,20 @@ export class EncounterRemindersService
 
     const getAdminIds = async () => {
       if (cachedAdminIds !== null) return cachedAdminIds;
-      const admins = (await this.prisma.user?.findMany({
-        where: { role: 'ADMIN', status: 'ACTIVE' },
-        select: { id: true },
-      })) ?? [];
+      const admins =
+        (await this.prisma.user?.findMany({
+          where: { role: 'ADMIN', status: 'ACTIVE' },
+          select: { id: true },
+        })) ?? [];
       cachedAdminIds = admins.map((a) => a.id);
       return cachedAdminIds;
     };
 
     for (const enc of candidates) {
-      if (enc.encounterStatus === 'DISPUTED' || enc.encounterStatus === 'NO_SHOW') {
+      if (
+        enc.encounterStatus === 'DISPUTED' ||
+        enc.encounterStatus === 'NO_SHOW'
+      ) {
         continue;
       }
 
@@ -264,7 +275,13 @@ export class EncounterRemindersService
     enc: any,
     deadlines: HomeVisitDeadlines,
     now: Date,
-    notifications: Array<{ userId: string; title: string; content: string; type: string; referenceId: string }>,
+    notifications: Array<{
+      userId: string;
+      title: string;
+      content: string;
+      type: string;
+      referenceId: string;
+    }>,
     patch: Record<string, unknown>,
   ) {
     if (
@@ -292,7 +309,13 @@ export class EncounterRemindersService
     enc: any,
     deadlines: HomeVisitDeadlines,
     now: Date,
-    notifications: Array<{ userId: string; title: string; content: string; type: string; referenceId: string }>,
+    notifications: Array<{
+      userId: string;
+      title: string;
+      content: string;
+      type: string;
+      referenceId: string;
+    }>,
     patch: Record<string, unknown>,
   ) {
     if (
@@ -330,7 +353,13 @@ export class EncounterRemindersService
     deadlines: HomeVisitDeadlines,
     now: Date,
     getAdminIds: () => Promise<string[]>,
-    notifications: Array<{ userId: string; title: string; content: string; type: string; referenceId: string }>,
+    notifications: Array<{
+      userId: string;
+      title: string;
+      content: string;
+      type: string;
+      referenceId: string;
+    }>,
     patch: Record<string, unknown>,
   ) {
     if (

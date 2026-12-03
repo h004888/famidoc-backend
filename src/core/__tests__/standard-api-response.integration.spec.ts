@@ -58,7 +58,10 @@ class E2ETestController {
 
   @Get('not-found')
   getNotFound() {
-    throw new ResourceNotFoundException('USER_NOT_FOUND', 'Người dùng không tồn tại');
+    throw new ResourceNotFoundException(
+      'USER_NOT_FOUND',
+      'Người dùng không tồn tại',
+    );
   }
 }
 

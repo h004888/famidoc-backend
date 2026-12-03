@@ -647,7 +647,9 @@ export class ConfirmVisitRecordDto {
   @ApiPropertyOptional({ type: VisitVitalsDto })
   @ValidateIf((_object, value) => value !== undefined)
   @IsObject({ message: 'Thông tin sinh hiệu không hợp lệ.' })
-  @ValidateNested({ message: 'Thông tin sinh hiệu phải là một đối tượng hợp lệ.' })
+  @ValidateNested({
+    message: 'Thông tin sinh hiệu phải là một đối tượng hợp lệ.',
+  })
   @Type(() => VisitVitalsDto)
   vitals?: VisitVitalsDto;
 }
@@ -670,7 +672,9 @@ export class SaveVisitDraftDto {
   @ApiPropertyOptional({ type: VisitVitalsDto })
   @ValidateIf((_object, value) => value !== undefined)
   @IsObject({ message: 'Thông tin sinh hiệu không hợp lệ.' })
-  @ValidateNested({ message: 'Thông tin sinh hiệu phải là một đối tượng hợp lệ.' })
+  @ValidateNested({
+    message: 'Thông tin sinh hiệu phải là một đối tượng hợp lệ.',
+  })
   @Type(() => VisitVitalsDto)
   vitals?: VisitVitalsDto;
 }
@@ -720,7 +724,9 @@ export class FamilyPrescriptionQuery extends PrescriptionPageQuery {
 export class TimelineQuery {
   @IsOptional()
   @IsString({ message: 'Con trỏ phân trang phải là chuỗi ký tự.' })
-  @MaxLength(300, { message: 'Con trỏ phân trang không được vượt quá 300 ký tự.' })
+  @MaxLength(300, {
+    message: 'Con trỏ phân trang không được vượt quá 300 ký tự.',
+  })
   cursor?: string;
 
   @Type(() => Number)

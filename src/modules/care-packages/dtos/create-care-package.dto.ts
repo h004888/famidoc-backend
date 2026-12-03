@@ -25,23 +25,29 @@ const trimString = ({ value }: { value: unknown }): unknown =>
 // Hai hạn mức dùng chung cho nhóm người được gói phục vụ, không tính riêng từng người.
 export class CarePackageQuotasDto {
   @ApiProperty({
-    description: 'Số lượt khám tư vấn video trực tuyến trong cả kỳ (bắt buộc > 0)',
+    description:
+      'Số lượt khám tư vấn video trực tuyến trong cả kỳ (bắt buộc > 0)',
     example: 6,
     minimum: 1,
   })
   @IsInt({ message: 'Số lượt tư vấn video phải là số nguyên.' })
   @Min(1, { message: 'Số lượt tư vấn video phải lớn hơn 0.' })
-  @Max(100_000, { message: 'Số lượt tư vấn video không được vượt quá 100.000 lượt.' })
+  @Max(100_000, {
+    message: 'Số lượt tư vấn video không được vượt quá 100.000 lượt.',
+  })
   videoConsultations: number;
 
   @ApiProperty({
-    description: 'Số lượt bác sĩ đến khám tận nơi tại nhà trong cả kỳ (bắt buộc > 0)',
+    description:
+      'Số lượt bác sĩ đến khám tận nơi tại nhà trong cả kỳ (bắt buộc > 0)',
     example: 4,
     minimum: 1,
   })
   @IsInt({ message: 'Số lượt khám tại nhà phải là số nguyên.' })
   @Min(1, { message: 'Số lượt khám tại nhà phải lớn hơn 0.' })
-  @Max(100_000, { message: 'Số lượt khám tại nhà không được vượt quá 100.000 lượt.' })
+  @Max(100_000, {
+    message: 'Số lượt khám tại nhà không được vượt quá 100.000 lượt.',
+  })
   homeVisits: number;
 }
 

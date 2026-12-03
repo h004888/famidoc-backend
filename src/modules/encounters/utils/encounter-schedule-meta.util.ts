@@ -80,7 +80,9 @@ export function parseEncounterScheduleMeta(encounter: {
     const match = META_PREFIX_REGEX.exec(raw);
     if (match) {
       try {
-        const candidate = JSON.parse(match[1]) as Partial<EncounterScheduleMeta>;
+        const candidate = JSON.parse(
+          match[1],
+        ) as Partial<EncounterScheduleMeta>;
         if (candidate && typeof candidate === 'object') {
           parsedMeta = candidate;
         }
@@ -156,7 +158,9 @@ export function enrichEncounterWithScheduleMeta<
     scheduledTime?: Date | string | null;
     slotWindow?: string | null;
   },
->(encounter: T): T & ParsedEncounterScheduleMeta & { sessionDeadlines?: HomeVisitDeadlines } {
+>(
+  encounter: T,
+): T & ParsedEncounterScheduleMeta & { sessionDeadlines?: HomeVisitDeadlines } {
   const sessionDeadlines =
     encounter.encounterType === 'HOME_VISIT' && encounter.scheduledDate
       ? computeHomeVisitDeadlines({

@@ -1,4 +1,4 @@
-import { EncounterStatus, EncounterType } from '@prisma/client';
+import { EncounterStatus } from '@prisma/client';
 import { VideoSlaScheduler } from '../services/impl/video-sla.scheduler';
 
 describe('VideoSlaScheduler', () => {
@@ -23,7 +23,9 @@ describe('VideoSlaScheduler', () => {
     };
 
     const scheduler = new VideoSlaScheduler(prisma);
-    const res = await scheduler.runVideoLifecycleSweep(new Date('2026-11-24T10:00:00.000Z'));
+    const res = await scheduler.runVideoLifecycleSweep(
+      new Date('2026-11-24T10:00:00.000Z'),
+    );
 
     expect(res.expiredRequests).toBe(1);
     expect(prisma.medicalContract.updateMany).toHaveBeenCalledWith(
@@ -46,7 +48,10 @@ describe('VideoSlaScheduler', () => {
               contractId: 'ctr-1',
               scheduledDate: new Date('2026-11-24T00:00:00.000Z'),
               scheduledTime: new Date('1970-01-01T09:00:00.000Z'),
-              telehealthSession: { doctorJoinedAt: null, familyJoinedAt: new Date() },
+              telehealthSession: {
+                doctorJoinedAt: null,
+                familyJoinedAt: new Date(),
+              },
               contract: { servicePackage: { videoQuotaPolicy: 'FIXED' } },
             },
           ]),
@@ -59,7 +64,9 @@ describe('VideoSlaScheduler', () => {
 
     const scheduler = new VideoSlaScheduler(prisma);
     // 09:20 UTC+7 = 02:20 UTC
-    const res = await scheduler.runVideoLifecycleSweep(new Date('2026-11-24T02:20:00.000Z'));
+    const res = await scheduler.runVideoLifecycleSweep(
+      new Date('2026-11-24T02:20:00.000Z'),
+    );
 
     expect(res.noShows).toBe(1);
     expect(prisma.encounter.updateMany).toHaveBeenCalledWith(

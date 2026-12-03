@@ -15,6 +15,8 @@ export class ChangePasswordDto {
     description: 'Mật khẩu mới (tối thiểu 8 ký tự, khác mật khẩu cũ)',
   })
   @IsString()
-  @Length(8, 64, { message: 'New password must be between 8 and 64 characters' })
+  @Length(8, 64, {
+    message: 'New password must be between 8 and 64 characters',
+  })
   newPassword!: string;
 }

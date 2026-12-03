@@ -18,7 +18,10 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { CARE_PACKAGES_SERVICE_TOKEN, type ICarePackagesService } from '../services/interfaces/care-packages.service.interface';
+import {
+  CARE_PACKAGES_SERVICE_TOKEN,
+  type ICarePackagesService,
+} from '../services/interfaces/care-packages.service.interface';
 import { carePackagesValidationPipe } from '../care-packages-validation.pipe';
 import { ListCarePackagesDto } from '../dtos/list-care-packages.dto';
 import { QuoteCarePackageDto } from '../dtos/quote-care-package.dto';
@@ -28,11 +31,19 @@ import { QuoteCarePackageDto } from '../dtos/quote-care-package.dto';
 @Controller('api/v1/care-packages')
 @UsePipes(carePackagesValidationPipe)
 export class CarePackagesController {
-  constructor(@Inject(CARE_PACKAGES_SERVICE_TOKEN) private readonly service: ICarePackagesService) {}
+  constructor(
+    @Inject(CARE_PACKAGES_SERVICE_TOKEN)
+    private readonly service: ICarePackagesService,
+  ) {}
 
   @Get()
-  @ApiOperation({ summary: 'Lấy danh mục các gói chăm sóc sức khỏe đang hoạt động (ACTIVE)' })
-  @ApiResponse({ status: 200, description: 'Danh sách các gói chăm sóc công khai' })
+  @ApiOperation({
+    summary: 'Lấy danh mục các gói chăm sóc sức khỏe đang hoạt động (ACTIVE)',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Danh sách các gói chăm sóc công khai',
+  })
   list(@Query() query: ListCarePackagesDto) {
     // DTO cấp page/limit mặc định; service luôn giới hạn kết quả ở trạng thái ACTIVE.
     return this.service.listPublic(query);
@@ -50,7 +61,9 @@ export class CarePackagesController {
 
   @Post(':id/quote')
   @HttpCode(HttpStatus.OK) // Chỉ tính kết quả, không tạo bản ghi nên trả 200 thay vì 201.
-  @ApiOperation({ summary: 'Tính báo giá gói chăm sóc theo số lượng thành viên' })
+  @ApiOperation({
+    summary: 'Tính báo giá gói chăm sóc theo số lượng thành viên',
+  })
   @ApiParam({ name: 'id', description: 'UUID của phiên bản gói chăm sóc' })
   @ApiBody({ type: QuoteCarePackageDto })
   @ApiResponse({ status: 200, description: 'Báo giá chi tiết đã tính toán' })

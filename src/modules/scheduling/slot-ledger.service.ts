@@ -146,7 +146,11 @@ export class SlotLedgerService {
   async confirmContract(
     tx: Tx,
     contractId: string,
-    opts: { doctorId?: string; minDate?: string; onlyVisitType?: SlotVisitType } = {},
+    opts: {
+      doctorId?: string;
+      minDate?: string;
+      onlyVisitType?: SlotVisitType;
+    } = {},
   ): Promise<BookingRow[]> {
     if (opts.onlyVisitType) {
       // Nhả các ca HELD khác loại (vd: ca VIDEO giữ từ trước khi đổi rule chỉ tự xếp khám tại nhà).

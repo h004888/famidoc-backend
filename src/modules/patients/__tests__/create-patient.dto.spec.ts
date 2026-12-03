@@ -46,35 +46,55 @@ describe('CreatePatientDto Validation', () => {
   it('từ chối field lạ không nằm trong whitelist (ví dụ citizenId, healthInsuranceNumber, registeredHospital, identityCardNumber, phoneNumber)', async () => {
     await expect(
       pipe.transform(
-        { ...basePayload, relationshipToRepresentative: 'CHILD', identityCardNumber: '123456' },
+        {
+          ...basePayload,
+          relationshipToRepresentative: 'CHILD',
+          identityCardNumber: '123456',
+        },
         { type: 'body', metatype: CreatePatientDto },
       ),
     ).rejects.toThrow();
 
     await expect(
       pipe.transform(
-        { ...basePayload, relationshipToRepresentative: 'CHILD', citizenId: '001201500001' },
+        {
+          ...basePayload,
+          relationshipToRepresentative: 'CHILD',
+          citizenId: '001201500001',
+        },
         { type: 'body', metatype: CreatePatientDto },
       ),
     ).rejects.toThrow();
 
     await expect(
       pipe.transform(
-        { ...basePayload, relationshipToRepresentative: 'CHILD', healthInsuranceNumber: 'GD4790123899999' },
+        {
+          ...basePayload,
+          relationshipToRepresentative: 'CHILD',
+          healthInsuranceNumber: 'GD4790123899999',
+        },
         { type: 'body', metatype: CreatePatientDto },
       ),
     ).rejects.toThrow();
 
     await expect(
       pipe.transform(
-        { ...basePayload, relationshipToRepresentative: 'CHILD', registeredHospital: 'BV Test' },
+        {
+          ...basePayload,
+          relationshipToRepresentative: 'CHILD',
+          registeredHospital: 'BV Test',
+        },
         { type: 'body', metatype: CreatePatientDto },
       ),
     ).rejects.toThrow();
 
     await expect(
       pipe.transform(
-        { ...basePayload, relationshipToRepresentative: 'CHILD', phoneNumber: '0987654321' },
+        {
+          ...basePayload,
+          relationshipToRepresentative: 'CHILD',
+          phoneNumber: '0987654321',
+        },
         { type: 'body', metatype: CreatePatientDto },
       ),
     ).rejects.toThrow();
@@ -114,7 +134,11 @@ describe('CreatePatientDto Validation', () => {
 
     await expect(
       pipe.transform(
-        { ...basePayload, relationshipToRepresentative: 'CHILD', weightKg: 400 },
+        {
+          ...basePayload,
+          relationshipToRepresentative: 'CHILD',
+          weightKg: 400,
+        },
         { type: 'body', metatype: CreatePatientDto },
       ),
     ).rejects.toThrow();

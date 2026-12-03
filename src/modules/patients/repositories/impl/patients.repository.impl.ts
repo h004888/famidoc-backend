@@ -1,4 +1,9 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+} from '@nestjs/common';
 import { PrismaService } from '../../../../core/database/prisma.service';
 import type {
   CreatePatientDocumentRecordInput,
@@ -33,7 +38,11 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   private normalizeCreateFields(data: CreatePatientDto) {
-    const relationship = (data.relationshipToRepresentative || data.relationshipToHead || 'OTHER').trim();
+    const relationship = (
+      data.relationshipToRepresentative ||
+      data.relationshipToHead ||
+      'OTHER'
+    ).trim();
 
     return {
       relationship,
@@ -81,9 +90,16 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
     return undefined;
   }
 
-  private buildChronicDiseasesSummary(items: Array<{ conditionName: string }>): string | null {
+  private buildChronicDiseasesSummary(
+    items: Array<{ conditionName: string }>,
+  ): string | null {
     if (!items.length) return null;
-    return items.map((i) => i.conditionName.trim()).filter(Boolean).join(', ') || null;
+    return (
+      items
+        .map((i) => i.conditionName.trim())
+        .filter(Boolean)
+        .join(', ') || null
+    );
   }
 
   private async syncPatientChronicSummary(
@@ -218,12 +234,13 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
           chronicConditions: { orderBy: { createdAt: 'desc' } },
         },
       });
-      const attachedPatientIds = await this.attachPatientAndEnsureHeadInContract(
-        tx,
-        familyId,
-        activeContract.id,
-        patient.id,
-      );
+      const attachedPatientIds =
+        await this.attachPatientAndEnsureHeadInContract(
+          tx,
+          familyId,
+          activeContract.id,
+          patient.id,
+        );
       for (const attachedPatientId of attachedPatientIds) {
         await this.syncPatientToUpcomingPeriodicEncounters(
           tx,
@@ -260,12 +277,13 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
       const patient = await tx.patient.create({
         data: this.buildPatientCreateData(familyId, data),
       });
-      const attachedPatientIds = await this.attachPatientAndEnsureHeadInContract(
-        tx,
-        familyId,
-        contractId,
-        patient.id,
-      );
+      const attachedPatientIds =
+        await this.attachPatientAndEnsureHeadInContract(
+          tx,
+          familyId,
+          contractId,
+          patient.id,
+        );
       for (const attachedPatientId of attachedPatientIds) {
         await this.syncPatientToUpcomingPeriodicEncounters(
           tx,
@@ -403,12 +421,15 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
   }
 
   update(id: string, data: UpdatePatientDto): Promise<Patient> {
-    const relationship = data.relationshipToRepresentative || data.relationshipToHead;
+    const relationship =
+      data.relationshipToRepresentative || data.relationshipToHead;
     const resolvedConditions = this.resolveChronicConditionInputs(data);
 
     return this.prisma.$transaction(async (tx) => {
       if (resolvedConditions !== undefined) {
-        await tx.patientChronicCondition.deleteMany({ where: { patientId: id } });
+        await tx.patientChronicCondition.deleteMany({
+          where: { patientId: id },
+        });
         if (resolvedConditions.length > 0) {
           await tx.patientChronicCondition.createMany({
             data: resolvedConditions.map((c) => ({
@@ -427,10 +448,15 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
         where: { id },
         data: {
           fullName: data.fullName,
-          dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : undefined,
+          dateOfBirth: data.dateOfBirth
+            ? new Date(data.dateOfBirth)
+            : undefined,
           gender: data.gender,
           relationshipToHead: relationship,
-          bloodType: data.bloodType !== undefined ? (data.bloodType?.trim() || null) : undefined,
+          bloodType:
+            data.bloodType !== undefined
+              ? data.bloodType?.trim() || null
+              : undefined,
           heightCm: data.heightCm !== undefined ? data.heightCm : undefined,
           weightKg: data.weightKg !== undefined ? data.weightKg : undefined,
           chronicDiseases:
@@ -454,7 +480,9 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
     });
   }
 
-  findFamilyUnitByRepresentativeUserId(representativeUserId: string): Promise<FamilyUnit | null> {
+  findFamilyUnitByRepresentativeUserId(
+    representativeUserId: string,
+  ): Promise<FamilyUnit | null> {
     return this.prisma.familyUnit.findUnique({
       where: { representativeUserId },
     });
@@ -466,7 +494,10 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
     });
   }
 
-  addAllergy(patientId: string, data: CreateAllergyDto): Promise<PatientAllergy> {
+  addAllergy(
+    patientId: string,
+    data: CreateAllergyDto,
+  ): Promise<PatientAllergy> {
     return this.prisma.patientAllergy.create({
       data: {
         patientId,
@@ -485,7 +516,10 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
     });
   }
 
-  addDocument(patientId: string, data: CreatePatientDocumentRecordInput): Promise<PatientDocument> {
+  addDocument(
+    patientId: string,
+    data: CreatePatientDocumentRecordInput,
+  ): Promise<PatientDocument> {
     return this.prisma.patientDocument.create({
       data: {
         patientId,
@@ -551,14 +585,18 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
     });
   }
 
-  findChronicConditionsByPatientId(patientId: string): Promise<PatientChronicCondition[]> {
+  findChronicConditionsByPatientId(
+    patientId: string,
+  ): Promise<PatientChronicCondition[]> {
     return this.prisma.patientChronicCondition.findMany({
       where: { patientId },
       orderBy: { createdAt: 'desc' },
     });
   }
 
-  findChronicConditionById(conditionId: string): Promise<PatientChronicCondition | null> {
+  findChronicConditionById(
+    conditionId: string,
+  ): Promise<PatientChronicCondition | null> {
     return this.prisma.patientChronicCondition.findUnique({
       where: { id: conditionId },
     });
@@ -572,8 +610,14 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
       const updated = await tx.patientChronicCondition.update({
         where: { id: conditionId },
         data: {
-          conditionName: data.conditionName !== undefined ? data.conditionName.trim() : undefined,
-          icd10Code: data.icd10Code !== undefined ? data.icd10Code?.trim() || null : undefined,
+          conditionName:
+            data.conditionName !== undefined
+              ? data.conditionName.trim()
+              : undefined,
+          icd10Code:
+            data.icd10Code !== undefined
+              ? data.icd10Code?.trim() || null
+              : undefined,
           clinicalStatus: data.clinicalStatus,
           diagnosedAt:
             data.diagnosedAt !== undefined
@@ -581,7 +625,8 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
                 ? new Date(data.diagnosedAt)
                 : null
               : undefined,
-          notes: data.notes !== undefined ? data.notes?.trim() || null : undefined,
+          notes:
+            data.notes !== undefined ? data.notes?.trim() || null : undefined,
         },
       });
       await this.syncPatientChronicSummary(tx, updated.patientId);
@@ -589,7 +634,9 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
     });
   }
 
-  deleteChronicCondition(conditionId: string): Promise<PatientChronicCondition> {
+  deleteChronicCondition(
+    conditionId: string,
+  ): Promise<PatientChronicCondition> {
     return this.prisma.$transaction(async (tx) => {
       const deleted = await tx.patientChronicCondition.delete({
         where: { id: conditionId },
@@ -624,7 +671,10 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
     });
   }
 
-  findVitalSignsByPatientId(patientId: string, sinceDate: Date): Promise<VitalSign[]> {
+  findVitalSignsByPatientId(
+    patientId: string,
+    sinceDate: Date,
+  ): Promise<VitalSign[]> {
     return this.prisma.vitalSign.findMany({
       where: {
         patientId,
@@ -650,15 +700,24 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
       where: { id: vitalId },
       data: {
         systolicBp: data.systolicBp !== undefined ? data.systolicBp : undefined,
-        diastolicBp: data.diastolicBp !== undefined ? data.diastolicBp : undefined,
+        diastolicBp:
+          data.diastolicBp !== undefined ? data.diastolicBp : undefined,
         heartRate: data.heartRate !== undefined ? data.heartRate : undefined,
-        temperature: data.temperature !== undefined ? data.temperature : undefined,
+        temperature:
+          data.temperature !== undefined ? data.temperature : undefined,
         spo2: data.spo2 !== undefined ? data.spo2 : undefined,
-        respiratoryRate: data.respiratoryRate !== undefined ? data.respiratoryRate : undefined,
-        bloodGlucose: data.bloodGlucose !== undefined ? data.bloodGlucose : undefined,
-        glucoseContext: data.glucoseContext !== undefined ? data.glucoseContext : undefined,
-        measurementState: data.measurementState !== undefined ? data.measurementState : undefined,
-        notes: data.notes !== undefined ? (data.notes?.trim() || null) : undefined,
+        respiratoryRate:
+          data.respiratoryRate !== undefined ? data.respiratoryRate : undefined,
+        bloodGlucose:
+          data.bloodGlucose !== undefined ? data.bloodGlucose : undefined,
+        glucoseContext:
+          data.glucoseContext !== undefined ? data.glucoseContext : undefined,
+        measurementState:
+          data.measurementState !== undefined
+            ? data.measurementState
+            : undefined,
+        notes:
+          data.notes !== undefined ? data.notes?.trim() || null : undefined,
         recordedAt: data.recordedAt ? new Date(data.recordedAt) : undefined,
         isAbnormalAlert,
       },

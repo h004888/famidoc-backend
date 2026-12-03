@@ -1,4 +1,10 @@
-import { IsEnum, IsISO8601, IsNotEmpty, IsOptional, IsString, Matches } from 'class-validator';
+import {
+  IsEnum,
+  IsISO8601,
+  IsOptional,
+  IsString,
+  Matches,
+} from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { EncounterType } from '@prisma/client';
 
@@ -32,7 +38,8 @@ export class FinalizeEncounterDto {
 
   @ApiPropertyOptional({
     description: 'Ghi chú hoặc lời dặn của bác sĩ gửi kèm gia đình',
-    example: 'Đã xếp lịch khám tại nhà, đề nghị gia đình chuẩn bị sẵn sổ theo dõi huyết áp.',
+    example:
+      'Đã xếp lịch khám tại nhà, đề nghị gia đình chuẩn bị sẵn sổ theo dõi huyết áp.',
   })
   @IsString()
   @IsOptional()

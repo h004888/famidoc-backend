@@ -15,11 +15,19 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiConsumes,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Response } from 'express';
 import { JwtAuthGuard } from '../../../core/auth/jwt-auth.guard';
 import { Roles, RolesGuard } from '../../../core/auth/roles.guard';
-import { CreateTelehealthMessageDto, ReportTelemetryDto } from '../dto/telehealth.dto';
+import {
+  CreateTelehealthMessageDto,
+  ReportTelemetryDto,
+} from '../dto/telehealth.dto';
 import { TelehealthService } from '../services/telehealth.service';
 import type { TelehealthActor } from '../services/telehealth.service';
 
@@ -33,7 +41,9 @@ export class TelehealthController {
 
   @Post(':encounterId/token')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Cấp LiveKit token và khởi tạo/tái sử dụng phiên khám Telehealth' })
+  @ApiOperation({
+    summary: 'Cấp LiveKit token và khởi tạo/tái sử dụng phiên khám Telehealth',
+  })
   issueToken(
     @Param('encounterId', ParseUUIDPipe) encounterId: string,
     @Req() req: { user: TelehealthActor },
@@ -43,7 +53,9 @@ export class TelehealthController {
 
   @Post(':encounterId/telemetry')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Cập nhật chất lượng mạng và trạng thái fallback chat của phiên' })
+  @ApiOperation({
+    summary: 'Cập nhật chất lượng mạng và trạng thái fallback chat của phiên',
+  })
   reportTelemetry(
     @Param('encounterId', ParseUUIDPipe) encounterId: string,
     @Req() req: { user: TelehealthActor },
@@ -69,7 +81,11 @@ export class TelehealthController {
     @Req() req: { user: TelehealthActor },
     @Query('after') afterMessageId?: string,
   ) {
-    return this.telehealthService.listMessages(encounterId, req.user, afterMessageId);
+    return this.telehealthService.listMessages(
+      encounterId,
+      req.user,
+      afterMessageId,
+    );
   }
 
   @Post(':encounterId/messages')
@@ -79,7 +95,11 @@ export class TelehealthController {
     @Req() req: { user: TelehealthActor },
     @Body() dto: CreateTelehealthMessageDto,
   ) {
-    return this.telehealthService.sendMessage(encounterId, req.user, dto.content);
+    return this.telehealthService.sendMessage(
+      encounterId,
+      req.user,
+      dto.content,
+    );
   }
 
   @Post(':encounterId/messages/attachment')
@@ -89,14 +109,21 @@ export class TelehealthController {
       limits: { fileSize: 10 * 1024 * 1024 },
     }),
   )
-  @ApiOperation({ summary: 'Tải lên ảnh máy đo hoặc tài liệu y tế trong phiên khám' })
+  @ApiOperation({
+    summary: 'Tải lên ảnh máy đo hoặc tài liệu y tế trong phiên khám',
+  })
   uploadAttachment(
     @Param('encounterId', ParseUUIDPipe) encounterId: string,
     @Req() req: { user: TelehealthActor },
     @UploadedFile() file?: Express.Multer.File,
     @Body('caption') caption?: string,
   ) {
-    return this.telehealthService.uploadAttachment(encounterId, req.user, file, caption);
+    return this.telehealthService.uploadAttachment(
+      encounterId,
+      req.user,
+      file,
+      caption,
+    );
   }
 
   @Get(':encounterId/messages/:messageId/attachment')
@@ -107,7 +134,11 @@ export class TelehealthController {
     @Req() req: { user: TelehealthActor },
     @Res() res: Response,
   ) {
-    const result = await this.telehealthService.downloadAttachment(encounterId, messageId, req.user);
+    const result = await this.telehealthService.downloadAttachment(
+      encounterId,
+      messageId,
+      req.user,
+    );
     res.setHeader('Content-Type', result.mimeType);
     res.setHeader(
       'Content-Disposition',
@@ -118,11 +149,17 @@ export class TelehealthController {
 
   @Get(':encounterId/snapshot')
   @Roles('DOCTOR', 'ADMIN')
-  @ApiOperation({ summary: 'Lấy tóm tắt sức khỏe hộ gia đình (Family Clinical Snapshot) cho phòng Video' })
+  @ApiOperation({
+    summary:
+      'Lấy tóm tắt sức khỏe hộ gia đình (Family Clinical Snapshot) cho phòng Video',
+  })
   getFamilyClinicalSnapshot(
     @Param('encounterId', ParseUUIDPipe) encounterId: string,
     @Req() req: { user: TelehealthActor },
   ) {
-    return (this.telehealthService as any).getFamilyClinicalSnapshot(encounterId, req.user);
+    return (this.telehealthService as any).getFamilyClinicalSnapshot(
+      encounterId,
+      req.user,
+    );
   }
 }

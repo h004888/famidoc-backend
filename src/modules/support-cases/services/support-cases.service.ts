@@ -233,9 +233,10 @@ function casePaymentContext(row: CaseListRow | CaseDetailRow) {
   }
 
   // Bản chụp cũ có thể đã giữ một giao dịch khác môi trường với hóa đơn.
-  const contextSnapshot = snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot)
-    ? { ...snapshot, latestTransaction: null }
-    : snapshot;
+  const contextSnapshot =
+    snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot)
+      ? { ...snapshot, latestTransaction: null }
+      : snapshot;
   return { transactionId: null, contextSnapshot };
 }
 
@@ -272,17 +273,17 @@ export class SupportCasesService {
     private readonly storage: StorageService,
   ) {}
 
-  async uploadAttachment(
-    actor: AuthenticatedUser,
-    file?: Express.Multer.File,
-  ) {
+  async uploadAttachment(actor: AuthenticatedUser, file?: Express.Multer.File) {
     this.assertAllowedRole(actor);
     if (!file?.buffer?.length || file.buffer.length > 5 * 1024 * 1024) {
       throw new BadRequestException(
         'Tệp đính kèm phải có dung lượng từ 1 byte đến 5 MB.',
       );
     }
-    const validated = validateUploadedDocumentFile(file, SUPPORT_ATTACHMENT_OPTIONS);
+    const validated = validateUploadedDocumentFile(
+      file,
+      SUPPORT_ATTACHMENT_OPTIONS,
+    );
     try {
       const attachmentKey = await this.storage.uploadFile(
         {
@@ -327,12 +328,18 @@ export class SupportCasesService {
       }
     }
     if (!allowedKeys.has(key)) {
-      throw new NotFoundException('Không tìm thấy tệp đính kèm trong hồ sơ này.');
+      throw new NotFoundException(
+        'Không tìm thấy tệp đính kèm trong hồ sơ này.',
+      );
     }
     const downloaded = await this.storage.downloadFile(key);
     const fileName = key.split('/').pop() || 'dinh-kem';
     const validated = validateUploadedDocumentFile(
-      { buffer: downloaded.bytes, size: downloaded.bytes.length, originalname: fileName },
+      {
+        buffer: downloaded.bytes,
+        size: downloaded.bytes.length,
+        originalname: fileName,
+      },
       SUPPORT_ATTACHMENT_OPTIONS,
     );
     return {
@@ -385,70 +392,8 @@ export class SupportCasesService {
       const caseType: SupportCaseType =
         dto.mode === 'APPEAL' ? 'COMPLAINT_APPEAL' : 'COMPLAINT_QUESTION';
 
-      if (dto.mode === 'APPEAL') {
-        if (complaint.status === 'CLOSED') {
-          throw new ConflictException(
-            'Hồ sơ khiếu nại đã đóng, không thể yêu cầu xem xét lại. Bạn vẫn có thể gửi câu hỏi trong hồ sơ.',
-          );
-        }
-        if (complaint.status !== 'RESOLVED') {
-          throw new ConflictException(
-            'Chỉ có thể yêu cầu xem xét lại sau khi khiếu nại đã có kết quả xử lý.',
-          );
-        }
-        if (
-          complaint.resolvedAt &&
-          Date.now() - complaint.resolvedAt.getTime() > APPEAL_WINDOW_MS
-        ) {
-          throw new ConflictException(
-            'Đã quá thời hạn 7 ngày kể từ khi có kết quả để gửi yêu cầu xem xét lại.',
-          );
-        }
-        const existingAppeal = complaint.supportCases.find(
-          (item) => item.caseType === 'COMPLAINT_APPEAL',
-        );
-        if (existingAppeal) {
-          throw new ConflictException({
-            message:
-              'Khiếu nại này đã có hồ sơ yêu cầu xem xét lại. Vui lòng theo dõi trực tiếp tại hồ sơ hiện có.',
-            existingCaseId: existingAppeal.id,
-          });
-        }
-      } else {
-        if (!['RESOLVED', 'CLOSED'].includes(complaint.status)) {
-          throw new ConflictException(
-            'Chỉ có thể gửi câu hỏi sau khi khiếu nại đã có kết quả hoặc đã đóng.',
-          );
-        }
-        const openQuestion = complaint.supportCases.find(
-          (item) =>
-            item.caseType === 'COMPLAINT_QUESTION' &&
-            OPEN_CASE_STATUSES.includes(item.status),
-        );
-        if (openQuestion) {
-          throw new ConflictException({
-            message:
-              'Bạn đang có một luồng câu hỏi đang được Admin xử lý cho khiếu nại này.',
-            existingCaseId: openQuestion.id,
-          });
-        }
-      }
-
-      const contextSnapshot: Prisma.InputJsonValue = {
-        complaintCode: complaint.complaintCode,
-        complaintCategory: complaint.complaintCategory,
-        complaintStatus: complaint.status,
-        complaintDescription: complaint.description,
-        facilityResponse: complaint.facilityResponse,
-        resolutionOutcome: complaint.resolutionOutcome,
-        resolutionNotes: complaint.resolutionNotes,
-        resolvedAt: complaint.resolvedAt?.toISOString() ?? null,
-        contractNumber: complaint.contract.contractNumber,
-        facilityName: complaint.contract.facility.facilityName,
-        doctorName: complaint.contract.doctor?.doctorName ?? null,
-        familyRepName:
-          complaint.contract.familyUnit.representativeUser.fullName,
-      };
+      this.validateComplaintCaseEligibility(complaint, dto.mode);
+      const contextSnapshot = this.buildComplaintContextSnapshot(complaint);
 
       const created = await tx.supportCase.create({
         data: {
@@ -500,6 +445,83 @@ export class SupportCasesService {
     return this.getCaseDetail(actor, createdId);
   }
 
+  private validateComplaintCaseEligibility(
+    complaint: {
+      status: string;
+      resolvedAt: Date | null;
+      supportCases: Array<{ id: string; caseType: SupportCaseType; status: string }>;
+    },
+    mode: CreateComplaintSupportCaseDto['mode'],
+  ): void {
+    if (mode === 'APPEAL') {
+      if (complaint.status === 'CLOSED') {
+        throw new ConflictException(
+          'Hồ sơ khiếu nại đã đóng, không thể yêu cầu xem xét lại. Bạn vẫn có thể gửi câu hỏi trong hồ sơ.',
+        );
+      }
+      if (complaint.status !== 'RESOLVED') {
+        throw new ConflictException(
+          'Chỉ có thể yêu cầu xem xét lại sau khi khiếu nại đã có kết quả xử lý.',
+        );
+      }
+      if (
+        complaint.resolvedAt &&
+        Date.now() - complaint.resolvedAt.getTime() > APPEAL_WINDOW_MS
+      ) {
+        throw new ConflictException(
+          'Đã quá thời hạn 7 ngày kể từ khi có kết quả để gửi yêu cầu xem xét lại.',
+        );
+      }
+      const existingAppeal = complaint.supportCases.find(
+        (item) => item.caseType === 'COMPLAINT_APPEAL',
+      );
+      if (existingAppeal) {
+        throw new ConflictException({
+          message:
+            'Khiếu nại này đã có hồ sơ yêu cầu xem xét lại. Vui lòng theo dõi trực tiếp tại hồ sơ hiện có.',
+          existingCaseId: existingAppeal.id,
+        });
+      }
+      return;
+    }
+
+    if (!['RESOLVED', 'CLOSED'].includes(complaint.status)) {
+      throw new ConflictException(
+        'Chỉ có thể gửi câu hỏi sau khi khiếu nại đã có kết quả hoặc đã đóng.',
+      );
+    }
+    const openQuestion = complaint.supportCases.find(
+      (item) =>
+        item.caseType === 'COMPLAINT_QUESTION' &&
+        OPEN_CASE_STATUSES.includes(item.status as any),
+    );
+    if (openQuestion) {
+      throw new ConflictException({
+        message:
+          'Bạn đang có một luồng câu hỏi đang được Admin xử lý cho khiếu nại này.',
+        existingCaseId: openQuestion.id,
+      });
+    }
+  }
+
+  private buildComplaintContextSnapshot(complaint: any): Prisma.InputJsonValue {
+    return {
+      complaintCode: complaint.complaintCode,
+      complaintCategory: complaint.complaintCategory,
+      complaintStatus: complaint.status,
+      complaintDescription: complaint.description,
+      facilityResponse: complaint.facilityResponse,
+      resolutionOutcome: complaint.resolutionOutcome,
+      resolutionNotes: complaint.resolutionNotes,
+      resolvedAt: complaint.resolvedAt?.toISOString() ?? null,
+      contractNumber: complaint.contract.contractNumber,
+      facilityName: complaint.contract.facility.facilityName,
+      doctorName: complaint.contract.doctor?.doctorName ?? null,
+      familyRepName:
+        complaint.contract.familyUnit.representativeUser.fullName,
+    };
+  }
+
   async createPaymentIssueCase(
     actor: AuthenticatedUser,
     dto: CreatePaymentIssueCaseDto,
@@ -526,10 +548,7 @@ export class SupportCasesService {
         },
       });
 
-      if (
-        !contract ||
-        contract.familyUnit.representativeUserId !== actor.id
-      ) {
+      if (!contract || contract.familyUnit.representativeUserId !== actor.id) {
         throw new NotFoundException(
           'Không tìm thấy hợp đồng thuộc hộ gia đình của bạn.',
         );
@@ -572,34 +591,11 @@ export class SupportCasesService {
         orderBy: { paymentTime: 'desc' },
       });
 
-      const contextSnapshot: Prisma.InputJsonValue = {
-        contractNumber: contract.contractNumber,
-        contractStatus: contract.contractStatus,
-        packageName: contract.servicePackage.packageName,
-        facilityName: contract.facility.facilityName,
-        familyRepName: contract.familyUnit.representativeUser.fullName,
-        invoiceId: invoice.id,
-        paymentCode: invoice.invoiceCode,
-        transferContent: invoice.transferContent ?? invoice.invoiceCode,
-        amountVnd: moneyToNumber(invoice.totalPayable),
-        paymentStatus: invoice.paymentStatus,
-        expectedAccountNumber: invoice.expectedAccountNumber,
-        expectedGateway: invoice.expectedGateway,
-        expiredAt: invoice.expiredAt.toISOString(),
-        paidAt: invoice.paidAt?.toISOString() ?? null,
-        latestTransaction: latestTx
-          ? {
-              id: latestTx.id,
-              providerTransactionId: latestTx.gatewayTransactionId,
-              amountReceived: moneyToNumber(latestTx.amountReceived),
-              paymentTime: latestTx.paymentTime.toISOString(),
-              outcome: latestTx.outcome,
-              reason: latestTx.reason,
-              referenceCode: latestTx.referenceCode,
-              gateway: latestTx.gateway,
-            }
-          : null,
-      };
+      const contextSnapshot = this.buildPaymentIssueContextSnapshot(
+        contract,
+        invoice,
+        latestTx,
+      );
 
       const created = await tx.supportCase.create({
         data: {
@@ -644,6 +640,41 @@ export class SupportCasesService {
     });
 
     return this.getCaseDetail(actor, createdId);
+  }
+
+  private buildPaymentIssueContextSnapshot(
+    contract: any,
+    invoice: any,
+    latestTx: any,
+  ): Prisma.InputJsonValue {
+    return {
+      contractNumber: contract.contractNumber,
+      contractStatus: contract.contractStatus,
+      packageName: contract.servicePackage.packageName,
+      facilityName: contract.facility.facilityName,
+      familyRepName: contract.familyUnit.representativeUser.fullName,
+      invoiceId: invoice.id,
+      paymentCode: invoice.invoiceCode,
+      transferContent: invoice.transferContent ?? invoice.invoiceCode,
+      amountVnd: moneyToNumber(invoice.totalPayable),
+      paymentStatus: invoice.paymentStatus,
+      expectedAccountNumber: invoice.expectedAccountNumber,
+      expectedGateway: invoice.expectedGateway,
+      expiredAt: invoice.expiredAt.toISOString(),
+      paidAt: invoice.paidAt?.toISOString() ?? null,
+      latestTransaction: latestTx
+        ? {
+            id: latestTx.id,
+            providerTransactionId: latestTx.gatewayTransactionId,
+            amountReceived: moneyToNumber(latestTx.amountReceived),
+            paymentTime: latestTx.paymentTime.toISOString(),
+            outcome: latestTx.outcome,
+            reason: latestTx.reason,
+            referenceCode: latestTx.referenceCode,
+            gateway: latestTx.gateway,
+          }
+        : null,
+    };
   }
 
   async listCases(actor: AuthenticatedUser, query: ListSupportCasesQueryDto) {
@@ -754,8 +785,11 @@ export class SupportCasesService {
 
       const isSupplement =
         actor.role === 'FAMILY_REP' && existing.status === 'NEED_MORE_INFO';
-      if (actor.role === 'FAMILY_REP' && !isSupplement &&
-          remainingFamilyReplies(existing.messages) === 0) {
+      if (
+        actor.role === 'FAMILY_REP' &&
+        !isSupplement &&
+        remainingFamilyReplies(existing.messages) === 0
+      ) {
         throw new ConflictException(
           'Bạn đã hết lượt gửi trong khi chờ Admin phản hồi. Vui lòng đợi Admin trả lời trước khi gửi thêm.',
         );
@@ -823,8 +857,13 @@ export class SupportCasesService {
     }
 
     const replyMessage = dto.replyMessage?.trim();
-    if (dto.status === 'NEED_MORE_INFO' && (!replyMessage || replyMessage.length < 2)) {
-      throw new BadRequestException('Vui lòng ghi rõ thông tin gia đình cần bổ sung.');
+    if (
+      dto.status === 'NEED_MORE_INFO' &&
+      (!replyMessage || replyMessage.length < 2)
+    ) {
+      throw new BadRequestException(
+        'Vui lòng ghi rõ thông tin gia đình cần bổ sung.',
+      );
     }
 
     await serializable(this.prisma, async (tx) => {

@@ -103,97 +103,7 @@ export class UsersRepositoryImpl implements IUsersRepository {
         dto.fullName !== undefined;
 
       if (hasFamilyOrPatientFields) {
-        const familyUnit = await tx.familyUnit.findUnique({
-          where: { representativeUserId: id },
-          select: { id: true },
-        });
-
-        if (familyUnit) {
-          if (dto.address !== undefined) {
-            await tx.familyUnit.update({
-              where: { id: familyUnit.id },
-              data: { homeAddress: dto.address },
-            });
-          }
-
-          const selfPatient = await tx.patient.findFirst({
-            where: {
-              familyId: familyUnit.id,
-              relationshipToHead: 'SELF',
-              status: 'ACTIVE',
-            },
-            select: { id: true },
-          });
-
-          if (selfPatient) {
-            const patientData: Prisma.PatientUpdateInput = {};
-            if (dto.fullName !== undefined) patientData.fullName = dto.fullName;
-            if (dto.birthDate !== undefined) {
-              patientData.dateOfBirth = dto.birthDate
-                ? new Date(`${dto.birthDate}T00:00:00.000Z`)
-                : null;
-            }
-            if (dto.gender !== undefined) {
-              patientData.gender = dto.gender as Gender;
-            }
-            if (dto.bloodType !== undefined) {
-              patientData.bloodType = dto.bloodType || null;
-            }
-
-            if (Object.keys(patientData).length > 0) {
-              await tx.patient.update({
-                where: { id: selfPatient.id },
-                data: patientData,
-              });
-            }
-
-            if (dto.allergies !== undefined) {
-              const nextNames = Array.from(
-                new Set(
-                  dto.allergies
-                    .split(',')
-                    .map((item) => item.trim())
-                    .filter(Boolean),
-                ),
-              );
-              const existing = await tx.patientAllergy.findMany({
-                where: { patientId: selfPatient.id },
-                select: { id: true, allergenName: true },
-              });
-
-              const nextLowerSet = new Set(
-                nextNames.map((n) => n.toLowerCase()),
-              );
-              const toDeleteIds = existing
-                .filter((row) => !nextLowerSet.has(row.allergenName.toLowerCase()))
-                .map((row) => row.id);
-
-              if (toDeleteIds.length > 0) {
-                await tx.patientAllergy.deleteMany({
-                  where: { id: { in: toDeleteIds } },
-                });
-              }
-
-              const existingLowerSet = new Set(
-                existing.map((row) => row.allergenName.toLowerCase()),
-              );
-              const toCreate = nextNames.filter(
-                (name) => !existingLowerSet.has(name.toLowerCase()),
-              );
-
-              if (toCreate.length > 0) {
-                await tx.patientAllergy.createMany({
-                  data: toCreate.map((allergenName) => ({
-                    patientId: selfPatient.id,
-                    allergenType: inferAllergenType(allergenName),
-                    allergenName: allergenName.slice(0, 150),
-                    severity: 'MILD',
-                  })),
-                });
-              }
-            }
-          }
-        }
+        await this.syncFamilyAndSelfPatientProfile(tx, id, dto);
       }
 
       // Chỉ ghi loại thao tác và ID, không chép mật khẩu hay hồ sơ y tế vào audit log.
@@ -213,5 +123,109 @@ export class UsersRepositoryImpl implements IUsersRepository {
       });
       return formatUserProfile(updated);
     });
+  }
+
+  private async syncFamilyAndSelfPatientProfile(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    dto: UpdateProfileDto,
+  ): Promise<void> {
+    const familyUnit = await tx.familyUnit.findUnique({
+      where: { representativeUserId: userId },
+      select: { id: true },
+    });
+
+    if (!familyUnit) return;
+
+    if (dto.address !== undefined) {
+      await tx.familyUnit.update({
+        where: { id: familyUnit.id },
+        data: { homeAddress: dto.address },
+      });
+    }
+
+    const selfPatient = await tx.patient.findFirst({
+      where: {
+        familyId: familyUnit.id,
+        relationshipToHead: 'SELF',
+        status: 'ACTIVE',
+      },
+      select: { id: true },
+    });
+
+    if (!selfPatient) return;
+
+    const patientData: Prisma.PatientUpdateInput = {};
+    if (dto.fullName !== undefined) patientData.fullName = dto.fullName;
+    if (dto.birthDate !== undefined) {
+      patientData.dateOfBirth = dto.birthDate
+        ? new Date(`${dto.birthDate}T00:00:00.000Z`)
+        : null;
+    }
+    if (dto.gender !== undefined) {
+      patientData.gender = dto.gender as Gender;
+    }
+    if (dto.bloodType !== undefined) {
+      patientData.bloodType = dto.bloodType || null;
+    }
+
+    if (Object.keys(patientData).length > 0) {
+      await tx.patient.update({
+        where: { id: selfPatient.id },
+        data: patientData,
+      });
+    }
+
+    if (dto.allergies !== undefined) {
+      await this.syncSelfPatientAllergies(tx, selfPatient.id, dto.allergies);
+    }
+  }
+
+  private async syncSelfPatientAllergies(
+    tx: Prisma.TransactionClient,
+    patientId: string,
+    allergies: string,
+  ): Promise<void> {
+    const nextNames = Array.from(
+      new Set(
+        allergies
+          .split(',')
+          .map((item) => item.trim())
+          .filter(Boolean),
+      ),
+    );
+    const existing = await tx.patientAllergy.findMany({
+      where: { patientId },
+      select: { id: true, allergenName: true },
+    });
+
+    const nextLowerSet = new Set(nextNames.map((n) => n.toLowerCase()));
+    const toDeleteIds = existing
+      .filter((row) => !nextLowerSet.has(row.allergenName.toLowerCase()))
+      .map((row) => row.id);
+
+    if (toDeleteIds.length > 0) {
+      await tx.patientAllergy.deleteMany({
+        where: { id: { in: toDeleteIds } },
+      });
+    }
+
+    const existingLowerSet = new Set(
+      existing.map((row) => row.allergenName.toLowerCase()),
+    );
+    const toCreate = nextNames.filter(
+      (name) => !existingLowerSet.has(name.toLowerCase()),
+    );
+
+    if (toCreate.length > 0) {
+      await tx.patientAllergy.createMany({
+        data: toCreate.map((allergenName) => ({
+          patientId,
+          allergenType: inferAllergenType(allergenName),
+          allergenName: allergenName.slice(0, 150),
+          severity: 'MILD',
+        })),
+      });
+    }
   }
 }

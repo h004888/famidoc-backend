@@ -48,6 +48,115 @@ export class ContractLifecycleWorkerService
     if (this.timer) clearInterval(this.timer);
   }
 
+  private async recomputeDoctorActivePanelCount(
+    tx: any,
+    doctorId: string,
+  ): Promise<void> {
+    await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${doctorId}::uuid FOR UPDATE`;
+    const count = await tx.medicalContract.count({
+      where: { doctorId, contractStatus: 'ACTIVE' },
+    });
+    await tx.doctor.update({
+      where: { id: doctorId },
+      data: { activePanelCount: count },
+    });
+  }
+
+  private async activatePendingRenewal(
+    renewal: {
+      id: string;
+      upgradedFromId: string | null;
+      doctorId: string | null;
+      startDate: Date;
+      endDate: Date;
+      familyUnit: { representativeUserId: string };
+      facility: { userId: string };
+      doctor: { userId: string } | null;
+    },
+    today: Date,
+  ): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      if (renewal.upgradedFromId) {
+        const source = await tx.medicalContract.findUnique({
+          where: { id: renewal.upgradedFromId },
+          select: { id: true, contractStatus: true, doctorId: true },
+        });
+        if (source && source.contractStatus === 'ACTIVE') {
+          await tx.medicalContract.update({
+            where: { id: source.id },
+            data: { contractStatus: 'EXPIRED' },
+          });
+          await tx.encounter?.updateMany?.({
+            where: {
+              contractId: source.id,
+              scheduledDate: { gte: today },
+              encounterStatus: { in: ['REQUESTED', 'CONFIRMED'] },
+            },
+            data: {
+              encounterStatus: 'CANCELLED',
+              cancelReason:
+                'Hợp đồng kỳ cũ đã hết hạn và chuyển sang kỳ gia hạn mới',
+            },
+          });
+        }
+      }
+
+      await tx.medicalContract.update({
+        where: { id: renewal.id },
+        data: { contractStatus: 'ACTIVE' },
+      });
+
+      if (renewal.doctorId) {
+        await this.recomputeDoctorActivePanelCount(tx, renewal.doctorId);
+      }
+
+      await this.autoScheduleFirstVisit?.scheduleOnContractActivated(
+        tx,
+        renewal.id,
+      );
+
+      await notifyContractParties(
+        tx,
+        {
+          id: renewal.id,
+          familyId: '',
+          familyUnit: renewal.familyUnit,
+          facility: renewal.facility,
+          doctor: renewal.doctor,
+        },
+        'Hợp đồng gia hạn đã có hiệu lực',
+        `Hợp đồng gia hạn đã chính thức có hiệu lực từ ngày ${renewal.startDate.toISOString().slice(0, 10)} đến ${renewal.endDate.toISOString().slice(0, 10)}.`,
+        'CONTRACT_RENEWED',
+      );
+    });
+  }
+
+  private async expireActiveContract(
+    active: { id: string; doctorId: string | null },
+    today: Date,
+  ): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.medicalContract.update({
+        where: { id: active.id },
+        data: { contractStatus: 'EXPIRED' },
+      });
+      await tx.encounter?.updateMany?.({
+        where: {
+          contractId: active.id,
+          scheduledDate: { gte: today },
+          encounterStatus: { in: ['REQUESTED', 'CONFIRMED'] },
+        },
+        data: {
+          encounterStatus: 'CANCELLED',
+          cancelReason: 'Hợp đồng đã hết hạn sử dụng',
+        },
+      });
+      if (active.doctorId) {
+        await this.recomputeDoctorActivePanelCount(tx, active.doctorId);
+      }
+    });
+  }
+
   async runDailyLifecycleTransitions(
     now = new Date(),
   ): Promise<{ activatedRenewals: number; expiredContracts: number }> {
@@ -75,66 +184,7 @@ export class ContractLifecycleWorkerService
     });
 
     for (const renewal of pendingActivations) {
-      await this.prisma.$transaction(async (tx) => {
-        if (renewal.upgradedFromId) {
-          const source = await tx.medicalContract.findUnique({
-            where: { id: renewal.upgradedFromId },
-            select: { id: true, contractStatus: true, doctorId: true },
-          });
-          if (source && source.contractStatus === 'ACTIVE') {
-            await tx.medicalContract.update({
-              where: { id: source.id },
-              data: { contractStatus: 'EXPIRED' },
-            });
-            await tx.encounter?.updateMany?.({
-              where: {
-                contractId: source.id,
-                scheduledDate: { gte: today },
-                encounterStatus: { in: ['REQUESTED', 'CONFIRMED'] },
-              },
-              data: {
-                encounterStatus: 'CANCELLED',
-                cancelReason: 'Hợp đồng kỳ cũ đã hết hạn và chuyển sang kỳ gia hạn mới',
-              },
-            });
-          }
-        }
-
-        await tx.medicalContract.update({
-          where: { id: renewal.id },
-          data: { contractStatus: 'ACTIVE' },
-        });
-
-        if (renewal.doctorId) {
-          await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${renewal.doctorId}::uuid FOR UPDATE`;
-          const count = await tx.medicalContract.count({
-            where: { doctorId: renewal.doctorId, contractStatus: 'ACTIVE' },
-          });
-          await tx.doctor.update({
-            where: { id: renewal.doctorId },
-            data: { activePanelCount: count },
-          });
-        }
-
-        await this.autoScheduleFirstVisit?.scheduleOnContractActivated(
-          tx,
-          renewal.id,
-        );
-
-        await notifyContractParties(
-          tx,
-          {
-            id: renewal.id,
-            familyId: '',
-            familyUnit: renewal.familyUnit,
-            facility: renewal.facility,
-            doctor: renewal.doctor,
-          },
-          'Hợp đồng gia hạn đã có hiệu lực',
-          `Hợp đồng gia hạn đã chính thức có hiệu lực từ ngày ${renewal.startDate.toISOString().slice(0, 10)} đến ${renewal.endDate.toISOString().slice(0, 10)}.`,
-          'CONTRACT_RENEWED',
-        );
-      });
+      await this.activatePendingRenewal(renewal, today);
       activatedRenewals += 1;
     }
 
@@ -153,33 +203,7 @@ export class ContractLifecycleWorkerService
     });
 
     for (const active of expiredActive) {
-      await this.prisma.$transaction(async (tx) => {
-        await tx.medicalContract.update({
-          where: { id: active.id },
-          data: { contractStatus: 'EXPIRED' },
-        });
-        await tx.encounter?.updateMany?.({
-          where: {
-            contractId: active.id,
-            scheduledDate: { gte: today },
-            encounterStatus: { in: ['REQUESTED', 'CONFIRMED'] },
-          },
-          data: {
-            encounterStatus: 'CANCELLED',
-            cancelReason: 'Hợp đồng đã hết hạn sử dụng',
-          },
-        });
-        if (active.doctorId) {
-          await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${active.doctorId}::uuid FOR UPDATE`;
-          const count = await tx.medicalContract.count({
-            where: { doctorId: active.doctorId, contractStatus: 'ACTIVE' },
-          });
-          await tx.doctor.update({
-            where: { id: active.doctorId },
-            data: { activePanelCount: count },
-          });
-        }
-      });
+      await this.expireActiveContract(active, today);
       expiredContracts += 1;
     }
 

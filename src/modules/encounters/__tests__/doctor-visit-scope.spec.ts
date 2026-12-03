@@ -90,11 +90,16 @@ describe('doctorVisitScope & same-day doctor recording (VĐ4)', () => {
       },
     };
     await expect(
-      (service as any).resolveDoctorVisit(txTomorrow, doctorActor, 'enc-tomorrow'),
+      (service as any).resolveDoctorVisit(
+        txTomorrow,
+        doctorActor,
+        'enc-tomorrow',
+      ),
     ).rejects.toMatchObject({
       status: HttpStatus.CONFLICT,
       errorCode: 'VISIT_NOT_STARTED',
-      message: 'Chưa đến ngày khám (30/11/2026), chưa thể ghi thông tin buổi khám.',
+      message:
+        'Chưa đến ngày khám (30/11/2026), chưa thể ghi thông tin buổi khám.',
     });
   });
 
@@ -125,7 +130,8 @@ describe('doctorVisitScope & same-day doctor recording (VĐ4)', () => {
     ).rejects.toMatchObject({
       status: HttpStatus.CONFLICT,
       errorCode: 'VISIT_NOT_STARTED',
-      message: 'Chưa đến ngày khám (30/11/2026), chưa thể ghi thông tin buổi khám.',
+      message:
+        'Chưa đến ngày khám (30/11/2026), chưa thể ghi thông tin buổi khám.',
       conditions: [expect.objectContaining({ code: 'VISIT_NOT_STARTED' })],
     });
   });

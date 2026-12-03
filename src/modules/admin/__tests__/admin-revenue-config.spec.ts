@@ -16,8 +16,16 @@ describe('AdminService revenue config', () => {
     tx = {
       systemConfiguration: {
         findMany: jest.fn().mockResolvedValue([
-          { configKey: 'FACILITY_REVENUE_RATE', configValue: '85', updatedAt: new Date('2026-11-01') },
-          { configKey: 'PLATFORM_COMMISSION_RATE', configValue: '15', updatedAt: new Date('2026-11-01') },
+          {
+            configKey: 'FACILITY_REVENUE_RATE',
+            configValue: '85',
+            updatedAt: new Date('2026-11-01'),
+          },
+          {
+            configKey: 'PLATFORM_COMMISSION_RATE',
+            configValue: '15',
+            updatedAt: new Date('2026-11-01'),
+          },
         ]),
         upsert: jest.fn().mockResolvedValue({}),
       },
@@ -39,13 +47,20 @@ describe('AdminService revenue config', () => {
 
   it('từ chối khi tổng khác 100%', async () => {
     await expect(
-      service.updateRevenueConfig(actor, { facilityRevenueRate: 80, platformCommissionRate: 15 }),
+      service.updateRevenueConfig(actor, {
+        facilityRevenueRate: 80,
+        platformCommissionRate: 15,
+      }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(db.$transaction).not.toHaveBeenCalled();
   });
 
   it('lưu cả hai khóa và ghi audit giá trị cũ/mới', async () => {
-    await service.updateRevenueConfig(actor, { facilityRevenueRate: 80, platformCommissionRate: 20 }, '1.2.3.4');
+    await service.updateRevenueConfig(
+      actor,
+      { facilityRevenueRate: 80, platformCommissionRate: 20 },
+      '1.2.3.4',
+    );
     expect(tx.systemConfiguration.upsert).toHaveBeenCalledTimes(2);
     expect(tx.systemConfiguration.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -54,15 +69,24 @@ describe('AdminService revenue config', () => {
       }),
     );
     const audit = tx.auditLog.create.mock.calls[0][0].data;
-    expect(audit).toMatchObject({ action: 'ADMIN_UPDATE_REVENUE_CONFIG', clientIp: '1.2.3.4' });
+    expect(audit).toMatchObject({
+      action: 'ADMIN_UPDATE_REVENUE_CONFIG',
+      clientIp: '1.2.3.4',
+    });
     expect(JSON.stringify(audit.metadata)).toContain('85');
     expect(JSON.stringify(audit.metadata)).toContain('80');
   });
 
   it('DTO chặn tỷ lệ ngoài khoảng', () => {
-    const dto = plainToInstance(AdminUpdateRevenueConfigDto, { facilityRevenueRate: 40, platformCommissionRate: 60 });
+    const dto = plainToInstance(AdminUpdateRevenueConfigDto, {
+      facilityRevenueRate: 40,
+      platformCommissionRate: 60,
+    });
     expect(validateSync(dto).length).toBeGreaterThan(0);
-    const ok = plainToInstance(AdminUpdateRevenueConfigDto, { facilityRevenueRate: 80, platformCommissionRate: 20 });
+    const ok = plainToInstance(AdminUpdateRevenueConfigDto, {
+      facilityRevenueRate: 80,
+      platformCommissionRate: 20,
+    });
     expect(validateSync(ok)).toHaveLength(0);
   });
 });

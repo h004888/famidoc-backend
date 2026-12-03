@@ -9,12 +9,14 @@ describe('Task 8: getDoctorMonthlyAvailability (SlotLedger)', () => {
     familyUnitId: null,
   } as AuthenticatedUser;
 
-  function makeService(occupied: Array<{
-    date: string;
-    slotWindow: 'MORNING' | 'AFTERNOON';
-    contractId: string;
-    status: 'HELD' | 'BOOKED';
-  }>) {
+  function makeService(
+    occupied: Array<{
+      date: string;
+      slotWindow: 'MORNING' | 'AFTERNOON';
+      contractId: string;
+      status: 'HELD' | 'BOOKED';
+    }>,
+  ) {
     const ledger = {
       listOccupied: jest.fn().mockResolvedValue(occupied),
     } as unknown as jest.Mocked<SlotLedgerService>;

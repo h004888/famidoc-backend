@@ -11,7 +11,10 @@ import {
   ResourceNotFoundException,
 } from '../../../../core/exceptions/api.exception';
 import { CarePackageErrorCode } from '../../../../core/constants/error-codes.constant';
-import type { CreateCarePackageDto, ValidateCarePackageDto } from '../../dtos/create-care-package.dto';
+import type {
+  CreateCarePackageDto,
+  ValidateCarePackageDto,
+} from '../../dtos/create-care-package.dto';
 import type {
   AdminListCarePackagesDto,
   ListCarePackagesDto,
@@ -121,7 +124,9 @@ export class CarePackagesServiceImpl {
     return item;
   }
 
-  async validate(dto: ValidateCarePackageDto): Promise<CarePackageValidationResult> {
+  async validate(
+    dto: ValidateCarePackageDto,
+  ): Promise<CarePackageValidationResult> {
     const { packageId: _packageId, ...rawTerms } = dto;
     const terms: CarePackageTerms = {
       ...rawTerms,
@@ -183,7 +188,12 @@ export class CarePackagesServiceImpl {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const code = await this.generateUniqueCode();
       try {
-        return await this.insertPackage(code, 1, terms, CarePackageStatus.ACTIVE);
+        return await this.insertPackage(
+          code,
+          1,
+          terms,
+          CarePackageStatus.ACTIVE,
+        );
       } catch (err) {
         if (attempt === 4) throw err;
       }
@@ -194,10 +204,7 @@ export class CarePackagesServiceImpl {
     );
   }
 
-  async update(
-    id: string,
-    dto: UpdateCarePackageDto,
-  ): Promise<CarePackage> {
+  async update(id: string, dto: UpdateCarePackageDto): Promise<CarePackage> {
     const current = await this.getAdmin(id);
     if (current.status === CarePackageStatus.DEPRECATED) {
       throw new BusinessConflictException(
@@ -222,7 +229,10 @@ export class CarePackagesServiceImpl {
       videoQuotaPolicy: 'FIXED',
     };
     validateCarePackageTerms(merged);
-    await this.enforceRules(merged, current.status === CarePackageStatus.ACTIVE);
+    await this.enforceRules(
+      merged,
+      current.status === CarePackageStatus.ACTIVE,
+    );
     return this.repository.updateDraft(id, {
       ...changes,
       quotaPeriod: QuotaPeriod.PER_TERM,

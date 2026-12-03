@@ -25,7 +25,8 @@ export class RegisterFamilyRepDto {
   @IsString()
   @IsNotEmpty()
   @Matches(/^(\+84|0)[0-9]{9,10}$/, {
-    message: 'Phone must be a valid 10-11 digit phone number or international +84...',
+    message:
+      'Phone must be a valid 10-11 digit phone number or international +84...',
   })
   phone!: string;
 

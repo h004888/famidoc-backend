@@ -73,7 +73,8 @@ export class CreateStaffingContractDto {
   endDate!: string;
 
   @ApiPropertyOptional({
-    description: 'Điều khoản bổ sung hoặc thỏa thuận đặc thù cho hợp đồng B2B (tùy chọn)',
+    description:
+      'Điều khoản bổ sung hoặc thỏa thuận đặc thù cho hợp đồng B2B (tùy chọn)',
   })
   @IsOptional()
   @IsString()
@@ -127,7 +128,8 @@ export class UpdateStaffingContractDto {
   endDate?: string;
 
   @ApiPropertyOptional({
-    description: 'Điều khoản bổ sung hoặc thỏa thuận đặc thù sau khi chỉnh sửa (tùy chọn)',
+    description:
+      'Điều khoản bổ sung hoặc thỏa thuận đặc thù sau khi chỉnh sửa (tùy chọn)',
   })
   @IsOptional()
   @IsString()
@@ -157,7 +159,8 @@ export class SignStaffingContractDto {
 export class RejectStaffingContractDto {
   @ApiPropertyOptional({
     description: 'Lý do yêu cầu chỉnh sửa / từ chối dự thảo hợp đồng',
-    example: 'Đề xuất điều chỉnh tỷ lệ hoa hồng nền tảng thành 10% và thời hạn bắt đầu từ ngày 01/03/2026.',
+    example:
+      'Đề xuất điều chỉnh tỷ lệ hoa hồng nền tảng thành 10% và thời hạn bắt đầu từ ngày 01/03/2026.',
     minLength: 5,
     maxLength: 500,
   })
@@ -214,7 +217,8 @@ export class TerminateStaffingContractDto {
   force?: boolean;
 
   @ApiPropertyOptional({
-    description: 'Ghi chú kế hoạch bàn giao hộ gia đình / bác sĩ nếu chấm dứt cưỡng chế',
+    description:
+      'Ghi chú kế hoạch bàn giao hộ gia đình / bác sĩ nếu chấm dứt cưỡng chế',
   })
   @IsOptional()
   @IsString()
@@ -328,13 +332,17 @@ export class StaffingFacilitySummaryDto {
 }
 
 export class StaffingPlatformLegalDto {
-  @ApiProperty({ example: 'FamiDoc - Nền tảng quản lý bác sĩ gia đình và chăm sóc sức khỏe' })
+  @ApiProperty({
+    example: 'FamiDoc - Nền tảng quản lý bác sĩ gia đình và chăm sóc sức khỏe',
+  })
   companyName!: string;
 
   @ApiProperty({ example: '0109998888' })
   taxCode!: string;
 
-  @ApiProperty({ example: 'Việt Nam (Vận hành trực tuyến tại https://famidoc.online)' })
+  @ApiProperty({
+    example: 'Việt Nam (Vận hành trực tuyến tại https://famidoc.online)',
+  })
   address!: string;
 
   @ApiProperty({ example: 'Ban Quản trị Nền tảng FamiDoc' })

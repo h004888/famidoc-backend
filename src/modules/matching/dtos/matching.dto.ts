@@ -43,7 +43,8 @@ export class MatchDoctorsIntakeDto {
   requestedTier?: DoctorClinicalTier;
 
   @ApiPropertyOptional({
-    description: 'Học hàm / học vị bác sĩ mong muốn (ví dụ: BS, BSNT, ThS.BS, BS.CKI, BS.CKII, TS.BS, PGS.TS.BS, GS.TS.BS)',
+    description:
+      'Học hàm / học vị bác sĩ mong muốn (ví dụ: BS, BSNT, ThS.BS, BS.CKI, BS.CKII, TS.BS, PGS.TS.BS, GS.TS.BS)',
     example: 'BS.CKI',
   })
   @IsOptional()
@@ -53,7 +54,8 @@ export class MatchDoctorsIntakeDto {
 
   @ApiPropertyOptional({
     type: [String],
-    description: 'Nhóm đối tượng trong hộ gia đình (ví dụ: Trẻ nhỏ, Người cao tuổi)',
+    description:
+      'Nhóm đối tượng trong hộ gia đình (ví dụ: Trẻ nhỏ, Người cao tuổi)',
     example: ['Trẻ nhỏ (< 12 tuổi)', 'Người cao tuổi (> 60 tuổi)'],
   })
   @IsOptional()
@@ -85,8 +87,10 @@ export class MatchDoctorsIntakeDto {
   districtArea?: string;
 
   @ApiPropertyOptional({
-    description: 'Mô tả nhu cầu chăm sóc sức khỏe (không nhập thông tin định danh PII)',
-    example: 'Gia đình có ông bà bị tăng huyết áp nhẹ cần bác sĩ theo dõi định kỳ tại nhà.',
+    description:
+      'Mô tả nhu cầu chăm sóc sức khỏe (không nhập thông tin định danh PII)',
+    example:
+      'Gia đình có ông bà bị tăng huyết áp nhẹ cần bác sĩ theo dõi định kỳ tại nhà.',
   })
   @IsOptional()
   @IsString()

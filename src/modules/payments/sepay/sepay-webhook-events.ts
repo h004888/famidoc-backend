@@ -55,7 +55,9 @@ export class SePayWebhookEvents {
     const where = { environment, status };
     const [items, total] = await Promise.all([
       this.db.sePayWebhookEvent.findMany({
-        where, skip: (page - 1) * limit, take: limit,
+        where,
+        skip: (page - 1) * limit,
+        take: limit,
         orderBy: [{ receivedAt: 'desc' }, { id: 'asc' }],
       }),
       this.db.sePayWebhookEvent.count({ where }),
@@ -66,7 +68,10 @@ export class SePayWebhookEvents {
   async record(event: WebhookEvent) {
     try {
       await this.db.sePayWebhookEvent.create({
-        data: { ...event, environment: process.env.PAYMENTS_MODE === 'live' ? 'LIVE' : 'TEST' },
+        data: {
+          ...event,
+          environment: process.env.PAYMENTS_MODE === 'live' ? 'LIVE' : 'TEST',
+        },
       });
     } catch {
       // Tiền đã xử lý hoặc bị từ chối theo kết quả gốc. Giữ nguyên phản hồi SePay khi lỗi ghi nhật ký.
@@ -74,10 +79,14 @@ export class SePayWebhookEvents {
     }
   }
 
-  recordDelivery(providerTransactionId: string, result?: PaymentTransactionResult) {
+  recordDelivery(
+    providerTransactionId: string,
+    result?: PaymentTransactionResult,
+  ) {
     const transaction = result?.transaction;
     const review = transaction?.outcome === 'REVIEW_REQUIRED';
-    let resultCode: string = transaction?.reason ?? transaction?.outcome ?? 'PING';
+    let resultCode: string =
+      transaction?.reason ?? transaction?.outcome ?? 'PING';
     if (result?.duplicate && !review) resultCode = 'DUPLICATE_DELIVERY';
     return this.record({
       providerTransactionId,
@@ -102,16 +111,24 @@ export class SePayWebhookExceptionFilter extends StandardApiResponseFilter {
     await this.events.record({
       status: 'ERROR',
       ...failure,
-      providerTransactionId: response.locals.sepayWebhookTransactionId as string | undefined,
+      providerTransactionId: response.locals.sepayWebhookTransactionId as
+        string | undefined,
     });
     super.catch(error, host);
   }
 }
 
-function describeFailure(error: unknown): Pick<WebhookEvent, 'httpStatus' | 'resultCode'> {
-  if (!(error instanceof HttpException)) return { httpStatus: 500, resultCode: 'PROCESSING_FAILED' };
+function describeFailure(
+  error: unknown,
+): Pick<WebhookEvent, 'httpStatus' | 'resultCode'> {
+  if (!(error instanceof HttpException))
+    return { httpStatus: 500, resultCode: 'PROCESSING_FAILED' };
   const body = error.getResponse();
-  if (typeof body === 'object' && 'message' in body && Array.isArray(body.message)) {
+  if (
+    typeof body === 'object' &&
+    'message' in body &&
+    Array.isArray(body.message)
+  ) {
     return { httpStatus: 422, resultCode: 'INVALID_PAYLOAD' };
   }
   const httpStatus = error.getStatus();
@@ -123,8 +140,14 @@ function describeFailure(error: unknown): Pick<WebhookEvent, 'httpStatus' | 'res
     'Local test route is disabled': 'TEST_ROUTE_DISABLED',
     'Use application/json for this webhook': 'UNSUPPORTED_CONTENT_TYPE',
     'Invalid SePay transactionDate': 'INVALID_TRANSACTION_DATE',
-    'Provider transaction ID reused with different data': 'TRANSACTION_ID_CONFLICT',
+    'Provider transaction ID reused with different data':
+      'TRANSACTION_ID_CONFLICT',
   };
-  const fallback = httpStatus === 503 ? 'SERVICE_UNAVAILABLE' : httpStatus >= 500 ? 'PROCESSING_FAILED' : 'REQUEST_REJECTED';
+  const fallback =
+    httpStatus === 503
+      ? 'SERVICE_UNAVAILABLE'
+      : httpStatus >= 500
+        ? 'PROCESSING_FAILED'
+        : 'REQUEST_REJECTED';
   return { httpStatus, resultCode: codes[error.message] ?? fallback };
 }

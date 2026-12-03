@@ -36,7 +36,10 @@ export type PatientDetail = Patient & {
   documents?: SerializedPatientDocument[];
 };
 
-export type SerializedVitalSign = Omit<VitalSign, 'temperature' | 'bloodGlucose'> & {
+export type SerializedVitalSign = Omit<
+  VitalSign,
+  'temperature' | 'bloodGlucose'
+> & {
   temperature: number | null;
   bloodGlucose: number | null;
 };
@@ -73,27 +76,55 @@ export interface IPatientsRepository {
   findAll(): Promise<Patient[]>;
   update(id: string, data: UpdatePatientDto): Promise<Patient>;
   softDeactivate?(id: string): Promise<Patient>;
-  findFamilyUnitByRepresentativeUserId(representativeUserId: string): Promise<FamilyUnit | null>;
+  findFamilyUnitByRepresentativeUserId(
+    representativeUserId: string,
+  ): Promise<FamilyUnit | null>;
   findFamilyUnitById(id: string): Promise<FamilyUnit | null>;
-  addAllergy(patientId: string, data: CreateAllergyDto): Promise<PatientAllergy>;
+  addAllergy(
+    patientId: string,
+    data: CreateAllergyDto,
+  ): Promise<PatientAllergy>;
   findAllergiesByPatientId(patientId: string): Promise<PatientAllergy[]>;
   findAllergyById?(allergyId: string): Promise<PatientAllergy | null>;
   deleteAllergy?(allergyId: string): Promise<PatientAllergy>;
-  addChronicCondition?(patientId: string, data: CreateChronicConditionDto): Promise<PatientChronicCondition>;
-  findChronicConditionsByPatientId?(patientId: string): Promise<PatientChronicCondition[]>;
-  findChronicConditionById?(conditionId: string): Promise<PatientChronicCondition | null>;
+  addChronicCondition?(
+    patientId: string,
+    data: CreateChronicConditionDto,
+  ): Promise<PatientChronicCondition>;
+  findChronicConditionsByPatientId?(
+    patientId: string,
+  ): Promise<PatientChronicCondition[]>;
+  findChronicConditionById?(
+    conditionId: string,
+  ): Promise<PatientChronicCondition | null>;
   updateChronicCondition?(
     conditionId: string,
     data: UpdateChronicConditionDto,
   ): Promise<PatientChronicCondition>;
-  deleteChronicCondition?(conditionId: string): Promise<PatientChronicCondition>;
-  addDocument(patientId: string, data: CreatePatientDocumentRecordInput): Promise<PatientDocument>;
+  deleteChronicCondition?(
+    conditionId: string,
+  ): Promise<PatientChronicCondition>;
+  addDocument(
+    patientId: string,
+    data: CreatePatientDocumentRecordInput,
+  ): Promise<PatientDocument>;
   findDocumentsByPatientId(patientId: string): Promise<PatientDocument[]>;
   findDocumentById?(documentId: string): Promise<PatientDocument | null>;
   deleteDocument?(documentId: string): Promise<PatientDocument>;
-  addVitalSign?(patientId: string, data: CreateVitalSignDto, isAbnormalAlert: boolean): Promise<VitalSign>;
-  findVitalSignsByPatientId?(patientId: string, sinceDate: Date): Promise<VitalSign[]>;
+  addVitalSign?(
+    patientId: string,
+    data: CreateVitalSignDto,
+    isAbnormalAlert: boolean,
+  ): Promise<VitalSign>;
+  findVitalSignsByPatientId?(
+    patientId: string,
+    sinceDate: Date,
+  ): Promise<VitalSign[]>;
   findVitalSignById?(vitalId: string): Promise<VitalSign | null>;
-  updateVitalSign?(vitalId: string, data: UpdateVitalSignDto, isAbnormalAlert: boolean): Promise<VitalSign>;
+  updateVitalSign?(
+    vitalId: string,
+    data: UpdateVitalSignDto,
+    isAbnormalAlert: boolean,
+  ): Promise<VitalSign>;
   deleteVitalSign?(vitalId: string): Promise<VitalSign>;
 }

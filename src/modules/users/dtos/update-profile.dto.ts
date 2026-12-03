@@ -91,7 +91,8 @@ export class UpdateProfileDto {
   bloodType?: string;
 
   @ApiPropertyOptional({
-    description: 'Danh sách tiền sử dị ứng thuốc & thực phẩm (phân tách bằng dấu phẩy)',
+    description:
+      'Danh sách tiền sử dị ứng thuốc & thực phẩm (phân tách bằng dấu phẩy)',
     example: 'Penicillin, Hải sản',
     maxLength: 1000,
   })

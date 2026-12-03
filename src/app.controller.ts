@@ -9,7 +9,10 @@ export class AppController {
 
   @Get()
   @ApiOperation({ summary: 'Kiểm tra trạng thái máy chủ ứng dụng' })
-  @ApiResponse({ status: 200, description: 'Trả về chuỗi chào mừng Hello World' })
+  @ApiResponse({
+    status: 200,
+    description: 'Trả về chuỗi chào mừng Hello World',
+  })
   getHello(): string {
     return this.appService.getHello();
   }

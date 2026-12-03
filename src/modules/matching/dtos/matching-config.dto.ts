@@ -95,7 +95,8 @@ export class UpdateMatchingConfigDto {
   maxCandidates?: number;
 
   @ApiPropertyOptional({
-    description: 'Ngưỡng điểm phù hợp tối thiểu [0..1] trước khi fallback hàng chờ Admin',
+    description:
+      'Ngưỡng điểm phù hợp tối thiểu [0..1] trước khi fallback hàng chờ Admin',
     example: 0.6,
     minimum: 0,
     maximum: 1,
@@ -136,7 +137,8 @@ export class UpdateMatchingConfigDto {
 
 export class TestMatchingConfigDto {
   @ApiPropertyOptional({
-    description: 'URL endpoint /v1/systemone cần kiểm tra thử (mặc định dùng cấu hình hiện hành)',
+    description:
+      'URL endpoint /v1/systemone cần kiểm tra thử (mặc định dùng cấu hình hiện hành)',
     example: 'http://localhost:11434/v1/systemone',
   })
   @IsOptional()

@@ -1,5 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsIn,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 
 export class ReportTelemetryDto {
   @ApiPropertyOptional({ enum: ['EXCELLENT', 'GOOD', 'POOR', 'LOST'] })
@@ -45,21 +52,4 @@ export class TelehealthSessionResponseDto {
 
   @ApiProperty()
   isFallbackChat!: boolean;
-}
-
-export class IssueTelehealthTokenResponseDto {
-  @ApiProperty()
-  token!: string;
-
-  @ApiProperty()
-  url!: string;
-
-  @ApiProperty()
-  roomName!: string;
-
-  @ApiProperty()
-  participantIdentity!: string;
-
-  @ApiProperty({ type: TelehealthSessionResponseDto })
-  session!: TelehealthSessionResponseDto;
 }

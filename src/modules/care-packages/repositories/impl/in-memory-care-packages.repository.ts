@@ -1,7 +1,4 @@
-import {
-  ConflictException,
-  Injectable,
-} from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import {
   BusinessConflictException,
   ResourceNotFoundException,
@@ -46,21 +43,26 @@ export class InMemoryCarePackagesRepository implements CarePackagesRepository {
     const putRetiredLast = !status && options?.excludeDrafts;
     const items = [...this.packages.values()]
       .filter((item) => !this.deletedIds.has(item.id))
-      .filter((item) => status !== undefined
-        ? item.status === status
-        : !options?.excludeDrafts || item.status !== CarePackageStatus.DRAFT,
+      .filter((item) =>
+        status !== undefined
+          ? item.status === status
+          : !options?.excludeDrafts || item.status !== CarePackageStatus.DRAFT,
       )
-      .filter((item) => !options?.excludeDemo || (
-        !DEMO_CARE_PACKAGE_IDS.includes(item.id) &&
-        !DEMO_CARE_PACKAGE_CODES.includes(item.code)
-      ))
-      .sort((a, b) =>
-        (putRetiredLast
-          ? Number(a.status === CarePackageStatus.DEPRECATED) - Number(b.status === CarePackageStatus.DEPRECATED)
-          : 0) ||
-        (options?.ascendingPrice ? a.priceVnd - b.priceVnd : 0) ||
-        a.code.localeCompare(b.code) ||
-        b.version - a.version,
+      .filter(
+        (item) =>
+          !options?.excludeDemo ||
+          (!DEMO_CARE_PACKAGE_IDS.includes(item.id) &&
+            !DEMO_CARE_PACKAGE_CODES.includes(item.code)),
+      )
+      .sort(
+        (a, b) =>
+          (putRetiredLast
+            ? Number(a.status === CarePackageStatus.DEPRECATED) -
+              Number(b.status === CarePackageStatus.DEPRECATED)
+            : 0) ||
+          (options?.ascendingPrice ? a.priceVnd - b.priceVnd : 0) ||
+          a.code.localeCompare(b.code) ||
+          b.version - a.version,
       );
 
     return Promise.resolve({
@@ -133,17 +135,25 @@ export class InMemoryCarePackagesRepository implements CarePackagesRepository {
     return this.activate(id, CarePackageStatus.DEPRECATED);
   }
 
-  private activate(id: string, expectedStatus: CarePackageStatus.DRAFT | CarePackageStatus.DEPRECATED): Promise<CarePackage> {
+  private activate(
+    id: string,
+    expectedStatus: CarePackageStatus.DRAFT | CarePackageStatus.DEPRECATED,
+  ): Promise<CarePackage> {
     const current = this.requirePackage(id);
     if (current.status !== expectedStatus) {
-      throw new ConflictException(expectedStatus === CarePackageStatus.DRAFT
-        ? 'Only draft packages can be published'
-        : 'Chỉ có thể mở bán lại gói đã ngừng bán. Hãy tải lại danh mục.');
+      throw new ConflictException(
+        expectedStatus === CarePackageStatus.DRAFT
+          ? 'Only draft packages can be published'
+          : 'Chỉ có thể mở bán lại gói đã ngừng bán. Hãy tải lại danh mục.',
+      );
     }
     // Chặn công bố bản cũ khi cùng mã đã có phiên bản mới hơn.
     const newerVersionExists = [...this.packages.values()].some(
-      (item) => item.code === current.code && item.version > current.version &&
-        (expectedStatus === CarePackageStatus.DRAFT || item.status !== CarePackageStatus.DRAFT),
+      (item) =>
+        item.code === current.code &&
+        item.version > current.version &&
+        (expectedStatus === CarePackageStatus.DRAFT ||
+          item.status !== CarePackageStatus.DRAFT),
     );
     if (newerVersionExists) {
       throw new ConflictException(
@@ -224,7 +234,8 @@ export class InMemoryCarePackagesRepository implements CarePackagesRepository {
       );
     }
     if (this.inUseIds.has(id)) {
-      const msg = 'Không thể xóa gói vì đang có 1 hợp đồng hoặc yêu cầu ghép nối sử dụng gói này.';
+      const msg =
+        'Không thể xóa gói vì đang có 1 hợp đồng hoặc yêu cầu ghép nối sử dụng gói này.';
       throw new BusinessConflictException(
         CarePackageErrorCode.CARE_PACKAGE_IN_USE,
         msg,
@@ -233,7 +244,8 @@ export class InMemoryCarePackagesRepository implements CarePackagesRepository {
           conditions: [
             {
               code: 'PKG_IN_USE',
-              condition: 'Không còn hợp đồng hoặc phiên ghép nối liên kết với gói',
+              condition:
+                'Không còn hợp đồng hoặc phiên ghép nối liên kết với gói',
               message: 'Đang có 1 hợp đồng/phiên ghép nối liên kết với gói.',
             },
           ],

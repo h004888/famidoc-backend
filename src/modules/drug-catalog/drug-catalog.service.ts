@@ -114,7 +114,8 @@ export class DrugCatalogService {
 
     return this.prisma.drugCatalogItem.create({
       data: {
-        registrationNumber: dto.registrationNumber?.trim().toUpperCase() || null,
+        registrationNumber:
+          dto.registrationNumber?.trim().toUpperCase() || null,
         brandName: dto.brandName.trim(),
         activeIngredient: dto.activeIngredient.trim(),
         strength: dto.strength.trim(),
@@ -180,7 +181,9 @@ export class DrugCatalogService {
               OR: [
                 { brandName: { contains: query, mode: 'insensitive' } },
                 { activeIngredient: { contains: query, mode: 'insensitive' } },
-                { registrationNumber: { contains: query, mode: 'insensitive' } },
+                {
+                  registrationNumber: { contains: query, mode: 'insensitive' },
+                },
                 { strength: { contains: query, mode: 'insensitive' } },
                 { dosageForm: { contains: query, mode: 'insensitive' } },
                 { manufacturer: { contains: query, mode: 'insensitive' } },

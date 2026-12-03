@@ -19,7 +19,6 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
-
 import {
   ApiBearerAuth,
   ApiBody,
@@ -81,12 +80,9 @@ export class AuthController {
     status: 201,
     description: 'Khởi tạo đăng ký thành công, gửi mã OTP đến email',
   })
-  async registerFamilyRepresentative(
-    @Body() dto: RegisterFamilyRepDto,
-  ) {
+  async registerFamilyRepresentative(@Body() dto: RegisterFamilyRepDto) {
     return this.authService.registerFamilyRepresentative(dto);
   }
-
 
   @Post('verify-email-otp')
   @ApiOperation({ summary: 'Xác thực OTP đăng ký tài khoản qua email' })
@@ -126,11 +122,7 @@ export class AuthController {
   })
   @ApiResponse({ status: 401, description: 'Sai tên đăng nhập hoặc mật khẩu' })
   login(@Body() dto: LoginDto, @Req() req: any) {
-    return this.authService.login(
-      dto,
-      req?.ip,
-      req?.headers?.['user-agent'],
-    );
+    return this.authService.login(dto, req?.ip, req?.headers?.['user-agent']);
   }
 
   @Post('refresh')
@@ -143,13 +135,12 @@ export class AuthController {
     status: HttpStatus.OK,
     description: 'Cấp mới cặp Access Token & Refresh Token',
   })
-  @ApiResponse({ status: 401, description: 'Refresh token không hợp lệ hoặc đã thu hồi' })
+  @ApiResponse({
+    status: 401,
+    description: 'Refresh token không hợp lệ hoặc đã thu hồi',
+  })
   refresh(@Body() dto: RefreshTokenDto, @Req() req: any) {
-    return this.authService.refresh(
-      dto,
-      req?.ip,
-      req?.headers?.['user-agent'],
-    );
+    return this.authService.refresh(dto, req?.ip, req?.headers?.['user-agent']);
   }
 
   @UseGuards(JwtAuthGuard)

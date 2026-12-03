@@ -82,12 +82,10 @@ describe('DoctorsServiceImpl', () => {
       },
       user: {
         findFirst: jest.fn().mockResolvedValue(null),
-        findUnique: jest
-          .fn()
-          .mockResolvedValue({
-            id: 'doctor-user-uuid-1',
-            email: 'doc@famidoc.vn',
-          }),
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'doctor-user-uuid-1',
+          email: 'doc@famidoc.vn',
+        }),
         findMany: jest
           .fn()
           .mockResolvedValue([{ id: 'admin-uuid-1', role: 'ADMIN' }]),
@@ -215,7 +213,9 @@ describe('DoctorsServiceImpl', () => {
 
         await service.provisionDoctorAccount(facilityUser, dto, '127.0.0.1');
 
-        expect(prismaService.b2bStaffingContract.findFirst).toHaveBeenCalledWith({
+        expect(
+          prismaService.b2bStaffingContract.findFirst,
+        ).toHaveBeenCalledWith({
           where: {
             facilityId: 'fac-uuid-1',
             status: 'ACTIVE',
@@ -365,7 +365,9 @@ describe('DoctorsServiceImpl', () => {
 
     beforeEach(() => {
       const storage = (service as any).storage;
-      storage.uploadFile = jest.fn().mockResolvedValue('doctor-credentials/doc-uuid-1/test.pdf');
+      storage.uploadFile = jest
+        .fn()
+        .mockResolvedValue('doctor-credentials/doc-uuid-1/test.pdf');
       prismaService.doctor.update.mockResolvedValue({
         ...mockDoctor,
         onboardingStatus: DoctorOnboardingStatus.PENDING_FACILITY_REVIEW,
@@ -651,9 +653,15 @@ describe('DoctorsServiceImpl', () => {
 
   describe('approveDoctorCredentialsByFacility (STT 17 - UC-22)', () => {
     const threeValidCreds = [
-      { id: 'cred-1', credentialType: DoctorCredentialType.PRACTICE_LICENSE_CCHN },
+      {
+        id: 'cred-1',
+        credentialType: DoctorCredentialType.PRACTICE_LICENSE_CCHN,
+      },
       { id: 'cred-2', credentialType: DoctorCredentialType.DEGREE },
-      { id: 'cred-3', credentialType: DoctorCredentialType.FAMILY_MEDICINE_CERT },
+      {
+        id: 'cred-3',
+        credentialType: DoctorCredentialType.FAMILY_MEDICINE_CERT,
+      },
     ];
 
     it('should approve doctor credentials and update status to FACILITY_VERIFIED', async () => {
@@ -773,7 +781,9 @@ describe('DoctorsServiceImpl', () => {
         '127.0.0.1',
       );
 
-      expect(result.onboardingStatus).toBe(DoctorOnboardingStatus.PENDING_SUBMISSION);
+      expect(result.onboardingStatus).toBe(
+        DoctorOnboardingStatus.PENDING_SUBMISSION,
+      );
       expect(prismaService.notification.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           userId: mockDoctor.userId,
@@ -803,7 +813,10 @@ describe('DoctorsServiceImpl', () => {
   describe('approveDoctorCredentialsByPlatform (STT 18 - UC-22)', () => {
     it('should allow ADMIN to approve doctor credentials, activate user+doctor, and notify+email both Doctor and Facility', async () => {
       prismaService.user.findUnique
-        .mockResolvedValueOnce({ id: mockDoctor.userId, email: 'doc@famidoc.vn' })
+        .mockResolvedValueOnce({
+          id: mockDoctor.userId,
+          email: 'doc@famidoc.vn',
+        })
         .mockResolvedValueOnce({
           id: mockFacility.userId,
           email: 'facility@hoanmy.vn',
@@ -875,8 +888,14 @@ describe('DoctorsServiceImpl', () => {
         onboardingStatus: DoctorOnboardingStatus.ACTIVE,
       });
       prismaService.user.findUnique
-        .mockResolvedValueOnce({ id: mockDoctor.userId, email: 'doc@famidoc.vn' })
-        .mockResolvedValueOnce({ id: mockFacility.userId, email: 'facility@hoanmy.vn' });
+        .mockResolvedValueOnce({
+          id: mockDoctor.userId,
+          email: 'doc@famidoc.vn',
+        })
+        .mockResolvedValueOnce({
+          id: mockFacility.userId,
+          email: 'facility@hoanmy.vn',
+        });
       mailerService.sendMail.mockImplementationOnce(async () => {
         callOrder.push('sendMail');
         throw new Error('SMTP down');
@@ -922,7 +941,10 @@ describe('DoctorsServiceImpl', () => {
 
     it('should handle platform rejection and send notification and email to both doctor and facility', async () => {
       prismaService.user.findUnique
-        .mockResolvedValueOnce({ id: mockDoctor.userId, email: 'doc@famidoc.vn' })
+        .mockResolvedValueOnce({
+          id: mockDoctor.userId,
+          email: 'doc@famidoc.vn',
+        })
         .mockResolvedValueOnce({
           id: mockFacility.userId,
           email: 'facility@hoanmy.vn',
@@ -945,7 +967,9 @@ describe('DoctorsServiceImpl', () => {
         '127.0.0.1',
       );
 
-      expect(result.onboardingStatus).toBe(DoctorOnboardingStatus.PENDING_SUBMISSION);
+      expect(result.onboardingStatus).toBe(
+        DoctorOnboardingStatus.PENDING_SUBMISSION,
+      );
       expect(prismaService.notification.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           userId: mockDoctor.userId,
@@ -1045,7 +1069,9 @@ describe('DoctorsServiceImpl', () => {
     });
 
     it('should allow HEALTHCARE_FACILITY to list doctors scoped to its facility and include user email/phone', async () => {
-      prismaService.healthcareFacility.findUnique.mockResolvedValue(mockFacility);
+      prismaService.healthcareFacility.findUnique.mockResolvedValue(
+        mockFacility,
+      );
       prismaService.doctor.count.mockResolvedValue(1);
       prismaService.doctor.findMany.mockResolvedValue([
         {
@@ -1154,8 +1180,24 @@ describe('DoctorsServiceImpl', () => {
       const file = await makeExcelFile([
         ['BS Mới 1', 'new1@hospital.vn', '0911111111', 'Khoa Nhi', 'BS', 3, ''],
         ['BS Cũ Đợt 1', 'old@hospital.vn', '0922222222', '', '', '', ''],
-        ['BS Trùng Trong File', 'new1@hospital.vn', '0933333333', '', '', '', ''],
-        ['BS Nhầm SĐT Cũ', 'wrongphone@hospital.vn', '0922222222', '', '', '', ''],
+        [
+          'BS Trùng Trong File',
+          'new1@hospital.vn',
+          '0933333333',
+          '',
+          '',
+          '',
+          '',
+        ],
+        [
+          'BS Nhầm SĐT Cũ',
+          'wrongphone@hospital.vn',
+          '0922222222',
+          '',
+          '',
+          '',
+          '',
+        ],
         ['BS CSYT Khác', 'otherfac@hospital.vn', '0944444444', '', '', '', ''],
         ['X', 'bad-email', '123', '', '', '', ''],
       ]);
@@ -1189,7 +1231,10 @@ describe('DoctorsServiceImpl', () => {
         },
       ]);
 
-      const preview = await service.previewDoctorsExcelImport(facilityUser, file);
+      const preview = await service.previewDoctorsExcelImport(
+        facilityUser,
+        file,
+      );
 
       expect(preview.summary.totalReadRows).toBe(6);
       expect(preview.summary.validCount).toBe(1);
@@ -1297,7 +1342,10 @@ describe('DoctorsServiceImpl', () => {
         },
       ]);
 
-      const preview = await service.previewDoctorsExcelImport(facilityUser, file);
+      const preview = await service.previewDoctorsExcelImport(
+        facilityUser,
+        file,
+      );
       expect(preview.summary.existingSkippedCount).toBe(1);
       expect(preview.summary.validCount).toBe(0);
       expect(preview.existingRows[0].existingDoctorId).toBe('doc-legacy');
@@ -1308,7 +1356,11 @@ describe('DoctorsServiceImpl', () => {
               { email: { equals: 'legacy@hospital.vn', mode: 'insensitive' } },
               {
                 phone: {
-                  in: expect.arrayContaining(['0912345678', '84912345678', '+84912345678']),
+                  in: expect.arrayContaining([
+                    '0912345678',
+                    '84912345678',
+                    '+84912345678',
+                  ]),
                 },
               },
             ]),

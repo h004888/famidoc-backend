@@ -18,11 +18,17 @@ export function resolvePlatformRatePercent(
     time === undefined
       ? undefined
       : contracts
-          .filter((c) => c.startDate.getTime() <= time && time <= c.endDate.getTime() + 86_399_999)
+          .filter(
+            (c) =>
+              c.startDate.getTime() <= time &&
+              time <= c.endDate.getTime() + 86_399_999,
+          )
           .sort((a, b) => b.startDate.getTime() - a.startDate.getTime())[0];
   const chosen =
     covering ??
-    [...contracts].sort((a, b) => b.startDate.getTime() - a.startDate.getTime())[0];
+    [...contracts].sort(
+      (a, b) => b.startDate.getTime() - a.startDate.getTime(),
+    )[0];
   const rate = Number(chosen.platformCommissionRate);
   return Number.isFinite(rate) && rate >= 0 && rate <= 100
     ? rate

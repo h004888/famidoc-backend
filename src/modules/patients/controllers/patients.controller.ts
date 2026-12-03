@@ -85,23 +85,31 @@ export class PatientsController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Xem chi tiết hồ sơ bệnh nhân kèm tiền sử dị ứng và tài liệu' })
+  @ApiOperation({
+    summary: 'Xem chi tiết hồ sơ bệnh nhân kèm tiền sử dị ứng và tài liệu',
+  })
   @ApiParam({ name: 'id', description: 'UUID của bệnh nhân' })
   @ApiResponse({ status: 200, description: 'Chi tiết hồ sơ bệnh nhân' })
-  @ApiResponse({ status: 403, description: 'Không có quyền truy cập hồ sơ của gia đình khác' })
+  @ApiResponse({
+    status: 403,
+    description: 'Không có quyền truy cập hồ sơ của gia đình khác',
+  })
   @ApiResponse({ status: 404, description: 'Không tìm thấy hồ sơ bệnh nhân' })
-  getPatientById(
-    @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
-  ) {
+  getPatientById(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.service.getPatientById(req.user, id);
   }
 
   @Put(':id')
   @ApiOperation({ summary: 'Cập nhật thông tin hồ sơ bệnh nhân' })
   @ApiParam({ name: 'id', description: 'UUID của bệnh nhân' })
-  @ApiResponse({ status: 200, description: 'Cập nhật hồ sơ bệnh nhân thành công' })
-  @ApiResponse({ status: 403, description: 'Không có quyền chỉnh sửa hồ sơ ngoài gia đình' })
+  @ApiResponse({
+    status: 200,
+    description: 'Cập nhật hồ sơ bệnh nhân thành công',
+  })
+  @ApiResponse({
+    status: 403,
+    description: 'Không có quyền chỉnh sửa hồ sơ ngoài gia đình',
+  })
   @ApiResponse({ status: 404, description: 'Không tìm thấy hồ sơ bệnh nhân' })
   updatePatient(
     @Req() req: AuthenticatedRequest,
@@ -112,24 +120,38 @@ export class PatientsController {
   }
 
   @Delete(':id')
-  @ApiOperation({ summary: 'Tách thành viên khỏi danh sách hoạt động của hộ gia đình (soft-deactivate)' })
+  @ApiOperation({
+    summary:
+      'Tách thành viên khỏi danh sách hoạt động của hộ gia đình (soft-deactivate)',
+  })
   @ApiParam({ name: 'id', description: 'UUID của bệnh nhân' })
-  @ApiResponse({ status: 200, description: 'Đã tách thành viên và hoàn trả suất thành viên trong gói' })
-  @ApiResponse({ status: 400, description: 'Không thể tách chủ hộ hoặc thành viên đã tách trước đó' })
-  @ApiResponse({ status: 403, description: 'Không có quyền thao tác hồ sơ ngoài gia đình' })
+  @ApiResponse({
+    status: 200,
+    description: 'Đã tách thành viên và hoàn trả suất thành viên trong gói',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Không thể tách chủ hộ hoặc thành viên đã tách trước đó',
+  })
+  @ApiResponse({
+    status: 403,
+    description: 'Không có quyền thao tác hồ sơ ngoài gia đình',
+  })
   @ApiResponse({ status: 404, description: 'Không tìm thấy hồ sơ bệnh nhân' })
-  detachPatient(
-    @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
-  ) {
+  detachPatient(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.service.detachPatient(req.user, id);
   }
 
   @Post(':id/allergies')
-  @ApiOperation({ summary: 'Khai báo dị ứng thuốc, thực phẩm hoặc môi trường cho bệnh nhân' })
+  @ApiOperation({
+    summary: 'Khai báo dị ứng thuốc, thực phẩm hoặc môi trường cho bệnh nhân',
+  })
   @ApiParam({ name: 'id', description: 'UUID của bệnh nhân' })
   @ApiResponse({ status: 201, description: 'Khai báo dị ứng thành công' })
-  @ApiResponse({ status: 403, description: 'Không có quyền khai báo cho bệnh nhân ngoài gia đình' })
+  @ApiResponse({
+    status: 403,
+    description: 'Không có quyền khai báo cho bệnh nhân ngoài gia đình',
+  })
   @ApiResponse({ status: 404, description: 'Không tìm thấy hồ sơ bệnh nhân' })
   addAllergy(
     @Req() req: AuthenticatedRequest,
@@ -143,25 +165,39 @@ export class PatientsController {
   @ApiOperation({ summary: 'Lấy danh sách tiền sử dị ứng của bệnh nhân' })
   @ApiParam({ name: 'id', description: 'UUID của bệnh nhân' })
   @ApiResponse({ status: 200, description: 'Danh sách tiền sử dị ứng' })
-  @ApiResponse({ status: 403, description: 'Không có quyền xem dị ứng ngoài gia đình' })
+  @ApiResponse({
+    status: 403,
+    description: 'Không có quyền xem dị ứng ngoài gia đình',
+  })
   @ApiResponse({ status: 404, description: 'Không tìm thấy hồ sơ bệnh nhân' })
-  listAllergies(
-    @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
-  ) {
+  listAllergies(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.service.listAllergies(req.user, id);
   }
 
   @Post(':id/documents')
   @UseInterceptors(
-    FileInterceptor('file', { limits: { fileSize: DEFAULT_MAX_DOCUMENT_BYTES } }),
+    FileInterceptor('file', {
+      limits: { fileSize: DEFAULT_MAX_DOCUMENT_BYTES },
+    }),
   )
   @ApiConsumes('multipart/form-data', 'application/json')
-  @ApiOperation({ summary: 'Tải lên tệp/ảnh hoặc liên kết tài liệu y tế (đơn thuốc, xét nghiệm, chẩn đoán hình ảnh...)' })
+  @ApiOperation({
+    summary:
+      'Tải lên tệp/ảnh hoặc liên kết tài liệu y tế (đơn thuốc, xét nghiệm, chẩn đoán hình ảnh...)',
+  })
   @ApiParam({ name: 'id', description: 'UUID của bệnh nhân' })
-  @ApiResponse({ status: 201, description: 'Đính kèm tài liệu y tế thành công' })
-  @ApiResponse({ status: 400, description: 'Tệp không hợp lệ hoặc thiếu thông tin' })
-  @ApiResponse({ status: 403, description: 'Không có quyền đính kèm cho bệnh nhân ngoài gia đình' })
+  @ApiResponse({
+    status: 201,
+    description: 'Đính kèm tài liệu y tế thành công',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Tệp không hợp lệ hoặc thiếu thông tin',
+  })
+  @ApiResponse({
+    status: 403,
+    description: 'Không có quyền đính kèm cho bệnh nhân ngoài gia đình',
+  })
   @ApiResponse({ status: 404, description: 'Không tìm thấy hồ sơ bệnh nhân' })
   addDocument(
     @Req() req: AuthenticatedRequest,
@@ -176,23 +212,32 @@ export class PatientsController {
   @ApiOperation({ summary: 'Lấy danh sách tài liệu y tế của bệnh nhân' })
   @ApiParam({ name: 'id', description: 'UUID của bệnh nhân' })
   @ApiResponse({ status: 200, description: 'Danh sách tài liệu y tế' })
-  @ApiResponse({ status: 403, description: 'Không có quyền xem tài liệu ngoài gia đình' })
+  @ApiResponse({
+    status: 403,
+    description: 'Không có quyền xem tài liệu ngoài gia đình',
+  })
   @ApiResponse({ status: 404, description: 'Không tìm thấy hồ sơ bệnh nhân' })
-  listDocuments(
-    @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
-  ) {
+  listDocuments(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.service.listDocuments(req.user, id);
   }
 
   @Get(':id/documents/:documentId/file')
   @BypassTransform()
-  @ApiOperation({ summary: 'Tải hoặc xem trực tiếp tệp/ảnh tài liệu y tế đã lưu trong kho nội bộ' })
+  @ApiOperation({
+    summary:
+      'Tải hoặc xem trực tiếp tệp/ảnh tài liệu y tế đã lưu trong kho nội bộ',
+  })
   @ApiParam({ name: 'id', description: 'UUID của bệnh nhân' })
   @ApiParam({ name: 'documentId', description: 'UUID của tài liệu' })
   @ApiResponse({ status: 200, description: 'Luồng dữ liệu tệp tài liệu' })
-  @ApiResponse({ status: 403, description: 'Không có quyền truy cập tài liệu ngoài gia đình' })
-  @ApiResponse({ status: 404, description: 'Không tìm thấy tài liệu hoặc tệp trên kho lưu trữ' })
+  @ApiResponse({
+    status: 403,
+    description: 'Không có quyền truy cập tài liệu ngoài gia đình',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Không tìm thấy tài liệu hoặc tệp trên kho lưu trữ',
+  })
   async getDocumentFile(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -215,7 +260,10 @@ export class PatientsController {
   @ApiParam({ name: 'id', description: 'UUID của bệnh nhân' })
   @ApiParam({ name: 'documentId', description: 'UUID của tài liệu' })
   @ApiResponse({ status: 200, description: 'Đã xóa tài liệu y tế' })
-  @ApiResponse({ status: 403, description: 'Không có quyền xóa tài liệu ngoài gia đình' })
+  @ApiResponse({
+    status: 403,
+    description: 'Không có quyền xóa tài liệu ngoài gia đình',
+  })
   @ApiResponse({ status: 404, description: 'Không tìm thấy tài liệu' })
   deleteDocument(
     @Req() req: AuthenticatedRequest,
@@ -230,7 +278,10 @@ export class PatientsController {
   @ApiParam({ name: 'id', description: 'UUID của bệnh nhân' })
   @ApiParam({ name: 'allergyId', description: 'UUID của bản ghi dị ứng' })
   @ApiResponse({ status: 200, description: 'Đã xóa thông tin dị ứng' })
-  @ApiResponse({ status: 403, description: 'Không có quyền thao tác hồ sơ ngoài gia đình' })
+  @ApiResponse({
+    status: 403,
+    description: 'Không có quyền thao tác hồ sơ ngoài gia đình',
+  })
   @ApiResponse({ status: 404, description: 'Không tìm thấy bản ghi dị ứng' })
   deleteAllergy(
     @Req() req: AuthenticatedRequest,
@@ -293,7 +344,11 @@ export class PatientsController {
   @Get(':id/vital-signs')
   @ApiOperation({ summary: 'Lấy lịch sử chỉ số sinh tồn của bệnh nhân' })
   @ApiParam({ name: 'id', description: 'UUID của bệnh nhân' })
-  @ApiQuery({ name: 'days', required: false, description: 'Số ngày gần nhất (1..90, mặc định 30)' })
+  @ApiQuery({
+    name: 'days',
+    required: false,
+    description: 'Số ngày gần nhất (1..90, mặc định 30)',
+  })
   @ApiResponse({ status: 200, description: 'Danh sách chỉ số sinh tồn' })
   listVitalSigns(
     @Req() req: AuthenticatedRequest,
@@ -305,7 +360,9 @@ export class PatientsController {
   }
 
   @Post(':id/vital-signs')
-  @ApiOperation({ summary: 'Gia đình ghi nhận chỉ số sinh tồn trong ngày cho thành viên' })
+  @ApiOperation({
+    summary: 'Gia đình ghi nhận chỉ số sinh tồn trong ngày cho thành viên',
+  })
   @ApiParam({ name: 'id', description: 'UUID của bệnh nhân' })
   @ApiResponse({ status: 201, description: 'Lưu chỉ số sinh tồn thành công' })
   addVitalSign(
@@ -317,10 +374,18 @@ export class PatientsController {
   }
 
   @Put(':id/vital-signs/:vitalId')
-  @ApiOperation({ summary: 'Chỉnh sửa chỉ số sinh tồn do gia đình tự ghi nhận' })
+  @ApiOperation({
+    summary: 'Chỉnh sửa chỉ số sinh tồn do gia đình tự ghi nhận',
+  })
   @ApiParam({ name: 'id', description: 'UUID của bệnh nhân' })
-  @ApiParam({ name: 'vitalId', description: 'UUID của bản ghi chỉ số sinh tồn' })
-  @ApiResponse({ status: 200, description: 'Cập nhật chỉ số sinh tồn thành công' })
+  @ApiParam({
+    name: 'vitalId',
+    description: 'UUID của bản ghi chỉ số sinh tồn',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Cập nhật chỉ số sinh tồn thành công',
+  })
   updateVitalSign(
     @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
@@ -333,7 +398,10 @@ export class PatientsController {
   @Delete(':id/vital-signs/:vitalId')
   @ApiOperation({ summary: 'Xóa chỉ số sinh tồn do gia đình tự ghi nhận' })
   @ApiParam({ name: 'id', description: 'UUID của bệnh nhân' })
-  @ApiParam({ name: 'vitalId', description: 'UUID của bản ghi chỉ số sinh tồn' })
+  @ApiParam({
+    name: 'vitalId',
+    description: 'UUID của bản ghi chỉ số sinh tồn',
+  })
   @ApiResponse({ status: 200, description: 'Đã xóa chỉ số sinh tồn' })
   deleteVitalSign(
     @Req() req: AuthenticatedRequest,

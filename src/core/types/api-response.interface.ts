@@ -72,10 +72,16 @@ export interface ApiErrorResponse extends Omit<BaseApiResponse, 'message'> {
 
 export type ApiResponse<T = any> = ApiSuccessResponse<T> | ApiErrorResponse;
 
-export function isSuccessResponse<T = any>(res: unknown): res is ApiSuccessResponse<T> {
+export function isSuccessResponse<T = any>(
+  res: unknown,
+): res is ApiSuccessResponse<T> {
   if (!res || typeof res !== 'object') return false;
   const candidate = res as Record<string, any>;
-  return candidate.success === true && typeof candidate.code === 'number' && 'data' in candidate;
+  return (
+    candidate.success === true &&
+    typeof candidate.code === 'number' &&
+    'data' in candidate
+  );
 }
 
 export function isErrorResponse(res: unknown): res is ApiErrorResponse {

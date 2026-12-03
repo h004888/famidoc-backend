@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../../core/database/prisma.service';
-import { DoctorClinicalTier } from '@prisma/client';
+import { DoctorClinicalTier, type ServicePackage } from '@prisma/client';
 import {
   computeQuotaMetrics,
   countActiveAndHeldMap,
@@ -40,6 +40,29 @@ import {
   PublicBankItemDto,
   PublicBanksResponseDto,
 } from '../../dtos/public-banks-response.dto';
+
+/** Ánh xạ gói dịch vụ sang dữ liệu công khai dùng chung cho danh sách và chi tiết gói. */
+function toPublicPackageItem(pkg: ServicePackage) {
+  return {
+    id: pkg.id,
+    packageCode: pkg.packageCode,
+    packageName: pkg.packageName,
+    durationMonths: pkg.durationMonths,
+    basePrice: Number(pkg.basePrice),
+    periodicVisitsQuota: pkg.periodicVisitsQuota,
+    telehealthQuota: pkg.telehealthQuota,
+    videoQuotaPolicy: pkg.videoQuotaPolicy,
+    homeVisitUnitPriceVnd: pkg.homeVisitUnitPrice
+      ? Number(pkg.homeVisitUnitPrice)
+      : undefined,
+    maxMembers: pkg.maxMembers,
+    includedMembers: pkg.includedMembers,
+    additionalMemberMonthlyPrice: Number(pkg.additionalMemberMonthlyPrice),
+    quotaPeriod: pkg.quotaPeriod,
+    description: pkg.description,
+    publishedAt: pkg.publishedAt,
+  };
+}
 
 const VIETQR_BANKS_API_URL = 'https://api.vietqr.io/v2/banks';
 const VIETQR_BANKS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -201,13 +224,13 @@ const FALLBACK_VIETQR_BANKS: PublicBankItemDto[] = [
 @Injectable()
 export class PublicServiceImpl implements IPublicService {
   private readonly logger = new Logger(PublicServiceImpl.name);
-  private bankCache: { items: PublicBankItemDto[]; fetchedAtMs: number } | null =
-    null;
+  private bankCache: {
+    items: PublicBankItemDto[];
+    fetchedAtMs: number;
+  } | null = null;
   private bankFetchInFlight: Promise<PublicBankItemDto[]> | null = null;
 
-  constructor(
-    private readonly prisma: PrismaService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async getPublicPortalOverview(): Promise<PortalOverviewResponseDto> {
     const [
@@ -259,7 +282,38 @@ export class PublicServiceImpl implements IPublicService {
       }),
     ]);
 
-    const heroBanners: HeroBannerDto[] = [
+    const heroBanners = this.buildPortalHeroBanners();
+    const corePillars = this.buildPortalCorePillars();
+
+    return {
+      platformInfo: {
+        platformName: 'FamiDoc',
+        slogan: 'Nền tảng Bác sĩ Gia đình Toàn diện',
+        description:
+          'Chăm sóc sức khỏe y tế gia đình theo chuẩn Luật Khám bệnh, chữa bệnh 2023 và Nghị định 96/2023/NĐ-CP.',
+        legalBasis:
+          'Luật Khám bệnh, chữa bệnh số 15/2023/QH15, Nghị định 96/2023/NĐ-CP, Nghị định 13/2023/NĐ-CP',
+        securityStandards:
+          'ISO 27799:2016 (Bảo mật thông tin y tế), AES-256 GCM, TLS 1.3',
+      },
+      heroBanners,
+      corePillars,
+      metrics: {
+        totalPartnerFacilities: totalFacilities,
+        totalDoctors: totalDoctors,
+        totalActivePackages: totalPackages,
+        totalFamiliesServed: totalFamilies,
+      },
+      featuredFacilities: facilities,
+      featuredPackages: packages.map((pkg) => ({
+        ...pkg,
+        basePrice: Number(pkg.basePrice),
+      })),
+    };
+  }
+
+  private buildPortalHeroBanners(): HeroBannerDto[] {
+    return [
       {
         title: 'Bác Sĩ Gia Đình Cho Mọi Nhà',
         subtitle:
@@ -279,8 +333,10 @@ export class PublicServiceImpl implements IPublicService {
         badge: 'Bảo Mật ISO 27799',
       },
     ];
+  }
 
-    const corePillars: CorePillarDto[] = [
+  private buildPortalCorePillars(): CorePillarDto[] {
+    return [
       {
         order: '01',
         title: 'Bác sĩ gia đình tận tâm',
@@ -310,32 +366,6 @@ export class PublicServiceImpl implements IPublicService {
         icon: 'hospital',
       },
     ];
-
-    return {
-      platformInfo: {
-        platformName: 'FamiDoc',
-        slogan: 'Nền tảng Bác sĩ Gia đình Toàn diện',
-        description:
-          'Chăm sóc sức khỏe y tế gia đình theo chuẩn Luật Khám bệnh, chữa bệnh 2023 và Nghị định 96/2023/NĐ-CP.',
-        legalBasis:
-          'Luật Khám bệnh, chữa bệnh số 15/2023/QH15, Nghị định 96/2023/NĐ-CP, Nghị định 13/2023/NĐ-CP',
-        securityStandards:
-          'ISO 27799:2016 (Bảo mật thông tin y tế), AES-256 GCM, TLS 1.3',
-      },
-      heroBanners,
-      corePillars,
-      metrics: {
-        totalPartnerFacilities: totalFacilities,
-        totalDoctors: totalDoctors,
-        totalActivePackages: totalPackages,
-        totalFamiliesServed: totalFamilies,
-      },
-      featuredFacilities: facilities,
-      featuredPackages: packages.map((pkg) => ({
-        ...pkg,
-        basePrice: Number(pkg.basePrice),
-      })),
-    };
   }
 
   async searchPublicPackages(
@@ -392,25 +422,7 @@ export class PublicServiceImpl implements IPublicService {
     ]);
 
     return {
-      items: packages.map((pkg) => ({
-        id: pkg.id,
-        packageCode: pkg.packageCode,
-        packageName: pkg.packageName,
-        durationMonths: pkg.durationMonths,
-        basePrice: Number(pkg.basePrice),
-        periodicVisitsQuota: pkg.periodicVisitsQuota,
-        telehealthQuota: pkg.telehealthQuota,
-        videoQuotaPolicy: pkg.videoQuotaPolicy,
-        homeVisitUnitPriceVnd: pkg.homeVisitUnitPrice
-          ? Number(pkg.homeVisitUnitPrice)
-          : undefined,
-        maxMembers: pkg.maxMembers,
-        includedMembers: pkg.includedMembers,
-        additionalMemberMonthlyPrice: Number(pkg.additionalMemberMonthlyPrice),
-        quotaPeriod: pkg.quotaPeriod,
-        description: pkg.description,
-        publishedAt: pkg.publishedAt,
-      })),
+      items: packages.map(toPublicPackageItem),
       meta: {
         total,
         page,
@@ -430,23 +442,7 @@ export class PublicServiceImpl implements IPublicService {
     }
 
     return {
-      id: pkg.id,
-      packageCode: pkg.packageCode,
-      packageName: pkg.packageName,
-      durationMonths: pkg.durationMonths,
-      basePrice: Number(pkg.basePrice),
-      periodicVisitsQuota: pkg.periodicVisitsQuota,
-      telehealthQuota: pkg.telehealthQuota,
-      videoQuotaPolicy: pkg.videoQuotaPolicy,
-      homeVisitUnitPriceVnd: pkg.homeVisitUnitPrice
-        ? Number(pkg.homeVisitUnitPrice)
-        : undefined,
-      maxMembers: pkg.maxMembers,
-      includedMembers: pkg.includedMembers,
-      additionalMemberMonthlyPrice: Number(pkg.additionalMemberMonthlyPrice),
-      quotaPeriod: pkg.quotaPeriod,
-      description: pkg.description,
-      publishedAt: pkg.publishedAt,
+      ...toPublicPackageItem(pkg),
       benefits: {
         periodicVisitsQuota: pkg.periodicVisitsQuota,
         telehealthQuota: pkg.telehealthQuota,
@@ -539,41 +535,7 @@ export class PublicServiceImpl implements IPublicService {
     const limit = Math.min(50, Math.max(1, dto.limit || 10));
     const skip = (page - 1) * limit;
 
-    const where: Record<string, any> = {
-      onboardingStatus: 'ACTIVE',
-    };
-
-    if (dto.search?.trim()) {
-      const keyword = dto.search.trim();
-      where.OR = [
-        { doctorName: { contains: keyword, mode: 'insensitive' } },
-        { specialty: { contains: keyword, mode: 'insensitive' } },
-        { bio: { contains: keyword, mode: 'insensitive' } },
-      ];
-    }
-
-    if (dto.facilityId) {
-      where.facilityId = dto.facilityId;
-    }
-
-    if (dto.city?.trim()) {
-      where.facility = {
-        ...where.facility,
-        address: { contains: dto.city.trim(), mode: 'insensitive' },
-      };
-    }
-
-    if (dto.specialty?.trim()) {
-      where.specialty = { contains: dto.specialty.trim(), mode: 'insensitive' };
-    }
-
-    if (dto.minExperienceYears !== undefined) {
-      where.experienceYears = { gte: dto.minExperienceYears };
-    }
-
-    if (dto.clinicalTier) {
-      where.clinicalTier = dto.clinicalTier;
-    }
+    const where = this.buildDoctorDirectoryWhere(dto);
 
     const orderBy = {
       [dto.sortBy || 'ratingAvg']: dto.sortOrder || 'desc',
@@ -655,6 +617,48 @@ export class PublicServiceImpl implements IPublicService {
     };
   }
 
+  private buildDoctorDirectoryWhere(
+    dto: LookupDoctorDirectoryDto,
+  ): Record<string, any> {
+    const where: Record<string, any> = {
+      onboardingStatus: 'ACTIVE',
+    };
+
+    if (dto.search?.trim()) {
+      const keyword = dto.search.trim();
+      where.OR = [
+        { doctorName: { contains: keyword, mode: 'insensitive' } },
+        { specialty: { contains: keyword, mode: 'insensitive' } },
+        { bio: { contains: keyword, mode: 'insensitive' } },
+      ];
+    }
+
+    if (dto.facilityId) {
+      where.facilityId = dto.facilityId;
+    }
+
+    if (dto.city?.trim()) {
+      where.facility = {
+        ...where.facility,
+        address: { contains: dto.city.trim(), mode: 'insensitive' },
+      };
+    }
+
+    if (dto.specialty?.trim()) {
+      where.specialty = { contains: dto.specialty.trim(), mode: 'insensitive' };
+    }
+
+    if (dto.minExperienceYears !== undefined) {
+      where.experienceYears = { gte: dto.minExperienceYears };
+    }
+
+    if (dto.clinicalTier) {
+      where.clinicalTier = dto.clinicalTier;
+    }
+
+    return where;
+  }
+
   async getPublicFacilityDetail(id: string): Promise<any> {
     const facility = await this.prisma.healthcareFacility.findUnique({
       where: { id },
@@ -699,7 +703,111 @@ export class PublicServiceImpl implements IPublicService {
   }
 
   async getPublicDoctorDetail(id: string): Promise<PublicDoctorDetailDto> {
-    const [doctor, packages, careItems, reviewRows] = await Promise.all([
+    const [doctor, packages, careItems, reviewRows] =
+      await this.fetchPublicDoctorDetailSources(id);
+
+    if (!doctor || doctor.onboardingStatus !== 'ACTIVE') {
+      throw new NotFoundException(
+        'Không tìm thấy bác sĩ hoặc bác sĩ chưa được kích hoạt',
+      );
+    }
+
+    const specialtyKey = this.resolveDoctorSpecialtyKey(doctor.specialty);
+    const totalReviews = doctor.totalReviews ?? doctor._count?.reviews ?? 0;
+    const ratingAvg = totalReviews > 0 ? Number(doctor.ratingAvg) : null;
+    const formattedCarePackages = this.formatDoctorCarePackages(packages);
+    const reviewItems = reviewRows
+      .filter((row) => (row.reviewComment || '').trim().length > 0)
+      .map((row) => this.mapReviewRow(row));
+
+    const heldMap =
+      typeof this.prisma.medicalContract?.findMany === 'function'
+        ? await countActiveAndHeldMap(this.prisma, [doctor.id])
+        : new Map<string, number>();
+    const activeAndHeldCount =
+      heldMap.get(doctor.id) ?? doctor.activePanelCount ?? 0;
+    const quota = computeQuotaMetrics(
+      doctor.maxPanelCapacity,
+      activeAndHeldCount,
+    );
+    const clinicalTier: DoctorClinicalTier =
+      (doctor as any).clinicalTier ??
+      inferDoctorClinicalTier(doctor.experienceYears, doctor.academicTitle);
+    const hasActiveFacility =
+      Boolean(doctor.facility) &&
+      (doctor.facility?.verificationStatus === undefined ||
+        doctor.facility.verificationStatus === 'ACTIVE');
+
+    let juniorAlternatives:
+      | ReturnType<PublicServiceImpl['mapPublicDoctorListItem']>[]
+      | undefined;
+    let lowerPricePackages: typeof formattedCarePackages | undefined;
+
+    if (quota.isQuotaFull) {
+      lowerPricePackages = formattedCarePackages.slice(0, 3);
+      juniorAlternatives = await this.fetchJuniorAlternatives(doctor);
+    }
+
+    return {
+      id: doctor.id,
+      doctorName: doctor.doctorName,
+      academicTitle: doctor.academicTitle,
+      specialty: doctor.specialty,
+      specialtyKey,
+      avatarUrl: doctor.user?.avatarUrl ?? null,
+      bio: doctor.bio,
+      isVerified:
+        doctor.onboardingStatus === 'ACTIVE' && doctor.credentials.length > 0,
+      isAvailable: !quota.isQuotaFull && hasActiveFacility,
+      clinicalTier,
+      remainingSlots: quota.remainingSlots,
+      isQuotaFull: quota.isQuotaFull,
+      panel: {
+        activeCount: quota.activeAndHeldCount,
+        maxCapacity: quota.maxCapacity,
+      },
+      ...(juniorAlternatives ? { juniorAlternatives } : {}),
+      ...(lowerPricePackages ? { lowerPricePackages } : {}),
+      stats: {
+        experienceYears: doctor.experienceYears,
+        ratingAvg,
+        totalReviews,
+        completedEncounters: doctor._count?.encounters ?? 0,
+      },
+      facility: doctor.facility
+        ? {
+            id: doctor.facility.id,
+            facilityName: doctor.facility.facilityName,
+            address: doctor.facility.address,
+            verificationStatus: doctor.facility.verificationStatus,
+          }
+        : null,
+      credentials: doctor.credentials.map((credential) => ({
+        id: credential.id,
+        type: credential.credentialType,
+        typeLabel: this.credentialTypeLabel(credential.credentialType),
+        issuingAuthority: credential.issuingAuthority,
+        issueYear: credential.issueDate
+          ? new Date(credential.issueDate).getFullYear()
+          : 0,
+        verified: credential.platformApproved,
+      })),
+      treatedCases: doctor.treatedCases.map((item) => ({
+        id: item.id,
+        summary: item.summary,
+      })),
+      careModel: this.buildCareModel(careItems),
+      carePackages: formattedCarePackages,
+      reviews: {
+        ratingAvg,
+        totalReviews,
+        items: reviewItems,
+      },
+    };
+  }
+
+  private async fetchPublicDoctorDetailSources(id: string) {
+    return Promise.all([
       this.prisma.doctor.findUnique({
         where: { id },
         select: {
@@ -796,29 +904,25 @@ export class PublicServiceImpl implements IPublicService {
         },
       }),
     ]);
+  }
 
-    if (!doctor || doctor.onboardingStatus !== 'ACTIVE') {
-      throw new NotFoundException(
-        'Không tìm thấy bác sĩ hoặc bác sĩ chưa được kích hoạt',
-      );
-    }
-
-    const specLower = (doctor.specialty || '').toLowerCase();
-    let specialtyKey = 'general';
+  private resolveDoctorSpecialtyKey(specialty: string | null | undefined): string {
+    const specLower = (specialty || '').toLowerCase();
     if (specLower.includes('nhi') || specLower.includes('pediatric')) {
-      specialtyKey = 'pediatric';
-    } else if (
+      return 'pediatric';
+    }
+    if (
       specLower.includes('tim') ||
       specLower.includes('lão') ||
       specLower.includes('geriatric')
     ) {
-      specialtyKey = 'geriatric';
+      return 'geriatric';
     }
+    return 'general';
+  }
 
-    const totalReviews = doctor.totalReviews ?? doctor._count?.reviews ?? 0;
-    const ratingAvg = totalReviews > 0 ? Number(doctor.ratingAvg) : null;
-
-    const formattedCarePackages = packages.map((pkg) => {
+  private formatDoctorCarePackages(packages: any[]) {
+    return packages.map((pkg) => {
       const priceNum = Number(pkg.basePrice);
       const monthly = Math.round(priceNum / (pkg.durationMonths || 1));
       return {
@@ -843,183 +947,78 @@ export class PublicServiceImpl implements IPublicService {
         ],
       };
     });
+  }
 
-    const reviewItems = reviewRows
-      .filter((row) => (row.reviewComment || '').trim().length > 0)
-      .map((row) => this.mapReviewRow(row));
-
-    const heldMap =
-      typeof this.prisma.medicalContract?.findMany === 'function'
-        ? await countActiveAndHeldMap(this.prisma, [doctor.id])
-        : new Map<string, number>();
-    const activeAndHeldCount =
-      heldMap.get(doctor.id) ?? doctor.activePanelCount ?? 0;
-    const quota = computeQuotaMetrics(doctor.maxPanelCapacity, activeAndHeldCount);
-    const clinicalTier: DoctorClinicalTier =
-      (doctor as any).clinicalTier ??
-      inferDoctorClinicalTier(doctor.experienceYears, doctor.academicTitle);
-    const hasActiveFacility =
-      Boolean(doctor.facility) &&
-      (doctor.facility?.verificationStatus === undefined ||
-        doctor.facility.verificationStatus === 'ACTIVE');
-
-    let juniorAlternatives:
-      | Array<{
-          id: string;
-          doctorName: string;
-          specialty: string;
-          academicTitle: string | null;
-          experienceYears: number;
-          clinicalTier: DoctorClinicalTier;
-          bio: string | null;
-          ratingAvg: number;
-          totalReviews: number;
-          isAvailable: boolean;
-          activePanelCount: number;
-          maxPanelCapacity: number;
-          remainingSlots: number;
-          isQuotaFull: boolean;
-          avatarUrl: string | null;
-          facility: {
-            id: string;
-            facilityName: string;
-            address: string;
-            hotline: string;
-          } | null;
-        }>
-      | undefined;
-    let lowerPricePackages: typeof formattedCarePackages | undefined;
-
-    if (quota.isQuotaFull) {
-      lowerPricePackages = formattedCarePackages.slice(0, 3);
-      if (typeof this.prisma.doctor?.findMany === 'function') {
-        const juniorRows = await this.prisma.doctor.findMany({
-          where: {
-            id: { not: doctor.id },
-            onboardingStatus: 'ACTIVE',
-            clinicalTier: 'JUNIOR',
-            facility: { verificationStatus: 'ACTIVE' },
-          },
-          select: {
-            id: true,
-            doctorName: true,
-            specialty: true,
-            academicTitle: true,
-            experienceYears: true,
-            clinicalTier: true,
-            bio: true,
-            ratingAvg: true,
-            totalReviews: true,
-            activePanelCount: true,
-            maxPanelCapacity: true,
-            facility: {
-              select: {
-                id: true,
-                facilityName: true,
-                address: true,
-                hotline: true,
-              },
-            },
-            user: {
-              select: {
-                avatarUrl: true,
-              },
-            },
-          },
-          orderBy: [{ ratingAvg: 'desc' }, { experienceYears: 'desc' }],
-          take: 20,
-        });
-
-        const juniorHeldMap =
-          typeof this.prisma.medicalContract?.findMany === 'function'
-            ? await countActiveAndHeldMap(
-                this.prisma,
-                juniorRows.map((j) => j.id),
-              )
-            : new Map<string, number>();
-
-        juniorAlternatives = juniorRows
-          .map((j) =>
-            this.mapPublicDoctorListItem(
-              j,
-              juniorHeldMap.get(j.id) ?? j.activePanelCount ?? 0,
-            ),
-          )
-          .filter((j) => !j.isQuotaFull)
-          .sort((a, b) => {
-            const sameSpecA =
-              a.specialty.toLowerCase() === doctor.specialty.toLowerCase()
-                ? 1
-                : 0;
-            const sameSpecB =
-              b.specialty.toLowerCase() === doctor.specialty.toLowerCase()
-                ? 1
-                : 0;
-            if (sameSpecA !== sameSpecB) return sameSpecB - sameSpecA;
-            return b.remainingSlots - a.remainingSlots;
-          })
-          .slice(0, 4);
-      } else {
-        juniorAlternatives = [];
-      }
+  private async fetchJuniorAlternatives(doctor: {
+    id: string;
+    specialty: string;
+  }) {
+    if (typeof this.prisma.doctor?.findMany !== 'function') {
+      return [];
     }
 
-    return {
-      id: doctor.id,
-      doctorName: doctor.doctorName,
-      academicTitle: doctor.academicTitle,
-      specialty: doctor.specialty,
-      specialtyKey,
-      avatarUrl: doctor.user?.avatarUrl ?? null,
-      bio: doctor.bio,
-      isVerified:
-        doctor.onboardingStatus === 'ACTIVE' && doctor.credentials.length > 0,
-      isAvailable: !quota.isQuotaFull && hasActiveFacility,
-      clinicalTier,
-      remainingSlots: quota.remainingSlots,
-      isQuotaFull: quota.isQuotaFull,
-      panel: {
-        activeCount: quota.activeAndHeldCount,
-        maxCapacity: quota.maxCapacity,
+    const juniorRows = await this.prisma.doctor.findMany({
+      where: {
+        id: { not: doctor.id },
+        onboardingStatus: 'ACTIVE',
+        clinicalTier: 'JUNIOR',
+        facility: { verificationStatus: 'ACTIVE' },
       },
-      ...(juniorAlternatives ? { juniorAlternatives } : {}),
-      ...(lowerPricePackages ? { lowerPricePackages } : {}),
-      stats: {
-        experienceYears: doctor.experienceYears,
-        ratingAvg,
-        totalReviews,
-        completedEncounters: doctor._count?.encounters ?? 0,
+      select: {
+        id: true,
+        doctorName: true,
+        specialty: true,
+        academicTitle: true,
+        experienceYears: true,
+        clinicalTier: true,
+        bio: true,
+        ratingAvg: true,
+        totalReviews: true,
+        activePanelCount: true,
+        maxPanelCapacity: true,
+        facility: {
+          select: {
+            id: true,
+            facilityName: true,
+            address: true,
+            hotline: true,
+          },
+        },
+        user: {
+          select: {
+            avatarUrl: true,
+          },
+        },
       },
-      facility: doctor.facility
-        ? {
-            id: doctor.facility.id,
-            facilityName: doctor.facility.facilityName,
-            address: doctor.facility.address,
-            verificationStatus: doctor.facility.verificationStatus,
-          }
-        : null,
-      credentials: doctor.credentials.map((credential) => ({
-        id: credential.id,
-        type: credential.credentialType,
-        typeLabel: this.credentialTypeLabel(credential.credentialType),
-        issuingAuthority: credential.issuingAuthority,
-        issueYear: credential.issueDate
-          ? new Date(credential.issueDate).getFullYear()
-          : 0,
-        verified: credential.platformApproved,
-      })),
-      treatedCases: doctor.treatedCases.map((item) => ({
-        id: item.id,
-        summary: item.summary,
-      })),
-      careModel: this.buildCareModel(careItems),
-      carePackages: formattedCarePackages,
-      reviews: {
-        ratingAvg,
-        totalReviews,
-        items: reviewItems,
-      },
-    };
+      orderBy: [{ ratingAvg: 'desc' }, { experienceYears: 'desc' }],
+      take: 20,
+    });
+
+    const juniorHeldMap =
+      typeof this.prisma.medicalContract?.findMany === 'function'
+        ? await countActiveAndHeldMap(
+            this.prisma,
+            juniorRows.map((j) => j.id),
+          )
+        : new Map<string, number>();
+
+    return juniorRows
+      .map((j) =>
+        this.mapPublicDoctorListItem(
+          j,
+          juniorHeldMap.get(j.id) ?? j.activePanelCount ?? 0,
+        ),
+      )
+      .filter((j) => !j.isQuotaFull)
+      .sort((a, b) => {
+        const sameSpecA =
+          a.specialty.toLowerCase() === doctor.specialty.toLowerCase() ? 1 : 0;
+        const sameSpecB =
+          b.specialty.toLowerCase() === doctor.specialty.toLowerCase() ? 1 : 0;
+        if (sameSpecA !== sameSpecB) return sameSpecB - sameSpecA;
+        return b.remainingSlots - a.remainingSlots;
+      })
+      .slice(0, 4);
   }
 
   async getPublicCareModel(): Promise<DoctorCareModelDto> {
@@ -1164,8 +1163,7 @@ export class PublicServiceImpl implements IPublicService {
       ),
       ratingStars: row.ratingStars,
       comment: row.reviewComment,
-      packageName:
-        row.encounter?.contract?.servicePackage?.packageName ?? null,
+      packageName: row.encounter?.contract?.servicePackage?.packageName ?? null,
       district: this.extractDistrict(row.familyUnit?.homeAddress),
       reviewedAt: row.createdAt,
     };
@@ -1280,8 +1278,7 @@ export class PublicServiceImpl implements IPublicService {
       ),
       ratingStars: r.ratingStars,
       comment: r.reviewComment,
-      packageName:
-        r.encounter?.contract?.servicePackage?.packageName ?? null,
+      packageName: r.encounter?.contract?.servicePackage?.packageName ?? null,
       district: this.extractDistrict(r.familyUnit?.homeAddress),
       createdAt: r.createdAt,
     }));

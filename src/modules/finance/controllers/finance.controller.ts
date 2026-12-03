@@ -90,7 +90,9 @@ export class FinanceController {
 
   @Patch('settlements/:id/review')
   @Roles('HEALTHCARE_FACILITY')
-  @ApiOperation({ summary: 'CSYT xác nhận bảng quyết toán của mình hoặc báo sai lệch' })
+  @ApiOperation({
+    summary: 'CSYT xác nhận bảng quyết toán của mình hoặc báo sai lệch',
+  })
   @ApiBody({ type: ReviewSettlementDto })
   reviewSettlement(
     @Req() req: AuthenticatedRequest,
@@ -102,9 +104,11 @@ export class FinanceController {
 
   @Post('settlements/:id/evidence')
   @Roles('ADMIN')
-  @UseInterceptors(FileInterceptor('file', {
-    limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0 },
-  }))
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0 },
+    }),
+  )
   @ApiOperation({ summary: 'Tải chứng từ ngân hàng cho bảng quyết toán' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -120,7 +124,12 @@ export class FinanceController {
     @Query() query: SettlementEnvironmentDto,
     @UploadedFile() file?: Express.Multer.File,
   ) {
-    return this.service.uploadSettlementEvidence(req.user, id, query.environment, file);
+    return this.service.uploadSettlementEvidence(
+      req.user,
+      id,
+      query.environment,
+      file,
+    );
   }
 
   @Post('reconciliation/sepay')

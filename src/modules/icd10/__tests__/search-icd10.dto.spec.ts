@@ -7,23 +7,34 @@ const pipe = new ValidationPipe({
   forbidNonWhitelisted: true,
 });
 
-async function expectValidationError(query: Record<string, unknown>, expectedMessage: string) {
+async function expectValidationError(
+  query: Record<string, unknown>,
+  expectedMessage: string,
+) {
   try {
     await pipe.transform(query, { type: 'query', metatype: SearchIcd10Dto });
     throw new Error('Expected validation rejection');
   } catch (error) {
-    const response = (error as { getResponse(): { message: string[] } }).getResponse();
+    const response = (
+      error as { getResponse(): { message: string[] } }
+    ).getResponse();
     expect(response.message.join('; ')).toContain(expectedMessage);
   }
 }
 
 describe('SearchIcd10Dto', () => {
   it('rejects empty q with Vietnamese message', async () => {
-    await expectValidationError({ q: '' }, 'Từ khóa tra cứu phải từ 1 đến 100 ký tự.');
+    await expectValidationError(
+      { q: '' },
+      'Từ khóa tra cứu phải từ 1 đến 100 ký tự.',
+    );
   });
 
   it('rejects whitespace-only q after trim with Vietnamese message', async () => {
-    await expectValidationError({ q: '   ' }, 'Từ khóa tra cứu phải từ 1 đến 100 ký tự.');
+    await expectValidationError(
+      { q: '   ' },
+      'Từ khóa tra cứu phải từ 1 đến 100 ký tự.',
+    );
   });
 
   it('rejects q longer than 100 characters with Vietnamese message', async () => {

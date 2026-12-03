@@ -53,7 +53,9 @@ describe('doctor-excel-import.util', () => {
 
   it('chuẩn hóa SĐT mất số 0 đầu hoặc có +84/84 và khoảng trắng', () => {
     expect(normalizeVietnameseMobilePhone('912345678')).toBe('0912345678');
-    expect(normalizeVietnameseMobilePhone('+84 912.345-678')).toBe('0912345678');
+    expect(normalizeVietnameseMobilePhone('+84 912.345-678')).toBe(
+      '0912345678',
+    );
     expect(normalizeVietnameseMobilePhone('84987654321')).toBe('0987654321');
     expect(normalizeVietnameseMobilePhone('0345678901')).toBe('0345678901');
   });
@@ -122,7 +124,10 @@ describe('doctor-excel-import.util', () => {
 
   it('từ chối file vượt dung lượng 2MB, sai định dạng hoặc vượt quá 100 dòng', async () => {
     await expect(
-      parseDoctorsExcelBuffer(Buffer.alloc(MAX_BULK_IMPORT_FILE_BYTES + 1), 'big.xlsx'),
+      parseDoctorsExcelBuffer(
+        Buffer.alloc(MAX_BULK_IMPORT_FILE_BYTES + 1),
+        'big.xlsx',
+      ),
     ).rejects.toThrow(BadRequestException);
 
     await expect(
@@ -138,7 +143,11 @@ describe('doctor-excel-import.util', () => {
 
     const tooManyRows = Array.from(
       { length: MAX_BULK_IMPORT_READ_ROWS + 1 },
-      (_, idx) => [`BS ${idx + 1}`, `bs${idx + 1}@hospital.vn`, `0912345${String(idx).padStart(3, '0')}`],
+      (_, idx) => [
+        `BS ${idx + 1}`,
+        `bs${idx + 1}@hospital.vn`,
+        `0912345${String(idx).padStart(3, '0')}`,
+      ],
     );
     const overLimitBuf = await createWorkbookBuffer(tooManyRows);
     await expect(

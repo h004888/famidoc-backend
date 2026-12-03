@@ -5,9 +5,15 @@ import { backfillDoctorClinicalTiers } from '../../../../prisma/backfill-doctor-
 describe('inferDoctorClinicalTier & backfillDoctorClinicalTiers', () => {
   it('classifies senior doctors by experience years or senior academic title', () => {
     expect(inferDoctorClinicalTier(12, 'BS')).toBe(DoctorClinicalTier.SENIOR);
-    expect(inferDoctorClinicalTier(6, 'TS. BS')).toBe(DoctorClinicalTier.SENIOR);
-    expect(inferDoctorClinicalTier(4, 'PGS.TS')).toBe(DoctorClinicalTier.SENIOR);
-    expect(inferDoctorClinicalTier(8, 'BS.CKII')).toBe(DoctorClinicalTier.SENIOR);
+    expect(inferDoctorClinicalTier(6, 'TS. BS')).toBe(
+      DoctorClinicalTier.SENIOR,
+    );
+    expect(inferDoctorClinicalTier(4, 'PGS.TS')).toBe(
+      DoctorClinicalTier.SENIOR,
+    );
+    expect(inferDoctorClinicalTier(8, 'BS.CKII')).toBe(
+      DoctorClinicalTier.SENIOR,
+    );
   });
 
   it('classifies junior doctors with < 5 years and no intermediate/senior title', () => {

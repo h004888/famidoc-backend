@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Encounter, EncounterStatus, EncounterType, Prisma } from '@prisma/client';
+import { EncounterStatus, EncounterType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../core/database/prisma.service';
 import { serializable } from '../../../../core/database/prisma-transaction';
 import { writeBusinessAudit } from '../../../../core/business/business-helpers';
@@ -17,7 +17,9 @@ export class EncountersRepositoryImpl implements IEncountersRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   transaction<T>(work: (session: EncountersSession) => Promise<T>): Promise<T> {
-    return serializable(this.prisma, (tx) => work(new PrismaEncountersSession(tx)));
+    return serializable(this.prisma, (tx) =>
+      work(new PrismaEncountersSession(tx)),
+    );
   }
 }
 
@@ -142,10 +144,15 @@ export class PrismaEncountersSession implements EncountersSession {
     return this.tx.encounter.create({ data });
   }
 
-  findEncounter(id: string, options?: EncounterQueryOptions): Promise<EncounterDetail | null> {
+  findEncounter(
+    id: string,
+    options?: EncounterQueryOptions,
+  ): Promise<EncounterDetail | null> {
     return this.tx.encounter.findUnique({
       where: { id },
-      include: options?.includeDoctorReview ? FAMILY_ENCOUNTER_INCLUDE : ENCOUNTER_INCLUDE,
+      include: options?.includeDoctorReview
+        ? FAMILY_ENCOUNTER_INCLUDE
+        : ENCOUNTER_INCLUDE,
     });
   }
 
@@ -279,15 +286,22 @@ export class PrismaEncountersSession implements EncountersSession {
     });
   }
 
-  createRescheduleRequest(data: Prisma.EncounterRescheduleRequestUncheckedCreateInput) {
+  createRescheduleRequest(
+    data: Prisma.EncounterRescheduleRequestUncheckedCreateInput,
+  ) {
     return this.tx.encounterRescheduleRequest.create({ data });
   }
 
-  updateRescheduleRequest(id: string, data: Prisma.EncounterRescheduleRequestUncheckedUpdateInput) {
+  updateRescheduleRequest(
+    id: string,
+    data: Prisma.EncounterRescheduleRequestUncheckedUpdateInput,
+  ) {
     return this.tx.encounterRescheduleRequest.update({ where: { id }, data });
   }
 
-  findPendingRescheduleRequests(where: Prisma.EncounterRescheduleRequestWhereInput) {
+  findPendingRescheduleRequests(
+    where: Prisma.EncounterRescheduleRequestWhereInput,
+  ) {
     return this.tx.encounterRescheduleRequest.findMany({
       where: { ...where, status: 'PENDING' },
       include: {
@@ -313,7 +327,9 @@ export class PrismaEncountersSession implements EncountersSession {
                   select: {
                     id: true,
                     homeAddress: true,
-                    representativeUser: { select: { id: true, fullName: true, phone: true } },
+                    representativeUser: {
+                      select: { id: true, fullName: true, phone: true },
+                    },
                   },
                 },
               },
@@ -336,7 +352,9 @@ export class PrismaEncountersSession implements EncountersSession {
         where,
         skip,
         take,
-        include: options?.includeDoctorReview ? FAMILY_ENCOUNTER_INCLUDE : ENCOUNTER_INCLUDE,
+        include: options?.includeDoctorReview
+          ? FAMILY_ENCOUNTER_INCLUDE
+          : ENCOUNTER_INCLUDE,
         orderBy: [{ scheduledDate: 'asc' }, { scheduledTime: 'asc' }],
       }),
       this.tx.encounter.count({ where }),

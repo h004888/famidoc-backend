@@ -1,4 +1,13 @@
-import { IsArray, IsEnum, IsISO8601, IsNotEmpty, IsOptional, IsString, IsUUID, Matches } from 'class-validator';
+import {
+  IsArray,
+  IsEnum,
+  IsISO8601,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { EncounterType, EncounterVisitScope } from '@prisma/client';
 
@@ -12,7 +21,8 @@ export class CreatePeriodicEncounterDto {
   contractId!: string;
 
   @ApiPropertyOptional({
-    description: 'ID thành viên gia đình (bệnh nhân) được khám (tùy chọn nếu khám cả gia đình)',
+    description:
+      'ID thành viên gia đình (bệnh nhân) được khám (tùy chọn nếu khám cả gia đình)',
     example: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
   })
   @IsUUID('4')
@@ -29,7 +39,8 @@ export class CreatePeriodicEncounterDto {
   patientIds?: string[];
 
   @ApiPropertyOptional({
-    description: 'Phạm vi buổi khám: cả gia đình (FAMILY) hoặc cá nhân (INDIVIDUAL)',
+    description:
+      'Phạm vi buổi khám: cả gia đình (FAMILY) hoặc cá nhân (INDIVIDUAL)',
     enum: EncounterVisitScope,
   })
   @IsEnum(EncounterVisitScope)
@@ -37,7 +48,8 @@ export class CreatePeriodicEncounterDto {
   visitScope?: EncounterVisitScope;
 
   @ApiProperty({
-    description: 'Hình thức khám bệnh: Khám tại nhà, Khám từ xa, hoặc Khám tại CSYT',
+    description:
+      'Hình thức khám bệnh: Khám tại nhà, Khám từ xa, hoặc Khám tại CSYT',
     enum: EncounterType,
     example: EncounterType.HOME_VISIT,
   })

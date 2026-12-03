@@ -205,8 +205,12 @@ describe('PaymentsServiceImpl (simulation)', () => {
     ]);
     expect(a.id).toBe(b.id);
     expect(a.amountVnd).toBe(1_050_000);
-    expect(a.paymentCode).toMatch(/^FD(?=[2-9A-HJ-NP-Z]*[2-9])[2-9A-HJ-NP-Z]{8}$/);
-    expect(a.transferContent).toBe(`${a.paymentCode} TT FAMIDOC NGUYEN HOAI NAM`);
+    expect(a.paymentCode).toMatch(
+      /^FD(?=[2-9A-HJ-NP-Z]*[2-9])[2-9A-HJ-NP-Z]{8}$/,
+    );
+    expect(a.transferContent).toBe(
+      `${a.paymentCode} TT FAMIDOC NGUYEN HOAI NAM`,
+    );
     expect(Date.parse(a.expiresAt) - Date.parse(a.createdAt)).toBe(15 * 60_000);
   });
 
@@ -224,19 +228,42 @@ describe('PaymentsServiceImpl (simulation)', () => {
 
   it('keeps the Admin adjustment when a payer requests a new code after expiry', async () => {
     const old = await pendingPayment();
-    const payer = { id: randomUUID(), role: 'FAMILY_REP' as const, familyUnitId: old.familyId };
-    const admin = { id: randomUUID(), role: 'ADMIN' as const, familyUnitId: null };
-    const input = {
-      contractId: old.contractId, amountVnd: 1_055_000, transferDescription: 'THU PHI MOI', reason: 'Điều chỉnh tiền thu.',
+    const payer = {
+      id: randomUUID(),
+      role: 'FAMILY_REP' as const,
+      familyUnitId: old.familyId,
     };
-    expect(() => service.createAdminPaymentRequest(input, payer)).toThrow('Chỉ Admin');
+    const admin = {
+      id: randomUUID(),
+      role: 'ADMIN' as const,
+      familyUnitId: null,
+    };
+    const input = {
+      contractId: old.contractId,
+      amountVnd: 1_055_000,
+      transferDescription: 'THU PHI MOI',
+      reason: 'Điều chỉnh tiền thu.',
+    };
+    expect(() => service.createAdminPaymentRequest(input, payer)).toThrow(
+      'Chỉ Admin',
+    );
     const adjusted = await service.createAdminPaymentRequest(input, admin);
     expect(adjusted.id).not.toBe(old.id);
-    expect((await service.getPaymentStatus(old.id)).status).toBe(PaymentRequestStatus.CANCELLED);
-    expect((await service.createAdminPaymentRequest(input, admin)).id).toBe(adjusted.id);
-    expect((await service.createVietQRPayment(old.contractId, undefined, payer)).id).toBe(adjusted.id);
+    expect((await service.getPaymentStatus(old.id)).status).toBe(
+      PaymentRequestStatus.CANCELLED,
+    );
+    expect((await service.createAdminPaymentRequest(input, admin)).id).toBe(
+      adjusted.id,
+    );
+    expect(
+      (await service.createVietQRPayment(old.contractId, undefined, payer)).id,
+    ).toBe(adjusted.id);
     now = new Date(now.getTime() + 16 * 60_000);
-    const next = await service.createVietQRPayment(old.contractId, undefined, payer);
+    const next = await service.createVietQRPayment(
+      old.contractId,
+      undefined,
+      payer,
+    );
     expect(next.amountVnd).toBe(1_055_000);
     expect(next.paymentCode).not.toBe(adjusted.paymentCode);
     expect(next.transferContent).toBe(`${next.paymentCode} THU PHI MOI`);
@@ -723,7 +750,10 @@ describe('PaymentsServiceImpl (simulation)', () => {
     const payment = await pendingPayment();
     // Giao dịch xảy ra 10 phút TRƯỚC khi mã được tạo
     const pastDate = new Date(Date.parse(payment.createdAt) - 600_000);
-    const transactionDate = pastDate.toISOString().replace('T', ' ').slice(0, 19);
+    const transactionDate = pastDate
+      .toISOString()
+      .replace('T', ' ')
+      .slice(0, 19);
     const result = await service.handleVietQRWebhook(
       payload(payment, {
         transactionDate,
@@ -739,13 +769,15 @@ describe('PaymentsServiceImpl (simulation)', () => {
   it('activates on superseaded request when amount and code match (time check skipped)', async () => {
     // Tạo 2 payment requests: mã cũ (attempt 1) và mã mới (attempt 2)
     const contract = await readyContract();
-    const familyId = contract.familyId;
     const addendumId = contract.addendumId;
 
     // Mã cũ (attempt 1)
-    const oldPayment = await service.createVietQRPayment(contract.id, addendumId);
+    const oldPayment = await service.createVietQRPayment(
+      contract.id,
+      addendumId,
+    );
     // Tạo mã mới (attempt 2) — sẽ thay thế mã cũ
-    const newPayment = await service.createVietQRPayment(contract.id, addendumId);
+    await service.createVietQRPayment(contract.id, addendumId);
 
     // Giao dịch vào mã CŨ (oldPayment.paymentCode) nhưng đúng số tiền
     const result = await service.handleVietQRWebhook(
@@ -1035,7 +1067,9 @@ describe('PaymentsServiceImpl (simulation)', () => {
           paymentStatus: 'EXPIRED',
           paidAt: null,
           paymentTransactions: [],
-          createdAt: new Date(`2026-11-${String((idx % 28) + 1).padStart(2, '0')}T03:00:00.000Z`),
+          createdAt: new Date(
+            `2026-11-${String((idx % 28) + 1).padStart(2, '0')}T03:00:00.000Z`,
+          ),
         }),
       );
 

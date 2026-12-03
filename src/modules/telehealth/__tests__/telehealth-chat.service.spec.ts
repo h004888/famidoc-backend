@@ -54,7 +54,11 @@ describe('TelehealthService - Persistent Chat', () => {
     } as any;
     repo.createMessage.mockResolvedValue(saved);
 
-    const res = await service.sendMessage('enc-1', { id: 'fam-user-1', role: 'FAMILY_REP' }, 'Huyết áp 130/85');
+    const res = await service.sendMessage(
+      'enc-1',
+      { id: 'fam-user-1', role: 'FAMILY_REP' },
+      'Huyết áp 130/85',
+    );
     expect(res).toEqual(saved);
     expect(livekit.sendRoomData).toHaveBeenCalledWith('telehealth-enc-1', {
       type: 'chat_message_created',
@@ -64,11 +68,19 @@ describe('TelehealthService - Persistent Chat', () => {
 
   it('từ chối tin nhắn rỗng hoặc vượt quá 2000 ký tự', async () => {
     await expect(
-      service.sendMessage('enc-1', { id: 'fam-user-1', role: 'FAMILY_REP' }, '   '),
+      service.sendMessage(
+        'enc-1',
+        { id: 'fam-user-1', role: 'FAMILY_REP' },
+        '   ',
+      ),
     ).rejects.toThrow(BadRequestException);
 
     await expect(
-      service.sendMessage('enc-1', { id: 'fam-user-1', role: 'FAMILY_REP' }, 'a'.repeat(2001)),
+      service.sendMessage(
+        'enc-1',
+        { id: 'fam-user-1', role: 'FAMILY_REP' },
+        'a'.repeat(2001),
+      ),
     ).rejects.toThrow(BadRequestException);
   });
 

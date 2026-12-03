@@ -6,7 +6,6 @@ import {
   Inject,
   Injectable,
   NotFoundException,
-  Optional,
 } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../../../core/auth/authenticated-request';
 import { isValidHomeVisitAddress } from '../../../../core/business/business-helpers';
@@ -52,9 +51,6 @@ import {
   serializeEncounterScheduleMeta,
 } from '../../utils/encounter-schedule-meta.util';
 import {
-  evaluateVideoSlotWindowAvailability,
-} from '../../utils/two-slot-schedule.util';
-import {
   evaluateSlotWindowAvailability,
   isDayOffDate,
   listWorkingDaysInRange,
@@ -62,6 +58,10 @@ import {
   slotWindowToScheduledTime,
   type SlotEncounterSummary,
 } from '../../utils/two-slot-schedule.util';
+import {
+  assertHomeVisitArrivalConfirmed,
+  throwVisitRecordLocked,
+} from '../../utils/visit-day.util';
 import { AutoScheduleFirstVisitService } from './auto-schedule-first-visit.service';
 import {
   SlotLedgerService,
@@ -154,23 +154,39 @@ export function buildShiftStatus(
 }
 
 export const APPOINTMENT_DURATION_MINUTES = 45;
-export const RESCHEDULE_MIN_NOTICE_HOURS = 4;
-export const MAX_RESCHEDULE_COUNT = 3;
-const CADENCE_CANDIDATE_SLOTS = ['08:30:00', '09:30:00', '10:30:00', '14:00:00', '15:00:00', '16:00:00'];
+const CADENCE_CANDIDATE_SLOTS = [
+  '08:30:00',
+  '09:30:00',
+  '10:30:00',
+  '14:00:00',
+  '15:00:00',
+  '16:00:00',
+];
 
 export function parseDateOnly(dateStr: string): Date {
   const parts = dateStr.split('-');
-  if (parts.length !== 3) throw new BadRequestException('Invalid date format (expected YYYY-MM-DD)');
+  if (parts.length !== 3)
+    throw new BadRequestException('Invalid date format (expected YYYY-MM-DD)');
   const [y, m, d] = parts.map(Number);
   return new Date(Date.UTC(y, m - 1, d, 0, 0, 0, 0));
 }
 
-export function parseTimeToDate(timeStr: string, baseDate = new Date()): Date {
+export function parseTimeToDate(timeStr: string): Date {
   const parts = timeStr.split(':');
   const h = Number(parts[0]);
   const m = Number(parts[1]);
   const s = parts[2] ? Number(parts[2]) : 0;
-  if (isNaN(h) || isNaN(m) || isNaN(s) || h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59) {
+  if (
+    isNaN(h) ||
+    isNaN(m) ||
+    isNaN(s) ||
+    h < 0 ||
+    h > 23 ||
+    m < 0 ||
+    m > 59 ||
+    s < 0 ||
+    s > 59
+  ) {
     throw new BadRequestException('Invalid time format');
   }
   return new Date(Date.UTC(1970, 0, 1, h, m, s, 0));
@@ -178,11 +194,27 @@ export function parseTimeToDate(timeStr: string, baseDate = new Date()): Date {
 
 function normalizeMilestoneDate(rawDate: Date, endDate?: Date): Date {
   const d = new Date(
-    Date.UTC(rawDate.getUTCFullYear(), rawDate.getUTCMonth(), rawDate.getUTCDate(), 0, 0, 0, 0),
+    Date.UTC(
+      rawDate.getUTCFullYear(),
+      rawDate.getUTCMonth(),
+      rawDate.getUTCDate(),
+      0,
+      0,
+      0,
+      0,
+    ),
   );
   if (endDate) {
     const endMidnight = new Date(
-      Date.UTC(endDate.getUTCFullYear(), endDate.getUTCMonth(), endDate.getUTCDate(), 0, 0, 0, 0),
+      Date.UTC(
+        endDate.getUTCFullYear(),
+        endDate.getUTCMonth(),
+        endDate.getUTCDate(),
+        0,
+        0,
+        0,
+        0,
+      ),
     );
     if (d.getTime() >= endMidnight.getTime()) {
       d.setTime(endMidnight.getTime() - 24 * 60 * 60 * 1000);
@@ -192,7 +224,15 @@ function normalizeMilestoneDate(rawDate: Date, endDate?: Date): Date {
     const monday = new Date(d.getTime() + 24 * 60 * 60 * 1000);
     if (endDate) {
       const endMidnight = new Date(
-        Date.UTC(endDate.getUTCFullYear(), endDate.getUTCMonth(), endDate.getUTCDate(), 0, 0, 0, 0),
+        Date.UTC(
+          endDate.getUTCFullYear(),
+          endDate.getUTCMonth(),
+          endDate.getUTCDate(),
+          0,
+          0,
+          0,
+          0,
+        ),
       );
       if (monday.getTime() >= endMidnight.getTime()) {
         return new Date(d.getTime() - 24 * 60 * 60 * 1000);
@@ -211,10 +251,28 @@ export function calculateCadenceDates(
 ): Date[] {
   if (quota <= 0) return [];
   const startMidnight = new Date(
-    Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), startDate.getUTCDate(), 0, 0, 0, 0),
+    Date.UTC(
+      startDate.getUTCFullYear(),
+      startDate.getUTCMonth(),
+      startDate.getUTCDate(),
+      0,
+      0,
+      0,
+      0,
+    ),
   );
   const rawEnd = endDate
-    ? new Date(Date.UTC(endDate.getUTCFullYear(), endDate.getUTCMonth(), endDate.getUTCDate(), 0, 0, 0, 0))
+    ? new Date(
+        Date.UTC(
+          endDate.getUTCFullYear(),
+          endDate.getUTCMonth(),
+          endDate.getUTCDate(),
+          0,
+          0,
+          0,
+          0,
+        ),
+      )
     : (() => {
         const d = new Date(startMidnight);
         d.setUTCMonth(d.getUTCMonth() + Math.max(1, durationMonths));
@@ -232,14 +290,19 @@ export function calculateCadenceDates(
 
   const workingDays = listWorkingDaysInRange(effectiveSpreadStart, rawEnd);
   if (workingDays.length === 0) {
-    return Array.from({ length: quota }, () => normalizeMilestoneDate(startMidnight, rawEnd));
+    return Array.from({ length: quota }, () =>
+      normalizeMilestoneDate(startMidnight, rawEnd),
+    );
   }
 
   if (quota === 1) {
     if (durationMonths >= 2) {
       return [workingDays[0]];
     }
-    const idx = workingDays.length >= 3 ? Math.floor(workingDays.length / 2) : workingDays.length - 1;
+    const idx =
+      workingDays.length >= 3
+        ? Math.floor(workingDays.length / 2)
+        : workingDays.length - 1;
     return [workingDays[idx]];
   }
 
@@ -248,7 +311,15 @@ export function calculateCadenceDates(
     // Rải đều trên các ngày làm việc trong [startDate, endDate), tránh trùng ngày
     for (let i = 0; i < quota; i++) {
       const remainingToPick = quota - i;
-      const minIdx = i === 0 ? 0 : Math.max(0, results.length > 0 ? workingDays.indexOf(results[results.length - 1]) + 1 : 0);
+      const minIdx =
+        i === 0
+          ? 0
+          : Math.max(
+              0,
+              results.length > 0
+                ? workingDays.indexOf(results[results.length - 1]) + 1
+                : 0,
+            );
       const maxIdx = workingDays.length - remainingToPick;
       const idealIdx = Math.round((i * (workingDays.length - 1)) / (quota - 1));
       const clampedIdx = Math.max(minIdx, Math.min(maxIdx, idealIdx));
@@ -267,9 +338,14 @@ export function calculateCadenceDates(
   return results;
 }
 
-export function combineDateAndTime(dateObj: Date, timeObj: Date | string): Date {
+export function combineDateAndTime(
+  dateObj: Date,
+  timeObj: Date | string,
+): Date {
   const d = new Date(dateObj);
-  let h = 0, m = 0, s = 0;
+  let h = 0,
+    m = 0,
+    s = 0;
   if (typeof timeObj === 'string') {
     const parts = timeObj.split(':').map(Number);
     h = parts[0] || 0;
@@ -280,7 +356,9 @@ export function combineDateAndTime(dateObj: Date, timeObj: Date | string): Date 
     m = timeObj.getUTCMinutes();
     s = timeObj.getUTCSeconds();
   }
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, m, s));
+  return new Date(
+    Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), h, m, s),
+  );
 }
 
 export function getTimeWindowMinutes(timeObj: Date | string): number {
@@ -300,59 +378,87 @@ export class EncountersServiceImpl implements IEncountersService {
     private readonly slotLedger?: SlotLedgerService,
   ) {}
 
-  async createPeriodicEncounter(actor: AuthenticatedUser, dto: CreatePeriodicEncounterDto) {
+  private async validatePeriodicEncounterRequest(
+    session: EncountersSession,
+    actor: AuthenticatedUser,
+    dto: CreatePeriodicEncounterDto,
+  ) {
+    const contract = await session.findContract(dto.contractId);
+    if (!contract) throw new NotFoundException('Medical contract not found');
+    if (contract.contractStatus !== 'ACTIVE') {
+      throw new BadRequestException(
+        'Contract is not active for scheduling examinations',
+      );
+    }
+
+    let doctorId = contract.doctorId;
+    if (actor.role === 'DOCTOR') {
+      const doc = await session.findDoctorByUserId(actor.id);
+      if (!doc) throw new NotFoundException('Doctor profile not found');
+      if (contract.doctorId && contract.doctorId !== doc.id) {
+        throw new ForbiddenException(
+          'You are not the assigned doctor for this contract',
+        );
+      }
+      doctorId = doc.id;
+    }
+    if (!doctorId) {
+      throw new BadRequestException('Contract has no assigned doctor');
+    }
+
+    const requestedPatientIds = await this.resolveCoveredPatientIds(
+      session,
+      dto,
+      contract.id,
+    );
+
+    const visitScope =
+      dto.visitScope ??
+      (requestedPatientIds.length === 1
+        ? EncounterVisitScope.INDIVIDUAL
+        : EncounterVisitScope.FAMILY);
+
+    const participantIds =
+      requestedPatientIds.length > 0
+        ? requestedPatientIds
+        : visitScope === EncounterVisitScope.FAMILY
+          ? contract.members.map((m) => m.patientId)
+          : [];
+
+    // Check quota
+    if (
+      dto.encounterType === EncounterType.HOME_VISIT &&
+      contract.remainingHomeVisits <= 0
+    ) {
+      throw new BadRequestException(
+        'Contract has no remaining Home Visit quota for periodic examination',
+      );
+    }
+    if (
+      dto.encounterType === EncounterType.TELEHEALTH &&
+      contract.remainingTelehealth <= 0
+    ) {
+      throw new BadRequestException(
+        'Contract has no remaining Telehealth quota for periodic examination',
+      );
+    }
+
+    return { contract, doctorId, visitScope, participantIds };
+  }
+
+  async createPeriodicEncounter(
+    actor: AuthenticatedUser,
+    dto: CreatePeriodicEncounterDto,
+  ) {
     if (!['DOCTOR', 'ADMIN'].includes(actor.role)) {
-      throw new ForbiddenException('Only the assigned doctor or admin can plan periodic examinations');
+      throw new ForbiddenException(
+        'Only the assigned doctor or admin can plan periodic examinations',
+      );
     }
 
     return this.repository.transaction(async (session) => {
-      const contract = await session.findContract(dto.contractId);
-      if (!contract) throw new NotFoundException('Medical contract not found');
-      if (contract.contractStatus !== 'ACTIVE') {
-        throw new BadRequestException('Contract is not active for scheduling examinations');
-      }
-
-      let doctorId = contract.doctorId;
-      if (actor.role === 'DOCTOR') {
-        const doc = await session.findDoctorByUserId(actor.id);
-        if (!doc) throw new NotFoundException('Doctor profile not found');
-        if (contract.doctorId && contract.doctorId !== doc.id) {
-          throw new ForbiddenException('You are not the assigned doctor for this contract');
-        }
-        doctorId = doc.id;
-      }
-      if (!doctorId) {
-        throw new BadRequestException('Contract has no assigned doctor');
-      }
-
-      const requestedPatientIds = Array.from(
-        new Set(dto.patientIds?.length ? dto.patientIds : dto.patientId ? [dto.patientId] : []),
-      );
-      for (const pid of requestedPatientIds) {
-        const isMember = await session.isPatientInContract(pid, contract.id);
-        if (!isMember) {
-          throw new BadRequestException('Patient is not a covered member of this contract');
-        }
-      }
-
-      const visitScope =
-        dto.visitScope ??
-        (requestedPatientIds.length === 1 ? EncounterVisitScope.INDIVIDUAL : EncounterVisitScope.FAMILY);
-
-      const participantIds =
-        requestedPatientIds.length > 0
-          ? requestedPatientIds
-          : visitScope === EncounterVisitScope.FAMILY
-            ? contract.members.map((m) => m.patientId)
-            : [];
-
-      // Check quota
-      if (dto.encounterType === EncounterType.HOME_VISIT && contract.remainingHomeVisits <= 0) {
-        throw new BadRequestException('Contract has no remaining Home Visit quota for periodic examination');
-      }
-      if (dto.encounterType === EncounterType.TELEHEALTH && contract.remainingTelehealth <= 0) {
-        throw new BadRequestException('Contract has no remaining Telehealth quota for periodic examination');
-      }
+      const { contract, doctorId, visitScope, participantIds } =
+        await this.validatePeriodicEncounterRequest(session, actor, dto);
 
       const scheduledDate = parseDateOnly(dto.scheduledDate);
       const scheduledTime = parseTimeToDate(dto.scheduledTime);
@@ -379,7 +485,9 @@ export class EncountersServiceImpl implements IEncountersService {
           : {}),
       });
 
-      const periodicTx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
+      const periodicTx = (
+        session as unknown as { tx?: Prisma.TransactionClient }
+      ).tx;
       if (periodicTx && this.slotLedger) {
         await this.slotLedger.book(periodicTx, {
           doctorId,
@@ -389,12 +497,19 @@ export class EncountersServiceImpl implements IEncountersService {
             Number.parseInt(dto.scheduledTime.split(':')[0] || '8', 10) >= 12
               ? 'AFTERNOON'
               : 'MORNING',
-          visitType: dto.encounterType === EncounterType.TELEHEALTH ? 'VIDEO' : 'HOME_VISIT',
+          visitType:
+            dto.encounterType === EncounterType.TELEHEALTH
+              ? 'VIDEO'
+              : 'HOME_VISIT',
           encounterId: encounter.id,
         });
       }
 
-      await session.createAuditLog(actor.id, 'CREATE_PERIODIC_ENCOUNTER', encounter.id);
+      await session.createAuditLog(
+        actor.id,
+        'CREATE_PERIODIC_ENCOUNTER',
+        encounter.id,
+      );
 
       await session.createNotification({
         userId: contract.familyUnit.representativeUserId,
@@ -408,74 +523,120 @@ export class EncountersServiceImpl implements IEncountersService {
     });
   }
 
-  async createAdHocEncounter(actor: AuthenticatedUser, dto: CreateAdHocEncounterDto) {
+  private async validateAdHocEncounterRequest(
+    session: EncountersSession,
+    actor: AuthenticatedUser,
+    dto: CreateAdHocEncounterDto,
+  ) {
+    const contract = await session.findContract(dto.contractId);
+    if (!contract) throw new NotFoundException('Medical contract not found');
+    if (contract.contractStatus !== 'ACTIVE') {
+      throw new BadRequestException('Contract is not active');
+    }
+    if (
+      actor.role === 'FAMILY_REP' &&
+      contract.familyUnit.representativeUserId !== actor.id
+    ) {
+      throw new ForbiddenException(
+        'You are not the representative of this contract',
+      );
+    }
+
+    if (
+      dto.encounterType === EncounterType.HOME_VISIT &&
+      actor.role === 'FAMILY_REP'
+    ) {
+      throw new BadRequestException(
+        'Lịch khám tại nhà được hệ thống tự động sắp xếp theo gói dịch vụ. Gia đình chỉ có thể đặt lịch Tư vấn Video trực tuyến.',
+      );
+    }
+
+    const videoPolicy = contract.servicePackage?.videoQuotaPolicy ?? 'FIXED';
+    if (dto.encounterType === EncounterType.TELEHEALTH) {
+      const held =
+        (contract as unknown as { heldTelehealth?: number }).heldTelehealth ??
+        0;
+      if (
+        videoPolicy === 'FIXED' &&
+        contract.remainingTelehealth - held <= 0
+      ) {
+        throw new BadRequestException(
+          'Hạn ngạch Tư vấn Video khả dụng của hợp đồng đã hết',
+        );
+      }
+    }
+
+    const requestedPatientIds = await this.resolveCoveredPatientIds(
+      session,
+      dto,
+      contract.id,
+    );
+    const visitScope =
+      dto.visitScope ??
+      (dto.encounterType === EncounterType.TELEHEALTH &&
+      requestedPatientIds.length === 0
+        ? EncounterVisitScope.FAMILY
+        : requestedPatientIds.length === 1
+          ? EncounterVisitScope.INDIVIDUAL
+          : EncounterVisitScope.FAMILY);
+    if (
+      requestedPatientIds.length === 0 &&
+      visitScope !== EncounterVisitScope.FAMILY
+    ) {
+      throw new BadRequestException(
+        'At least one patientId is required for ad-hoc encounter',
+      );
+    }
+    const participantIds =
+      requestedPatientIds.length > 0
+        ? requestedPatientIds
+        : contract.members.map((m) => m.patientId);
+    if (!contract.doctorId) {
+      throw new BadRequestException(
+        'No attending doctor assigned to this contract',
+      );
+    }
+
+    const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
+    if (
+      tx &&
+      typeof (tx as { $executeRaw?: unknown }).$executeRaw === 'function'
+    ) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${contract.doctorId}))`;
+    }
+
+    return { contract, doctorId: contract.doctorId, videoPolicy, visitScope, participantIds, tx };
+  }
+
+  async createAdHocEncounter(
+    actor: AuthenticatedUser,
+    dto: CreateAdHocEncounterDto,
+  ) {
     if (!['FAMILY_REP', 'ADMIN'].includes(actor.role)) {
-      throw new ForbiddenException('Only family representatives or admin can submit ad-hoc examination requests');
+      throw new ForbiddenException(
+        'Only family representatives or admin can submit ad-hoc examination requests',
+      );
     }
 
     return this.repository.transaction(async (session) => {
-      const contract = await session.findContract(dto.contractId);
-      if (!contract) throw new NotFoundException('Medical contract not found');
-      if (contract.contractStatus !== 'ACTIVE') {
-        throw new BadRequestException('Contract is not active');
-      }
-      if (actor.role === 'FAMILY_REP' && contract.familyUnit.representativeUserId !== actor.id) {
-        throw new ForbiddenException('You are not the representative of this contract');
-      }
-
-      if (dto.encounterType === EncounterType.HOME_VISIT && actor.role === 'FAMILY_REP') {
-        throw new BadRequestException(
-          'Lịch khám tại nhà được hệ thống tự động sắp xếp theo gói dịch vụ. Gia đình chỉ có thể đặt lịch Tư vấn Video trực tuyến.',
-        );
-      }
-
-      const videoPolicy = contract.servicePackage?.videoQuotaPolicy ?? 'FIXED';
-      if (dto.encounterType === EncounterType.TELEHEALTH) {
-        const held = (contract as unknown as { heldTelehealth?: number }).heldTelehealth ?? 0;
-        if (videoPolicy === 'FIXED' && contract.remainingTelehealth - held <= 0) {
-          throw new BadRequestException('Hạn ngạch Tư vấn Video khả dụng của hợp đồng đã hết');
-        }
-      }
-
-      const requestedPatientIds = Array.from(
-        new Set(dto.patientIds?.length ? dto.patientIds : dto.patientId ? [dto.patientId] : []),
-      );
-      for (const pid of requestedPatientIds) {
-        const isMember = await session.isPatientInContract(pid, contract.id);
-        if (!isMember) {
-          throw new BadRequestException('Patient is not a covered member of this contract');
-        }
-      }
-      const visitScope =
-        dto.visitScope ??
-        (dto.encounterType === EncounterType.TELEHEALTH && requestedPatientIds.length === 0
-          ? EncounterVisitScope.FAMILY
-          : requestedPatientIds.length === 1
-            ? EncounterVisitScope.INDIVIDUAL
-            : EncounterVisitScope.FAMILY);
-      if (requestedPatientIds.length === 0 && visitScope !== EncounterVisitScope.FAMILY) {
-        throw new BadRequestException('At least one patientId is required for ad-hoc encounter');
-      }
-      const participantIds =
-        requestedPatientIds.length > 0
-          ? requestedPatientIds
-          : contract.members.map((m) => m.patientId);
-      if (!contract.doctorId) {
-        throw new BadRequestException('No attending doctor assigned to this contract');
-      }
-
-      const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
-      if (tx && typeof (tx as { $executeRaw?: unknown }).$executeRaw === 'function') {
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${contract.doctorId}))`;
-      }
+      const {
+        contract,
+        doctorId,
+        videoPolicy,
+        visitScope,
+        participantIds,
+        tx,
+      } = await this.validateAdHocEncounterRequest(session, actor, dto);
 
       const resolvedSlotWindow: 'MORNING' | 'AFTERNOON' =
         dto.slotWindow ??
-        (dto.desiredTime && Number.parseInt(dto.desiredTime.split(':')[0] || '8', 10) >= 12
+        (dto.desiredTime &&
+        Number.parseInt(dto.desiredTime.split(':')[0] || '8', 10) >= 12
           ? 'AFTERNOON'
           : 'MORNING');
       const resolvedDesiredTime =
-        dto.desiredTime ?? (resolvedSlotWindow === 'MORNING' ? '08:00:00' : '13:30:00');
+        dto.desiredTime ??
+        (resolvedSlotWindow === 'MORNING' ? '08:00:00' : '13:30:00');
 
       const scheduledDate = parseDateOnly(dto.desiredDate);
       const scheduledTime = parseTimeToDate(resolvedDesiredTime);
@@ -496,24 +657,36 @@ export class EncountersServiceImpl implements IEncountersService {
       }
 
       const tagPrefix =
-        dto.quickTags && dto.quickTags.length > 0 ? `[${dto.quickTags.join(', ')}] ` : '';
+        dto.quickTags && dto.quickTags.length > 0
+          ? `[${dto.quickTags.join(', ')}] `
+          : '';
       const rawReason = dto.reason?.trim() || '';
       const displayReason =
-        `${tagPrefix}${rawReason}`.trim() || 'Tư vấn sức khỏe gia đình theo nhu cầu';
+        `${tagPrefix}${rawReason}`.trim() ||
+        'Tư vấn sức khỏe gia đình theo nhu cầu';
 
       const now = new Date();
-      const slotStartMs = combineDateAndTime(scheduledDate, scheduledTime).getTime();
+      const slotStartMs = combineDateAndTime(
+        scheduledDate,
+        scheduledTime,
+      ).getTime();
       const expiresAt = new Date(
-        Math.min(now.getTime() + 12 * 60 * 60 * 1000, slotStartMs - 2 * 60 * 60 * 1000),
+        Math.min(
+          now.getTime() + 12 * 60 * 60 * 1000,
+          slotStartMs - 2 * 60 * 60 * 1000,
+        ),
       );
 
-      if (dto.encounterType === EncounterType.TELEHEALTH && videoPolicy === 'FIXED') {
+      if (
+        dto.encounterType === EncounterType.TELEHEALTH &&
+        videoPolicy === 'FIXED'
+      ) {
         await session.holdTelehealthQuota(contract.id);
       }
 
       const encounter = await session.createEncounter({
         contractId: contract.id,
-        doctorId: contract.doctorId,
+        doctorId,
         encounterType: dto.encounterType,
         category: EncounterCategory.AD_HOC_ON_DEMAND,
         visitScope,
@@ -538,16 +711,23 @@ export class EncountersServiceImpl implements IEncountersService {
 
       if (tx && this.slotLedger) {
         await this.slotLedger.book(tx, {
-          doctorId: contract.doctorId,
+          doctorId,
           contractId: contract.id,
           date: dto.desiredDate,
           slotWindow: resolvedSlotWindow,
-          visitType: dto.encounterType === EncounterType.TELEHEALTH ? 'VIDEO' : 'HOME_VISIT',
+          visitType:
+            dto.encounterType === EncounterType.TELEHEALTH
+              ? 'VIDEO'
+              : 'HOME_VISIT',
           encounterId: encounter.id,
         });
       }
 
-      await session.createAuditLog(actor.id, 'CREATE_ADHOC_ENCOUNTER', encounter.id);
+      await session.createAuditLog(
+        actor.id,
+        'CREATE_ADHOC_ENCOUNTER',
+        encounter.id,
+      );
 
       // Notify attending doctor
       if (contract.doctor?.user?.id) {
@@ -564,9 +744,15 @@ export class EncountersServiceImpl implements IEncountersService {
     });
   }
 
-  async finalizeEncounter(actor: AuthenticatedUser, encounterId: string, dto: FinalizeEncounterDto) {
+  async finalizeEncounter(
+    actor: AuthenticatedUser,
+    encounterId: string,
+    dto: FinalizeEncounterDto,
+  ) {
     if (!['DOCTOR', 'ADMIN'].includes(actor.role)) {
-      throw new ForbiddenException('Only the attending doctor or admin can finalize the examination schedule');
+      throw new ForbiddenException(
+        'Only the attending doctor or admin can finalize the examination schedule',
+      );
     }
 
     return this.repository.transaction(async (session) => {
@@ -576,7 +762,9 @@ export class EncountersServiceImpl implements IEncountersService {
       if (actor.role === 'DOCTOR') {
         const doc = await session.findDoctorByUserId(actor.id);
         if (!doc || doc.id !== encounter.doctorId) {
-          throw new ForbiddenException('You are not the assigned doctor for this examination');
+          throw new ForbiddenException(
+            'You are not the assigned doctor for this examination',
+          );
         }
       }
 
@@ -585,18 +773,28 @@ export class EncountersServiceImpl implements IEncountersService {
         cancelReason: serializeEncounterScheduleMeta(
           {
             stage: 'AWAITING_FAMILY_CONFIRM',
-            ...(existingMeta.milestoneIndex !== null ? { milestoneIndex: existingMeta.milestoneIndex } : {}),
-            ...(existingMeta.totalMilestones !== null ? { totalMilestones: existingMeta.totalMilestones } : {}),
+            ...(existingMeta.milestoneIndex !== null
+              ? { milestoneIndex: existingMeta.milestoneIndex }
+              : {}),
+            ...(existingMeta.totalMilestones !== null
+              ? { totalMilestones: existingMeta.totalMilestones }
+              : {}),
           },
           dto.doctorNotes ?? existingMeta.displayNotes,
         ),
       };
       if (dto.encounterType) updateData.encounterType = dto.encounterType;
-      if (dto.scheduledDate) updateData.scheduledDate = parseDateOnly(dto.scheduledDate);
-      if (dto.scheduledTime) updateData.scheduledTime = parseTimeToDate(dto.scheduledTime);
+      if (dto.scheduledDate)
+        updateData.scheduledDate = parseDateOnly(dto.scheduledDate);
+      if (dto.scheduledTime)
+        updateData.scheduledTime = parseTimeToDate(dto.scheduledTime);
 
       const updated = await session.updateEncounter(encounterId, updateData);
-      await session.createAuditLog(actor.id, 'FINALIZE_ENCOUNTER_SCHEDULE', encounterId);
+      await session.createAuditLog(
+        actor.id,
+        'FINALIZE_ENCOUNTER_SCHEDULE',
+        encounterId,
+      );
 
       // Notify family to review and confirm
       await session.createNotification({
@@ -611,9 +809,90 @@ export class EncountersServiceImpl implements IEncountersService {
     });
   }
 
-  async confirmEncounter(actor: AuthenticatedUser, encounterId: string, dto: ConfirmEncounterDto) {
+  private async declineRequestedTelehealthEncounter(
+    session: EncountersSession,
+    actorId: string,
+    encounter: any,
+  ) {
+    const declined = await session.updateEncounter(encounter.id, {
+      encounterStatus: EncounterStatus.CANCELLED,
+    });
+    await session.releaseTelehealthQuota(encounter.contractId);
+    const declineTx = (
+      session as unknown as { tx?: Prisma.TransactionClient }
+    ).tx;
+    if (declineTx && this.slotLedger) {
+      await this.slotLedger.releaseEncounter(declineTx, encounter.id);
+    }
+    await session.createAuditLog(
+      actorId,
+      'DECLINE_TELEHEALTH_ENCOUNTER',
+      encounter.id,
+    );
+    await session.createNotification({
+      userId: encounter.contract.familyUnit.representativeUserId,
+      title: 'Bác sĩ từ chối lịch Tư vấn Video',
+      content: `Bác sĩ chưa thể nhận lịch Tư vấn Video ngày ${encounter.scheduledDate.toISOString().slice(0, 10)}. Lượt tạm giữ đã được hoàn lại.`,
+      type: 'ENCOUNTER_CANCELLED',
+      referenceId: encounter.id,
+    });
+    return declined;
+  }
+
+  private async notifyEncounterConfirmedParties(
+    session: EncountersSession,
+    encounter: any,
+  ): Promise<void> {
+    const targetDateStr = encounter.scheduledDate.toISOString().slice(0, 10);
+    const notifications: Prisma.NotificationUncheckedCreateInput[] = [
+      {
+        userId: encounter.contract.familyUnit.representativeUserId,
+        title: 'Lịch khám đã được xác nhận',
+        content: `Lịch khám ngày ${targetDateStr} đã xác nhận thành công. Hệ thống sẽ nhắc bạn trước 24h và 2h.`,
+        type: 'ENCOUNTER_CONFIRMED',
+        referenceId: encounter.id,
+      },
+    ];
+
+    if (encounter.doctor.user?.id) {
+      const patientLabel =
+        encounter.participants.length > 0
+          ? encounter.participants.map((p: any) => p.patient.fullName).join(', ')
+          : `hộ gia đình (${encounter.contract.familyUnit.representativeUser.fullName})`;
+      notifications.push({
+        userId: encounter.doctor.user.id,
+        title: 'Gia đình đã xác nhận lịch khám',
+        content: `Lịch khám ngày ${targetDateStr} cho ${patientLabel} đã được xác nhận thành công.`,
+        type: 'ENCOUNTER_CONFIRMED',
+        referenceId: encounter.id,
+      });
+    }
+
+    if (
+      encounter.encounterType !== EncounterType.TELEHEALTH &&
+      encounter.contract.facility.user?.id
+    ) {
+      notifications.push({
+        userId: encounter.contract.facility.userId,
+        title: 'Đồng bộ lịch khám gia đình',
+        content: `Bác sĩ ${encounter.doctor.doctorName} có lịch khám đã xác nhận vào ngày ${targetDateStr}.`,
+        type: 'ENCOUNTER_CONFIRMED',
+        referenceId: encounter.id,
+      });
+    }
+
+    await session.createNotifications(notifications);
+  }
+
+  async confirmEncounter(
+    actor: AuthenticatedUser,
+    encounterId: string,
+    dto: ConfirmEncounterDto,
+  ) {
     if (!['FAMILY_REP', 'DOCTOR', 'ADMIN'].includes(actor.role)) {
-      throw new ForbiddenException('Only the family representative, attending doctor, or admin can confirm the schedule');
+      throw new ForbiddenException(
+        'Only the family representative, attending doctor, or admin can confirm the schedule',
+      );
     }
 
     return this.repository.transaction(async (session) => {
@@ -623,13 +902,20 @@ export class EncountersServiceImpl implements IEncountersService {
         throw new ConflictException('Encounter is already confirmed');
       }
 
-      if (actor.role === 'FAMILY_REP' && encounter.contract.familyUnit.representativeUserId !== actor.id) {
-        throw new ForbiddenException('You are not authorized to confirm this encounter');
+      if (
+        actor.role === 'FAMILY_REP' &&
+        encounter.contract.familyUnit.representativeUserId !== actor.id
+      ) {
+        throw new ForbiddenException(
+          'You are not authorized to confirm this encounter',
+        );
       }
       if (actor.role === 'DOCTOR') {
         const doc = await session.findDoctorByUserId(actor.id);
         if (!doc || doc.id !== encounter.doctorId) {
-          throw new ForbiddenException('You are not the assigned doctor for this examination');
+          throw new ForbiddenException(
+            'You are not the assigned doctor for this examination',
+          );
         }
       }
 
@@ -639,25 +925,15 @@ export class EncountersServiceImpl implements IEncountersService {
           encounter.encounterType === EncounterType.TELEHEALTH &&
           encounter.encounterStatus === EncounterStatus.REQUESTED
         ) {
-          const declined = await session.updateEncounter(encounterId, {
-            encounterStatus: EncounterStatus.CANCELLED,
-          });
-          await session.releaseTelehealthQuota(encounter.contractId);
-          const declineTx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
-          if (declineTx && this.slotLedger) {
-            await this.slotLedger.releaseEncounter(declineTx, encounterId);
-          }
-          await session.createAuditLog(actor.id, 'DECLINE_TELEHEALTH_ENCOUNTER', encounterId);
-          await session.createNotification({
-            userId: encounter.contract.familyUnit.representativeUserId,
-            title: 'Bác sĩ từ chối lịch Tư vấn Video',
-            content: `Bác sĩ chưa thể nhận lịch Tư vấn Video ngày ${encounter.scheduledDate.toISOString().slice(0, 10)}. Lượt tạm giữ đã được hoàn lại.`,
-            type: 'ENCOUNTER_CANCELLED',
-            referenceId: encounter.id,
-          });
-          return declined;
+          return this.declineRequestedTelehealthEncounter(
+            session,
+            actor.id,
+            encounter,
+          );
         }
-        throw new BadRequestException('To propose an alternative time, please use the reschedule endpoint');
+        throw new BadRequestException(
+          'To propose an alternative time, please use the reschedule endpoint',
+        );
       }
 
       const parsedStage = parseEncounterScheduleMeta(encounter).scheduleStage;
@@ -684,16 +960,21 @@ export class EncountersServiceImpl implements IEncountersService {
         typeof contractQuota.remainingHomeVisits === 'number' &&
         contractQuota.remainingHomeVisits <= 0
       ) {
-        throw new BadRequestException('Hợp đồng đã hết lượt khám tại nhà còn lại');
+        throw new BadRequestException(
+          'Hợp đồng đã hết lượt khám tại nhà còn lại',
+        );
       }
-      const videoPolicy = contractQuota.servicePackage?.videoQuotaPolicy ?? 'FIXED';
+      const videoPolicy =
+        contractQuota.servicePackage?.videoQuotaPolicy ?? 'FIXED';
       if (
         encounter.encounterType === EncounterType.TELEHEALTH &&
         videoPolicy === 'FIXED' &&
         typeof contractQuota.remainingTelehealth === 'number' &&
         contractQuota.remainingTelehealth <= 0
       ) {
-        throw new BadRequestException('Hợp đồng đã hết lượt tư vấn Telehealth còn lại');
+        throw new BadRequestException(
+          'Hợp đồng đã hết lượt tư vấn Telehealth còn lại',
+        );
       }
 
       const resolvedTime = dto.confirmedTime
@@ -717,7 +998,10 @@ export class EncountersServiceImpl implements IEncountersService {
       if (encounter.encounterType === EncounterType.TELEHEALTH) {
         await session.commitHeldTelehealthQuota(encounter.contractId);
       } else {
-        await session.decrementContractQuota(encounter.contractId, encounter.encounterType);
+        await session.decrementContractQuota(
+          encounter.contractId,
+          encounter.encounterType,
+        );
       }
 
       const confirmedEncounter = await session.updateEncounter(encounterId, {
@@ -727,50 +1011,17 @@ export class EncountersServiceImpl implements IEncountersService {
       });
 
       await session.createAuditLog(actor.id, 'CONFIRM_ENCOUNTER', encounterId);
-
-      // Synchronize notifications across Doctor, Family, and Facility
-      const targetDateStr = encounter.scheduledDate.toISOString().slice(0, 10);
-      const notifications: Prisma.NotificationUncheckedCreateInput[] = [
-        {
-          userId: encounter.contract.familyUnit.representativeUserId,
-          title: 'Lịch khám đã được xác nhận',
-          content: `Lịch khám ngày ${targetDateStr} đã xác nhận thành công. Hệ thống sẽ nhắc bạn trước 24h và 2h.`,
-          type: 'ENCOUNTER_CONFIRMED',
-          referenceId: encounter.id,
-        },
-      ];
-
-      if (encounter.doctor.user?.id) {
-        const patientLabel =
-          encounter.participants.length > 0
-            ? encounter.participants.map((p) => p.patient.fullName).join(', ')
-            : `hộ gia đình (${encounter.contract.familyUnit.representativeUser.fullName})`;
-        notifications.push({
-          userId: encounter.doctor.user.id,
-          title: 'Gia đình đã xác nhận lịch khám',
-          content: `Lịch khám ngày ${targetDateStr} cho ${patientLabel} đã được xác nhận thành công.`,
-          type: 'ENCOUNTER_CONFIRMED',
-          referenceId: encounter.id,
-        });
-      }
-
-      if (encounter.encounterType !== EncounterType.TELEHEALTH && encounter.contract.facility.user?.id) {
-        notifications.push({
-          userId: encounter.contract.facility.userId,
-          title: 'Đồng bộ lịch khám gia đình',
-          content: `Bác sĩ ${encounter.doctor.doctorName} có lịch khám đã xác nhận vào ngày ${targetDateStr}.`,
-          type: 'ENCOUNTER_CONFIRMED',
-          referenceId: encounter.id,
-        });
-      }
-
-      await session.createNotifications(notifications);
+      await this.notifyEncounterConfirmedParties(session, encounter);
 
       return enrichEncounterWithScheduleMeta(confirmedEncounter);
     });
   }
 
-  async cancelEncounter(actor: AuthenticatedUser, encounterId: string, reason?: string) {
+  async cancelEncounter(
+    actor: AuthenticatedUser,
+    encounterId: string,
+    reason?: string,
+  ) {
     if (!['FAMILY_REP', 'DOCTOR', 'ADMIN'].includes(actor.role)) {
       throw new ForbiddenException('Bạn không có quyền hủy lịch khám này');
     }
@@ -779,13 +1030,20 @@ export class EncountersServiceImpl implements IEncountersService {
       const encounter = await session.findEncounter(encounterId);
       if (!encounter) throw new NotFoundException('Encounter not found');
 
-      if (actor.role === 'FAMILY_REP' && encounter.contract.familyUnit.representativeUserId !== actor.id) {
-        throw new ForbiddenException('You are not authorized to cancel this encounter');
+      if (
+        actor.role === 'FAMILY_REP' &&
+        encounter.contract.familyUnit.representativeUserId !== actor.id
+      ) {
+        throw new ForbiddenException(
+          'You are not authorized to cancel this encounter',
+        );
       }
       if (actor.role === 'DOCTOR') {
         const doc = await session.findDoctorByUserId(actor.id);
         if (!doc || doc.id !== encounter.doctorId) {
-          throw new ForbiddenException('You are not the assigned doctor for this encounter');
+          throw new ForbiddenException(
+            'You are not the assigned doctor for this encounter',
+          );
         }
       }
 
@@ -793,7 +1051,9 @@ export class EncountersServiceImpl implements IEncountersService {
         encounter.encounterStatus === EncounterStatus.COMPLETED ||
         encounter.encounterStatus === EncounterStatus.CANCELLED
       ) {
-        throw new ConflictException('Buổi khám đã hoàn thành hoặc đã hủy trước đó');
+        throw new ConflictException(
+          'Buổi khám đã hoàn thành hoặc đã hủy trước đó',
+        );
       }
 
       const isTelehealth = encounter.encounterType === EncounterType.TELEHEALTH;
@@ -829,32 +1089,6 @@ export class EncountersServiceImpl implements IEncountersService {
     });
   }
 
-  private assertHomeVisitArrivalConfirmed(encounter: {
-    encounterType?: EncounterType | string | null;
-    familyConfirmedArrivalAt?: Date | string | null;
-  }) {
-    if (
-      encounter.encounterType === EncounterType.HOME_VISIT &&
-      !encounter.familyConfirmedArrivalAt
-    ) {
-      const msg =
-        'Cần đại diện gia đình xác nhận bác sĩ đã có mặt tại nhà trước khi mở khóa Sổ khám.';
-      throw new BaseApiException({
-        errorCode: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
-        status: HttpStatus.CONFLICT,
-        message: msg,
-        detail: msg,
-        conditions: [
-          {
-            code: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
-            condition: 'Gia đình phải xác nhận bác sĩ đã đến thăm khám trước khi mở khóa Sổ khám',
-            message: msg,
-          },
-        ],
-      });
-    }
-  }
-
   private reconcileHomeVisitStatus(
     hasDoctorCompleted: boolean,
     hasFamilyConfirmed: boolean,
@@ -870,7 +1104,9 @@ export class EncountersServiceImpl implements IEncountersService {
 
   async confirmArrival(actor: AuthenticatedUser, encounterId: string) {
     if (!['FAMILY_REP', 'ADMIN'].includes(actor.role)) {
-      throw new ForbiddenException('Chỉ đại diện gia đình hoặc quản trị viên mới có thể xác nhận bác sĩ đã đến khám.');
+      throw new ForbiddenException(
+        'Chỉ đại diện gia đình hoặc quản trị viên mới có thể xác nhận bác sĩ đã đến khám.',
+      );
     }
     return this.repository.transaction(async (session) => {
       const encounter = await session.findEncounter(encounterId);
@@ -879,7 +1115,9 @@ export class EncountersServiceImpl implements IEncountersService {
         actor.role === 'FAMILY_REP' &&
         encounter.contract.familyUnit.representativeUserId !== actor.id
       ) {
-        throw new ForbiddenException('Bạn không có quyền xác nhận ca khám này.');
+        throw new ForbiddenException(
+          'Bạn không có quyền xác nhận ca khám này.',
+        );
       }
       if (encounter.encounterType !== EncounterType.HOME_VISIT) {
         const msg =
@@ -931,19 +1169,27 @@ export class EncountersServiceImpl implements IEncountersService {
           conditions: [
             {
               code: EncounterRecordErrorCode.VISIT_NOT_STARTED,
-              condition: 'Thời điểm hiện tại phải nằm trong khung giờ của ca khám',
+              condition:
+                'Thời điểm hiện tại phải nằm trong khung giờ của ca khám',
               message: msg,
             },
           ],
         });
       }
       const hasDoctorCompleted = Boolean((encounter as any).doctorCompletedAt);
-      const nextStatus = this.reconcileHomeVisitStatus(hasDoctorCompleted, true);
+      const nextStatus = this.reconcileHomeVisitStatus(
+        hasDoctorCompleted,
+        true,
+      );
       const updated = await session.updateEncounter(encounter.id, {
         encounterStatus: nextStatus,
         familyConfirmedArrivalAt: now,
       } as Prisma.EncounterUncheckedUpdateInput);
-      await session.createAuditLog(actor.id, 'FAMILY_CONFIRMED_ARRIVAL', encounter.id);
+      await session.createAuditLog(
+        actor.id,
+        'FAMILY_CONFIRMED_ARRIVAL',
+        encounter.id,
+      );
       if (encounter.doctor.user?.id) {
         await session.createNotification({
           userId: encounter.doctor.user.id,
@@ -959,13 +1205,132 @@ export class EncountersServiceImpl implements IEncountersService {
     });
   }
 
+  private assertCompleteHomeVisitEligible(encounter: any): void {
+    if (encounter.encounterType !== EncounterType.HOME_VISIT) {
+      const msg =
+        'Chỉ áp dụng hoàn tất cấp hộ gia đình cho lịch khám tại nhà.';
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.ENCOUNTER_TYPE_INVALID,
+        status: HttpStatus.BAD_REQUEST,
+        message: msg,
+        detail: msg,
+        conditions: [
+          {
+            code: EncounterRecordErrorCode.ENCOUNTER_TYPE_INVALID,
+            condition: 'Ca khám phải là lịch khám tại nhà (HOME_VISIT)',
+            message: msg,
+          },
+        ],
+      });
+    }
+    const statusStr = String(encounter.encounterStatus);
+    if (
+      ['CANCELLED', 'NO_SHOW', 'DISPUTED', 'COMPLETED'].includes(statusStr)
+    ) {
+      throwVisitRecordLocked(
+        'Ca khám đã hoàn tất hoặc bị khóa/hủy, không thể hoàn tất lại.',
+      );
+    }
+    assertHomeVisitArrivalConfirmed(encounter);
+
+    const pendingParticipants = (encounter.participants ?? []).filter(
+      (p: any) => p.attendanceStatus === 'PLANNED',
+    );
+    if (pendingParticipants.length > 0) {
+      const msg = `Còn ${pendingParticipants.length} thành viên chưa điểm danh (có mặt hoặc vắng).`;
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.ATTENDANCE_PENDING,
+        status: HttpStatus.BAD_REQUEST,
+        message: msg,
+        detail: msg,
+        conditions: [
+          {
+            code: EncounterRecordErrorCode.ATTENDANCE_PENDING,
+            condition:
+              'Tất cả thành viên phải được điểm danh có mặt hoặc vắng trước khi hoàn tất ca khám',
+            message: msg,
+          },
+        ],
+      });
+    }
+
+    const presentUnfinalized = (encounter.participants ?? []).filter(
+      (p: any) => p.attendanceStatus === 'PRESENT',
+    );
+    if (presentUnfinalized.length > 0) {
+      const msg = `Còn ${presentUnfinalized.length} thành viên có mặt nhưng chưa khám và chốt hồ sơ.`;
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.VISIT_RECORD_NOT_FINALIZED,
+        status: HttpStatus.CONFLICT,
+        message: msg,
+        detail: msg,
+        conditions: [
+          {
+            code: EncounterRecordErrorCode.VISIT_RECORD_NOT_FINALIZED,
+            condition:
+              'Mọi thành viên có mặt phải được khám và chốt hồ sơ trước khi hoàn tất ca khám',
+            message: msg,
+          },
+        ],
+      });
+    }
+
+    const examinedParticipants = (encounter.participants ?? []).filter(
+      (p: any) => p.attendanceStatus === 'EXAMINED',
+    );
+    if (examinedParticipants.length === 0) {
+      const msg =
+        'Cần ít nhất 1 thành viên được khám và chốt hồ sơ trước khi hoàn tất ca khám.';
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.VISIT_RECORD_NOT_FINALIZED,
+        status: HttpStatus.CONFLICT,
+        message: msg,
+        detail: msg,
+        conditions: [
+          {
+            code: EncounterRecordErrorCode.VISIT_RECORD_NOT_FINALIZED,
+            condition: 'Phải có ít nhất 1 thành viên đã khám và chốt hồ sơ',
+            message: msg,
+          },
+        ],
+      });
+    }
+    const finalizedPatientIds = new Set(
+      (encounter.clinicalEmrs ?? [])
+        .filter((emr: any) => emr.isFinalized)
+        .map((emr: any) => emr.patientId),
+    );
+    const missingFinalized = examinedParticipants.some(
+      (p: any) => !finalizedPatientIds.has(p.patientId),
+    );
+    if (missingFinalized) {
+      const msg = 'Vẫn còn thành viên tham gia khám chưa được chốt hồ sơ.';
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.VISIT_RECORD_NOT_FINALIZED,
+        status: HttpStatus.CONFLICT,
+        message: msg,
+        detail: msg,
+        conditions: [
+          {
+            code: EncounterRecordErrorCode.VISIT_RECORD_NOT_FINALIZED,
+            condition:
+              'Tất cả thành viên đã khám phải có hồ sơ lâm sàng đã chốt',
+            message: msg,
+          },
+        ],
+      });
+    }
+  }
+
   async completeEncounter(
     actor: AuthenticatedUser,
     encounterId: string,
     dto: CompleteEncounterDto,
   ) {
     if (!['DOCTOR', 'ADMIN'].includes(actor.role)) {
-      throw new ForbiddenException('Chỉ bác sĩ phụ trách hoặc quản trị viên mới có thể hoàn tất ca khám.');
+      throw new ForbiddenException(
+        'Chỉ bác sĩ phụ trách hoặc quản trị viên mới có thể hoàn tất ca khám.',
+      );
     }
     return this.repository.transaction(async (session) => {
       const encounter = await session.findEncounter(encounterId);
@@ -973,130 +1338,12 @@ export class EncountersServiceImpl implements IEncountersService {
       if (actor.role === 'DOCTOR') {
         const doc = await session.findDoctorByUserId(actor.id);
         if (!doc || doc.id !== encounter.doctorId) {
-          throw new ForbiddenException('Bạn không phải bác sĩ phụ trách ca khám này.');
+          throw new ForbiddenException(
+            'Bạn không phải bác sĩ phụ trách ca khám này.',
+          );
         }
       }
-      if (encounter.encounterType !== EncounterType.HOME_VISIT) {
-        const msg =
-          'Chỉ áp dụng hoàn tất cấp hộ gia đình cho lịch khám tại nhà.';
-        throw new BaseApiException({
-          errorCode: EncounterRecordErrorCode.ENCOUNTER_TYPE_INVALID,
-          status: HttpStatus.BAD_REQUEST,
-          message: msg,
-          detail: msg,
-          conditions: [
-            {
-              code: EncounterRecordErrorCode.ENCOUNTER_TYPE_INVALID,
-              condition: 'Ca khám phải là lịch khám tại nhà (HOME_VISIT)',
-              message: msg,
-            },
-          ],
-        });
-      }
-      const statusStr = String(encounter.encounterStatus);
-      if (['CANCELLED', 'NO_SHOW', 'DISPUTED', 'COMPLETED'].includes(statusStr)) {
-        const msg =
-          'Ca khám đã hoàn tất hoặc bị khóa/hủy, không thể hoàn tất lại.';
-        throw new BaseApiException({
-          errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-          status: HttpStatus.CONFLICT,
-          message: msg,
-          detail: msg,
-          conditions: [
-            {
-              code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-              condition:
-                'Ca khám không ở trạng thái bị khóa (khiếu nại/vắng mặt/đã hủy/đã hoàn tất)',
-              message: msg,
-            },
-          ],
-        });
-      }
-      this.assertHomeVisitArrivalConfirmed(encounter);
-
-      const pendingParticipants = (encounter.participants ?? []).filter(
-        (p: any) => p.attendanceStatus === 'PLANNED',
-      );
-      if (pendingParticipants.length > 0) {
-        const msg = `Còn ${pendingParticipants.length} thành viên chưa điểm danh (có mặt hoặc vắng).`;
-        throw new BaseApiException({
-          errorCode: EncounterRecordErrorCode.ATTENDANCE_PENDING,
-          status: HttpStatus.BAD_REQUEST,
-          message: msg,
-          detail: msg,
-          conditions: [
-            {
-              code: EncounterRecordErrorCode.ATTENDANCE_PENDING,
-              condition: 'Tất cả thành viên phải được điểm danh có mặt hoặc vắng trước khi hoàn tất ca khám',
-              message: msg,
-            },
-          ],
-        });
-      }
-
-      const presentUnfinalized = (encounter.participants ?? []).filter(
-        (p: any) => p.attendanceStatus === 'PRESENT',
-      );
-      if (presentUnfinalized.length > 0) {
-        const msg = `Còn ${presentUnfinalized.length} thành viên có mặt nhưng chưa khám và chốt hồ sơ.`;
-        throw new BaseApiException({
-          errorCode: EncounterRecordErrorCode.VISIT_RECORD_NOT_FINALIZED,
-          status: HttpStatus.CONFLICT,
-          message: msg,
-          detail: msg,
-          conditions: [
-            {
-              code: EncounterRecordErrorCode.VISIT_RECORD_NOT_FINALIZED,
-              condition: 'Mọi thành viên có mặt phải được khám và chốt hồ sơ trước khi hoàn tất ca khám',
-              message: msg,
-            },
-          ],
-        });
-      }
-
-      const examinedParticipants = (encounter.participants ?? []).filter(
-        (p: any) => p.attendanceStatus === 'EXAMINED',
-      );
-      if (examinedParticipants.length === 0) {
-        const msg = 'Cần ít nhất 1 thành viên được khám và chốt hồ sơ trước khi hoàn tất ca khám.';
-        throw new BaseApiException({
-          errorCode: EncounterRecordErrorCode.VISIT_RECORD_NOT_FINALIZED,
-          status: HttpStatus.CONFLICT,
-          message: msg,
-          detail: msg,
-          conditions: [
-            {
-              code: EncounterRecordErrorCode.VISIT_RECORD_NOT_FINALIZED,
-              condition: 'Phải có ít nhất 1 thành viên đã khám và chốt hồ sơ',
-              message: msg,
-            },
-          ],
-        });
-      }
-      const finalizedPatientIds = new Set(
-        (encounter.clinicalEmrs ?? [])
-          .filter((emr: any) => emr.isFinalized)
-          .map((emr: any) => emr.patientId),
-      );
-      const missingFinalized = examinedParticipants.some(
-        (p: any) => !finalizedPatientIds.has(p.patientId),
-      );
-      if (missingFinalized) {
-        const msg = 'Vẫn còn thành viên tham gia khám chưa được chốt hồ sơ.';
-        throw new BaseApiException({
-          errorCode: EncounterRecordErrorCode.VISIT_RECORD_NOT_FINALIZED,
-          status: HttpStatus.CONFLICT,
-          message: msg,
-          detail: msg,
-          conditions: [
-            {
-              code: EncounterRecordErrorCode.VISIT_RECORD_NOT_FINALIZED,
-              condition: 'Tất cả thành viên đã khám phải có hồ sơ lâm sàng đã chốt',
-              message: msg,
-            },
-          ],
-        });
-      }
+      this.assertCompleteHomeVisitEligible(encounter);
 
       const now = new Date();
       const deadlines = computeHomeVisitDeadlines({
@@ -1105,7 +1352,8 @@ export class EncountersServiceImpl implements IEncountersService {
         slotWindow: encounter.slotWindow,
       });
       const overdue =
-        isRecordOverdue(deadlines, now) || Boolean((encounter as any).recordOverdueAt);
+        isRecordOverdue(deadlines, now) ||
+        Boolean((encounter as any).recordOverdueAt);
       const trimmedReason = dto?.lateCompletionReason?.trim() || '';
       if (overdue && !trimmedReason) {
         const msg = 'Vui lòng nhập lý do nộp hồ sơ trễ.';
@@ -1167,7 +1415,9 @@ export class EncountersServiceImpl implements IEncountersService {
     dto: UpdateParticipantAttendanceDto,
   ) {
     if (!['DOCTOR', 'ADMIN'].includes(actor.role)) {
-      throw new ForbiddenException('Chỉ bác sĩ phụ trách hoặc quản trị viên mới có thể cập nhật trạng thái tham gia.');
+      throw new ForbiddenException(
+        'Chỉ bác sĩ phụ trách hoặc quản trị viên mới có thể cập nhật trạng thái tham gia.',
+      );
     }
     return this.repository.transaction(async (session) => {
       const encounter = await session.findEncounter(encounterId);
@@ -1175,7 +1425,9 @@ export class EncountersServiceImpl implements IEncountersService {
       if (actor.role === 'DOCTOR') {
         const doc = await session.findDoctorByUserId(actor.id);
         if (!doc || doc.id !== encounter.doctorId) {
-          throw new ForbiddenException('Bạn không phải bác sĩ phụ trách ca khám này.');
+          throw new ForbiddenException(
+            'Bạn không phải bác sĩ phụ trách ca khám này.',
+          );
         }
       }
       if (
@@ -1183,24 +1435,11 @@ export class EncountersServiceImpl implements IEncountersService {
           String(encounter.encounterStatus),
         )
       ) {
-        const msg =
-          'Ca khám đã kết thúc hoặc bị khóa, không thể đổi điểm danh.';
-        throw new BaseApiException({
-          errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-          status: HttpStatus.CONFLICT,
-          message: msg,
-          detail: msg,
-          conditions: [
-            {
-              code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-              condition:
-                'Ca khám không ở trạng thái bị khóa (khiếu nại/vắng mặt/đã hủy/đã hoàn tất)',
-              message: msg,
-            },
-          ],
-        });
+        throwVisitRecordLocked(
+          'Ca khám đã kết thúc hoặc bị khóa, không thể đổi điểm danh.',
+        );
       }
-      this.assertHomeVisitArrivalConfirmed(encounter);
+      assertHomeVisitArrivalConfirmed(encounter);
       const existingEmr = (encounter.clinicalEmrs ?? []).find(
         (emr: any) => emr.patientId === patientId,
       );
@@ -1229,7 +1468,9 @@ export class EncountersServiceImpl implements IEncountersService {
         });
       }
       if (typeof session.upsertParticipantAttendance !== 'function') {
-        throw new BadRequestException('Không hỗ trợ cập nhật trạng thái tham gia.');
+        throw new BadRequestException(
+          'Không hỗ trợ cập nhật trạng thái tham gia.',
+        );
       }
       const absenceReason =
         dto.attendanceStatus === 'ABSENT'
@@ -1244,244 +1485,381 @@ export class EncountersServiceImpl implements IEncountersService {
     });
   }
 
-  async requestReschedule(actor: AuthenticatedUser, encounterId: string, dto: RequestRescheduleDto) {
-    if (!['FAMILY_REP', 'DOCTOR', 'HEALTHCARE_FACILITY', 'ADMIN'].includes(actor.role)) {
+  private async authorizeRescheduleEncounter(
+    session: EncountersSession,
+    actor: AuthenticatedUser,
+    encounterId: string,
+  ) {
+    const encounter = await session.findEncounter(encounterId);
+    if (!encounter) throw new NotFoundException('Encounter not found');
+
+    if (encounter.encounterStatus !== EncounterStatus.CONFIRMED) {
+      throw new BadRequestException(
+        'Only CONFIRMED encounters can be rescheduled',
+      );
+    }
+
+    if (
+      actor.role === 'FAMILY_REP' &&
+      encounter.contract.familyUnit.representativeUserId !== actor.id
+    ) {
+      throw new ForbiddenException(
+        'You are not authorized to reschedule this encounter',
+      );
+    }
+    if (actor.role === 'DOCTOR') {
+      const doc = await session.findDoctorByUserId(actor.id);
+      if (!doc || doc.id !== encounter.doctorId) {
+        throw new ForbiddenException(
+          'You are not the assigned doctor for this encounter',
+        );
+      }
+    }
+    if (actor.role === 'HEALTHCARE_FACILITY') {
+      const fac = await session.findFacilityByUserId(actor.id);
+      if (!fac || fac.id !== encounter.contract.facilityId) {
+        throw new ForbiddenException(
+          'You are not the facility for this encounter',
+        );
+      }
+    }
+
+    return encounter;
+  }
+
+  private async validateRescheduleWindowAndContract(
+    session: EncountersSession,
+    actorId: string,
+    encounter: any,
+    dto: RequestRescheduleDto,
+    now: Date,
+  ) {
+    // BR-1: Báo trước ít nhất 1 ngày (trước 20:00 tối hôm trước ngày khám cũ theo giờ VN UTC+7)
+    const deadlineUtc = new Date(
+      Date.UTC(
+        encounter.scheduledDate.getUTCFullYear(),
+        encounter.scheduledDate.getUTCMonth(),
+        encounter.scheduledDate.getUTCDate() - 1,
+        13, // 20:00 UTC+7 = 13:00 UTC
+        0,
+        0,
+        0,
+      ),
+    );
+
+    if (now.getTime() > deadlineUtc.getTime()) {
+      await session.createAuditLog(
+        actorId,
+        'RESCHEDULE_REJECTED_PAST_DEADLINE',
+        encounter.id,
+      );
+      await session.createNotification({
+        userId: actorId,
+        title: 'Yêu cầu đổi lịch bị từ chối do quá thời hạn báo trước',
+        content:
+          'Yêu cầu đổi lịch phải được gửi trước 20:00 tối hôm trước ngày khám. Vui lòng liên hệ Hotline hỗ trợ nếu có việc khẩn cấp.',
+        type: 'RESCHEDULE_REJECTED_UNDER_4H',
+        referenceId: encounter.id,
+      });
+
+      throw new BadRequestException(
+        'Yêu cầu đổi lịch phải được gửi trước 20:00 tối hôm trước ngày khám cũ.',
+      );
+    }
+
+    const proposedDate = parseDateOnly(dto.proposedDate);
+    const proposedTime = parseTimeToDate(dto.proposedTime);
+
+    // BR-1 áp dụng cho cả ngày mới: Không cho chọn quá khứ, không cho chọn hôm nay, và sau 20:00 không cho chọn ngày mai
+    const proposedDeadlineUtc = new Date(
+      Date.UTC(
+        proposedDate.getUTCFullYear(),
+        proposedDate.getUTCMonth(),
+        proposedDate.getUTCDate() - 1,
+        13, // 20:00 UTC+7 = 13:00 UTC
+        0,
+        0,
+        0,
+      ),
+    );
+    if (now.getTime() > proposedDeadlineUtc.getTime()) {
+      throw new BadRequestException(
+        'Không thể đổi lịch vào ngày hôm nay hoặc quá khứ (ngày mới phải đặt trước 20:00 tối hôm trước).',
+      );
+    }
+    const dayOff = isDayOffDate(proposedDate);
+    if (dayOff.isDayOff) {
+      throw new BadRequestException(
+        dayOff.reason || 'Ngày đã chọn là ngày nghỉ',
+      );
+    }
+
+    const contractStart = encounter.contract?.startDate
+      ? new Date(
+          Date.UTC(
+            encounter.contract.startDate.getUTCFullYear(),
+            encounter.contract.startDate.getUTCMonth(),
+            encounter.contract.startDate.getUTCDate(),
+            0,
+            0,
+            0,
+            0,
+          ),
+        )
+      : null;
+    const contractEnd = encounter.contract?.endDate
+      ? new Date(
+          Date.UTC(
+            encounter.contract.endDate.getUTCFullYear(),
+            encounter.contract.endDate.getUTCMonth(),
+            encounter.contract.endDate.getUTCDate(),
+            0,
+            0,
+            0,
+            0,
+          ),
+        )
+      : null;
+
+    if (contractStart && proposedDate.getTime() < contractStart.getTime()) {
+      throw new BadRequestException(
+        'Ngày đề xuất đổi lịch nằm trước ngày bắt đầu hiệu lực của hợp đồng.',
+      );
+    }
+    if (contractEnd && proposedDate.getTime() >= contractEnd.getTime()) {
+      throw new BadRequestException(
+        'Ngày đề xuất đổi lịch vượt quá thời hạn hiệu lực của gói chăm sóc.',
+      );
+    }
+
+    return { proposedDate, proposedTime };
+  }
+
+  private async assertRescheduleSlotAvailable(
+    session: EncountersSession,
+    tx: Prisma.TransactionClient | undefined,
+    encounter: any,
+    dto: RequestRescheduleDto,
+    proposedDate: Date,
+    proposedTime: Date,
+  ) {
+    const targetSlot = mapTimeToSlotWindow(proposedTime);
+    if (tx && this.slotLedger) {
+      const occupied = await this.slotLedger.listOccupied(
+        tx,
+        encounter.doctorId,
+        dto.proposedDate,
+        dto.proposedDate,
+        { excludeContractId: encounter.contractId },
+      );
+      if (occupied.some((s) => s.slotWindow === targetSlot)) {
+        throw new ConflictException({
+          code: 'SLOT_TAKEN',
+          message: 'Ca này vừa có người đặt, vui lòng chọn ca khác',
+          date: dto.proposedDate,
+          slotWindow: targetSlot,
+        });
+      }
+    }
+
+    const isHomeVisit = encounter.encounterType === EncounterType.HOME_VISIT;
+    if (isHomeVisit && tx) {
+      // BR-2 (Soft-lock) & BR-5 (Cho phép đổi khung trong cùng 1 ngày bằng cách loại trừ encounter.id)
+      const [dayEncounters, pendingSoftLocks] = await Promise.all([
+        tx.encounter.findMany({
+          where: {
+            doctorId: encounter.doctorId,
+            scheduledDate: proposedDate,
+            id: { not: encounter.id },
+            encounterStatus: {
+              in: [
+                EncounterStatus.CONFIRMED,
+                EncounterStatus.ON_THE_WAY,
+                EncounterStatus.ARRIVED,
+                EncounterStatus.IN_PROGRESS,
+              ],
+            },
+          },
+          select: {
+            encounterType: true,
+            scheduledTime: true,
+            contract: { select: { familyId: true } },
+          },
+        }),
+        tx.encounterRescheduleRequest.findMany({
+          where: {
+            status: 'PENDING',
+            proposedDate,
+            encounter: {
+              doctorId: encounter.doctorId,
+              id: { not: encounter.id },
+            },
+          },
+          select: {
+            proposedTime: true,
+            encounter: { select: { encounterType: true } },
+          },
+        }),
+      ]);
+
+      const contractInfo = await tx.medicalContract.findUnique({
+        where: { id: encounter.contractId },
+        select: { familyId: true },
+      });
+      if (
+        contractInfo?.familyId &&
+        dayEncounters.some(
+          (e) => e.contract?.familyId === contractInfo.familyId,
+        )
+      ) {
+        throw new ConflictException(
+          'Gia đình đã có 1 lượt khám khác trong ngày này (quy tắc tối đa 1 lượt/ngày)',
+        );
+      }
+
+      if (!this.slotLedger) {
+        const combinedSlots: SlotEncounterSummary[] = [
+          ...dayEncounters.map((e) => ({
+            encounterType: e.encounterType,
+            scheduledTime: e.scheduledTime,
+          })),
+          ...pendingSoftLocks.map((r) => ({
+            encounterType: r.encounter.encounterType,
+            scheduledTime: r.proposedTime,
+          })),
+        ];
+
+        const slotCheck = evaluateSlotWindowAvailability(
+          targetSlot,
+          combinedSlots,
+        );
+        if (!slotCheck.available) {
+          throw new ConflictException(
+            slotCheck.reason ||
+              'Khung giờ này Bác sĩ đã kín hoặc đang được tạm giữ chờ xác nhận',
+          );
+        }
+      }
+    } else if (!this.slotLedger) {
+      const conflict = await this.checkEncounterSlotConflict(
+        session,
+        encounter.doctorId,
+        proposedDate,
+        proposedTime,
+        encounter.id,
+      );
+      if (conflict.hasConflict) {
+        throw new ConflictException(conflict.reason);
+      }
+    }
+  }
+
+  private buildRescheduleRequestNotifications(
+    encounter: any,
+    dto: RequestRescheduleDto,
+    requestedByRole: 'DOCTOR' | 'HEALTHCARE_FACILITY' | 'FAMILY_REP',
+    isTelehealth: boolean,
+  ): Prisma.NotificationUncheckedCreateInput[] {
+    const notifications: Prisma.NotificationUncheckedCreateInput[] = [];
+    if (requestedByRole === 'FAMILY_REP') {
+      if (encounter.doctor.user?.id) {
+        notifications.push({
+          userId: encounter.doctor.user.id,
+          title: 'Gia đình yêu cầu đổi lịch khám',
+          content: `Gia đình đề xuất đổi sang ngày ${dto.proposedDate} lúc ${dto.proposedTime}. Lý do: ${dto.rescheduleReason}`,
+          type: 'ENCOUNTER_RESCHEDULE_REQUESTED',
+          referenceId: encounter.id,
+        });
+      }
+    } else {
+      notifications.push({
+        userId: encounter.contract.familyUnit.representativeUserId,
+        title:
+          requestedByRole === 'HEALTHCARE_FACILITY'
+            ? 'Cơ sở y tế đề xuất đổi lịch khám'
+            : 'Bác sĩ yêu cầu đổi lịch khám',
+        content: `${requestedByRole === 'HEALTHCARE_FACILITY' ? 'Cơ sở y tế' : 'Bác sĩ'} đề xuất đổi sang ngày ${dto.proposedDate} lúc ${dto.proposedTime}. Lý do: ${dto.rescheduleReason}`,
+        type: 'ENCOUNTER_RESCHEDULE_REQUESTED',
+        referenceId: encounter.id,
+      });
+    }
+
+    if (
+      !isTelehealth &&
+      requestedByRole !== 'HEALTHCARE_FACILITY' &&
+      encounter.contract.facility.user?.id
+    ) {
+      notifications.push({
+        userId: encounter.contract.facility.user.id,
+        title: 'Thông báo đồng bộ: Có yêu cầu đổi lịch khám mới',
+        content: `${requestedByRole === 'FAMILY_REP' ? 'Gia đình' : 'Bác sĩ'} vừa đề xuất đổi lịch khám sang ngày ${dto.proposedDate} lúc ${dto.proposedTime} (đang chờ bên còn lại xác nhận).`,
+        type: 'ENCOUNTER_RESCHEDULE_REQUESTED',
+        referenceId: encounter.id,
+      });
+    }
+
+    return notifications;
+  }
+
+  async requestReschedule(
+    actor: AuthenticatedUser,
+    encounterId: string,
+    dto: RequestRescheduleDto,
+  ) {
+    if (
+      !['FAMILY_REP', 'DOCTOR', 'HEALTHCARE_FACILITY', 'ADMIN'].includes(
+        actor.role,
+      )
+    ) {
       throw new ForbiddenException(
         'Only family representative, assigned doctor, healthcare facility, or admin can request reschedule',
       );
     }
 
     return this.repository.transaction(async (session) => {
-      const encounter = await session.findEncounter(encounterId);
-      if (!encounter) throw new NotFoundException('Encounter not found');
-
-      if (encounter.encounterStatus !== EncounterStatus.CONFIRMED) {
-        throw new BadRequestException('Only CONFIRMED encounters can be rescheduled');
-      }
-
-      if (actor.role === 'FAMILY_REP' && encounter.contract.familyUnit.representativeUserId !== actor.id) {
-        throw new ForbiddenException('You are not authorized to reschedule this encounter');
-      }
-      if (actor.role === 'DOCTOR') {
-        const doc = await session.findDoctorByUserId(actor.id);
-        if (!doc || doc.id !== encounter.doctorId) {
-          throw new ForbiddenException('You are not the assigned doctor for this encounter');
-        }
-      }
-      if (actor.role === 'HEALTHCARE_FACILITY') {
-        const fac = await session.findFacilityByUserId(actor.id);
-        if (!fac || fac.id !== encounter.contract.facilityId) {
-          throw new ForbiddenException('You are not the facility for this encounter');
-        }
-      }
+      const encounter = await this.authorizeRescheduleEncounter(
+        session,
+        actor,
+        encounterId,
+      );
 
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
       if (tx) {
         await this.expireStaleRescheduleRequests(tx);
-        if (typeof (tx as { $executeRaw?: unknown }).$executeRaw === 'function') {
+        if (
+          typeof (tx as { $executeRaw?: unknown }).$executeRaw === 'function'
+        ) {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${encounter.doctorId}))`;
         }
       }
 
       // BR-4: Không giới hạn tổng số lần đổi lịch
-      const existingPending = await session.findPendingRescheduleRequestByEncounter(encounterId);
+      const existingPending =
+        await session.findPendingRescheduleRequestByEncounter(encounterId);
       if (existingPending) {
-        throw new ConflictException('Buổi khám này đang có 1 yêu cầu đổi lịch chờ phản hồi');
+        throw new ConflictException(
+          'Buổi khám này đang có 1 yêu cầu đổi lịch chờ phản hồi',
+        );
       }
 
-      // BR-1: Báo trước ít nhất 1 ngày (trước 20:00 tối hôm trước ngày khám cũ theo giờ VN UTC+7)
       const now = new Date();
-      const deadlineUtc = new Date(
-        Date.UTC(
-          encounter.scheduledDate.getUTCFullYear(),
-          encounter.scheduledDate.getUTCMonth(),
-          encounter.scheduledDate.getUTCDate() - 1,
-          13, // 20:00 UTC+7 = 13:00 UTC
-          0,
-          0,
-          0,
-        ),
-      );
-
-      if (now.getTime() > deadlineUtc.getTime()) {
-        await session.createAuditLog(actor.id, 'RESCHEDULE_REJECTED_PAST_DEADLINE', encounterId);
-        await session.createNotification({
-          userId: actor.id,
-          title: 'Yêu cầu đổi lịch bị từ chối do quá thời hạn báo trước',
-          content:
-            'Yêu cầu đổi lịch phải được gửi trước 20:00 tối hôm trước ngày khám. Vui lòng liên hệ Hotline hỗ trợ nếu có việc khẩn cấp.',
-          type: 'RESCHEDULE_REJECTED_UNDER_4H',
-          referenceId: encounter.id,
-        });
-
-        throw new BadRequestException(
-          'Yêu cầu đổi lịch phải được gửi trước 20:00 tối hôm trước ngày khám cũ.',
-        );
-      }
-
-      const proposedDate = parseDateOnly(dto.proposedDate);
-      const proposedTime = parseTimeToDate(dto.proposedTime);
-
-      // BR-1 áp dụng cho cả ngày mới: Không cho chọn quá khứ, không cho chọn hôm nay, và sau 20:00 không cho chọn ngày mai
-      const proposedDeadlineUtc = new Date(
-        Date.UTC(
-          proposedDate.getUTCFullYear(),
-          proposedDate.getUTCMonth(),
-          proposedDate.getUTCDate() - 1,
-          13, // 20:00 UTC+7 = 13:00 UTC
-          0,
-          0,
-          0,
-        ),
-      );
-      if (now.getTime() > proposedDeadlineUtc.getTime()) {
-        throw new BadRequestException(
-          'Không thể đổi lịch vào ngày hôm nay hoặc quá khứ (ngày mới phải đặt trước 20:00 tối hôm trước).',
-        );
-      }
-      const dayOff = isDayOffDate(proposedDate);
-      if (dayOff.isDayOff) {
-        throw new BadRequestException(dayOff.reason || 'Ngày đã chọn là ngày nghỉ');
-      }
-
-      const contractStart = encounter.contract?.startDate
-        ? new Date(
-            Date.UTC(
-              encounter.contract.startDate.getUTCFullYear(),
-              encounter.contract.startDate.getUTCMonth(),
-              encounter.contract.startDate.getUTCDate(),
-              0,
-              0,
-              0,
-              0,
-            ),
-          )
-        : null;
-      const contractEnd = encounter.contract?.endDate
-        ? new Date(
-            Date.UTC(
-              encounter.contract.endDate.getUTCFullYear(),
-              encounter.contract.endDate.getUTCMonth(),
-              encounter.contract.endDate.getUTCDate(),
-              0,
-              0,
-              0,
-              0,
-            ),
-          )
-        : null;
-
-      if (contractStart && proposedDate.getTime() < contractStart.getTime()) {
-        throw new BadRequestException(
-          'Ngày đề xuất đổi lịch nằm trước ngày bắt đầu hiệu lực của hợp đồng.',
-        );
-      }
-      if (contractEnd && proposedDate.getTime() >= contractEnd.getTime()) {
-        throw new BadRequestException(
-          'Ngày đề xuất đổi lịch vượt quá thời hạn hiệu lực của gói chăm sóc.',
-        );
-      }
-
-      const targetSlot = mapTimeToSlotWindow(proposedTime);
-      if (tx && this.slotLedger) {
-        const occupied = await this.slotLedger.listOccupied(
-          tx,
-          encounter.doctorId,
-          dto.proposedDate,
-          dto.proposedDate,
-          { excludeContractId: encounter.contractId },
-        );
-        if (occupied.some((s) => s.slotWindow === targetSlot)) {
-          throw new ConflictException({
-            code: 'SLOT_TAKEN',
-            message: 'Ca này vừa có người đặt, vui lòng chọn ca khác',
-            date: dto.proposedDate,
-            slotWindow: targetSlot,
-          });
-        }
-      }
-
-      const isHomeVisit = encounter.encounterType === EncounterType.HOME_VISIT;
-      if (isHomeVisit && tx) {
-        // BR-2 (Soft-lock) & BR-5 (Cho phép đổi khung trong cùng 1 ngày bằng cách loại trừ encounter.id)
-        const [dayEncounters, pendingSoftLocks] = await Promise.all([
-          tx.encounter.findMany({
-            where: {
-              doctorId: encounter.doctorId,
-              scheduledDate: proposedDate,
-              id: { not: encounter.id },
-              encounterStatus: {
-                in: [
-                  EncounterStatus.CONFIRMED,
-                  EncounterStatus.ON_THE_WAY,
-                  EncounterStatus.ARRIVED,
-                  EncounterStatus.IN_PROGRESS,
-                ],
-              },
-            },
-            select: {
-              encounterType: true,
-              scheduledTime: true,
-              contract: { select: { familyId: true } },
-            },
-          }),
-          tx.encounterRescheduleRequest.findMany({
-            where: {
-              status: 'PENDING',
-              proposedDate,
-              encounter: { doctorId: encounter.doctorId, id: { not: encounter.id } },
-            },
-            select: {
-              proposedTime: true,
-              encounter: { select: { encounterType: true } },
-            },
-          }),
-        ]);
-
-        const contractInfo = await tx.medicalContract.findUnique({
-          where: { id: encounter.contractId },
-          select: { familyId: true },
-        });
-        if (
-          contractInfo?.familyId &&
-          dayEncounters.some((e) => e.contract?.familyId === contractInfo.familyId)
-        ) {
-          throw new ConflictException(
-            'Gia đình đã có 1 lượt khám khác trong ngày này (quy tắc tối đa 1 lượt/ngày)',
-          );
-        }
-
-        if (!this.slotLedger) {
-          const combinedSlots: SlotEncounterSummary[] = [
-            ...dayEncounters.map((e) => ({
-              encounterType: e.encounterType,
-              scheduledTime: e.scheduledTime,
-            })),
-            ...pendingSoftLocks.map((r) => ({
-              encounterType: r.encounter.encounterType,
-              scheduledTime: r.proposedTime,
-            })),
-          ];
-
-          const slotCheck = evaluateSlotWindowAvailability(targetSlot, combinedSlots);
-          if (!slotCheck.available) {
-            throw new ConflictException(
-              slotCheck.reason || 'Khung giờ này Bác sĩ đã kín hoặc đang được tạm giữ chờ xác nhận',
-            );
-          }
-        }
-      } else if (!this.slotLedger) {
-        const conflict = await this.checkEncounterSlotConflict(
+      const { proposedDate, proposedTime } =
+        await this.validateRescheduleWindowAndContract(
           session,
-          encounter.doctorId,
-          proposedDate,
-          proposedTime,
-          encounter.id,
+          actor.id,
+          encounter,
+          dto,
+          now,
         );
-        if (conflict.hasConflict) {
-          throw new ConflictException(conflict.reason);
-        }
-      }
+
+      await this.assertRescheduleSlotAvailable(
+        session,
+        tx,
+        encounter,
+        dto,
+        proposedDate,
+        proposedTime,
+      );
 
       const isTelehealth = encounter.encounterType === EncounterType.TELEHEALTH;
       const requestedByRole =
@@ -1504,63 +1882,141 @@ export class EncountersServiceImpl implements IEncountersService {
         familyDecidedBy: requestedByRole === 'FAMILY_REP' ? actor.id : null,
         familyDecidedAt: requestedByRole === 'FAMILY_REP' ? now : null,
         doctorDecision:
-          requestedByRole === 'DOCTOR' || requestedByRole === 'HEALTHCARE_FACILITY'
+          requestedByRole === 'DOCTOR' ||
+          requestedByRole === 'HEALTHCARE_FACILITY'
             ? RescheduleDecision.APPROVED
             : RescheduleDecision.PENDING,
         doctorDecidedBy:
-          requestedByRole === 'DOCTOR' || requestedByRole === 'HEALTHCARE_FACILITY'
+          requestedByRole === 'DOCTOR' ||
+          requestedByRole === 'HEALTHCARE_FACILITY'
             ? actor.id
             : null,
         doctorDecidedAt:
-          requestedByRole === 'DOCTOR' || requestedByRole === 'HEALTHCARE_FACILITY' ? now : null,
+          requestedByRole === 'DOCTOR' ||
+          requestedByRole === 'HEALTHCARE_FACILITY'
+            ? now
+            : null,
         facilityDecision:
           requestedByRole === 'HEALTHCARE_FACILITY' || isTelehealth
             ? RescheduleDecision.APPROVED
             : RescheduleDecision.PENDING,
-        facilityDecidedBy: requestedByRole === 'HEALTHCARE_FACILITY' ? actor.id : null,
-        facilityDecidedAt: requestedByRole === 'HEALTHCARE_FACILITY' || isTelehealth ? now : null,
+        facilityDecidedBy:
+          requestedByRole === 'HEALTHCARE_FACILITY' ? actor.id : null,
+        facilityDecidedAt:
+          requestedByRole === 'HEALTHCARE_FACILITY' || isTelehealth
+            ? now
+            : null,
         status: 'PENDING',
       });
 
       await session.createAuditLog(actor.id, 'REQUEST_RESCHEDULE', request.id);
 
-      const notifications: Prisma.NotificationUncheckedCreateInput[] = [];
-      if (requestedByRole === 'FAMILY_REP') {
-        if (encounter.doctor.user?.id) {
-          notifications.push({
-            userId: encounter.doctor.user.id,
-            title: 'Gia đình yêu cầu đổi lịch khám',
-            content: `Gia đình đề xuất đổi sang ngày ${dto.proposedDate} lúc ${dto.proposedTime}. Lý do: ${dto.rescheduleReason}`,
-            type: 'ENCOUNTER_RESCHEDULE_REQUESTED',
-            referenceId: encounter.id,
-          });
-        }
-      } else {
-        notifications.push({
-          userId: encounter.contract.familyUnit.representativeUserId,
-          title:
-            requestedByRole === 'HEALTHCARE_FACILITY'
-              ? 'Cơ sở y tế đề xuất đổi lịch khám'
-              : 'Bác sĩ yêu cầu đổi lịch khám',
-          content: `${requestedByRole === 'HEALTHCARE_FACILITY' ? 'Cơ sở y tế' : 'Bác sĩ'} đề xuất đổi sang ngày ${dto.proposedDate} lúc ${dto.proposedTime}. Lý do: ${dto.rescheduleReason}`,
-          type: 'ENCOUNTER_RESCHEDULE_REQUESTED',
-          referenceId: encounter.id,
-        });
-      }
-
-      if (!isTelehealth && requestedByRole !== 'HEALTHCARE_FACILITY' && encounter.contract.facility.user?.id) {
-        notifications.push({
-          userId: encounter.contract.facility.user.id,
-          title: 'Thông báo đồng bộ: Có yêu cầu đổi lịch khám mới',
-          content: `${requestedByRole === 'FAMILY_REP' ? 'Gia đình' : 'Bác sĩ'} vừa đề xuất đổi lịch khám sang ngày ${dto.proposedDate} lúc ${dto.proposedTime} (đang chờ bên còn lại xác nhận).`,
-          type: 'ENCOUNTER_RESCHEDULE_REQUESTED',
-          referenceId: encounter.id,
-        });
-      }
-
+      const notifications = this.buildRescheduleRequestNotifications(
+        encounter,
+        dto,
+        requestedByRole,
+        isTelehealth,
+      );
       await session.createNotifications(notifications);
       return request;
     });
+  }
+
+  private buildRescheduleDecisionPatch(
+    actor: AuthenticatedUser,
+    request: any,
+    dto: DecideRescheduleRequestDto,
+    now: Date,
+  ): Prisma.EncounterRescheduleRequestUncheckedUpdateInput {
+    const decisionEnum =
+      dto.decision === 'APPROVE'
+        ? RescheduleDecision.APPROVED
+        : RescheduleDecision.REJECTED;
+    const updateData: Prisma.EncounterRescheduleRequestUncheckedUpdateInput = {};
+
+    if (actor.role === 'FAMILY_REP') {
+      if (request.familyDecision !== RescheduleDecision.PENDING) {
+        throw new ConflictException('Family decision has already been recorded');
+      }
+      updateData.familyDecision = decisionEnum;
+      updateData.familyDecidedBy = actor.id;
+      updateData.familyDecidedAt = now;
+      updateData.familyNote = dto.note ?? null;
+    } else if (actor.role === 'DOCTOR') {
+      if (request.doctorDecision !== RescheduleDecision.PENDING) {
+        throw new ConflictException('Doctor decision has already been recorded');
+      }
+      updateData.doctorDecision = decisionEnum;
+      updateData.doctorDecidedBy = actor.id;
+      updateData.doctorDecidedAt = now;
+      updateData.doctorNote = dto.note ?? null;
+    } else {
+      // ADMIN override: resolve pending side(s)
+      if (request.familyDecision === RescheduleDecision.PENDING) {
+        updateData.familyDecision = decisionEnum;
+        updateData.familyDecidedBy = actor.id;
+        updateData.familyDecidedAt = now;
+        updateData.familyNote = dto.note ?? null;
+      }
+      if (request.doctorDecision === RescheduleDecision.PENDING) {
+        updateData.doctorDecision = decisionEnum;
+        updateData.doctorDecidedBy = actor.id;
+        updateData.doctorDecidedAt = now;
+        updateData.doctorNote = dto.note ?? null;
+      }
+    }
+    return updateData;
+  }
+
+  private async rejectRescheduleRequest(
+    session: EncountersSession,
+    actorId: string,
+    encounter: any,
+    requestId: string,
+    updateData: Prisma.EncounterRescheduleRequestUncheckedUpdateInput,
+    now: Date,
+  ) {
+    updateData.status = 'REJECTED';
+    updateData.resolvedAt = now;
+    const rejected = await session.updateRescheduleRequest(
+      requestId,
+      updateData,
+    );
+    await session.createAuditLog(
+      actorId,
+      'REJECT_RESCHEDULE_REQUEST',
+      requestId,
+    );
+
+    const notifications: Prisma.NotificationUncheckedCreateInput[] = [
+      {
+        userId: encounter.contract.familyUnit.representativeUserId,
+        title: 'Yêu cầu đổi lịch đã bị từ chối',
+        content: `Yêu cầu đổi lịch không được chấp thuận. Lịch khám cũ vẫn được giữ nguyên.`,
+        type: 'ENCOUNTER_RESCHEDULE_REJECTED',
+        referenceId: encounter.id,
+      },
+    ];
+    if (encounter.doctor.user?.id) {
+      notifications.push({
+        userId: encounter.doctor.user.id,
+        title: 'Yêu cầu đổi lịch đã bị từ chối',
+        content: `Yêu cầu đổi lịch không được chấp thuận. Lịch khám cũ vẫn được giữ nguyên.`,
+        type: 'ENCOUNTER_RESCHEDULE_REJECTED',
+        referenceId: encounter.id,
+      });
+    }
+    if (encounter.contract.facility.user?.id) {
+      notifications.push({
+        userId: encounter.contract.facility.user.id,
+        title: 'Thông báo đồng bộ: Yêu cầu đổi lịch bị từ chối',
+        content: `Yêu cầu đổi lịch khám của ${encounter.doctor.doctorName} không được chấp thuận. Lịch khám cũ vẫn được giữ nguyên.`,
+        type: 'ENCOUNTER_RESCHEDULE_REJECTED',
+        referenceId: encounter.id,
+      });
+    }
+    await session.createNotifications(notifications);
+    return rejected;
   }
 
   async decideRescheduleRequest(
@@ -1575,7 +2031,9 @@ export class EncountersServiceImpl implements IEncountersService {
       );
     }
     if (!['FAMILY_REP', 'DOCTOR', 'ADMIN'].includes(actor.role)) {
-      throw new ForbiddenException('You are not authorized to review reschedule requests');
+      throw new ForbiddenException(
+        'You are not authorized to review reschedule requests',
+      );
     }
 
     return this.repository.transaction(async (session) => {
@@ -1597,99 +2055,63 @@ export class EncountersServiceImpl implements IEncountersService {
         );
       }
 
-      if (actor.role === 'FAMILY_REP' && encounter.contract.familyUnit.representativeUserId !== actor.id) {
-        throw new ForbiddenException('You are not authorized to decide this reschedule request');
+      if (
+        actor.role === 'FAMILY_REP' &&
+        encounter.contract.familyUnit.representativeUserId !== actor.id
+      ) {
+        throw new ForbiddenException(
+          'You are not authorized to decide this reschedule request',
+        );
       }
       if (actor.role === 'DOCTOR') {
         const doc = await session.findDoctorByUserId(actor.id);
         if (!doc || doc.id !== encounter.doctorId) {
-          throw new ForbiddenException('You are not the assigned doctor for this encounter');
+          throw new ForbiddenException(
+            'You are not the assigned doctor for this encounter',
+          );
         }
       }
 
       const now = new Date();
-      const decisionEnum = dto.decision === 'APPROVE' ? RescheduleDecision.APPROVED : RescheduleDecision.REJECTED;
-      const updateData: Prisma.EncounterRescheduleRequestUncheckedUpdateInput = {};
-
-      if (actor.role === 'FAMILY_REP') {
-        if (request.familyDecision !== RescheduleDecision.PENDING) {
-          throw new ConflictException('Family decision has already been recorded');
-        }
-        updateData.familyDecision = decisionEnum;
-        updateData.familyDecidedBy = actor.id;
-        updateData.familyDecidedAt = now;
-        updateData.familyNote = dto.note ?? null;
-      } else if (actor.role === 'DOCTOR') {
-        if (request.doctorDecision !== RescheduleDecision.PENDING) {
-          throw new ConflictException('Doctor decision has already been recorded');
-        }
-        updateData.doctorDecision = decisionEnum;
-        updateData.doctorDecidedBy = actor.id;
-        updateData.doctorDecidedAt = now;
-        updateData.doctorNote = dto.note ?? null;
-      } else {
-        // ADMIN override: resolve pending side(s)
-        if (request.familyDecision === RescheduleDecision.PENDING) {
-          updateData.familyDecision = decisionEnum;
-          updateData.familyDecidedBy = actor.id;
-          updateData.familyDecidedAt = now;
-          updateData.familyNote = dto.note ?? null;
-        }
-        if (request.doctorDecision === RescheduleDecision.PENDING) {
-          updateData.doctorDecision = decisionEnum;
-          updateData.doctorDecidedBy = actor.id;
-          updateData.doctorDecidedAt = now;
-          updateData.doctorNote = dto.note ?? null;
-        }
-      }
+      const updateData = this.buildRescheduleDecisionPatch(
+        actor,
+        request,
+        dto,
+        now,
+      );
 
       if (dto.decision === 'REJECT') {
-        updateData.status = 'REJECTED';
-        updateData.resolvedAt = now;
-        const rejected = await session.updateRescheduleRequest(request.id, updateData);
-        await session.createAuditLog(actor.id, 'REJECT_RESCHEDULE_REQUEST', request.id);
-
-        const notifications: Prisma.NotificationUncheckedCreateInput[] = [
-          {
-            userId: encounter.contract.familyUnit.representativeUserId,
-            title: 'Yêu cầu đổi lịch đã bị từ chối',
-            content: `Yêu cầu đổi lịch không được chấp thuận. Lịch khám cũ vẫn được giữ nguyên.`,
-            type: 'ENCOUNTER_RESCHEDULE_REJECTED',
-            referenceId: encounter.id,
-          },
-        ];
-        if (encounter.doctor.user?.id) {
-          notifications.push({
-            userId: encounter.doctor.user.id,
-            title: 'Yêu cầu đổi lịch đã bị từ chối',
-            content: `Yêu cầu đổi lịch không được chấp thuận. Lịch khám cũ vẫn được giữ nguyên.`,
-            type: 'ENCOUNTER_RESCHEDULE_REJECTED',
-            referenceId: encounter.id,
-          });
-        }
-        if (encounter.contract.facility.user?.id) {
-          notifications.push({
-            userId: encounter.contract.facility.user.id,
-            title: 'Thông báo đồng bộ: Yêu cầu đổi lịch bị từ chối',
-            content: `Yêu cầu đổi lịch khám của ${encounter.doctor.doctorName} không được chấp thuận. Lịch khám cũ vẫn được giữ nguyên.`,
-            type: 'ENCOUNTER_RESCHEDULE_REJECTED',
-            referenceId: encounter.id,
-          });
-        }
-        await session.createNotifications(notifications);
-        return rejected;
+        return this.rejectRescheduleRequest(
+          session,
+          actor.id,
+          encounter,
+          request.id,
+          updateData,
+          now,
+        );
       }
 
-      const nextFamily = (updateData.familyDecision as RescheduleDecision | undefined) ?? request.familyDecision;
-      const nextDoctor = (updateData.doctorDecision as RescheduleDecision | undefined) ?? request.doctorDecision;
+      const nextFamily =
+        (updateData.familyDecision as RescheduleDecision | undefined) ??
+        request.familyDecision;
+      const nextDoctor =
+        (updateData.doctorDecision as RescheduleDecision | undefined) ??
+        request.doctorDecision;
 
       const bilateralApproved =
         nextFamily === RescheduleDecision.APPROVED &&
         nextDoctor === RescheduleDecision.APPROVED;
 
       if (!bilateralApproved) {
-        const partial = await session.updateRescheduleRequest(request.id, updateData);
-        await session.createAuditLog(actor.id, 'PARTIAL_APPROVE_RESCHEDULE', request.id);
+        const partial = await session.updateRescheduleRequest(
+          request.id,
+          updateData,
+        );
+        await session.createAuditLog(
+          actor.id,
+          'PARTIAL_APPROVE_RESCHEDULE',
+          request.id,
+        );
         return partial;
       }
 
@@ -1725,8 +2147,15 @@ export class EncountersServiceImpl implements IEncountersService {
       updateData.facilityDecision = RescheduleDecision.APPROVED;
       updateData.status = 'APPROVED';
       updateData.resolvedAt = now;
-      const approved = await session.updateRescheduleRequest(request.id, updateData);
-      await session.createAuditLog(actor.id, 'APPROVE_RESCHEDULE_REQUEST', request.id);
+      const approved = await session.updateRescheduleRequest(
+        request.id,
+        updateData,
+      );
+      await session.createAuditLog(
+        actor.id,
+        'APPROVE_RESCHEDULE_REQUEST',
+        request.id,
+      );
 
       const newDateStr = request.proposedDate.toISOString().slice(0, 10);
       const newTimeStr = request.proposedTime.toISOString().slice(11, 16);
@@ -1770,7 +2199,9 @@ export class EncountersServiceImpl implements IEncountersService {
       }
       if (actor.role === 'FAMILY_REP') {
         return session.findPendingRescheduleRequests({
-          encounter: { contract: { familyUnit: { representativeUserId: actor.id } } },
+          encounter: {
+            contract: { familyUnit: { representativeUserId: actor.id } },
+          },
         });
       }
       if (actor.role === 'DOCTOR') {
@@ -1791,9 +2222,14 @@ export class EncountersServiceImpl implements IEncountersService {
     });
   }
 
-  async getDoctorTimetable(actor: AuthenticatedUser, query: ListEncountersQueryDto) {
+  async getDoctorTimetable(
+    actor: AuthenticatedUser,
+    query: ListEncountersQueryDto,
+  ) {
     if (!['DOCTOR', 'ADMIN'].includes(actor.role)) {
-      throw new ForbiddenException('Only doctors or admin can access doctor timetable');
+      throw new ForbiddenException(
+        'Only doctors or admin can access doctor timetable',
+      );
     }
 
     return this.repository.transaction(async (session) => {
@@ -1813,7 +2249,9 @@ export class EncountersServiceImpl implements IEncountersService {
         ...(query.fromDate || query.toDate
           ? {
               scheduledDate: {
-                ...(query.fromDate ? { gte: parseDateOnly(query.fromDate) } : {}),
+                ...(query.fromDate
+                  ? { gte: parseDateOnly(query.fromDate) }
+                  : {}),
                 ...(query.toDate ? { lte: parseDateOnly(query.toDate) } : {}),
               },
             }
@@ -1836,9 +2274,14 @@ export class EncountersServiceImpl implements IEncountersService {
     });
   }
 
-  async getFamilyTimetable(actor: AuthenticatedUser, query: ListEncountersQueryDto) {
+  async getFamilyTimetable(
+    actor: AuthenticatedUser,
+    query: ListEncountersQueryDto,
+  ) {
     if (!['FAMILY_REP', 'ADMIN'].includes(actor.role)) {
-      throw new ForbiddenException('Only family representatives or admin can access family timetable');
+      throw new ForbiddenException(
+        'Only family representatives or admin can access family timetable',
+      );
     }
 
     return this.repository.transaction(async (session) => {
@@ -1853,7 +2296,9 @@ export class EncountersServiceImpl implements IEncountersService {
         ...(query.fromDate || query.toDate
           ? {
               scheduledDate: {
-                ...(query.fromDate ? { gte: parseDateOnly(query.fromDate) } : {}),
+                ...(query.fromDate
+                  ? { gte: parseDateOnly(query.fromDate) }
+                  : {}),
                 ...(query.toDate ? { lte: parseDateOnly(query.toDate) } : {}),
               },
             }
@@ -1878,9 +2323,15 @@ export class EncountersServiceImpl implements IEncountersService {
     });
   }
 
-  async getFacilityScheduleBoard(actor: AuthenticatedUser, fromDate?: string, toDate?: string) {
+  async getFacilityScheduleBoard(
+    actor: AuthenticatedUser,
+    fromDate?: string,
+    toDate?: string,
+  ) {
     if (!['HEALTHCARE_FACILITY', 'ADMIN'].includes(actor.role)) {
-      throw new ForbiddenException('Only healthcare facility or admin can access facility schedule board');
+      throw new ForbiddenException(
+        'Only healthcare facility or admin can access facility schedule board',
+      );
     }
 
     return this.repository.transaction(async (session) => {
@@ -1897,17 +2348,21 @@ export class EncountersServiceImpl implements IEncountersService {
       const tDate = toDate ? parseDateOnly(toDate) : undefined;
 
       const [encounters, pendingRescheduleRequests] = await Promise.all([
-        session.findEncounters({
-          doctor: { facilityId },
-          ...(fDate || tDate
-            ? {
-                scheduledDate: {
-                  ...(fDate ? { gte: fDate } : {}),
-                  ...(tDate ? { lte: tDate } : {}),
-                },
-              }
-            : {}),
-        }, 0, 100),
+        session.findEncounters(
+          {
+            doctor: { facilityId },
+            ...(fDate || tDate
+              ? {
+                  scheduledDate: {
+                    ...(fDate ? { gte: fDate } : {}),
+                    ...(tDate ? { lte: tDate } : {}),
+                  },
+                }
+              : {}),
+          },
+          0,
+          100,
+        ),
         session.findPendingRescheduleRequests({
           encounter: { contract: { facilityId } },
         }),
@@ -1922,7 +2377,8 @@ export class EncountersServiceImpl implements IEncountersService {
   }
 
   async getEncounterDetail(actor: AuthenticatedUser, encounterId: string) {
-    const canViewDoctorReview = actor.role === 'FAMILY_REP' || actor.role === 'ADMIN';
+    const canViewDoctorReview =
+      actor.role === 'FAMILY_REP' || actor.role === 'ADMIN';
     return this.repository.transaction(async (session) => {
       const encounter = await session.findEncounter(encounterId, {
         includeDoctorReview: canViewDoctorReview,
@@ -1930,19 +2386,28 @@ export class EncountersServiceImpl implements IEncountersService {
       if (!encounter) throw new NotFoundException('Encounter not found');
 
       // Authorization check
-      if (actor.role === 'FAMILY_REP' && encounter.contract.familyUnit.representativeUserId !== actor.id) {
-        throw new ForbiddenException('You are not authorized to view this encounter');
+      if (
+        actor.role === 'FAMILY_REP' &&
+        encounter.contract.familyUnit.representativeUserId !== actor.id
+      ) {
+        throw new ForbiddenException(
+          'You are not authorized to view this encounter',
+        );
       }
       if (actor.role === 'DOCTOR') {
         const doc = await session.findDoctorByUserId(actor.id);
         if (!doc || doc.id !== encounter.doctorId) {
-          throw new ForbiddenException('You are not authorized to view this encounter');
+          throw new ForbiddenException(
+            'You are not authorized to view this encounter',
+          );
         }
       }
       if (actor.role === 'HEALTHCARE_FACILITY') {
         const fac = await session.findFacilityByUserId(actor.id);
         if (!fac || fac.id !== encounter.contract.facilityId) {
-          throw new ForbiddenException('You are not authorized to view this encounter');
+          throw new ForbiddenException(
+            'You are not authorized to view this encounter',
+          );
         }
       }
 
@@ -1971,20 +2436,23 @@ export class EncountersServiceImpl implements IEncountersService {
           });
         const needsMemberHeal =
           currentMembers.length === 0 ||
-          (contractMemberCount > 0 && currentMembers.length < contractMemberCount) ||
+          (contractMemberCount > 0 &&
+            currentMembers.length < contractMemberCount) ||
           !hasSelfMember ||
           hasMissingParticipant;
 
         if (needsMemberHeal) {
           try {
             const representativeFullName =
-              encounter.contract.familyUnit?.representativeUser?.fullName ?? 'Chủ hộ';
-            encounter.contract.members = await session.ensureContractDefaultMembers(
-              encounter.contract.id,
-              encounter.contract.familyId,
-              representativeFullName,
-              contractMemberCount > 0 ? contractMemberCount : undefined,
-            );
+              encounter.contract.familyUnit?.representativeUser?.fullName ??
+              'Chủ hộ';
+            encounter.contract.members =
+              await session.ensureContractDefaultMembers(
+                encounter.contract.id,
+                encounter.contract.familyId,
+                representativeFullName,
+                contractMemberCount > 0 ? contractMemberCount : undefined,
+              );
           } catch (error) {
             const prismaCode = (error as { code?: string } | null)?.code;
             if (prismaCode !== 'P2034' && prismaCode !== 'P2002') {
@@ -2004,6 +2472,32 @@ export class EncountersServiceImpl implements IEncountersService {
     });
   }
 
+  /** Gom danh sách thành viên được yêu cầu (bỏ trùng) và bảo đảm đều thuộc hợp đồng. */
+  private async resolveCoveredPatientIds(
+    session: EncountersSession,
+    dto: { patientId?: string; patientIds?: string[] },
+    contractId: string,
+  ): Promise<string[]> {
+    const patientIds = Array.from(
+      new Set(
+        dto.patientIds?.length
+          ? dto.patientIds
+          : dto.patientId
+            ? [dto.patientId]
+            : [],
+      ),
+    );
+    for (const pid of patientIds) {
+      const isMember = await session.isPatientInContract(pid, contractId);
+      if (!isMember) {
+        throw new BadRequestException(
+          'Patient is not a covered member of this contract',
+        );
+      }
+    }
+    return patientIds;
+  }
+
   // Conflict Checking Engine between Platform Encounters of the same doctor
   private async checkEncounterSlotConflict(
     session: EncountersSession,
@@ -2011,7 +2505,10 @@ export class EncountersServiceImpl implements IEncountersService {
     scheduledDate: Date,
     scheduledTime: Date,
     excludeEncounterId?: string,
-    statuses: EncounterStatus[] = [EncounterStatus.CONFIRMED, EncounterStatus.IN_PROGRESS],
+    statuses: EncounterStatus[] = [
+      EncounterStatus.CONFIRMED,
+      EncounterStatus.IN_PROGRESS,
+    ],
   ): Promise<{ hasConflict: boolean; reason?: string }> {
     const encStartMin = getTimeWindowMinutes(scheduledTime);
     const encEndMin = encStartMin + APPOINTMENT_DURATION_MINUTES;
@@ -2038,6 +2535,49 @@ export class EncountersServiceImpl implements IEncountersService {
     return { hasConflict: false };
   }
 
+  private async pickCadenceMilestoneSlotTime(
+    session: EncountersSession,
+    doctorId: string,
+    targetDate: Date,
+    bookedByDay: Map<string, number[]>,
+  ): Promise<Date> {
+    const dayKey = targetDate.toISOString().slice(0, 10);
+    const bookedMinutes = bookedByDay.get(dayKey) ?? [];
+    let chosenTime = parseTimeToDate(CADENCE_CANDIDATE_SLOTS[0]);
+
+    for (const slot of CADENCE_CANDIDATE_SLOTS) {
+      const candidateTime = parseTimeToDate(slot);
+      const candidateMin = getTimeWindowMinutes(candidateTime);
+      const overlapsLocal = bookedMinutes.some(
+        (m) =>
+          candidateMin < m + APPOINTMENT_DURATION_MINUTES &&
+          candidateMin + APPOINTMENT_DURATION_MINUTES > m,
+      );
+      if (overlapsLocal) continue;
+
+      const conflict = await this.checkEncounterSlotConflict(
+        session,
+        doctorId,
+        targetDate,
+        candidateTime,
+        undefined,
+        [
+          EncounterStatus.CONFIRMED,
+          EncounterStatus.IN_PROGRESS,
+          EncounterStatus.REQUESTED,
+        ],
+      );
+      if (!conflict.hasConflict) {
+        chosenTime = candidateTime;
+        break;
+      }
+    }
+
+    bookedMinutes.push(getTimeWindowMinutes(chosenTime));
+    bookedByDay.set(dayKey, bookedMinutes);
+    return chosenTime;
+  }
+
   async generateContractPeriodicCadence(
     contractId: string,
     options?: { triggeredBy?: string; force?: boolean },
@@ -2048,7 +2588,9 @@ export class EncountersServiceImpl implements IEncountersService {
         throw new NotFoundException(`Medical contract ${contractId} not found`);
       }
       if (contract.contractStatus !== 'ACTIVE') {
-        throw new BadRequestException('Contract is not active for cadence generation');
+        throw new BadRequestException(
+          'Contract is not active for cadence generation',
+        );
       }
 
       const defaultType =
@@ -2077,11 +2619,16 @@ export class EncountersServiceImpl implements IEncountersService {
       });
 
       if (existing.length > 0 && !options?.force) {
-        return { generatedCount: 0, encounters: existing.map(enrichEncounterWithScheduleMeta) };
+        return {
+          generatedCount: 0,
+          encounters: existing.map(enrichEncounterWithScheduleMeta),
+        };
       }
 
       if (!contract.doctorId) {
-        throw new BadRequestException('Contract has no assigned doctor for scheduling');
+        throw new BadRequestException(
+          'Contract has no assigned doctor for scheduling',
+        );
       }
 
       const milestoneDates = calculateCadenceDates(
@@ -2095,34 +2642,12 @@ export class EncountersServiceImpl implements IEncountersService {
 
       for (let i = 0; i < milestoneDates.length; i++) {
         const targetDate = milestoneDates[i];
-        const dayKey = targetDate.toISOString().slice(0, 10);
-        const bookedMinutes = bookedByDay.get(dayKey) ?? [];
-        let chosenTime = parseTimeToDate(CADENCE_CANDIDATE_SLOTS[0]);
-
-        for (const slot of CADENCE_CANDIDATE_SLOTS) {
-          const candidateTime = parseTimeToDate(slot);
-          const candidateMin = getTimeWindowMinutes(candidateTime);
-          const overlapsLocal = bookedMinutes.some(
-            (m) => candidateMin < m + APPOINTMENT_DURATION_MINUTES && candidateMin + APPOINTMENT_DURATION_MINUTES > m,
-          );
-          if (overlapsLocal) continue;
-
-          const conflict = await this.checkEncounterSlotConflict(
-            session,
-            contract.doctorId,
-            targetDate,
-            candidateTime,
-            undefined,
-            [EncounterStatus.CONFIRMED, EncounterStatus.IN_PROGRESS, EncounterStatus.REQUESTED],
-          );
-          if (!conflict.hasConflict) {
-            chosenTime = candidateTime;
-            break;
-          }
-        }
-
-        bookedMinutes.push(getTimeWindowMinutes(chosenTime));
-        bookedByDay.set(dayKey, bookedMinutes);
+        const chosenTime = await this.pickCadenceMilestoneSlotTime(
+          session,
+          contract.doctorId,
+          targetDate,
+          bookedByDay,
+        );
 
         const enc = await session.createEncounter({
           contractId,
@@ -2144,7 +2669,9 @@ export class EncountersServiceImpl implements IEncountersService {
           ...(contract.members.length > 0
             ? {
                 participants: {
-                  create: contract.members.map((m) => ({ patientId: m.patientId })),
+                  create: contract.members.map((m) => ({
+                    patientId: m.patientId,
+                  })),
                 },
               }
             : {}),
@@ -2181,16 +2708,22 @@ export class EncountersServiceImpl implements IEncountersService {
       if (actor.role === 'DOCTOR') {
         const doc = await session.findDoctorByUserId(actor.id);
         if (!doc || doc.id !== contract.doctorId) {
-          throw new ForbiddenException('Only the assigned doctor can finalize cadence schedule');
+          throw new ForbiddenException(
+            'Only the assigned doctor can finalize cadence schedule',
+          );
         }
       } else if (actor.role !== 'ADMIN') {
         throw new ForbiddenException('Forbidden');
       }
 
-      const [encounters] = await session.findEncounters({
-        contractId,
-        category: EncounterCategory.PERIODIC_ROUTINE,
-      }, 0, 100);
+      const [encounters] = await session.findEncounters(
+        {
+          contractId,
+          category: EncounterCategory.PERIODIC_ROUTINE,
+        },
+        0,
+        100,
+      );
 
       const draftEncounters = encounters.filter(
         (e) => parseEncounterScheduleMeta(e).scheduleStage === 'CADENCE_DRAFT',
@@ -2208,8 +2741,12 @@ export class EncountersServiceImpl implements IEncountersService {
           cancelReason: serializeEncounterScheduleMeta(
             {
               stage: 'AWAITING_FAMILY_CONFIRM',
-              ...(meta.milestoneIndex !== null ? { milestoneIndex: meta.milestoneIndex } : {}),
-              ...(meta.totalMilestones !== null ? { totalMilestones: meta.totalMilestones } : {}),
+              ...(meta.milestoneIndex !== null
+                ? { milestoneIndex: meta.milestoneIndex }
+                : {}),
+              ...(meta.totalMilestones !== null
+                ? { totalMilestones: meta.totalMilestones }
+                : {}),
             },
             'Bác sĩ đã chốt khung lịch khám định kỳ',
           ),
@@ -2219,7 +2756,8 @@ export class EncountersServiceImpl implements IEncountersService {
 
       // Notify family
       const familyRepId =
-        contract.familyUnit?.representativeUserId || contract.familyUnit?.representativeUser?.id;
+        contract.familyUnit?.representativeUserId ||
+        contract.familyUnit?.representativeUser?.id;
       if (familyRepId) {
         await session.createNotification({
           userId: familyRepId,
@@ -2230,14 +2768,91 @@ export class EncountersServiceImpl implements IEncountersService {
         });
       }
 
-      await session.createAuditLog(actor.id, 'FINALIZE_CADENCE_SCHEDULE', contractId);
+      await session.createAuditLog(
+        actor.id,
+        'FINALIZE_CADENCE_SCHEDULE',
+        contractId,
+      );
       return { finalizedCount: updated.length, encounters: updated };
     });
   }
 
+  private async validateCadenceBatchConflicts(
+    session: EncountersSession,
+    readyEncounters: any[],
+  ): Promise<void> {
+    const batchSlotsByDay = new Map<string, number[]>();
+    for (const enc of readyEncounters) {
+      const conflict = await this.checkEncounterSlotConflict(
+        session,
+        enc.doctorId,
+        enc.scheduledDate,
+        enc.scheduledTime,
+        enc.id,
+      );
+      if (conflict.hasConflict) {
+        throw new ConflictException(conflict.reason);
+      }
+
+      const dayKey = enc.scheduledDate.toISOString().slice(0, 10);
+      const startMin = getTimeWindowMinutes(enc.scheduledTime);
+      const existingInBatch = batchSlotsByDay.get(dayKey) ?? [];
+      const overlapsBatch = existingInBatch.some(
+        (m) =>
+          startMin < m + APPOINTMENT_DURATION_MINUTES &&
+          startMin + APPOINTMENT_DURATION_MINUTES > m,
+      );
+      if (overlapsBatch) {
+        throw new ConflictException(
+          `Hai mốc lịch trong cùng ngày ${dayKey} bị trùng khung giờ`,
+        );
+      }
+      existingInBatch.push(startMin);
+      batchSlotsByDay.set(dayKey, existingInBatch);
+    }
+  }
+
+  private async notifyCadenceConfirmedParties(
+    session: EncountersSession,
+    contract: any,
+    contractId: string,
+    confirmedCount: number,
+  ): Promise<void> {
+    const notifications: Prisma.NotificationUncheckedCreateInput[] = [
+      {
+        userId: contract.familyUnit.representativeUserId,
+        title: 'Đã xác nhận lộ trình khám định kỳ',
+        content: `Gia đình đã xác nhận thành công ${confirmedCount} mốc khám định kỳ theo gói. Hệ thống sẽ nhắc hẹn trước 24h và 2h.`,
+        type: 'ENCOUNTER_CONFIRMED',
+        referenceId: contractId,
+      },
+    ];
+    if (contract.doctor?.user?.id) {
+      notifications.push({
+        userId: contract.doctor.user.id,
+        title: 'Gia đình đã xác nhận lộ trình khám định kỳ',
+        content: `Hộ gia đình đã xác nhận ${confirmedCount} mốc khám định kỳ trong hợp đồng ${contract.contractNumber || contractId.slice(0, 8)}.`,
+        type: 'ENCOUNTER_CONFIRMED',
+        referenceId: contractId,
+      });
+    }
+    if (contract.facility?.userId) {
+      notifications.push({
+        userId: contract.facility.userId,
+        title: 'Đồng bộ lộ trình khám định kỳ',
+        content: `Bác sĩ ${contract.doctor?.doctorName || ''} có ${confirmedCount} lịch khám định kỳ đã được xác nhận.`,
+        type: 'ENCOUNTER_CONFIRMED',
+        referenceId: contractId,
+      });
+    }
+    await session.createNotifications(notifications);
+  }
+
   async confirmCadenceSchedule(actor: AuthenticatedUser, contractId: string) {
     if (!['FAMILY_REP', 'ADMIN'].includes(actor.role)) {
-      throw new ForbiddenException('Only the family representative or admin can confirm cadence schedule');
+      throw new ForbiddenException(
+        'Only the family representative or admin can confirm cadence schedule',
+      );
     }
 
     return this.repository.transaction(async (session) => {
@@ -2246,8 +2861,13 @@ export class EncountersServiceImpl implements IEncountersService {
       if (contract.contractStatus !== 'ACTIVE') {
         throw new BadRequestException('Contract is not active');
       }
-      if (actor.role === 'FAMILY_REP' && contract.familyUnit.representativeUserId !== actor.id) {
-        throw new ForbiddenException('You are not authorized to confirm this contract schedule');
+      if (
+        actor.role === 'FAMILY_REP' &&
+        contract.familyUnit.representativeUserId !== actor.id
+      ) {
+        throw new ForbiddenException(
+          'You are not authorized to confirm this contract schedule',
+        );
       }
 
       const [encounters] = await session.findEncounters(
@@ -2261,47 +2881,33 @@ export class EncountersServiceImpl implements IEncountersService {
       );
 
       const readyEncounters = encounters.filter(
-        (e) => parseEncounterScheduleMeta(e).scheduleStage === 'AWAITING_FAMILY_CONFIRM',
+        (e) =>
+          parseEncounterScheduleMeta(e).scheduleStage ===
+          'AWAITING_FAMILY_CONFIRM',
       );
       if (readyEncounters.length === 0) {
         return { confirmedCount: 0, encounters: [] };
       }
 
-      const homeNeeded = readyEncounters.filter((e) => e.encounterType === EncounterType.HOME_VISIT).length;
-      const teleNeeded = readyEncounters.filter((e) => e.encounterType === EncounterType.TELEHEALTH).length;
+      const homeNeeded = readyEncounters.filter(
+        (e) => e.encounterType === EncounterType.HOME_VISIT,
+      ).length;
+      const teleNeeded = readyEncounters.filter(
+        (e) => e.encounterType === EncounterType.TELEHEALTH,
+      ).length;
       if (homeNeeded > contract.remainingHomeVisits) {
-        throw new BadRequestException('Không đủ lượt khám tại nhà còn lại để xác nhận toàn bộ lộ trình');
+        throw new BadRequestException(
+          'Không đủ lượt khám tại nhà còn lại để xác nhận toàn bộ lộ trình',
+        );
       }
       if (teleNeeded > contract.remainingTelehealth) {
-        throw new BadRequestException('Không đủ lượt tư vấn Telehealth còn lại để xác nhận toàn bộ lộ trình');
+        throw new BadRequestException(
+          'Không đủ lượt tư vấn Telehealth còn lại để xác nhận toàn bộ lộ trình',
+        );
       }
 
       // Check conflicts against existing confirmed/in-progress encounters and within the batch
-      const batchSlotsByDay = new Map<string, number[]>();
-      for (const enc of readyEncounters) {
-        const conflict = await this.checkEncounterSlotConflict(
-          session,
-          enc.doctorId,
-          enc.scheduledDate,
-          enc.scheduledTime,
-          enc.id,
-        );
-        if (conflict.hasConflict) {
-          throw new ConflictException(conflict.reason);
-        }
-
-        const dayKey = enc.scheduledDate.toISOString().slice(0, 10);
-        const startMin = getTimeWindowMinutes(enc.scheduledTime);
-        const existingInBatch = batchSlotsByDay.get(dayKey) ?? [];
-        const overlapsBatch = existingInBatch.some(
-          (m) => startMin < m + APPOINTMENT_DURATION_MINUTES && startMin + APPOINTMENT_DURATION_MINUTES > m,
-        );
-        if (overlapsBatch) {
-          throw new ConflictException(`Hai mốc lịch trong cùng ngày ${dayKey} bị trùng khung giờ`);
-        }
-        existingInBatch.push(startMin);
-        batchSlotsByDay.set(dayKey, existingInBatch);
-      }
+      await this.validateCadenceBatchConflicts(session, readyEncounters);
 
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
       const confirmed = [];
@@ -2315,7 +2921,10 @@ export class EncountersServiceImpl implements IEncountersService {
             contractId,
             date: enc.scheduledDate.toISOString().slice(0, 10),
             slotWindow: encSlotWindow,
-            visitType: enc.encounterType === EncounterType.TELEHEALTH ? 'VIDEO' : 'HOME_VISIT',
+            visitType:
+              enc.encounterType === EncounterType.TELEHEALTH
+                ? 'VIDEO'
+                : 'HOME_VISIT',
             encounterId: enc.id,
           });
         }
@@ -2326,36 +2935,17 @@ export class EncountersServiceImpl implements IEncountersService {
         confirmed.push(enrichEncounterWithScheduleMeta(up));
       }
 
-      await session.createAuditLog(actor.id, 'CONFIRM_CADENCE_SCHEDULE', contractId);
-
-      const notifications: Prisma.NotificationUncheckedCreateInput[] = [
-        {
-          userId: contract.familyUnit.representativeUserId,
-          title: 'Đã xác nhận lộ trình khám định kỳ',
-          content: `Gia đình đã xác nhận thành công ${confirmed.length} mốc khám định kỳ theo gói. Hệ thống sẽ nhắc hẹn trước 24h và 2h.`,
-          type: 'ENCOUNTER_CONFIRMED',
-          referenceId: contractId,
-        },
-      ];
-      if (contract.doctor?.user?.id) {
-        notifications.push({
-          userId: contract.doctor.user.id,
-          title: 'Gia đình đã xác nhận lộ trình khám định kỳ',
-          content: `Hộ gia đình đã xác nhận ${confirmed.length} mốc khám định kỳ trong hợp đồng ${contract.contractNumber || contractId.slice(0, 8)}.`,
-          type: 'ENCOUNTER_CONFIRMED',
-          referenceId: contractId,
-        });
-      }
-      if (contract.facility?.userId) {
-        notifications.push({
-          userId: contract.facility.userId,
-          title: 'Đồng bộ lộ trình khám định kỳ',
-          content: `Bác sĩ ${contract.doctor?.doctorName || ''} có ${confirmed.length} lịch khám định kỳ đã được xác nhận.`,
-          type: 'ENCOUNTER_CONFIRMED',
-          referenceId: contractId,
-        });
-      }
-      await session.createNotifications(notifications);
+      await session.createAuditLog(
+        actor.id,
+        'CONFIRM_CADENCE_SCHEDULE',
+        contractId,
+      );
+      await this.notifyCadenceConfirmedParties(
+        session,
+        contract,
+        contractId,
+        confirmed.length,
+      );
 
       return { confirmedCount: confirmed.length, encounters: confirmed };
     });
@@ -2364,7 +2954,11 @@ export class EncountersServiceImpl implements IEncountersService {
   async adjustCadenceMilestone(
     actor: AuthenticatedUser,
     encounterId: string,
-    dto: { scheduledDate?: string; scheduledTime?: string; encounterType?: string },
+    dto: {
+      scheduledDate?: string;
+      scheduledTime?: string;
+      encounterType?: string;
+    },
   ) {
     return this.repository.transaction(async (session) => {
       const encounter = await session.findEncounter(encounterId);
@@ -2373,7 +2967,9 @@ export class EncountersServiceImpl implements IEncountersService {
       if (actor.role === 'DOCTOR') {
         const doc = await session.findDoctorByUserId(actor.id);
         if (!doc || doc.id !== encounter.doctorId) {
-          throw new ForbiddenException('Only assigned doctor can adjust cadence milestone');
+          throw new ForbiddenException(
+            'Only assigned doctor can adjust cadence milestone',
+          );
         }
       } else if (actor.role !== 'ADMIN') {
         throw new ForbiddenException('Forbidden');
@@ -2386,9 +2982,15 @@ export class EncountersServiceImpl implements IEncountersService {
         );
       }
 
-      const newDate = dto.scheduledDate ? parseDateOnly(dto.scheduledDate) : encounter.scheduledDate;
-      const newTime = dto.scheduledTime ? parseTimeToDate(dto.scheduledTime) : encounter.scheduledTime;
-      const newType = dto.encounterType ? (dto.encounterType as EncounterType) : encounter.encounterType;
+      const newDate = dto.scheduledDate
+        ? parseDateOnly(dto.scheduledDate)
+        : encounter.scheduledDate;
+      const newTime = dto.scheduledTime
+        ? parseTimeToDate(dto.scheduledTime)
+        : encounter.scheduledTime;
+      const newType = dto.encounterType
+        ? (dto.encounterType as EncounterType)
+        : encounter.encounterType;
 
       const conflict = await this.checkEncounterSlotConflict(
         session,
@@ -2396,7 +2998,11 @@ export class EncountersServiceImpl implements IEncountersService {
         newDate,
         newTime,
         encounterId,
-        [EncounterStatus.CONFIRMED, EncounterStatus.IN_PROGRESS, EncounterStatus.REQUESTED],
+        [
+          EncounterStatus.CONFIRMED,
+          EncounterStatus.IN_PROGRESS,
+          EncounterStatus.REQUESTED,
+        ],
       );
       if (conflict.hasConflict) {
         throw new ConflictException(conflict.reason);
@@ -2409,14 +3015,22 @@ export class EncountersServiceImpl implements IEncountersService {
         cancelReason: serializeEncounterScheduleMeta(
           {
             stage: 'CADENCE_DRAFT',
-            ...(parsed.milestoneIndex !== null ? { milestoneIndex: parsed.milestoneIndex } : {}),
-            ...(parsed.totalMilestones !== null ? { totalMilestones: parsed.totalMilestones } : {}),
+            ...(parsed.milestoneIndex !== null
+              ? { milestoneIndex: parsed.milestoneIndex }
+              : {}),
+            ...(parsed.totalMilestones !== null
+              ? { totalMilestones: parsed.totalMilestones }
+              : {}),
           },
           parsed.displayNotes,
         ),
       });
 
-      await session.createAuditLog(actor.id, 'ADJUST_CADENCE_MILESTONE', encounterId);
+      await session.createAuditLog(
+        actor.id,
+        'ADJUST_CADENCE_MILESTONE',
+        encounterId,
+      );
       return enrichEncounterWithScheduleMeta(updated);
     });
   }
@@ -2453,10 +3067,14 @@ export class EncountersServiceImpl implements IEncountersService {
         throw new NotFoundException('Reschedule request not found');
       }
       if (request.status !== 'PENDING') {
-        throw new ConflictException('Yêu cầu đổi lịch không còn ở trạng thái chờ duyệt');
+        throw new ConflictException(
+          'Yêu cầu đổi lịch không còn ở trạng thái chờ duyệt',
+        );
       }
       if (actor.role !== 'ADMIN' && request.requestedByUserId !== actor.id) {
-        throw new ForbiddenException('Chỉ người gửi mới có quyền thu hồi đề xuất đổi lịch');
+        throw new ForbiddenException(
+          'Chỉ người gửi mới có quyền thu hồi đề xuất đổi lịch',
+        );
       }
 
       const updated = await session.updateRescheduleRequest(requestId, {
@@ -2473,7 +3091,8 @@ export class EncountersServiceImpl implements IEncountersService {
         await session.createNotification({
           userId: targetUserId,
           title: 'Đề xuất đổi lịch đã được thu hồi',
-          content: 'Bên gửi đã thu hồi yêu cầu đổi lịch. Lịch khám cũ vẫn được giữ nguyên.',
+          content:
+            'Bên gửi đã thu hồi yêu cầu đổi lịch. Lịch khám cũ vẫn được giữ nguyên.',
           type: 'ENCOUNTER_RESCHEDULE_WITHDRAWN',
           referenceId: encounter.id,
         });
@@ -2495,7 +3114,9 @@ export class EncountersServiceImpl implements IEncountersService {
     const [yearStr, monthStr] = month.split('-');
     const year = Number(yearStr);
     const monthIndex = Number(monthStr) - 1;
-    const daysInMonth = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+    const daysInMonth = new Date(
+      Date.UTC(year, monthIndex + 1, 0),
+    ).getUTCDate();
 
     return this.repository.transaction(async (session) => {
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
@@ -2509,18 +3130,31 @@ export class EncountersServiceImpl implements IEncountersService {
           where: { id: contractId },
           select: { familyId: true, startDate: true, endDate: true },
         });
-        contractStartIso = c?.startDate ? c.startDate.toISOString().slice(0, 10) : null;
-        contractEndIso = c?.endDate ? c.endDate.toISOString().slice(0, 10) : null;
+        contractStartIso = c?.startDate
+          ? c.startDate.toISOString().slice(0, 10)
+          : null;
+        contractEndIso = c?.endDate
+          ? c.endDate.toISOString().slice(0, 10)
+          : null;
       }
 
-      const firstDayIso = new Date(Date.UTC(year, monthIndex, 1)).toISOString().slice(0, 10);
-      const lastDayIso = new Date(Date.UTC(year, monthIndex, daysInMonth)).toISOString().slice(0, 10);
+      const firstDayIso = new Date(Date.UTC(year, monthIndex, 1))
+        .toISOString()
+        .slice(0, 10);
+      const lastDayIso = new Date(Date.UTC(year, monthIndex, daysInMonth))
+        .toISOString()
+        .slice(0, 10);
       const vnNow = new Date(Date.now() + 7 * 60 * 60 * 1000);
       const todayIso = vnNow.toISOString().slice(0, 10);
 
       const occupied =
         tx && this.slotLedger
-          ? await this.slotLedger.listOccupied(tx, doctorId, firstDayIso, lastDayIso)
+          ? await this.slotLedger.listOccupied(
+              tx,
+              doctorId,
+              firstDayIso,
+              lastDayIso,
+            )
           : [];
 
       const occupiedMap = new Map<string, OccupiedSlot>();
@@ -2574,6 +3208,86 @@ export class EncountersServiceImpl implements IEncountersService {
     });
   }
 
+  private buildVideoAvailabilityDays(params: {
+    year: number;
+    monthIndex: number;
+    daysInMonth: number;
+    todayIso: string;
+    contractStartIso: string | null;
+    maxDateIso: string;
+    occupiedMap: Map<string, OccupiedSlot>;
+    contractId?: string;
+    familyBusyDays: Set<string>;
+  }) {
+    const days = [];
+    let nearestAvailableSlot: {
+      date: string;
+      slotWindow: 'MORNING' | 'AFTERNOON';
+      suggestedTime: string;
+    } | null = null;
+
+    for (let d = 1; d <= params.daysInMonth; d++) {
+      const dateObj = new Date(
+        Date.UTC(params.year, params.monthIndex, d, 0, 0, 0, 0),
+      );
+      const iso = dateObj.toISOString().slice(0, 10);
+      const dayOff = isDayOffDate(dateObj);
+      const isOutOfContract =
+        (params.contractStartIso !== null && iso < params.contractStartIso) ||
+        iso > params.maxDateIso;
+
+      const ctx = {
+        todayIso: params.todayIso,
+        isDayOff: dayOff.isDayOff,
+        dayOffReason: dayOff.reason ?? null,
+        isOutOfContract,
+        contractId: params.contractId,
+        familyBusyDays: params.familyBusyDays,
+      };
+      const mStatus = buildShiftStatus(iso, 'MORNING', params.occupiedMap, ctx);
+      const aStatus = buildShiftStatus(
+        iso,
+        'AFTERNOON',
+        params.occupiedMap,
+        ctx,
+      );
+      const morning = {
+        ...mStatus,
+        candidateTimes: mStatus.available ? ['08:00'] : [],
+      };
+      const afternoon = {
+        ...aStatus,
+        candidateTimes: aStatus.available ? ['13:30'] : [],
+      };
+
+      if (!nearestAvailableSlot) {
+        if (morning.available) {
+          nearestAvailableSlot = {
+            date: iso,
+            slotWindow: 'MORNING',
+            suggestedTime: '08:00',
+          };
+        } else if (afternoon.available) {
+          nearestAvailableSlot = {
+            date: iso,
+            slotWindow: 'AFTERNOON',
+            suggestedTime: '13:30',
+          };
+        }
+      }
+
+      days.push({
+        date: iso,
+        isDayOff: dayOff.isDayOff,
+        outOfRange: iso <= params.todayIso || isOutOfContract,
+        morning,
+        afternoon,
+      });
+    }
+
+    return { days, nearestAvailableSlot };
+  }
+
   async getDoctorVideoAvailability(
     actor: AuthenticatedUser,
     doctorId: string,
@@ -2586,14 +3300,18 @@ export class EncountersServiceImpl implements IEncountersService {
     const [yearStr, monthStr] = month.split('-');
     const year = Number(yearStr);
     const monthIndex = Number(monthStr) - 1;
-    const daysInMonth = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+    const daysInMonth = new Date(
+      Date.UTC(year, monthIndex + 1, 0),
+    ).getUTCDate();
 
     return this.repository.transaction(async (session) => {
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
       const now = new Date();
       const vnNow = new Date(now.getTime() + 7 * 60 * 60 * 1000);
       const todayIso = vnNow.toISOString().slice(0, 10);
-      const maxAdvanceDate = new Date(vnNow.getTime() + 30 * 24 * 60 * 60 * 1000);
+      const maxAdvanceDate = new Date(
+        vnNow.getTime() + 30 * 24 * 60 * 60 * 1000,
+      );
       let maxDateIso = maxAdvanceDate.toISOString().slice(0, 10);
       let contractStartIso: string | null = null;
       let contractEndIso: string | null = null;
@@ -2612,12 +3330,21 @@ export class EncountersServiceImpl implements IEncountersService {
         }
       }
 
-      const firstDayIso = new Date(Date.UTC(year, monthIndex, 1)).toISOString().slice(0, 10);
-      const lastDayIso = new Date(Date.UTC(year, monthIndex, daysInMonth)).toISOString().slice(0, 10);
+      const firstDayIso = new Date(Date.UTC(year, monthIndex, 1))
+        .toISOString()
+        .slice(0, 10);
+      const lastDayIso = new Date(Date.UTC(year, monthIndex, daysInMonth))
+        .toISOString()
+        .slice(0, 10);
 
       const occupied =
         tx && this.slotLedger
-          ? await this.slotLedger.listOccupied(tx, doctorId, firstDayIso, lastDayIso)
+          ? await this.slotLedger.listOccupied(
+              tx,
+              doctorId,
+              firstDayIso,
+              lastDayIso,
+            )
           : [];
 
       const occupiedMap = new Map<string, OccupiedSlot>();
@@ -2629,56 +3356,17 @@ export class EncountersServiceImpl implements IEncountersService {
         }
       }
 
-      const days = [];
-      let nearestAvailableSlot: {
-        date: string;
-        slotWindow: 'MORNING' | 'AFTERNOON';
-        suggestedTime: string;
-      } | null = null;
-
-      for (let d = 1; d <= daysInMonth; d++) {
-        const dateObj = new Date(Date.UTC(year, monthIndex, d, 0, 0, 0, 0));
-        const iso = dateObj.toISOString().slice(0, 10);
-        const dayOff = isDayOffDate(dateObj);
-        const isOutOfContract =
-          (contractStartIso !== null && iso < contractStartIso) ||
-          iso > maxDateIso;
-
-        const ctx = {
-          todayIso,
-          isDayOff: dayOff.isDayOff,
-          dayOffReason: dayOff.reason ?? null,
-          isOutOfContract,
-          contractId,
-          familyBusyDays,
-        };
-        const mStatus = buildShiftStatus(iso, 'MORNING', occupiedMap, ctx);
-        const aStatus = buildShiftStatus(iso, 'AFTERNOON', occupiedMap, ctx);
-        const morning = {
-          ...mStatus,
-          candidateTimes: mStatus.available ? ['08:00'] : [],
-        };
-        const afternoon = {
-          ...aStatus,
-          candidateTimes: aStatus.available ? ['13:30'] : [],
-        };
-
-        if (!nearestAvailableSlot) {
-          if (morning.available) {
-            nearestAvailableSlot = { date: iso, slotWindow: 'MORNING', suggestedTime: '08:00' };
-          } else if (afternoon.available) {
-            nearestAvailableSlot = { date: iso, slotWindow: 'AFTERNOON', suggestedTime: '13:30' };
-          }
-        }
-
-        days.push({
-          date: iso,
-          isDayOff: dayOff.isDayOff,
-          outOfRange: iso <= todayIso || isOutOfContract,
-          morning,
-          afternoon,
-        });
-      }
+      const { days, nearestAvailableSlot } = this.buildVideoAvailabilityDays({
+        year,
+        monthIndex,
+        daysInMonth,
+        todayIso,
+        contractStartIso,
+        maxDateIso,
+        occupiedMap,
+        contractId,
+        familyBusyDays,
+      });
 
       return { month, doctorId, maxDateIso, nearestAvailableSlot, days };
     });
@@ -2696,7 +3384,10 @@ export class EncountersServiceImpl implements IEncountersService {
       }
 
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
-      if (tx && typeof (tx as { $executeRaw?: unknown }).$executeRaw === 'function') {
+      if (
+        tx &&
+        typeof (tx as { $executeRaw?: unknown }).$executeRaw === 'function'
+      ) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${encounter.doctorId}))`;
       }
 
@@ -2720,7 +3411,9 @@ export class EncountersServiceImpl implements IEncountersService {
       }
       const dayOff = isDayOffDate(targetDate);
       if (dayOff.isDayOff) {
-        throw new BadRequestException(dayOff.reason || 'Ngày đã chọn là ngày nghỉ');
+        throw new BadRequestException(
+          dayOff.reason || 'Ngày đã chọn là ngày nghỉ',
+        );
       }
 
       if (tx && this.slotLedger) {
@@ -2729,7 +3422,10 @@ export class EncountersServiceImpl implements IEncountersService {
           contractId: encounter.contractId,
           date: dto.proposedDate,
           slotWindow: dto.slotWindow,
-          visitType: encounter.encounterType === EncounterType.TELEHEALTH ? 'VIDEO' : 'HOME_VISIT',
+          visitType:
+            encounter.encounterType === EncounterType.TELEHEALTH
+              ? 'VIDEO'
+              : 'HOME_VISIT',
           encounterId,
         });
       }
@@ -2745,24 +3441,36 @@ export class EncountersServiceImpl implements IEncountersService {
           {
             stage: 'DOCTOR_MANUAL_CONFIRMED',
             slotWindow: dto.slotWindow,
-            ...(parsed.milestoneIndex !== null ? { milestoneIndex: parsed.milestoneIndex } : {}),
-            ...(parsed.totalMilestones !== null ? { totalMilestones: parsed.totalMilestones } : {}),
+            ...(parsed.milestoneIndex !== null
+              ? { milestoneIndex: parsed.milestoneIndex }
+              : {}),
+            ...(parsed.totalMilestones !== null
+              ? { totalMilestones: parsed.totalMilestones }
+              : {}),
           },
           `Bác sĩ đã xếp lịch thủ công (${dto.slotWindow === 'MORNING' ? 'Khung Sáng 08:00-11:30' : 'Khung Chiều 13:30-17:30'})`,
         ),
       });
 
-      await session.createAuditLog(actor.id, 'DOCTOR_MANUAL_SCHEDULE', encounterId);
+      await session.createAuditLog(
+        actor.id,
+        'DOCTOR_MANUAL_SCHEDULE',
+        encounterId,
+      );
       return enrichEncounterWithScheduleMeta(updated);
     });
   }
 
-  async retryContractAutoSchedule(actor: AuthenticatedUser, contractId: string) {
+  async retryContractAutoSchedule(
+    actor: AuthenticatedUser,
+    contractId: string,
+  ) {
     return this.repository.transaction(async (session) => {
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
       if (!tx) {
         throw new BaseApiException({
-          errorCode: AutoScheduleErrorCode.AUTO_SCHEDULE_TRANSACTION_UNAVAILABLE,
+          errorCode:
+            AutoScheduleErrorCode.AUTO_SCHEDULE_TRANSACTION_UNAVAILABLE,
           status: HttpStatus.INTERNAL_SERVER_ERROR,
           message:
             'Không mở được phiên xử lý dữ liệu để xếp lịch. Vui lòng thử lại sau.',
@@ -2821,7 +3529,10 @@ export class EncountersServiceImpl implements IEncountersService {
         });
       }
       const autoScheduler = new AutoScheduleFirstVisitService(this.slotLedger);
-      const created = await autoScheduler.scheduleOnContractActivated(tx, contractId);
+      const created = await autoScheduler.scheduleOnContractActivated(
+        tx,
+        contractId,
+      );
       await session.createAuditLog(actor.id, 'RETRY_AUTO_SCHEDULE', contractId);
       return {
         scheduledCount: created.length,

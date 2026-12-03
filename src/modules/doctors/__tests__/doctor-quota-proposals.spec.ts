@@ -48,9 +48,11 @@ describe('DoctorQuotaProposals (Task 2.2)', () => {
         update: jest.fn().mockResolvedValue({}),
       },
       medicalContract: {
-        findMany: jest.fn().mockResolvedValue(
-          Array.from({ length: 18 }, () => ({ doctorId: 'doc-1' })),
-        ),
+        findMany: jest
+          .fn()
+          .mockResolvedValue(
+            Array.from({ length: 18 }, () => ({ doctorId: 'doc-1' })),
+          ),
         count: jest.fn().mockResolvedValue(18),
       },
       doctorQuotaProposal: {
@@ -114,7 +116,10 @@ describe('DoctorQuotaProposals (Task 2.2)', () => {
     const res = await controller.createFacilityQuotaProposal(
       { user: facilityUser, ip: '127.0.0.1' } as any,
       'doc-1',
-      { requestedMaxPanel: 40, reason: 'Bổ sung điều dưỡng hỗ trợ hộ gia đình' },
+      {
+        requestedMaxPanel: 40,
+        reason: 'Bổ sung điều dưỡng hỗ trợ hộ gia đình',
+      },
     );
 
     expect(res.status).toBe('PENDING');
@@ -143,8 +148,16 @@ describe('DoctorQuotaProposals (Task 2.2)', () => {
       currentMaxPanel: 30,
       requestedMaxPanel: 40,
       status: 'PENDING',
-      doctor: { id: 'doc-1', doctorName: 'BS. Nguyễn Văn An', maxPanelCapacity: 30 },
-      facility: { id: 'fac-1', facilityName: 'Phòng khám FamiDoc', userId: 'fac-user-1' },
+      doctor: {
+        id: 'doc-1',
+        doctorName: 'BS. Nguyễn Văn An',
+        maxPanelCapacity: 30,
+      },
+      facility: {
+        id: 'fac-1',
+        facilityName: 'Phòng khám FamiDoc',
+        userId: 'fac-user-1',
+      },
     });
 
     const res = await controller.reviewQuotaProposal(
@@ -179,8 +192,16 @@ describe('DoctorQuotaProposals (Task 2.2)', () => {
       currentMaxPanel: 30,
       requestedMaxPanel: 20,
       status: 'PENDING',
-      doctor: { id: 'doc-1', doctorName: 'BS. Nguyễn Văn An', maxPanelCapacity: 30 },
-      facility: { id: 'fac-1', facilityName: 'Phòng khám FamiDoc', userId: 'fac-user-1' },
+      doctor: {
+        id: 'doc-1',
+        doctorName: 'BS. Nguyễn Văn An',
+        maxPanelCapacity: 30,
+      },
+      facility: {
+        id: 'fac-1',
+        facilityName: 'Phòng khám FamiDoc',
+        userId: 'fac-user-1',
+      },
     });
     prismaMock.medicalContract.count.mockResolvedValue(22);
 
@@ -204,8 +225,16 @@ describe('DoctorQuotaProposals (Task 2.2)', () => {
       currentMaxPanel: 30,
       requestedMaxPanel: 50,
       status: 'PENDING',
-      doctor: { id: 'doc-1', doctorName: 'BS. Nguyễn Văn An', maxPanelCapacity: 30 },
-      facility: { id: 'fac-1', facilityName: 'Phòng khám FamiDoc', userId: 'fac-user-1' },
+      doctor: {
+        id: 'doc-1',
+        doctorName: 'BS. Nguyễn Văn An',
+        maxPanelCapacity: 30,
+      },
+      facility: {
+        id: 'fac-1',
+        facilityName: 'Phòng khám FamiDoc',
+        userId: 'fac-user-1',
+      },
     });
 
     const res = await controller.reviewQuotaProposal(

@@ -26,9 +26,14 @@ export class TelehealthWebhookController {
     @Req() req: RawBodyRequest<Request>,
     @Headers('authorization') authHeader?: string,
   ) {
-    const rawBody = req.rawBody ? req.rawBody.toString('utf8') : JSON.stringify(req.body ?? {});
+    const rawBody = req.rawBody
+      ? req.rawBody.toString('utf8')
+      : JSON.stringify(req.body ?? {});
     try {
-      return await this.telehealthService.handleWebhookEvent(rawBody, authHeader);
+      return await this.telehealthService.handleWebhookEvent(
+        rawBody,
+        authHeader,
+      );
     } catch {
       throw new UnauthorizedException('Chữ ký webhook LiveKit không hợp lệ.');
     }

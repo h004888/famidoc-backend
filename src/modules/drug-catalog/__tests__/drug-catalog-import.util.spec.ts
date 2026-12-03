@@ -30,10 +30,42 @@ describe('parseDavExcel', () => {
 
   it('parse 2 hàng hợp lệ, ghi nhận lỗi thiếu Tên thuốc ở dòng 4, gộp trùng Số GPLH lấy hàng sau và chuẩn hóa trim().toUpperCase()', async () => {
     const buf = await buildWorkbookBuffer(validHeaders, [
-      [' vd-12345-20 ', 'Paracetamol 500mg', 'Paracetamol', '500mg', 'Viên nén', 'Hộp 10 vỉ', 'Dược Hậu Giang'],
-      ['VD-99999-21', 'Amoxicillin 500', 'Amoxicillin', '500mg', 'Viên nang', 'Hộp 2 vỉ', 'Imexpharm'],
-      ['VD-88888-22', '', 'Ibuprofen', '400mg', 'Viên nén', 'Hộp 10 viên', 'ABC'],
-      ['VD-12345-20', 'Paracetamol Extra', 'Paracetamol', '500mg', 'Viên nén', 'Hộp 20 vỉ', 'DHG'],
+      [
+        ' vd-12345-20 ',
+        'Paracetamol 500mg',
+        'Paracetamol',
+        '500mg',
+        'Viên nén',
+        'Hộp 10 vỉ',
+        'Dược Hậu Giang',
+      ],
+      [
+        'VD-99999-21',
+        'Amoxicillin 500',
+        'Amoxicillin',
+        '500mg',
+        'Viên nang',
+        'Hộp 2 vỉ',
+        'Imexpharm',
+      ],
+      [
+        'VD-88888-22',
+        '',
+        'Ibuprofen',
+        '400mg',
+        'Viên nén',
+        'Hộp 10 viên',
+        'ABC',
+      ],
+      [
+        'VD-12345-20',
+        'Paracetamol Extra',
+        'Paracetamol',
+        '500mg',
+        'Viên nén',
+        'Hộp 20 vỉ',
+        'DHG',
+      ],
     ]);
 
     const result = await parseDavExcel(buf);
@@ -45,7 +77,14 @@ describe('parseDavExcel', () => {
 
   it('file thiếu cột "Số GPLH" -> ném BaseApiException DRUG_IMPORT_MISSING_COLUMNS', async () => {
     const buf = await buildWorkbookBuffer(
-      ['Tên thuốc', 'Hoạt chất', 'Hàm lượng', 'Dạng bào chế', 'Quy cách đóng gói', 'Công ty sản xuất'],
+      [
+        'Tên thuốc',
+        'Hoạt chất',
+        'Hàm lượng',
+        'Dạng bào chế',
+        'Quy cách đóng gói',
+        'Công ty sản xuất',
+      ],
       [['Paracetamol', 'Paracetamol', '500mg', 'Viên nén', 'Hộp', 'DHG']],
     );
 

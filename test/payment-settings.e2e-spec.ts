@@ -109,7 +109,11 @@ const isolated = /^payment_settings_test_[a-f0-9]{16}$/.test(
       const row = await prisma.paymentSettingsRevision.findFirstOrThrow();
       await expect(
         prisma.paymentSettingsRevision.create({
-          data: { ...row, id: randomUUID(), encryptedSecrets: row.encryptedSecrets as any },
+          data: {
+            ...row,
+            id: randomUUID(),
+            encryptedSecrets: row.encryptedSecrets as any,
+          },
         }),
       ).rejects.toThrow();
       const account = await prisma.paymentMonitoredAccount.findFirstOrThrow();
@@ -472,25 +476,55 @@ const isolated = /^payment_settings_test_[a-f0-9]{16}$/.test(
       const accounts = await repository.forAccounts('TEST');
       const a = accounts[0];
       let release!: () => void, entered!: () => void;
-      const gate = new Promise<void>(resolve => { release = resolve; });
-      const firstEntered = new Promise<void>(resolve => { entered = resolve; });
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const firstEntered = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
       let first = true;
-      const active = new Map<string, number>(), maxima = new Map<string, number>();
-      const api = { listTransactions: jest.fn(async (_environment, query, credentials) => {
-        const id = query.bankAccountId;
-        active.set(id, (active.get(id) ?? 0) + 1); maxima.set(id, Math.max(maxima.get(id) ?? 0, active.get(id)!));
-        expect(credentials.apiToken).toBe(accounts.find(account => account.bankAccountId === id)!.apiToken);
-        if (first && id === a.bankAccountId) { first = false; entered(); await gate; }
-        active.set(id, active.get(id)! - 1);
-        return { transactions: [], hasMore: false, currentPage: 1 };
-      }) };
-      const makeService = () => new SePayReconciliationService(prisma, api as unknown as SePayApiClient, new SePayReconciliationConfig(), new PaymentsConfig(), {} as IPaymentsService, settings);
-      const firstRun = makeService().runManual({ id: actorId, role: 'ADMIN' }, { environment: 'TEST' });
+      const active = new Map<string, number>(),
+        maxima = new Map<string, number>();
+      const api = {
+        listTransactions: jest.fn(async (_environment, query, credentials) => {
+          const id = query.bankAccountId;
+          active.set(id, (active.get(id) ?? 0) + 1);
+          maxima.set(id, Math.max(maxima.get(id) ?? 0, active.get(id)!));
+          expect(credentials.apiToken).toBe(
+            accounts.find((account) => account.bankAccountId === id)!.apiToken,
+          );
+          if (first && id === a.bankAccountId) {
+            first = false;
+            entered();
+            await gate;
+          }
+          active.set(id, active.get(id)! - 1);
+          return { transactions: [], hasMore: false, currentPage: 1 };
+        }),
+      };
+      const makeService = () =>
+        new SePayReconciliationService(
+          prisma,
+          api as unknown as SePayApiClient,
+          new SePayReconciliationConfig(),
+          new PaymentsConfig(),
+          {} as IPaymentsService,
+          settings,
+        );
+      const firstRun = makeService().runManual(
+        { id: actorId, role: 'ADMIN' },
+        { environment: 'TEST' },
+      );
       await firstEntered;
       try {
-        const second = await makeService().runManual({ id: actorId, role: 'ADMIN' }, { environment: 'TEST' });
+        const second = await makeService().runManual(
+          { id: actorId, role: 'ADMIN' },
+          { environment: 'TEST' },
+        );
         expect(second.status).toBe('PARTIAL');
-      } finally { release(); }
+      } finally {
+        release();
+      }
       await firstRun;
       expect([...maxima.values()]).toEqual([1, 1]);
     });

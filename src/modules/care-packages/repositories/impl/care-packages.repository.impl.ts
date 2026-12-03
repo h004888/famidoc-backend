@@ -88,7 +88,8 @@ export class CarePackagesRepositoryImpl implements CarePackagesRepository {
     return serializable(this.prisma, async (tx) => {
       const where: Prisma.ServicePackageWhereInput = {
         deletedAt: null,
-        status: status ?? (options?.excludeDrafts ? { not: 'DRAFT' } : undefined),
+        status:
+          status ?? (options?.excludeDrafts ? { not: 'DRAFT' } : undefined),
       };
       if (options?.excludeDemo) {
         where.id = { notIn: DEMO_CARE_PACKAGE_IDS };
@@ -205,7 +206,10 @@ export class CarePackagesRepositoryImpl implements CarePackagesRepository {
     return this.activate(id, 'DEPRECATED');
   }
 
-  private async activate(id: string, expectedStatus: 'DRAFT' | 'DEPRECATED'): Promise<CarePackage> {
+  private async activate(
+    id: string,
+    expectedStatus: 'DRAFT' | 'DEPRECATED',
+  ): Promise<CarePackage> {
     return serializable(this.prisma, async (tx) => {
       const row = await this.requireRow(tx, id);
       if (row.status !== expectedStatus)
@@ -219,7 +223,8 @@ export class CarePackagesRepositoryImpl implements CarePackagesRepository {
         where: {
           lineageCode: row.lineageCode,
           // Bản nháp cũ không chặn mở bán lại phiên bản đã từng bán gần nhất.
-          status: expectedStatus === 'DEPRECATED' ? { not: 'DRAFT' } : undefined,
+          status:
+            expectedStatus === 'DEPRECATED' ? { not: 'DRAFT' } : undefined,
         },
         orderBy: { version: 'desc' },
       });
@@ -284,7 +289,9 @@ export class CarePackagesRepositoryImpl implements CarePackagesRepository {
         );
       }
 
-      const contracts = await tx.medicalContract.count({ where: { packageId: id } });
+      const contracts = await tx.medicalContract.count({
+        where: { packageId: id },
+      });
       const matchingSessions = await tx.matchingSession.count({
         where: { servicePackage: { id } },
       });
@@ -302,7 +309,8 @@ export class CarePackagesRepositoryImpl implements CarePackagesRepository {
             conditions: [
               {
                 code: 'PKG_IN_USE',
-                condition: 'Không còn hợp đồng hoặc phiên ghép nối liên kết với gói',
+                condition:
+                  'Không còn hợp đồng hoặc phiên ghép nối liên kết với gói',
                 message: `Đang có ${inUseCount} hợp đồng/phiên ghép nối liên kết với gói.`,
               },
             ],
@@ -324,7 +332,9 @@ export class CarePackagesRepositoryImpl implements CarePackagesRepository {
   }
 
   private async requireRow(tx: Prisma.TransactionClient, id: string) {
-    const row = await tx.servicePackage.findFirst({ where: { id, deletedAt: null } });
+    const row = await tx.servicePackage.findFirst({
+      where: { id, deletedAt: null },
+    });
     if (!row)
       throw new ResourceNotFoundException(
         CarePackageErrorCode.CARE_PACKAGE_NOT_FOUND,

@@ -19,7 +19,8 @@ const sha256Hex = /^[0-9a-fA-F]{64}$/;
 
 export class CreateContractAddendumDto {
   @ApiProperty({
-    description: 'Khóa định danh yêu cầu phụ lục (Idempotency Key / Request Key)',
+    description:
+      'Khóa định danh yêu cầu phụ lục (Idempotency Key / Request Key)',
     example: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
   })
   @IsUUID('4')
@@ -27,14 +28,16 @@ export class CreateContractAddendumDto {
 
   @ApiProperty({
     enum: ['QUOTA_EXPANSION', 'MEMBER_EXTENSION'],
-    description: 'Loại phụ lục hợp đồng (QUOTA_EXPANSION: mở rộng lượt khám, MEMBER_EXTENSION: thêm thành viên)',
+    description:
+      'Loại phụ lục hợp đồng (QUOTA_EXPANSION: mở rộng lượt khám, MEMBER_EXTENSION: thêm thành viên)',
     example: 'QUOTA_EXPANSION',
   })
   @IsIn(['QUOTA_EXPANSION', 'MEMBER_EXTENSION'])
   type!: 'QUOTA_EXPANSION' | 'MEMBER_EXTENSION';
 
   @ApiPropertyOptional({
-    description: 'Số lượt khám tại nhà bổ sung (bắt buộc khi type là QUOTA_EXPANSION)',
+    description:
+      'Số lượt khám tại nhà bổ sung (bắt buộc khi type là QUOTA_EXPANSION)',
     example: 2,
     minimum: 1,
     maximum: 100,
@@ -46,7 +49,8 @@ export class CreateContractAddendumDto {
   extraHomeVisits?: number;
 
   @ApiPropertyOptional({
-    description: 'Số lượng thành viên bảo trợ thêm (bắt buộc khi type là MEMBER_EXTENSION)',
+    description:
+      'Số lượng thành viên bảo trợ thêm (bắt buộc khi type là MEMBER_EXTENSION)',
     example: 1,
     minimum: 1,
     maximum: 9,
@@ -60,7 +64,8 @@ export class CreateContractAddendumDto {
 
 export class CreatePackageUpgradeDto {
   @ApiPropertyOptional({
-    description: 'Số lượt video thỏa thuận, bắt buộc với gói có hạn mức theo hợp đồng',
+    description:
+      'Số lượt video thỏa thuận, bắt buộc với gói có hạn mức theo hợp đồng',
     example: 20,
     minimum: 1,
     maximum: 100000,
@@ -72,7 +77,8 @@ export class CreatePackageUpgradeDto {
   videoConsultations?: number;
 
   @ApiPropertyOptional({
-    description: 'ID gói dịch vụ chăm sóc sức khỏe (mặc định giữ nguyên gói cũ theo R6)',
+    description:
+      'ID gói dịch vụ chăm sóc sức khỏe (mặc định giữ nguyên gói cũ theo R6)',
     example: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
   })
   @IsOptional()
@@ -92,7 +98,8 @@ export class CreatePackageUpgradeDto {
 
 export class ConfirmContractRenewalDto {
   @ApiProperty({
-    description: 'Xác nhận gia đình đã đọc và đồng ý điều khoản gia hạn hợp đồng',
+    description:
+      'Xác nhận gia đình đã đọc và đồng ý điều khoản gia hạn hợp đồng',
     example: true,
   })
   @IsBoolean()
@@ -140,7 +147,8 @@ export class SignContractChangeDto {
 export class TerminateContractDto {
   @ApiProperty({
     enum: ['REQUEST', 'CONSENT', 'APPROVE', 'REJECT'],
-    description: 'Hành động chấm dứt hợp đồng (REQUEST: gửi yêu cầu, CONSENT: CSYT đồng thuận, APPROVE: Admin duyệt, REJECT: từ chối)',
+    description:
+      'Hành động chấm dứt hợp đồng (REQUEST: gửi yêu cầu, CONSENT: CSYT đồng thuận, APPROVE: Admin duyệt, REJECT: từ chối)',
     default: 'REQUEST',
     example: 'REQUEST',
   })
@@ -148,7 +156,8 @@ export class TerminateContractDto {
   action: 'REQUEST' | 'CONSENT' | 'APPROVE' | 'REJECT' = 'REQUEST';
 
   @ApiPropertyOptional({
-    description: 'Lý do chấm dứt hợp đồng (bắt buộc khi action là REQUEST hoặc REJECT)',
+    description:
+      'Lý do chấm dứt hợp đồng (bắt buộc khi action là REQUEST hoặc REJECT)',
     example: 'Gia đình chuyển nơi sinh sống sang tỉnh thành khác',
   })
   @FieldFor('action', ['REQUEST', 'REJECT'])
@@ -168,7 +177,8 @@ export class TerminateContractDto {
   requestId?: string;
 
   @ApiPropertyOptional({
-    description: 'Mã băm điều khoản chấm dứt (bắt buộc khi action là CONSENT hoặc APPROVE)',
+    description:
+      'Mã băm điều khoản chấm dứt (bắt buộc khi action là CONSENT hoặc APPROVE)',
     example: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
   })
   @FieldFor('action', ['CONSENT', 'APPROVE'])
@@ -200,7 +210,8 @@ export class DecideTerminationDto {
 
   @ApiProperty({
     enum: ['APPROVE', 'REJECT', 'CONSENT'],
-    description: 'Hành động quyết định (APPROVE: Admin phê duyệt, REJECT: Admin từ chối, CONSENT: CSYT đồng thuận)',
+    description:
+      'Hành động quyết định (APPROVE: Admin phê duyệt, REJECT: Admin từ chối, CONSENT: CSYT đồng thuận)',
     example: 'CONSENT',
   })
   @IsIn(['APPROVE', 'REJECT', 'CONSENT'])
@@ -219,7 +230,8 @@ export class DecideTerminationDto {
   reason?: string;
 
   @ApiPropertyOptional({
-    description: 'Mã băm điều khoản (SHA-256), bắt buộc khi đồng thuận hoặc duyệt',
+    description:
+      'Mã băm điều khoản (SHA-256), bắt buộc khi đồng thuận hoặc duyệt',
     example: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
   })
   @FieldFor('action', ['CONSENT', 'APPROVE'])

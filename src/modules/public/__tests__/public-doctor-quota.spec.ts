@@ -23,7 +23,15 @@ describe('PublicServiceImpl - Doctor Quota, ClinicalTier & Junior Alternatives (
       hotline: '1900 1234',
       verificationStatus: 'ACTIVE',
     },
-    credentials: [{ id: 'c1', credentialType: 'DEGREE', issuingAuthority: 'ĐH Y', issueDate: new Date('2005-01-01'), platformApproved: true }],
+    credentials: [
+      {
+        id: 'c1',
+        credentialType: 'DEGREE',
+        issuingAuthority: 'ĐH Y',
+        issueDate: new Date('2005-01-01'),
+        platformApproved: true,
+      },
+    ],
     treatedCases: [],
     _count: { encounters: 10, reviews: 100 },
   };
@@ -88,9 +96,11 @@ describe('PublicServiceImpl - Doctor Quota, ClinicalTier & Junior Alternatives (
       },
       medicalContract: {
         // 25 active/held contracts out of 30 capacity => 5 slots remaining
-        findMany: jest.fn().mockResolvedValue(
-          Array.from({ length: 27 }, () => ({ doctorId: baseDoctor.id })),
-        ),
+        findMany: jest
+          .fn()
+          .mockResolvedValue(
+            Array.from({ length: 27 }, () => ({ doctorId: baseDoctor.id })),
+          ),
       },
       servicePackage: { findMany: jest.fn().mockResolvedValue(packages) },
       platformCareItem: { findMany: jest.fn().mockResolvedValue([]) },

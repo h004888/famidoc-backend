@@ -7,7 +7,9 @@ export interface OffsetPaginationOptions {
 }
 
 export class PaginationHelper {
-  public static createOffsetPagination(options: OffsetPaginationOptions): PaginationMeta {
+  public static createOffsetPagination(
+    options: OffsetPaginationOptions,
+  ): PaginationMeta {
     const rawPage = options.page ?? 1;
     const rawPageSize = options.pageSize ?? 20;
 
@@ -15,9 +17,11 @@ export class PaginationHelper {
     const pageSize = Math.max(1, Math.floor(rawPageSize));
     const totalRecords = Math.max(0, Math.floor(options.totalRecords));
 
-    const totalPages = totalRecords > 0 ? Math.ceil(totalRecords / pageSize) : 0;
+    const totalPages =
+      totalRecords > 0 ? Math.ceil(totalRecords / pageSize) : 0;
     const hasNextPage = totalPages > 0 && page < totalPages;
-    const hasPreviousPage = page > 1 && totalPages > 0 && page <= totalPages + 1;
+    const hasPreviousPage =
+      page > 1 && totalPages > 0 && page <= totalPages + 1;
 
     return {
       page,
@@ -45,7 +49,6 @@ export class PaginationHelper {
     };
   }
 }
-
 
 export class CursorHelper {
   /**

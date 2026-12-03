@@ -5,33 +5,29 @@ import {
   todayInVietnam,
 } from '../../../core/business/business-helpers';
 import { moneyToNumber } from '../../../core/database/prisma-transaction';
-// Dùng chung cho phụ lục đã trả tiền và phụ lục thêm người miễn phí trong hạn mức có sẵn.
-export async function activateAddendumRights(
-  tx: Prisma.TransactionClient,
-  contractId: string,
-  addendumId: string,
-) {
-  await tx.$queryRaw`SELECT id FROM medical_contracts WHERE id=${contractId}::uuid FOR UPDATE`;
-  const parent = await tx.medicalContract.findUniqueOrThrow({
-    where: { id: contractId },
-    include: {
-      familyUnit: true,
-      doctor: true,
-      facility: true,
-    },
-  });
-  const item = await tx.contractAddendum.findUniqueOrThrow({
-    where: { id: addendumId },
+type AddendumTermsDetails = {
+  additionalMembers?: number;
+  previousMemberCount?: number;
+  newMemberCount?: number;
+  memberIds?: string[]; // Chỉ để xử lý phụ lục cũ được lập trước khi đổi sang mua theo số lượng.
+  familyId?: string;
+  facilityId?: string;
+  doctorId?: string;
+};
+
+function assertAddendumActivationPrerequisites(
+  parent: Prisma.MedicalContractGetPayload<{
+    include: { familyUnit: true; doctor: true; facility: true };
+  }>,
+  item: Prisma.ContractAddendumGetPayload<{
     include: {
       signatures: {
-        include: { signerUser: { select: { role: true, status: true } } },
-      },
-      invoices: true,
-    },
-  });
-  if (item.contractId !== contractId)
-    throw new ConflictException('Addendum belongs to a different contract');
-  if (item.status === 'ACTIVE') return item;
+        include: { signerUser: { select: { role: true; status: true } } };
+      };
+      invoices: true;
+    };
+  }>,
+): AddendumTermsDetails {
   if (
     item.status !== 'PENDING_PAYMENT' ||
     parent.contractStatus !== 'ACTIVE' ||
@@ -87,15 +83,7 @@ export async function activateAddendumRights(
     )
   )
     throw new ConflictException('The payable addendum has not been paid');
-  const details = item.termsSnapshot as {
-    additionalMembers?: number;
-    previousMemberCount?: number;
-    newMemberCount?: number;
-    memberIds?: string[]; // Chỉ để xử lý phụ lục cũ được lập trước khi đổi sang mua theo số lượng.
-    familyId?: string;
-    facilityId?: string;
-    doctorId?: string;
-  };
+  const details = item.termsSnapshot as AddendumTermsDetails;
   if (
     details.familyId !== parent.familyId ||
     details.facilityId !== parent.facilityId ||
@@ -104,8 +92,20 @@ export async function activateAddendumRights(
     throw new ConflictException(
       'Contract parties changed after the addendum was drafted',
     );
-  let memberCount = parent.memberCount;
-  if (item.addendumType === 'MEMBER_EXTENSION') {
+  return details;
+}
+
+async function resolveActivatedMemberCount(
+  tx: Prisma.TransactionClient,
+  parent: {
+    memberCount: number;
+    familyId: string;
+    billingSnapshot: Prisma.JsonValue;
+  },
+  addendumType: string,
+  details: AddendumTermsDetails,
+): Promise<number> {
+  if (addendumType === 'MEMBER_EXTENSION') {
     const terms = parent.billingSnapshot as { members?: { maxCount?: number } };
     const added = details.additionalMembers ?? details.memberIds?.length ?? 0;
     const expectedCount = details.previousMemberCount ?? parent.memberCount;
@@ -126,9 +126,47 @@ export async function activateAddendumRights(
         'Family size or purchased member count changed before activation',
       );
     // Chỉ tăng số người đã mua sau khi phụ lục đủ xác nhận và đã trả phụ phí (nếu có).
-    memberCount = newCount;
-  } else if (item.addendumType !== 'QUOTA_EXPANSION')
+    return newCount;
+  }
+  if (addendumType !== 'QUOTA_EXPANSION')
     throw new ConflictException('Renewal must create a new contract');
+  return parent.memberCount;
+}
+
+// Dùng chung cho phụ lục đã trả tiền và phụ lục thêm người miễn phí trong hạn mức có sẵn.
+export async function activateAddendumRights(
+  tx: Prisma.TransactionClient,
+  contractId: string,
+  addendumId: string,
+) {
+  await tx.$queryRaw`SELECT id FROM medical_contracts WHERE id=${contractId}::uuid FOR UPDATE`;
+  const parent = await tx.medicalContract.findUniqueOrThrow({
+    where: { id: contractId },
+    include: {
+      familyUnit: true,
+      doctor: true,
+      facility: true,
+    },
+  });
+  const item = await tx.contractAddendum.findUniqueOrThrow({
+    where: { id: addendumId },
+    include: {
+      signatures: {
+        include: { signerUser: { select: { role: true, status: true } } },
+      },
+      invoices: true,
+    },
+  });
+  if (item.contractId !== contractId)
+    throw new ConflictException('Addendum belongs to a different contract');
+  if (item.status === 'ACTIVE') return item;
+  const details = assertAddendumActivationPrerequisites(parent, item);
+  const memberCount = await resolveActivatedMemberCount(
+    tx,
+    parent,
+    item.addendumType,
+    details,
+  );
   // Chỉ cộng quyền lợi đúng một lần; trạng thái ACTIVE và quota cùng commit với nhau.
   await tx.medicalContract.update({
     where: { id: contractId },

@@ -35,7 +35,8 @@ describeDb('doctor_slot_bookings schema', () => {
          WHERE doctor_id IS NOT NULL AND contract_status = 'ACTIVE'
          ORDER BY created_at LIMIT 2`,
       );
-    if (contracts.length < 2) throw new Error('Cần ≥2 hợp đồng ACTIVE trong DB');
+    if (contracts.length < 2)
+      throw new Error('Cần ≥2 hợp đồng ACTIVE trong DB');
     return {
       doctorId: contracts[0].doctorId,
       contractA: contracts[0].id,

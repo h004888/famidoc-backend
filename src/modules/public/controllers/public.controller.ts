@@ -188,7 +188,8 @@ export class PublicController {
 
   @Get('care-model')
   @ApiOperation({
-    summary: 'Lấy phạm vi chăm sóc chung của nền tảng (hình thức khám và cam kết)',
+    summary:
+      'Lấy phạm vi chăm sóc chung của nền tảng (hình thức khám và cam kết)',
     description:
       'Trả về các hình thức khám và cam kết dịch vụ đang áp dụng thống nhất cho mọi bác sĩ gia đình.',
   })
@@ -272,7 +273,8 @@ export class PublicController {
   @ResponseMessage('Lấy danh sách ngân hàng VietQR thành công')
   @ApiResponse({
     status: 200,
-    description: 'Danh sách ngân hàng chuẩn VietQR kèm mã BIN, mã viết tắt và logo.',
+    description:
+      'Danh sách ngân hàng chuẩn VietQR kèm mã BIN, mã viết tắt và logo.',
     type: PublicBanksResponseDto,
   })
   async getSupportedBanks(): Promise<PublicBanksResponseDto> {
