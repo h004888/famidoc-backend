@@ -101,7 +101,9 @@ describe('B2B Staffing Contract Template & Shared Platform Identity', () => {
     }
     expect(html).toContain('CĂN CỨ PHÁP LÝ');
     expect(html).toContain('Luật Giao dịch điện tử số 20/2023/QH15');
-    expect(html).toContain('Bảo hiểm trách nhiệm nghề nghiệp khám bệnh, chữa bệnh');
+    expect(html).toContain(
+      'Bảo hiểm trách nhiệm nghề nghiệp khám bệnh, chữa bệnh',
+    );
     expect(html).toContain('Sở Y tế TP.HCM');
     expect(html).toContain('20/08/2023');
     expect(html).toContain('19006688');
@@ -139,6 +141,8 @@ describe('B2B Staffing Contract Template & Shared Platform Identity', () => {
     expect(html).not.toContain('<script>');
     expect(html).not.toContain('<img src=x');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
-    expect(html).toContain('Ưu tiên đối soát ngày 03 &lt;img src=x onerror=alert(1)&gt;');
+    expect(html).toContain(
+      'Ưu tiên đối soát ngày 03 &lt;img src=x onerror=alert(1)&gt;',
+    );
   });
 });

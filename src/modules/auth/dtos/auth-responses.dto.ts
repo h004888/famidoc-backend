@@ -1,15 +1,3 @@
-import {
-  ProblemDetails,
-  ApiResponse as CoreApiResponse,
-  ApiSuccessResponse,
-  ApiErrorResponse,
-  InvalidParamItem,
-} from '../../../core/types/api-response.interface';
-
-export type StandardApiErrorDetails = ProblemDetails;
-export type StandardApiResponse<T = any> = CoreApiResponse<T>;
-export type { ApiSuccessResponse, ApiErrorResponse, InvalidParamItem };
-
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class RegisterInitiateDataDto {
@@ -27,7 +15,8 @@ export class RegisterInitiateDataDto {
 
   @ApiPropertyOptional({
     example: '123456',
-    description: 'Mã OTP thử nghiệm (chỉ xuất hiện trong môi trường test/development)',
+    description:
+      'Mã OTP thử nghiệm (chỉ xuất hiện trong môi trường test/development)',
   })
   devOtp?: string;
 }
@@ -80,7 +69,8 @@ export class AuthUserDto {
 
   @ApiPropertyOptional({
     example: false,
-    description: 'Cờ gợi ý người dùng đổi mật khẩu khởi tạo ở lần đăng nhập đầu',
+    description:
+      'Cờ gợi ý người dùng đổi mật khẩu khởi tạo ở lần đăng nhập đầu',
   })
   mustChangePassword?: boolean;
 }
@@ -116,8 +106,6 @@ export class LoginDataDto {
   })
   user!: AuthUserDto;
 }
-
-export type LoginResponseDto = LoginDataDto;
 
 export interface LoginSuccessResponse {
   accessToken: string;

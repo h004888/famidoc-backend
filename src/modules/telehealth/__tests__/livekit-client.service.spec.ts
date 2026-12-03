@@ -16,7 +16,8 @@ describe('LivekitClientService', () => {
     process.env.LIVEKIT_URL = 'https://rtc.famidoc.online';
     process.env.LIVEKIT_PUBLIC_URL = 'wss://rtc.famidoc.online';
     process.env.LIVEKIT_API_KEY = 'lk_test_key';
-    process.env.LIVEKIT_API_SECRET = 'lk_test_secret_at_least_32_characters_long';
+    process.env.LIVEKIT_API_SECRET =
+      'lk_test_secret_at_least_32_characters_long';
 
     const service = new LivekitClientService();
     const jwt = await service.createParticipantToken({
@@ -28,12 +29,17 @@ describe('LivekitClientService', () => {
 
     expect(typeof jwt).toBe('string');
     const [, payloadB64] = jwt.split('.');
-    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+    const payload = JSON.parse(
+      Buffer.from(payloadB64, 'base64url').toString('utf8'),
+    );
     expect(payload.sub).toBe('DOCTOR:user-1');
     expect(payload.name).toBe('BS. Nguyễn Văn A');
     expect(payload.video?.room).toBe('telehealth-enc-1');
     expect(payload.video?.roomJoin).toBe(true);
-    expect(JSON.parse(payload.metadata)).toEqual({ role: 'DOCTOR', userId: 'user-1' });
+    expect(JSON.parse(payload.metadata)).toEqual({
+      role: 'DOCTOR',
+      userId: 'user-1',
+    });
     expect(service.getPublicUrl()).toBe('wss://rtc.famidoc.online');
   });
 

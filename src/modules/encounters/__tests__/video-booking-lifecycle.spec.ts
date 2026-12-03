@@ -1,5 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
-import { EncounterStatus, EncounterType, EncounterVisitScope } from '@prisma/client';
+import {
+  EncounterStatus,
+  EncounterType,
+  EncounterVisitScope,
+} from '@prisma/client';
 import { EncountersServiceImpl } from '../services/impl/encounters.service.impl';
 
 describe('Video Consultation Booking & Approval Lifecycle', () => {
@@ -147,7 +151,8 @@ describe('Video Consultation Booking & Approval Lifecycle', () => {
         encounterStatus: EncounterStatus.REQUESTED,
         scheduledDate: new Date('2099-12-01T00:00:00.000Z'),
         scheduledTime: new Date('1970-01-01T08:00:00.000Z'),
-        cancelReason: '[SCHEDULE_META:{"stage":"AWAITING_DOCTOR_REVIEW"}] Tư vấn',
+        cancelReason:
+          '[SCHEDULE_META:{"stage":"AWAITING_DOCTOR_REVIEW"}] Tư vấn',
         participants: [],
         doctor: { doctorName: 'BS A', user: { id: 'user-doc' } },
         contract: {

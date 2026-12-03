@@ -60,11 +60,18 @@ export class EncountersController {
   @Post('periodic')
   @Roles('DOCTOR', 'ADMIN')
   @ApiOperation({
-    summary: 'Bác sĩ phụ trách lên lộ trình khám định kỳ dựa trên gói dịch vụ và hồ sơ sức khỏe',
+    summary:
+      'Bác sĩ phụ trách lên lộ trình khám định kỳ dựa trên gói dịch vụ và hồ sơ sức khỏe',
   })
   @ApiBody({ type: CreatePeriodicEncounterDto })
-  @ApiResponse({ status: 201, description: 'Đề xuất lịch khám định kỳ thành công' })
-  @ApiResponse({ status: 400, description: 'Hạn ngạch gói đã hết hoặc dữ liệu không hợp lệ' })
+  @ApiResponse({
+    status: 201,
+    description: 'Đề xuất lịch khám định kỳ thành công',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Hạn ngạch gói đã hết hoặc dữ liệu không hợp lệ',
+  })
   @ResponseMessage('Đề xuất lịch khám định kỳ thành công')
   createPeriodicEncounter(
     @Req() req: AuthenticatedRequest,
@@ -76,10 +83,14 @@ export class EncountersController {
   @Post('ad-hoc')
   @Roles('FAMILY_REP', 'ADMIN')
   @ApiOperation({
-    summary: 'Đại diện gia đình gửi yêu cầu khám đột xuất (Ad-hoc) tới bác sĩ phụ trách',
+    summary:
+      'Đại diện gia đình gửi yêu cầu khám đột xuất (Ad-hoc) tới bác sĩ phụ trách',
   })
   @ApiBody({ type: CreateAdHocEncounterDto })
-  @ApiResponse({ status: 201, description: 'Gửi yêu cầu khám đột xuất thành công' })
+  @ApiResponse({
+    status: 201,
+    description: 'Gửi yêu cầu khám đột xuất thành công',
+  })
   @ResponseMessage('Gửi yêu cầu khám đột xuất thành công')
   createAdHocEncounter(
     @Req() req: AuthenticatedRequest,
@@ -91,11 +102,15 @@ export class EncountersController {
   @Patch(':id/finalize')
   @Roles('DOCTOR', 'ADMIN')
   @ApiOperation({
-    summary: 'Bác sĩ rà soát và chốt lịch khám cùng hình thức khám gửi gia đình duyệt',
+    summary:
+      'Bác sĩ rà soát và chốt lịch khám cùng hình thức khám gửi gia đình duyệt',
   })
   @ApiParam({ name: 'id', description: 'ID của buổi khám (Encounter)' })
   @ApiBody({ type: FinalizeEncounterDto })
-  @ApiResponse({ status: 200, description: 'Chốt lịch khám đề xuất thành công' })
+  @ApiResponse({
+    status: 200,
+    description: 'Chốt lịch khám đề xuất thành công',
+  })
   @ResponseMessage('Chốt lịch khám đề xuất thành công')
   finalizeEncounter(
     @Req() req: AuthenticatedRequest,
@@ -108,11 +123,16 @@ export class EncountersController {
   @Patch(':id/confirm')
   @Roles('FAMILY_REP', 'DOCTOR', 'ADMIN')
   @ApiOperation({
-    summary: 'Gia đình hoặc Bác sĩ xác nhận đồng ý lịch khám & đối chiếu ca trực để đồng bộ lịch',
+    summary:
+      'Gia đình hoặc Bác sĩ xác nhận đồng ý lịch khám & đối chiếu ca trực để đồng bộ lịch',
   })
   @ApiParam({ name: 'id', description: 'ID của buổi khám' })
   @ApiBody({ type: ConfirmEncounterDto })
-  @ApiResponse({ status: 200, description: 'Đồng bộ lịch khám thành công hoặc phát cảnh báo xung đột ca trực' })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Đồng bộ lịch khám thành công hoặc phát cảnh báo xung đột ca trực',
+  })
   @ResponseMessage('Xác nhận lịch khám thành công')
   confirmEncounter(
     @Req() req: AuthenticatedRequest,
@@ -124,7 +144,9 @@ export class EncountersController {
 
   @Patch(':id/cancel')
   @Roles('FAMILY_REP', 'DOCTOR', 'ADMIN')
-  @ApiOperation({ summary: 'Hủy lịch khám và hoàn trả lượt nếu đủ điều kiện cutoff' })
+  @ApiOperation({
+    summary: 'Hủy lịch khám và hoàn trả lượt nếu đủ điều kiện cutoff',
+  })
   @ApiParam({ name: 'id', description: 'ID của buổi khám' })
   @ResponseMessage('Hủy lịch khám thành công')
   cancelEncounter(
@@ -137,7 +159,9 @@ export class EncountersController {
 
   @Patch(':id/confirm-arrival')
   @Roles('FAMILY_REP', 'ADMIN')
-  @ApiOperation({ summary: 'Gia đình xác nhận 1 chạm bác sĩ đã có mặt tại nhà' })
+  @ApiOperation({
+    summary: 'Gia đình xác nhận 1 chạm bác sĩ đã có mặt tại nhà',
+  })
   @ApiParam({ name: 'id', description: 'ID của buổi khám' })
   @ResponseMessage('Đã xác nhận bác sĩ có mặt tại nhà')
   confirmArrival(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
@@ -160,7 +184,9 @@ export class EncountersController {
 
   @Patch(':id/participants/:patientId/attendance')
   @Roles('DOCTOR', 'ADMIN')
-  @ApiOperation({ summary: 'Bác sĩ cập nhật trạng thái tham gia của thành viên trong ca khám' })
+  @ApiOperation({
+    summary: 'Bác sĩ cập nhật trạng thái tham gia của thành viên trong ca khám',
+  })
   @ApiParam({ name: 'id', description: 'ID của buổi khám' })
   @ApiParam({ name: 'patientId', description: 'ID của thành viên' })
   @ApiBody({ type: UpdateParticipantAttendanceDto })
@@ -171,18 +197,30 @@ export class EncountersController {
     @Param('patientId') patientId: string,
     @Body() dto: UpdateParticipantAttendanceDto,
   ) {
-    return this.service.updateParticipantAttendance(req.user, id, patientId, dto);
+    return this.service.updateParticipantAttendance(
+      req.user,
+      id,
+      patientId,
+      dto,
+    );
   }
 
   @Post(':id/reschedule')
   @Roles('FAMILY_REP', 'DOCTOR', 'HEALTHCARE_FACILITY', 'ADMIN')
   @ApiOperation({
-    summary: 'Gia đình, Bác sĩ hoặc CSYT gửi yêu cầu đổi lịch khám (SLA >= 4 giờ)',
+    summary:
+      'Gia đình, Bác sĩ hoặc CSYT gửi yêu cầu đổi lịch khám (SLA >= 4 giờ)',
   })
   @ApiParam({ name: 'id', description: 'ID của buổi khám' })
   @ApiBody({ type: RequestRescheduleDto })
-  @ApiResponse({ status: 201, description: 'Tạo yêu cầu đổi lịch thành công và gửi tới 2 bên còn lại' })
-  @ApiResponse({ status: 400, description: 'Từ chối tự động do thời gian báo trước dưới 4 giờ' })
+  @ApiResponse({
+    status: 201,
+    description: 'Tạo yêu cầu đổi lịch thành công và gửi tới 2 bên còn lại',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Từ chối tự động do thời gian báo trước dưới 4 giờ',
+  })
   @ResponseMessage('Gửi yêu cầu đổi lịch khám thành công')
   requestReschedule(
     @Req() req: AuthenticatedRequest,
@@ -195,7 +233,8 @@ export class EncountersController {
   @Patch(':id/reschedule-requests/:requestId/decision')
   @Roles('FAMILY_REP', 'DOCTOR', 'ADMIN')
   @ApiOperation({
-    summary: 'Phê duyệt (APPROVE) hoặc từ chối (REJECT) yêu cầu đổi lịch 2 bên (Gia đình <-> Bác sĩ)',
+    summary:
+      'Phê duyệt (APPROVE) hoặc từ chối (REJECT) yêu cầu đổi lịch 2 bên (Gia đình <-> Bác sĩ)',
   })
   @ApiParam({ name: 'id', description: 'ID của buổi khám' })
   @ApiParam({ name: 'requestId', description: 'ID của yêu cầu đổi lịch' })
@@ -212,7 +251,10 @@ export class EncountersController {
 
   @Patch(':id/reschedule-requests/:requestId/withdraw')
   @Roles('FAMILY_REP', 'DOCTOR', 'ADMIN')
-  @ApiOperation({ summary: 'Bên gửi tự thu hồi yêu cầu đổi lịch đang chờ duyệt (nhả khung tạm giữ)' })
+  @ApiOperation({
+    summary:
+      'Bên gửi tự thu hồi yêu cầu đổi lịch đang chờ duyệt (nhả khung tạm giữ)',
+  })
   @ResponseMessage('Đã thu hồi đề xuất đổi lịch')
   withdrawRescheduleRequest(
     @Req() req: AuthenticatedRequest,
@@ -224,7 +266,9 @@ export class EncountersController {
 
   @Get('reschedule-requests/pending')
   @Roles('FAMILY_REP', 'DOCTOR', 'HEALTHCARE_FACILITY', 'ADMIN')
-  @ApiOperation({ summary: 'Danh sách yêu cầu đổi lịch đang chờ duyệt theo vai trò' })
+  @ApiOperation({
+    summary: 'Danh sách yêu cầu đổi lịch đang chờ duyệt theo vai trò',
+  })
   @ResponseMessage('Lấy danh sách yêu cầu đổi lịch thành công')
   getPendingRescheduleRequests(@Req() req: AuthenticatedRequest) {
     return this.service.getPendingRescheduleRequests(req.user);
@@ -243,7 +287,9 @@ export class EncountersController {
 
   @Get('doctors/:doctorId/monthly-availability')
   @Roles('FAMILY_REP', 'DOCTOR', 'HEALTHCARE_FACILITY', 'ADMIN')
-  @ApiOperation({ summary: 'Lấy tình trạng 2 khung Sáng/Chiều cả tháng của Bác sĩ' })
+  @ApiOperation({
+    summary: 'Lấy tình trạng 2 khung Sáng/Chiều cả tháng của Bác sĩ',
+  })
   @ResponseMessage('Lấy lịch trống theo tháng thành công')
   getDoctorMonthlyAvailability(
     @Req() req: AuthenticatedRequest,
@@ -263,7 +309,10 @@ export class EncountersController {
 
   @Get('doctors/:doctorId/video-availability')
   @Roles('FAMILY_REP', 'DOCTOR', 'HEALTHCARE_FACILITY', 'ADMIN')
-  @ApiOperation({ summary: 'Lấy tình trạng 2 khung Sáng/Chiều đặt Tư vấn Video theo tháng của Bác sĩ' })
+  @ApiOperation({
+    summary:
+      'Lấy tình trạng 2 khung Sáng/Chiều đặt Tư vấn Video theo tháng của Bác sĩ',
+  })
   @ResponseMessage('Lấy lịch trống Tư vấn Video theo tháng thành công')
   getDoctorVideoAvailability(
     @Req() req: AuthenticatedRequest,
@@ -281,7 +330,9 @@ export class EncountersController {
 
   @Patch(':id/doctor-manual-schedule')
   @Roles('DOCTOR', 'ADMIN')
-  @ApiOperation({ summary: 'Bác sĩ tự xếp tay ngày & khung cho mốc kín lịch (EF3)' })
+  @ApiOperation({
+    summary: 'Bác sĩ tự xếp tay ngày & khung cho mốc kín lịch (EF3)',
+  })
   @ResponseMessage('Chốt lịch xếp tay thành công')
   doctorManualSchedule(
     @Req() req: AuthenticatedRequest,
@@ -293,7 +344,9 @@ export class EncountersController {
 
   @Post('contracts/:contractId/retry-auto-schedule')
   @Roles('HEALTHCARE_FACILITY', 'FAMILY_REP', 'ADMIN')
-  @ApiOperation({ summary: 'Chạy lại xếp lịch tự động sau khi bổ sung thông tin (EF1)' })
+  @ApiOperation({
+    summary: 'Chạy lại xếp lịch tự động sau khi bổ sung thông tin (EF1)',
+  })
   @ResponseMessage('Đã xếp lại lịch khám tại nhà thành công')
   retryContractAutoSchedule(
     @Req() req: AuthenticatedRequest,
@@ -316,7 +369,8 @@ export class EncountersController {
   @Get('facility/schedule-board')
   @Roles('HEALTHCARE_FACILITY', 'ADMIN')
   @ApiOperation({
-    summary: 'CSYT giám sát bảng điều phối ca trực nội viện và lịch khám ngoại viện của bác sĩ',
+    summary:
+      'CSYT giám sát bảng điều phối ca trực nội viện và lịch khám ngoại viện của bác sĩ',
   })
   @ResponseMessage('Lấy bảng điều phối ca trực thành công')
   getFacilityScheduleBoard(
@@ -332,17 +386,24 @@ export class EncountersController {
   @ApiOperation({ summary: 'Xem thông tin chi tiết một buổi khám' })
   @ApiParam({ name: 'id', description: 'ID của buổi khám' })
   @ResponseMessage('Lấy thông tin buổi khám thành công')
-  getEncounterDetail(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+  getEncounterDetail(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
     return this.service.getEncounterDetail(req.user, id);
   }
 
   @Post('cadence/finalize/:contractId')
   @Roles('DOCTOR', 'ADMIN')
   @ApiOperation({
-    summary: 'Bác sĩ chốt toàn bộ khung lịch khám định kỳ theo gói cho gia đình',
+    summary:
+      'Bác sĩ chốt toàn bộ khung lịch khám định kỳ theo gói cho gia đình',
   })
   @ApiParam({ name: 'contractId', description: 'ID của hợp đồng y tế' })
-  @ApiResponse({ status: 200, description: 'Chốt khung lịch định kỳ thành công' })
+  @ApiResponse({
+    status: 200,
+    description: 'Chốt khung lịch định kỳ thành công',
+  })
   @ResponseMessage('Chốt khung lịch định kỳ thành công')
   finalizeCadenceSchedule(
     @Req() req: AuthenticatedRequest,
@@ -354,10 +415,14 @@ export class EncountersController {
   @Post('cadence/confirm/:contractId')
   @Roles('FAMILY_REP', 'ADMIN')
   @ApiOperation({
-    summary: 'Gia đình xác nhận hàng loạt toàn bộ các mốc lịch định kỳ bác sĩ đã chốt',
+    summary:
+      'Gia đình xác nhận hàng loạt toàn bộ các mốc lịch định kỳ bác sĩ đã chốt',
   })
   @ApiParam({ name: 'contractId', description: 'ID của hợp đồng y tế' })
-  @ApiResponse({ status: 200, description: 'Xác nhận toàn bộ lộ trình khám định kỳ thành công' })
+  @ApiResponse({
+    status: 200,
+    description: 'Xác nhận toàn bộ lộ trình khám định kỳ thành công',
+  })
   @ResponseMessage('Xác nhận toàn bộ lộ trình khám định kỳ thành công')
   confirmCadenceSchedule(
     @Req() req: AuthenticatedRequest,
@@ -373,7 +438,10 @@ export class EncountersController {
   })
   @ApiParam({ name: 'id', description: 'ID của buổi khám định kỳ' })
   @ApiBody({ type: AdjustCadenceMilestoneDto })
-  @ApiResponse({ status: 200, description: 'Cập nhật mốc khám định kỳ thành công' })
+  @ApiResponse({
+    status: 200,
+    description: 'Cập nhật mốc khám định kỳ thành công',
+  })
   @ResponseMessage('Cập nhật mốc khám định kỳ thành công')
   adjustCadenceMilestone(
     @Req() req: AuthenticatedRequest,
@@ -386,10 +454,14 @@ export class EncountersController {
   @Post('cadence/backfill/:contractId')
   @Roles('DOCTOR', 'ADMIN')
   @ApiOperation({
-    summary: 'Tạo bù khung lịch khám định kỳ cho hợp đồng đang ACTIVE chưa có lịch',
+    summary:
+      'Tạo bù khung lịch khám định kỳ cho hợp đồng đang ACTIVE chưa có lịch',
   })
   @ApiParam({ name: 'contractId', description: 'ID của hợp đồng y tế' })
-  @ApiResponse({ status: 201, description: 'Tạo bù khung lịch định kỳ thành công' })
+  @ApiResponse({
+    status: 201,
+    description: 'Tạo bù khung lịch định kỳ thành công',
+  })
   @ResponseMessage('Tạo bù khung lịch định kỳ thành công')
   backfillCadence(
     @Req() req: AuthenticatedRequest,

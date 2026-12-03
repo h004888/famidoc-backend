@@ -16,13 +16,15 @@ describe('UsersServiceImpl', () => {
 
   it('throws BaseApiException when user is not found', async () => {
     repository.findProfile.mockResolvedValue(null);
-    await expect(service.getCurrentUserProfile('missing-id')).rejects.toBeInstanceOf(
-      BaseApiException,
-    );
+    await expect(
+      service.getCurrentUserProfile('missing-id'),
+    ).rejects.toBeInstanceOf(BaseApiException);
   });
 
   it('throws BaseApiException when update payload has no fields', () => {
-    expect(() => service.updateUserProfile('user-1', {})).toThrow(BaseApiException);
+    expect(() => service.updateUserProfile('user-1', {})).toThrow(
+      BaseApiException,
+    );
   });
 
   it('delegates family/patient profile fields to repository', async () => {

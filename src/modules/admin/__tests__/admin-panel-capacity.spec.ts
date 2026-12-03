@@ -62,7 +62,12 @@ describe('AdminService.updateDoctorPanelCapacity', () => {
     expect(mockTx.doctor.update).toHaveBeenCalledWith({
       where: { id: 'doc-1' },
       data: { maxPanelCapacity: 8 },
-      select: { id: true, doctorName: true, maxPanelCapacity: true, activePanelCount: true },
+      select: {
+        id: true,
+        doctorName: true,
+        maxPanelCapacity: true,
+        activePanelCount: true,
+      },
     });
     expect(mockTx.auditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({

@@ -29,7 +29,8 @@ export class CreateDoctorQuotaProposalDto {
 
   @ApiProperty({
     description: 'Lý do đề xuất điều chỉnh hạn mức hộ gia đình',
-    example: 'Bác sĩ có thêm 2 điều dưỡng hỗ trợ theo dõi tại nhà nên đủ năng lực tiếp nhận 40 hộ.',
+    example:
+      'Bác sĩ có thêm 2 điều dưỡng hỗ trợ theo dõi tại nhà nên đủ năng lực tiếp nhận 40 hộ.',
   })
   @IsString()
   @IsNotEmpty()

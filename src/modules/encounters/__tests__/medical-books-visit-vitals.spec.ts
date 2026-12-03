@@ -90,7 +90,11 @@ describe('Task 5: MedicalBooksService.visitDetail vitals theo vai trò', () => {
     });
     const { service } = createHarness(visit);
 
-    const result = await service.visitDetail(makeActor('DOCTOR'), 'enc-1', 'pat-1');
+    const result = await service.visitDetail(
+      makeActor('DOCTOR'),
+      'enc-1',
+      'pat-1',
+    );
 
     expect((result as any).vitals).toEqual({
       systolicBp: 118,
@@ -113,7 +117,11 @@ describe('Task 5: MedicalBooksService.visitDetail vitals theo vai trò', () => {
       weightKg: new Prisma.Decimal('60.0'),
     });
 
-    const result = await service.visitDetail(makeActor('DOCTOR'), 'enc-1', 'pat-1');
+    const result = await service.visitDetail(
+      makeActor('DOCTOR'),
+      'enc-1',
+      'pat-1',
+    );
 
     expect((result as any).vitals).toMatchObject({
       systolicBp: 112,
@@ -125,7 +133,11 @@ describe('Task 5: MedicalBooksService.visitDetail vitals theo vai trò', () => {
   it('(c) DOCTOR: không có vitals nào -> vitals: null', async () => {
     const { service } = createHarness(makeVisitPayload(null), null);
 
-    const result = await service.visitDetail(makeActor('DOCTOR'), 'enc-1', 'pat-1');
+    const result = await service.visitDetail(
+      makeActor('DOCTOR'),
+      'enc-1',
+      'pat-1',
+    );
 
     expect((result as any).vitals).toBeNull();
   });
@@ -147,7 +159,11 @@ describe('Task 5: MedicalBooksService.visitDetail vitals theo vai trò', () => {
     });
     const { service } = createHarness(visit);
 
-    const result = await service.visitDetail(makeActor('FAMILY_REP'), 'enc-1', 'pat-1');
+    const result = await service.visitDetail(
+      makeActor('FAMILY_REP'),
+      'enc-1',
+      'pat-1',
+    );
 
     expect((result as any).vitals).toBeNull();
   });
@@ -169,7 +185,11 @@ describe('Task 5: MedicalBooksService.visitDetail vitals theo vai trò', () => {
     });
     const { service } = createHarness(visit);
 
-    const result = await service.visitDetail(makeActor('FAMILY_REP'), 'enc-1', 'pat-1');
+    const result = await service.visitDetail(
+      makeActor('FAMILY_REP'),
+      'enc-1',
+      'pat-1',
+    );
 
     expect((result as any).vitals).toMatchObject({
       systolicBp: 118,
@@ -181,7 +201,11 @@ describe('Task 5: MedicalBooksService.visitDetail vitals theo vai trò', () => {
   it('(f) FAMILY_REP: chưa có EMR nhưng patient có vitals cũ -> vitals: null', async () => {
     const { service } = createHarness(makeVisitPayload(null), draftVital);
 
-    const result = await service.visitDetail(makeActor('FAMILY_REP'), 'enc-1', 'pat-1');
+    const result = await service.visitDetail(
+      makeActor('FAMILY_REP'),
+      'enc-1',
+      'pat-1',
+    );
 
     expect((result as any).vitals).toBeNull();
   });

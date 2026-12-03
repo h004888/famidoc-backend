@@ -81,7 +81,11 @@ describeDb('SlotLedgerService', () => {
         contractId: f.contractX,
         expiresAt: future,
         slots: [
-          { date: '2099-03-02', slotWindow: 'MORNING', visitType: 'HOME_VISIT' },
+          {
+            date: '2099-03-02',
+            slotWindow: 'MORNING',
+            visitType: 'HOME_VISIT',
+          },
           { date: '2099-03-09', slotWindow: 'AFTERNOON', visitType: 'VIDEO' },
         ],
       });
@@ -92,7 +96,11 @@ describeDb('SlotLedgerService', () => {
           contractId: f.contractY,
           expiresAt: future,
           slots: [
-            { date: '2099-03-02', slotWindow: 'MORNING', visitType: 'HOME_VISIT' },
+            {
+              date: '2099-03-02',
+              slotWindow: 'MORNING',
+              visitType: 'HOME_VISIT',
+            },
           ],
         }),
       );
@@ -106,7 +114,11 @@ describeDb('SlotLedgerService', () => {
         contractId: f.contractX,
         expiresAt: past,
         slots: [
-          { date: '2099-03-02', slotWindow: 'MORNING', visitType: 'HOME_VISIT' },
+          {
+            date: '2099-03-02',
+            slotWindow: 'MORNING',
+            visitType: 'HOME_VISIT',
+          },
         ],
       });
       await ledger.hold(tx, {
@@ -114,7 +126,11 @@ describeDb('SlotLedgerService', () => {
         contractId: f.contractY,
         expiresAt: future,
         slots: [
-          { date: '2099-03-02', slotWindow: 'MORNING', visitType: 'HOME_VISIT' },
+          {
+            date: '2099-03-02',
+            slotWindow: 'MORNING',
+            visitType: 'HOME_VISIT',
+          },
         ],
       });
       const occupied = await ledger.listOccupied(
@@ -135,7 +151,11 @@ describeDb('SlotLedgerService', () => {
         contractId: f.contractX,
         expiresAt: past,
         slots: [
-          { date: '2099-03-02', slotWindow: 'MORNING', visitType: 'HOME_VISIT' },
+          {
+            date: '2099-03-02',
+            slotWindow: 'MORNING',
+            visitType: 'HOME_VISIT',
+          },
         ],
       });
       await ledger.hold(tx, {
@@ -164,7 +184,11 @@ describeDb('SlotLedgerService', () => {
         contractId: f.contractX,
         expiresAt: future,
         slots: [
-          { date: '2099-03-02', slotWindow: 'MORNING', visitType: 'HOME_VISIT' },
+          {
+            date: '2099-03-02',
+            slotWindow: 'MORNING',
+            visitType: 'HOME_VISIT',
+          },
           { date: '2000-01-03', slotWindow: 'MORNING', visitType: 'VIDEO' },
         ],
       });
@@ -189,7 +213,11 @@ describeDb('SlotLedgerService', () => {
         contractId: f.contractX,
         expiresAt: future,
         slots: [
-          { date: '2099-03-02', slotWindow: 'MORNING', visitType: 'HOME_VISIT' },
+          {
+            date: '2099-03-02',
+            slotWindow: 'MORNING',
+            visitType: 'HOME_VISIT',
+          },
           { date: '2099-03-09', slotWindow: 'MORNING', visitType: 'VIDEO' },
         ],
       });
@@ -246,14 +274,20 @@ describeDb('SlotLedgerService', () => {
         slotWindow: 'MORNING',
         visitType: 'HOME_VISIT',
       });
-      await ledger.move(tx, f.encounterX, { date: '2099-03-04', slotWindow: 'MORNING' });
+      await ledger.move(tx, f.encounterX, {
+        date: '2099-03-04',
+        slotWindow: 'MORNING',
+      });
       const rows: Array<{ slot_date: string }> = await tx.$queryRawUnsafe(
         `SELECT slot_date::text FROM doctor_slot_bookings WHERE encounter_id = $1::uuid`,
         f.encounterX,
       );
       expect(rows.map((r) => r.slot_date)).toEqual(['2099-03-04']);
       await expectSlotTaken(
-        ledger.move(tx, f.encounterX, { date: '2099-03-05', slotWindow: 'MORNING' }),
+        ledger.move(tx, f.encounterX, {
+          date: '2099-03-05',
+          slotWindow: 'MORNING',
+        }),
       );
     });
   });
@@ -282,7 +316,9 @@ describeDb('SlotLedgerService', () => {
         '2099-03-01',
         '2099-03-31',
       );
-      expect(occupied.map((o: { contractId: string }) => o.contractId)).toEqual([f.contractY]);
+      expect(occupied.map((o: { contractId: string }) => o.contractId)).toEqual(
+        [f.contractY],
+      );
     });
   });
 
@@ -310,7 +346,9 @@ describeDb('SlotLedgerService', () => {
         '2099-03-01',
         '2099-03-31',
       );
-      expect(occupied.map((o: { status: string }) => o.status)).toEqual(['BOOKED']);
+      expect(occupied.map((o: { status: string }) => o.status)).toEqual([
+        'BOOKED',
+      ]);
     });
   });
 });

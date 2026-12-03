@@ -46,7 +46,10 @@ export class PublicDoctorItemDto {
   })
   bio!: string | null;
 
-  @ApiProperty({ example: 4.95, description: 'Điểm đánh giá trung bình (1-5 sao)' })
+  @ApiProperty({
+    example: 4.95,
+    description: 'Điểm đánh giá trung bình (1-5 sao)',
+  })
   ratingAvg!: number;
 
   @ApiProperty({ example: 42, description: 'Tổng số lượt bệnh nhân đánh giá' })
@@ -54,8 +57,7 @@ export class PublicDoctorItemDto {
 
   @ApiProperty({
     example: true,
-    description:
-      'Trạng thái tiếp nhận hộ gia đình mới (dưới hạn mức tối đa)',
+    description: 'Trạng thái tiếp nhận hộ gia đình mới (dưới hạn mức tối đa)',
   })
   isAvailable!: boolean;
 

@@ -176,7 +176,9 @@ describe('sanitizeMatchingText & JevClientService (Tasks 4.1 & 4.3)', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [calledUrl, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
     expect(calledUrl).toBe('http://localhost:11434/v1/systemone');
-    expect((init.headers as Record<string, string>).Authorization).toBeUndefined();
+    expect(
+      (init.headers as Record<string, string>).Authorization,
+    ).toBeUndefined();
 
     const parsedBody = JSON.parse(init.body as string);
     expect(typeof parsedBody.state).toBe('string');

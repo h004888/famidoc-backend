@@ -226,7 +226,11 @@ describe('Task 6: confirmVisitRecord & đơn nối tiếp', () => {
       const dto = plainToInstance(ConfirmVisitRecordDto, {
         patientId: PATIENT_UUID,
         confirmed: true,
-        exam: { ...baseExam, icd10Code: 'I10', icd10Diagnosis: 'Tăng huyết áp' },
+        exam: {
+          ...baseExam,
+          icd10Code: 'I10',
+          icd10Diagnosis: 'Tăng huyết áp',
+        },
         prescription: {
           recipientUserId: RECIPIENT_UUID,
           recipientAuthorized: true,
@@ -445,7 +449,9 @@ describe('Task 6: confirmVisitRecord & đơn nối tiếp', () => {
     expect(tx.prescription.create).toHaveBeenCalledTimes(1);
     const saved = tx.prescription.create.mock.calls[0][0].data;
     expect(saved.replacesPrescriptionId).toBe('rx-old');
-    expect(saved.replacementReason).toMatch(/^Tái khám tại nhà ngày \d{4}-\d{2}-\d{2}, cập nhật đơn\.$/);
+    expect(saved.replacementReason).toMatch(
+      /^Tái khám tại nhà ngày \d{4}-\d{2}-\d{2}, cập nhật đơn\.$/,
+    );
     expect(saved.details.create[0].changeType).toBe('KEEP');
     expect(saved.discontinuedMedications).toEqual([
       { medicationName: 'Paracetamol 500mg', reason: 'Hết sốt' },
@@ -562,7 +568,10 @@ describe('Chuẩn lỗi AGENTS.md cho confirmVisitRecord / createSharedPrescript
     ...baseExam,
     diagnoses: [{ icd10Code: 'I10', isPrimary: true }],
   };
-  const rx = (overrides: Record<string, unknown> = {}, drug: Record<string, unknown> = {}) => ({
+  const rx = (
+    overrides: Record<string, unknown> = {},
+    drug: Record<string, unknown> = {},
+  ) => ({
     recipientUserId: RECIPIENT_UUID,
     recipientAuthorized: true,
     clinicalContext: baseContext,
@@ -615,7 +624,12 @@ describe('Chuẩn lỗi AGENTS.md cho confirmVisitRecord / createSharedPrescript
   it('trang khám đã xác nhận → 409 VISIT_RECORD_LOCKED có conditions', async () => {
     const { service } = createHarness({
       clinicalEmrs: [
-        { id: 'emr-1', patientId: PATIENT_UUID, isFinalized: true, prescriptions: [] },
+        {
+          id: 'emr-1',
+          patientId: PATIENT_UUID,
+          isFinalized: true,
+          prescriptions: [],
+        },
       ],
     });
     await expectApiError(
@@ -681,11 +695,36 @@ describe('Chuẩn lỗi AGENTS.md cho confirmVisitRecord / createSharedPrescript
   });
 
   it.each([
-    ['thiếu nơi cư trú', { clinicalContext: { ...baseContext, address: ' ' } }, {}, 'prescription.clinicalContext.address'],
-    ['thiếu số điện thoại', { clinicalContext: { ...baseContext, phone: '' } }, {}, 'prescription.clinicalContext.phone'],
-    ['điều trị nội trú', { clinicalContext: { ...baseContext, treatmentMode: 'INPATIENT' } }, {}, 'prescription.clinicalContext.treatmentMode'],
-    ['tên thuốc quá 150 ký tự', {}, { medicationName: 'A'.repeat(150) }, 'prescription.details[0].medicationName'],
-    ['thiếu hoạt chất', {}, { activeIngredient: ' ' }, 'prescription.details[0].activeIngredient'],
+    [
+      'thiếu nơi cư trú',
+      { clinicalContext: { ...baseContext, address: ' ' } },
+      {},
+      'prescription.clinicalContext.address',
+    ],
+    [
+      'thiếu số điện thoại',
+      { clinicalContext: { ...baseContext, phone: '' } },
+      {},
+      'prescription.clinicalContext.phone',
+    ],
+    [
+      'điều trị nội trú',
+      { clinicalContext: { ...baseContext, treatmentMode: 'INPATIENT' } },
+      {},
+      'prescription.clinicalContext.treatmentMode',
+    ],
+    [
+      'tên thuốc quá 150 ký tự',
+      {},
+      { medicationName: 'A'.repeat(150) },
+      'prescription.details[0].medicationName',
+    ],
+    [
+      'thiếu hoạt chất',
+      {},
+      { activeIngredient: ' ' },
+      'prescription.details[0].activeIngredient',
+    ],
   ])('%s → 422 VALIDATION_FAILED', async (_label, overrides, drug, field) => {
     const { service } = createHarness();
     await expectApiError(

@@ -21,7 +21,9 @@ describe('ContractPdfRendererService (Puppeteer-core, mutex queue = 1)', () => {
     }) as unknown as jest.Mock & PuppeteerLaunchFn;
 
     const service = new ContractPdfRendererService(launcher);
-    const buffer = await service.renderPdf('<html><body>Xin chào</body></html>');
+    const buffer = await service.renderPdf(
+      '<html><body>Xin chào</body></html>',
+    );
 
     expect(buffer.toString('utf8')).toBe('%PDF-1.4 mock');
     expect(launcher).toHaveBeenCalledTimes(1);

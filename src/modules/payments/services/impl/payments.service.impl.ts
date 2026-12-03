@@ -11,6 +11,7 @@ import {
   HttpStatus,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
 } from '@nestjs/common';
@@ -88,6 +89,8 @@ const BANK_TIME_SKEW_TOLERANCE_MS = 300_000;
 
 @Injectable()
 export class PaymentsServiceImpl implements IPaymentsService {
+  private readonly logger = new Logger(PaymentsServiceImpl.name);
+
   // Các dependency được NestJS cấp; không tạo kết nối DB/SePay bên trong service.
   constructor(
     @Inject(PAYMENTS_REPOSITORY_TOKEN)
@@ -96,7 +99,8 @@ export class PaymentsServiceImpl implements IPaymentsService {
     private readonly clock: PaymentsClock,
     @Optional() private readonly prisma?: PrismaService,
     @Optional() private readonly settings?: PaymentSettingsService,
-    @Optional() private readonly configurationTests?: PaymentConfigurationTestService,
+    @Optional()
+    private readonly configurationTests?: PaymentConfigurationTestService,
   ) {}
 
   private buildFamilyInvoiceInclude() {
@@ -126,7 +130,11 @@ export class PaymentsServiceImpl implements IPaymentsService {
       supportCases: {
         where: {
           caseType: 'PAYMENT_ISSUE' as const,
-          status: { in: ['OPEN', 'IN_REVIEW', 'NEED_MORE_INFO'] as ('OPEN' | 'IN_REVIEW' | 'NEED_MORE_INFO')[] },
+          status: {
+            in: ['OPEN', 'IN_REVIEW', 'NEED_MORE_INFO'] as (
+              'OPEN' | 'IN_REVIEW' | 'NEED_MORE_INFO'
+            )[],
+          },
         },
         orderBy: { updatedAt: 'desc' as const },
         take: 1,
@@ -190,7 +198,9 @@ export class PaymentsServiceImpl implements IPaymentsService {
     const openCase = row.supportCases[0] ?? null;
     const totalPayable = moneyToNumber(row.totalPayable as any);
     const grossAmountVnd =
-      row.grossAmount != null ? moneyToNumber(row.grossAmount as any) : totalPayable;
+      row.grossAmount != null
+        ? moneyToNumber(row.grossAmount as any)
+        : totalPayable;
     const vatAmountVnd =
       row.vatAmount != null ? moneyToNumber(row.vatAmount as any) : 0;
 
@@ -288,7 +298,9 @@ export class PaymentsServiceImpl implements IPaymentsService {
 
     return [...mergedById.values()]
       .filter(
-        (row): row is typeof row & { contract: NonNullable<typeof row.contract> } =>
+        (
+          row,
+        ): row is typeof row & { contract: NonNullable<typeof row.contract> } =>
           Boolean(row.contract),
       )
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
@@ -304,22 +316,46 @@ export class PaymentsServiceImpl implements IPaymentsService {
     return this.issuePayment(contractId, addendumId, actor);
   }
 
-  createAdminPaymentRequest(dto: AdminPaymentRequestDto, actor: AuthenticatedUser, ip?: string) {
-    if (actor.role !== 'ADMIN') throw new ForbiddenException('Chỉ Admin được điều chỉnh yêu cầu thanh toán.');
+  createAdminPaymentRequest(
+    dto: AdminPaymentRequestDto,
+    actor: AuthenticatedUser,
+    ip?: string,
+  ) {
+    if (actor.role !== 'ADMIN')
+      throw new ForbiddenException(
+        'Chỉ Admin được điều chỉnh yêu cầu thanh toán.',
+      );
     if (extractPaymentCodes({ content: dto.transferDescription }).length) {
-      throw new BadRequestException('Nội dung không được chứa mã FD của hóa đơn. Hệ thống tự thêm mã mới.');
+      throw new BadRequestException(
+        'Nội dung không được chứa mã FD của hóa đơn. Hệ thống tự thêm mã mới.',
+      );
     }
-    return this.issuePayment(dto.contractId, dto.addendumId, actor, { dto, actorId: actor.id, ip });
+    return this.issuePayment(dto.contractId, dto.addendumId, actor, {
+      dto,
+      actorId: actor.id,
+      ip,
+    });
   }
 
-  async getAdminPaymentEligibility(contractId: string, addendumId: string | undefined, actor: AuthenticatedUser): Promise<PaymentEligibility> {
+  async getAdminPaymentEligibility(
+    contractId: string,
+    addendumId: string | undefined,
+    actor: AuthenticatedUser,
+  ): Promise<PaymentEligibility> {
     if (actor.role !== 'ADMIN') {
-      throw new ForbiddenException('Chỉ Admin được kiểm tra điều kiện tạo mã thu tiền.');
+      throw new ForbiddenException(
+        'Chỉ Admin được kiểm tra điều kiện tạo mã thu tiền.',
+      );
     }
-    if (this.settings) await this.settings.resolveSnapshot(this.config.getEnvironment());
+    if (this.settings)
+      await this.settings.resolveSnapshot(this.config.getEnvironment());
     else this.config.getDestination();
     return this.repository.transaction(async (session) => {
-      const contract = await this.requireContract(session, contractId, addendumId);
+      const contract = await this.requireContract(
+        session,
+        contractId,
+        addendumId,
+      );
       const result = await this.checkIssueEligibility(session, contract);
       return result.eligible ? { eligible: true, blockingReasons: [] } : result;
     });
@@ -377,7 +413,10 @@ export class PaymentsServiceImpl implements IPaymentsService {
         blockingReasons: [],
       };
     }
-    const requests = await session.listRequests(contract.id, contract.addendumId);
+    const requests = await session.listRequests(
+      contract.id,
+      contract.addendumId,
+    );
     if (requests.some((item) => item.status === PaymentRequestStatus.PAID)) {
       return {
         eligible: false,
@@ -396,7 +435,9 @@ export class PaymentsServiceImpl implements IPaymentsService {
     actor: AuthenticatedUser | undefined,
     adjustment?: { dto: AdminPaymentRequestDto; actorId: string; ip?: string },
   ): Promise<PaymentRequest> {
-    const destination = this.settings ? await this.settings.resolveSnapshot(this.config.getEnvironment()) : this.config.getDestination();
+    const destination = this.settings
+      ? await this.settings.resolveSnapshot(this.config.getEnvironment())
+      : this.config.getDestination();
     return this.repository.transaction(async (session) => {
       const contract = await this.requireContract(
         session,
@@ -419,68 +460,28 @@ export class PaymentsServiceImpl implements IPaymentsService {
           Date.parse(item.expiresAt) > now.getTime(),
       );
       // Cùng số tiền và nội dung thì dùng lại mã còn hạn.
-      if (pending && (!adjustment || (
-        pending.amountVnd === adjustment.dto.amountVnd &&
-        pending.adminTransferDescription === adjustment.dto.transferDescription
-      ))) return this.withQrCode(pending);
+      if (
+        pending &&
+        (!adjustment ||
+          (pending.amountVnd === adjustment.dto.amountVnd &&
+            pending.adminTransferDescription ===
+              adjustment.dto.transferDescription))
+      )
+        return this.withQrCode(pending);
       // Những yêu cầu cũ quá hạn được đóng trước khi cấp mã mới, không tái sử dụng mã cũ.
-      for (const item of requests) {
-        if (item.status === PaymentRequestStatus.PENDING) {
-          item.status = item === pending ? PaymentRequestStatus.CANCELLED : PaymentRequestStatus.EXPIRED;
-          await session.saveRequest(item);
-        }
-      }
-      // Giá chụp trong hợp đồng không thay đổi nếu danh mục công bố phiên bản gói mới.
-      const previous = requests.at(-1) ?? null;
-      const previousOverride = previous?.adminTransferDescription ? previous : undefined;
-      const originalAmountVnd = contract.packageSnapshot.pricing.totalPriceVnd;
-      const amount = adjustment?.dto.amountVnd ?? previousOverride?.amountVnd ?? originalAmountVnd;
-      const description = adjustment?.dto.transferDescription ?? previousOverride?.adminTransferDescription;
-      if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 9999999999)
-        throw new BadRequestException('Số tiền thanh toán của hợp đồng không hợp lệ.');
-      let payment!: PaymentRequest;
-      for (let attemptIdx = 0; attemptIdx < 5; attemptIdx += 1) {
-        const paymentCode = createPaymentCode();
-        payment = {
-          id: randomUUID(),
-          contractId,
-          familyId: contract.familyId,
-          environment: this.config.getEnvironment(),
-          addendumId,
-          attempt: (requests.at(-1)?.attempt ?? 0) + 1,
-          paymentCode,
-          transferContent: description
-            ? `${paymentCode} ${description}`
-            : buildTransferContent(contract.payerDisplayName, paymentCode),
-          adminTransferDescription: description,
-          amountVnd: amount,
-          currency: 'VND',
-          expectedAccountNumber: destination.accountNumber,
-          expectedGateway: destination.gateway,
-          status: PaymentRequestStatus.PENDING,
-          createdAt: now.toISOString(),
-          expiresAt: new Date(
-            contract.holdExpiresAt
-              ? Math.min(
-                  now.getTime() + destination.ttlMinutes * 60_000,
-                  Date.parse(contract.holdExpiresAt),
-                )
-              : now.getTime() + destination.ttlMinutes * 60_000,
-          ).toISOString(),
-          paidAt: null,
-          acceptedTransactionId: null,
-        };
-        try {
-          await session.saveRequest(payment);
-          break;
-        } catch (err) {
-          const isUniqueConflict =
-            typeof err === 'object' &&
-            err !== null &&
-            (err as { code?: string }).code === 'P2002';
-          if (!isUniqueConflict || attemptIdx === 4) throw err;
-        }
-      }
+      await this.closeOldPendingRequests(session, requests, pending);
+      const { previous, originalAmountVnd, amount, description } =
+        this.resolvePaymentAmountAndDescription(contract, requests, adjustment);
+      const payment = await this.createAndSavePaymentRequest(session, {
+        contractId,
+        addendumId,
+        contract,
+        requests,
+        amount,
+        description,
+        destination,
+        now,
+      });
       if (adjustment) {
         await session.recordPaymentOverride({
           actorId: adjustment.actorId,
@@ -493,6 +494,121 @@ export class PaymentsServiceImpl implements IPaymentsService {
       }
       return this.withQrCode(payment);
     });
+  }
+
+  private async closeOldPendingRequests(
+    session: PaymentsSession,
+    requests: PaymentRequest[],
+    pending: PaymentRequest | undefined,
+  ): Promise<void> {
+    for (const item of requests) {
+      if (item.status === PaymentRequestStatus.PENDING) {
+        item.status =
+          item === pending
+            ? PaymentRequestStatus.CANCELLED
+            : PaymentRequestStatus.EXPIRED;
+        await session.saveRequest(item);
+      }
+    }
+  }
+
+  private resolvePaymentAmountAndDescription(
+    contract: BillingContract,
+    requests: PaymentRequest[],
+    adjustment?: { dto: AdminPaymentRequestDto; actorId: string; ip?: string },
+  ) {
+    // Giá chụp trong hợp đồng không thay đổi nếu danh mục công bố phiên bản gói mới.
+    const previous = requests.at(-1) ?? null;
+    const previousOverride = previous?.adminTransferDescription
+      ? previous
+      : undefined;
+    const originalAmountVnd = contract.packageSnapshot.pricing.totalPriceVnd;
+    const amount =
+      adjustment?.dto.amountVnd ??
+      previousOverride?.amountVnd ??
+      originalAmountVnd;
+    const description =
+      adjustment?.dto.transferDescription ??
+      previousOverride?.adminTransferDescription;
+    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 9999999999) {
+      throw new BadRequestException(
+        'Số tiền thanh toán của hợp đồng không hợp lệ.',
+      );
+    }
+    return { previous, originalAmountVnd, amount, description };
+  }
+
+  private async createAndSavePaymentRequest(
+    session: PaymentsSession,
+    params: {
+      contractId: string;
+      addendumId: string | undefined;
+      contract: BillingContract;
+      requests: PaymentRequest[];
+      amount: number;
+      description: string | undefined;
+      destination: {
+        accountNumber: string;
+        gateway: string;
+        ttlMinutes: number;
+      };
+      now: Date;
+    },
+  ): Promise<PaymentRequest> {
+    const {
+      contractId,
+      addendumId,
+      contract,
+      requests,
+      amount,
+      description,
+      destination,
+      now,
+    } = params;
+    let payment!: PaymentRequest;
+    for (let attemptIdx = 0; attemptIdx < 5; attemptIdx += 1) {
+      const paymentCode = createPaymentCode();
+      payment = {
+        id: randomUUID(),
+        contractId,
+        familyId: contract.familyId,
+        environment: this.config.getEnvironment(),
+        addendumId,
+        attempt: (requests.at(-1)?.attempt ?? 0) + 1,
+        paymentCode,
+        transferContent: description
+          ? `${paymentCode} ${description}`
+          : buildTransferContent(contract.payerDisplayName, paymentCode),
+        adminTransferDescription: description,
+        amountVnd: amount,
+        currency: 'VND',
+        expectedAccountNumber: destination.accountNumber,
+        expectedGateway: destination.gateway,
+        status: PaymentRequestStatus.PENDING,
+        createdAt: now.toISOString(),
+        expiresAt: new Date(
+          contract.holdExpiresAt
+            ? Math.min(
+                now.getTime() + destination.ttlMinutes * 60_000,
+                Date.parse(contract.holdExpiresAt),
+              )
+            : now.getTime() + destination.ttlMinutes * 60_000,
+        ).toISOString(),
+        paidAt: null,
+        acceptedTransactionId: null,
+      };
+      try {
+        await session.saveRequest(payment);
+        break;
+      } catch (err) {
+        const isUniqueConflict =
+          typeof err === 'object' &&
+          err !== null &&
+          (err as { code?: string }).code === 'P2002';
+        if (!isUniqueConflict || attemptIdx === 4) throw err;
+      }
+    }
+    return payment;
   }
 
   async getPaymentStatus(
@@ -544,8 +660,7 @@ export class PaymentsServiceImpl implements IPaymentsService {
       ) {
         // Tiền có thể đã vào nhưng đang soát xét (LATE_PAYMENT, WRONG_ACCOUNT...):
         // bề mặt hóa giao dịch gần nhất để gia đình biết mà không nhầm là "chưa ghi nhận".
-        const latest =
-          await session.findLatestTransactionByRequestId(item.id);
+        const latest = await session.findLatestTransactionByRequestId(item.id);
         if (latest)
           view.latestTransaction = {
             id: latest.id,
@@ -603,7 +718,8 @@ export class PaymentsServiceImpl implements IPaymentsService {
           ];
           if (
             !haystacks.some(
-              (val) => typeof val === 'string' && val.toLowerCase().includes(search),
+              (val) =>
+                typeof val === 'string' && val.toLowerCase().includes(search),
             )
           ) {
             return false;
@@ -668,13 +784,29 @@ export class PaymentsServiceImpl implements IPaymentsService {
       : new Date(item.transaction_date);
     if (!Number.isFinite(transactionAt.getTime()))
       throw new BadRequestException('Invalid SePay API transaction_date');
-    const testDelivery = this.configurationTests ? await this.configurationTests.dispatch({ environment: this.config.getEnvironment(), source: 'SEPAY_API', providerTransactionId: item.id,
-      gateway: item.bank_brand_name, accountNumber: item.account_number, bankAccountId: item.bank_account_id,
-      amountVnd: item.amount_in, text: `${item.code ?? ''} ${item.transaction_content}`, transactionAt, transferType: item.transfer_type }) : { handled: false };
-    const amount = testDelivery.handled ? 0 :
-      item.transfer_type === 'in' ? item.amount_in : item.amount_out;
+    const testDelivery = this.configurationTests
+      ? await this.configurationTests.dispatch({
+          environment: this.config.getEnvironment(),
+          source: 'SEPAY_API',
+          providerTransactionId: item.id,
+          gateway: item.bank_brand_name,
+          accountNumber: item.account_number,
+          bankAccountId: item.bank_account_id,
+          amountVnd: item.amount_in,
+          text: `${item.code ?? ''} ${item.transaction_content}`,
+          transactionAt,
+          transferType: item.transfer_type,
+        })
+      : { handled: false };
+    const amount = testDelivery.handled
+      ? 0
+      : item.transfer_type === 'in'
+        ? item.amount_in
+        : item.amount_out;
     if (amount === 0) {
-      console.warn('[SEPAY_API_ZERO_AMOUNT_SKIPPED]', { apiTransactionId: item.id });
+      this.logger.warn('[SEPAY_API_ZERO_AMOUNT_SKIPPED]', {
+        apiTransactionId: item.id,
+      });
       const nowIso = this.clock.now().toISOString();
       return {
         testOnly: testDelivery.handled,
@@ -746,45 +878,7 @@ export class PaymentsServiceImpl implements IPaymentsService {
         referenceCode: incoming.referenceCode,
         subAccount: incoming.subAccount,
       });
-    console.log('[DEBUG_CP05][WEBHOOK_SERVICE_START]', {
-      sepayId: incoming.providerTransactionId,
-      parsedDate: incoming.transactionAt.toISOString(),
-      fingerprint,
-      env: this.config.getEnvironment(),
-      source: incoming.source,
-    });
     return this.repository.transaction(async (session) => {
-      const previous = incoming.apiTransactionId
-        ? await session.findTransactionByApiId(incoming.apiTransactionId)
-        : await session.findTransactionByWebhookId(
-            incoming.webhookTransactionId!,
-          );
-      if (previous) {
-        console.log('[DEBUG_CP06][WEBHOOK_IDEMPOTENT_CHECK]', {
-          isDuplicate: true,
-          previousId: previous.id,
-          fingerprintMatch: previous.fingerprint === fingerprint,
-        });
-        if (
-          (previous.providerTransactionId === incoming.providerTransactionId &&
-            previous.fingerprint !== fingerprint) ||
-          !this.isSameBankTransaction(previous, incoming)
-        )
-          throw new ConflictException(
-            'Provider transaction ID reused with different data',
-          );
-        // Retry đúng dữ liệu chỉ trả kết quả cũ, không cộng tiền hay kéo dài hợp đồng.
-        return {
-          duplicate: true,
-          linked: false,
-          transaction: previous,
-          activation: null,
-        };
-      }
-      console.log('[DEBUG_CP06][WEBHOOK_IDEMPOTENT_CHECK]', {
-        isDuplicate: false,
-        sepayId: incoming.providerTransactionId,
-      });
       const reference = incoming.referenceCode?.trim() ?? '';
       const bankReferenceKey = reference
         ? JSON.stringify([
@@ -793,93 +887,34 @@ export class PaymentsServiceImpl implements IPaymentsService {
             reference,
           ])
         : null;
-      if (bankReferenceKey) {
-        const byReference = await session.findTransactionByBankIdentity(
-          incoming.accountNumber,
-          reference,
-        );
-        const crossSource =
-          (Boolean(incoming.apiTransactionId) &&
-            Boolean(byReference?.sepayWebhookTransactionId)) ||
-          (Boolean(incoming.webhookTransactionId) &&
-            Boolean(byReference?.sepayApiTransactionId));
-        if (
-          byReference &&
-          crossSource &&
-          this.isSameBankTransaction(byReference, incoming)
-        ) {
-          const linked = await session.linkReconciledTransaction(
-            byReference.id,
-            {
-              sepayWebhookTransactionId: incoming.webhookTransactionId,
-              sepayApiTransactionId: incoming.apiTransactionId,
-              reconciliationRunId: incoming.reconciliationRunId,
-              reconciledAt:
-                incoming.source === 'SEPAY_API'
-                  ? this.clock.now().toISOString()
-                  : undefined,
-            },
-          );
-          return {
-            duplicate: true,
-            linked: true,
-            transaction: linked,
-            activation: null,
-          };
-        }
-      }
-      const codes = extractPaymentCodes(incoming);
-      // Mặc định giữ để kiểm tra; chỉ chuyển MATCHED sau khi mọi phép đối chiếu đều đạt.
-      const record: PaymentTransaction = {
-        id: randomUUID(),
-        environment: this.config.getEnvironment(),
-        providerTransactionId: incoming.providerTransactionId,
+      const existingResult = await this.findOrLinkExistingTransaction(
+        session,
+        incoming,
         fingerprint,
+        reference,
         bankReferenceKey,
-        gateway: incoming.gateway,
-        accountNumber: incoming.accountNumber,
-        transferType: incoming.transferType,
-        amountVnd: incoming.transferAmount,
-        paymentCode: codes.length === 1 ? codes[0] : null,
-        paymentRequestId: null,
-        referenceCode: reference,
-        transactionAt: incoming.transactionAt.toISOString(),
-        receivedAt: this.clock.now().toISOString(),
-        outcome: TransactionOutcome.REVIEW_REQUIRED,
-        reason: null,
-        sepayWebhookTransactionId: incoming.webhookTransactionId ?? null,
-        sepayApiTransactionId: incoming.apiTransactionId ?? null,
-        ingestionSource: incoming.source,
-        reconciledAt:
-          incoming.source === 'SEPAY_API'
-            ? this.clock.now().toISOString()
-            : null,
-        reconciliationRunId: incoming.reconciliationRunId ?? null,
-        rawPayload: incoming.rawPayload,
-      };
+      );
+      if (existingResult) return existingResult;
+
+      const codes = extractPaymentCodes(incoming);
+      const record = this.buildIncomingTransactionRecord(
+        incoming,
+        fingerprint,
+        reference,
+        bankReferenceKey,
+        codes,
+      );
       let payment: PaymentRequest | null = null;
       if (record.paymentCode) {
         payment = await session.findRequestByCode(record.paymentCode);
         record.paymentRequestId = payment?.id ?? null;
       }
-      console.log('[DEBUG_CP07][WEBHOOK_EXTRACT_PAYMENT_CODE]', {
-        extractedCodes: codes,
-        chosenCode: record.paymentCode,
-        paymentRequestFound: !!payment,
-        paymentRequestId: payment?.id ?? null,
-        expectedAmount: payment?.amountVnd ?? null,
-        receivedAmount: record.amountVnd,
-      });
       const reason = await this.reconciliationReason(
         session,
         record,
         payment,
         codes.length,
       );
-      console.log('[DEBUG_CP08][WEBHOOK_RECONCILIATION_RESULT]', {
-        matched: !reason,
-        reason: reason ?? 'NONE (VALID_MATCH)',
-      });
       // Giao dịch sai vẫn được lưu để kiểm tra, không bị "mất tiền" trong nhật ký ứng dụng.
       if (reason) {
         record.reason = reason;
@@ -887,7 +922,7 @@ export class PaymentsServiceImpl implements IPaymentsService {
           reason === TransactionReason.OUTGOING_TRANSFER
             ? TransactionOutcome.IGNORED
             : TransactionOutcome.REVIEW_REQUIRED;
-        console.log('[DEBUG_CP09][WEBHOOK_TRANSACTION_REVIEW_REQUIRED]', {
+        this.logger.warn('[WEBHOOK_TRANSACTION_REVIEW_REQUIRED]', {
           recordId: record.id,
           reason,
           outcome: record.outcome,
@@ -911,12 +946,6 @@ export class PaymentsServiceImpl implements IPaymentsService {
         ),
       ).toISOString();
       payment.acceptedTransactionId = record.id;
-      console.log('[DEBUG_CP10][WEBHOOK_TRANSACTION_MATCHED]', {
-        recordId: record.id,
-        paymentRequestId: payment.id,
-        contractId: payment.contractId,
-        addendumId: payment.addendumId,
-      });
       // Ba thay đổi dưới đây nằm chung transaction, tránh PAID nhưng thiếu sổ giao dịch.
       await session.saveTransaction(record);
       await session.saveRequest(payment);
@@ -925,54 +954,11 @@ export class PaymentsServiceImpl implements IPaymentsService {
         payment.contractId,
         payment.addendumId,
       );
-      let activation;
-      if (
-        !payment.addendumId &&
-        !contract.upgradedFromId &&
-        this.prisma &&
-        (contract as { status?: string }).status === 'PENDING_PAYMENT'
-      ) {
-        const sigCount = await this.prisma.contractSignature.count({
-          where: { contractId: contract.id },
-        });
-        if (sigCount < 4) {
-          const paidAtMs = payment.paidAt
-            ? Date.parse(payment.paidAt)
-            : Date.now();
-          await this.prisma.medicalContract.update({
-            where: { id: contract.id },
-            data: {
-              contractStatus: 'PAID_PENDING_APPROVAL',
-              approvalDeadlineAt: new Date(paidAtMs + 24 * 60 * 60 * 1000),
-            },
-          });
-          activation = {
-            contractId: contract.id,
-            status: BillingContractStatus.PENDING,
-            activated: false,
-            blockingReasons: ['AWAITING_FACILITY_AND_DOCTOR_APPROVAL'],
-          };
-        } else {
-          activation = await this.activateInTransaction(session, contract);
-        }
-      } else {
-        activation = await this.activateInTransaction(session, contract);
-      }
-      console.log('[DEBUG_CP11][WEBHOOK_CONTRACT_ACTIVATION_RESULT]', {
-        contractId: activation.contractId,
-        status: activation.status,
-        activated: activation.activated,
-        blockingReasons: activation.blockingReasons,
-      });
-      if (activation.activated) {
-        console.log('[AUTO_ACTIVATION][WEBHOOK]', {
-          paymentId: payment.id,
-          contractId: payment.contractId,
-          paymentCode: payment.paymentCode,
-          amountVnd: payment.amountVnd,
-          reason: 'time_check_skipped_auto_activation',
-        });
-      }
+      const activation = await this.activateOrHoldContractAfterPayment(
+        session,
+        contract,
+        payment,
+      );
       return {
         duplicate: false,
         linked: false,
@@ -980,6 +966,156 @@ export class PaymentsServiceImpl implements IPaymentsService {
         activation,
       };
     });
+  }
+
+  private async findOrLinkExistingTransaction(
+    session: PaymentsSession,
+    incoming: IncomingSePayTransaction,
+    fingerprint: string,
+    reference: string,
+    bankReferenceKey: string | null,
+  ): Promise<(PaymentTransactionResult & { linked: boolean }) | null> {
+    const previous = incoming.apiTransactionId
+      ? await session.findTransactionByApiId(incoming.apiTransactionId)
+      : await session.findTransactionByWebhookId(incoming.webhookTransactionId!);
+    if (previous) {
+      if (
+        (previous.providerTransactionId === incoming.providerTransactionId &&
+          previous.fingerprint !== fingerprint) ||
+        !this.isSameBankTransaction(previous, incoming)
+      ) {
+        throw new ConflictException(
+          'Provider transaction ID reused with different data',
+        );
+      }
+      // Retry đúng dữ liệu chỉ trả kết quả cũ, không cộng tiền hay kéo dài hợp đồng.
+      return {
+        duplicate: true,
+        linked: false,
+        transaction: previous,
+        activation: null,
+      };
+    }
+    if (bankReferenceKey) {
+      const byReference = await session.findTransactionByBankIdentity(
+        incoming.accountNumber,
+        reference,
+      );
+      const crossSource =
+        (Boolean(incoming.apiTransactionId) &&
+          Boolean(byReference?.sepayWebhookTransactionId)) ||
+        (Boolean(incoming.webhookTransactionId) &&
+          Boolean(byReference?.sepayApiTransactionId));
+      if (
+        byReference &&
+        crossSource &&
+        this.isSameBankTransaction(byReference, incoming)
+      ) {
+        const linked = await session.linkReconciledTransaction(byReference.id, {
+          sepayWebhookTransactionId: incoming.webhookTransactionId,
+          sepayApiTransactionId: incoming.apiTransactionId,
+          reconciliationRunId: incoming.reconciliationRunId,
+          reconciledAt:
+            incoming.source === 'SEPAY_API'
+              ? this.clock.now().toISOString()
+              : undefined,
+        });
+        return {
+          duplicate: true,
+          linked: true,
+          transaction: linked,
+          activation: null,
+        };
+      }
+    }
+    return null;
+  }
+
+  private buildIncomingTransactionRecord(
+    incoming: IncomingSePayTransaction,
+    fingerprint: string,
+    reference: string,
+    bankReferenceKey: string | null,
+    codes: string[],
+  ): PaymentTransaction {
+    // Mặc định giữ để kiểm tra; chỉ chuyển MATCHED sau khi mọi phép đối chiếu đều đạt.
+    return {
+      id: randomUUID(),
+      environment: this.config.getEnvironment(),
+      providerTransactionId: incoming.providerTransactionId,
+      fingerprint,
+      bankReferenceKey,
+      gateway: incoming.gateway,
+      accountNumber: incoming.accountNumber,
+      transferType: incoming.transferType,
+      amountVnd: incoming.transferAmount,
+      paymentCode: codes.length === 1 ? codes[0] : null,
+      paymentRequestId: null,
+      referenceCode: reference,
+      transactionAt: incoming.transactionAt.toISOString(),
+      receivedAt: this.clock.now().toISOString(),
+      outcome: TransactionOutcome.REVIEW_REQUIRED,
+      reason: null,
+      sepayWebhookTransactionId: incoming.webhookTransactionId ?? null,
+      sepayApiTransactionId: incoming.apiTransactionId ?? null,
+      ingestionSource: incoming.source,
+      reconciledAt:
+        incoming.source === 'SEPAY_API'
+          ? this.clock.now().toISOString()
+          : null,
+      reconciliationRunId: incoming.reconciliationRunId ?? null,
+      rawPayload: incoming.rawPayload,
+    };
+  }
+
+  private async activateOrHoldContractAfterPayment(
+    session: PaymentsSession,
+    contract: BillingContract,
+    payment: PaymentRequest,
+  ) {
+    let activation;
+    if (
+      !payment.addendumId &&
+      !contract.upgradedFromId &&
+      this.prisma &&
+      (contract as { status?: string }).status === 'PENDING_PAYMENT'
+    ) {
+      const sigCount = await this.prisma.contractSignature.count({
+        where: { contractId: contract.id },
+      });
+      if (sigCount < 4) {
+        const paidAtMs = payment.paidAt
+          ? Date.parse(payment.paidAt)
+          : Date.now();
+        await this.prisma.medicalContract.update({
+          where: { id: contract.id },
+          data: {
+            contractStatus: 'PAID_PENDING_APPROVAL',
+            approvalDeadlineAt: new Date(paidAtMs + 24 * 60 * 60 * 1000),
+          },
+        });
+        activation = {
+          contractId: contract.id,
+          status: BillingContractStatus.PENDING,
+          activated: false,
+          blockingReasons: ['AWAITING_FACILITY_AND_DOCTOR_APPROVAL'],
+        };
+      } else {
+        activation = await this.activateInTransaction(session, contract);
+      }
+    } else {
+      activation = await this.activateInTransaction(session, contract);
+    }
+    if (activation.activated) {
+      this.logger.log('[AUTO_ACTIVATION][WEBHOOK]', {
+        paymentId: payment.id,
+        contractId: payment.contractId,
+        paymentCode: payment.paymentCode,
+        amountVnd: payment.amountVnd,
+        reason: 'time_check_skipped_auto_activation',
+      });
+    }
+    return activation;
   }
 
   private isSameBankTransaction(
@@ -1043,7 +1179,11 @@ export class PaymentsServiceImpl implements IPaymentsService {
       }
       return this.activateInTransaction(
         session,
-        await this.requireContract(session, payment.contractId, payment.addendumId),
+        await this.requireContract(
+          session,
+          payment.contractId,
+          payment.addendumId,
+        ),
       );
     });
   }
@@ -1094,11 +1234,9 @@ export class PaymentsServiceImpl implements IPaymentsService {
     if (record.amountVnd !== payment.amountVnd)
       return TransactionReason.AMOUNT_MISMATCH;
     const bankTime = Date.parse(record.transactionAt);
-    // Chấp nhận dung sai 5 phút hai chiều để chịu được ngân hàng cắt giây về :00 (MBBank) và lệch đồng hồ.
-    // Bỏ qua kiểm tra thời gian (BEFORE_REQUEST, LATE_PAYMENT, SUPERSEDED_REQUEST)
-    // khi mã và số tiền khớp để tự động kích hoạt hợp đồng.
-    // if (bankTime < Date.parse(payment.createdAt) - BANK_TIME_SKEW_TOLERANCE_MS)
-    //   return TransactionReason.BEFORE_REQUEST;
+    // Dung sai 5 phút để chịu được ngân hàng cắt giây về :00 (MBBank) và lệch đồng hồ.
+    // Cố ý KHÔNG kiểm tra BEFORE_REQUEST / SUPERSEDED_REQUEST / LATE_PAYMENT:
+    // mã và số tiền đã khớp thì vẫn nhận để tự động kích hoạt hợp đồng.
     if (bankTime > this.clock.now().getTime() + BANK_TIME_SKEW_TOLERANCE_MS)
       return TransactionReason.FUTURE_TRANSACTION;
     if (payment.status === PaymentRequestStatus.CANCELLED)
@@ -1111,13 +1249,6 @@ export class PaymentsServiceImpl implements IPaymentsService {
     );
     if (!contract || contract.status !== BillingContractStatus.PENDING)
       return TransactionReason.CONTRACT_UNAVAILABLE;
-    // Bỏ qua SUPERSEDED_REQUEST: cho phép giao dịch vào mã cũ nếu mã và tiền khớp.
-    // if (attempts.at(-1)?.id !== payment.id)
-    //   return TransactionReason.SUPERSEDED_REQUEST;
-    // Bỏ qua LATE_PAYMENT: cho phép giao dịch sau khi mã hết hạn nếu mã và tiền khớp.
-    // if (bankTime >= Date.parse(payment.expiresAt))
-    //   return TransactionReason.LATE_PAYMENT;
-    // Callback đến muộn vẫn được chấp nhận nếu tiền vào trong hạn và chưa có mã thay thế.
     return null;
   }
 
@@ -1221,7 +1352,9 @@ export class PaymentsServiceImpl implements IPaymentsService {
       actor.role !== 'ADMIN' &&
       (actor.role !== 'FAMILY_REP' || actor.familyUnitId !== item.familyId)
     )
-      throw new NotFoundException('Không tìm thấy hợp đồng hoặc yêu cầu thanh toán.');
+      throw new NotFoundException(
+        'Không tìm thấy hợp đồng hoặc yêu cầu thanh toán.',
+      );
   }
   private async otherActiveContractExists(
     session: PaymentsSession,

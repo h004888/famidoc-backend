@@ -4,7 +4,8 @@ import { IsNotEmpty, IsString, MaxLength, MinLength } from 'class-validator';
 export class RejectTreatedCaseDto {
   @ApiProperty({
     description: 'Lý do từ chối công khai ca bệnh',
-    example: 'Thông tin chưa đủ căn cứ xác thực hoặc có dấu hiệu nhận diện bệnh nhân.',
+    example:
+      'Thông tin chưa đủ căn cứ xác thực hoặc có dấu hiệu nhận diện bệnh nhân.',
   })
   @IsNotEmpty({ message: 'Lý do từ chối không được để trống' })
   @IsString()

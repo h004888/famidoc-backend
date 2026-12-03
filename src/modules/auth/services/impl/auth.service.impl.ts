@@ -143,7 +143,8 @@ export class AuthServiceImpl implements IAuthService {
 
   private assertCooldownCleared(challenge: OtpChallengeRecord | null): void {
     if (!challenge?.cooldownUntil) return;
-    const remainingMs = new Date(challenge.cooldownUntil).getTime() - Date.now();
+    const remainingMs =
+      new Date(challenge.cooldownUntil).getTime() - Date.now();
     if (remainingMs > 0) {
       const cooldownSeconds = Math.ceil(remainingMs / 1000);
       throw new HttpException(
@@ -348,7 +349,14 @@ export class AuthServiceImpl implements IAuthService {
       );
     }
 
-    if (!this.verifyOtpHash('REGISTER_FAMILY_REP', email, dto.otp, challenge.otpHash)) {
+    if (
+      !this.verifyOtpHash(
+        'REGISTER_FAMILY_REP',
+        email,
+        dto.otp,
+        challenge.otpHash,
+      )
+    ) {
       await this.authRepository.incrementOtpChallengeAttempts(challenge.id);
       throw new UnauthorizedException('Invalid or expired OTP');
     }
@@ -433,7 +441,8 @@ export class AuthServiceImpl implements IAuthService {
       throw new BadRequestException('Vui lòng cung cấp email đăng nhập');
     }
     try {
-      const user: AuthEntity | null = await this.authRepository.findByEmail(email);
+      const user: AuthEntity | null =
+        await this.authRepository.findByEmail(email);
 
       if (!user) {
         throw new UnauthorizedException(
@@ -516,9 +525,8 @@ export class AuthServiceImpl implements IAuthService {
     }
 
     const tokenHash = this.hashRefreshToken(rawToken);
-    const existing = await this.authRepository.findAuthSessionByTokenHash(
-      tokenHash,
-    );
+    const existing =
+      await this.authRepository.findAuthSessionByTokenHash(tokenHash);
     if (!existing) {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
@@ -706,7 +714,9 @@ export class AuthServiceImpl implements IAuthService {
     if (challenge.attempts >= challenge.maxAttempts) {
       throw new UnauthorizedException('Invalid or expired OTP');
     }
-    if (!this.verifyOtpHash('RESET_PASSWORD', email, dto.otp, challenge.otpHash)) {
+    if (
+      !this.verifyOtpHash('RESET_PASSWORD', email, dto.otp, challenge.otpHash)
+    ) {
       await this.authRepository.incrementOtpChallengeAttempts(challenge.id);
       throw new UnauthorizedException('Invalid or expired OTP');
     }

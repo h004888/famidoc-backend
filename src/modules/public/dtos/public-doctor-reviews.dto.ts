@@ -89,7 +89,10 @@ export class PublicDoctorReviewItemDto {
 }
 
 export class PublicDoctorReviewsPaginationMetaDto {
-  @ApiProperty({ description: 'Tổng số lượt đánh giá thỏa mãn điều kiện', example: 12 })
+  @ApiProperty({
+    description: 'Tổng số lượt đánh giá thỏa mãn điều kiện',
+    example: 12,
+  })
   total: number;
 
   @ApiProperty({ description: 'Trang hiện tại', example: 1 })

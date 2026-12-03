@@ -1,7 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 import { ContractsServiceImpl } from '../services/impl/contracts.service.impl';
@@ -101,7 +98,9 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
     };
 
     const repositoryMock: Partial<IContractsRepository> = {
-      transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock as any)),
+      transaction: jest
+        .fn()
+        .mockImplementation(async (cb) => cb(sessionMock as any)),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -121,7 +120,9 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
 
     expect(result.facilityId).toBe('fac-inferred-1');
     const [draft] = createMedicalContract.mock.calls[0];
-    expect(draft.signingDeadlineAt.getTime() - draft.createdAt.getTime()).toBe(86_400_000);
+    expect(draft.signingDeadlineAt.getTime() - draft.createdAt.getTime()).toBe(
+      86_400_000,
+    );
     expect(draft.holdExpiresAt).toEqual(draft.signingDeadlineAt);
     expect(sessionMock.findFacilityById).toHaveBeenCalledWith('fac-inferred-1');
     expect(createMedicalContract).toHaveBeenCalledWith(
@@ -144,7 +145,9 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
     };
 
     const service = new ContractsServiceImpl({
-      transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock as any)),
+      transaction: jest
+        .fn()
+        .mockImplementation(async (cb) => cb(sessionMock as any)),
     });
 
     await expect(
@@ -167,7 +170,9 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
     };
 
     const service = new ContractsServiceImpl({
-      transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock as any)),
+      transaction: jest
+        .fn()
+        .mockImplementation(async (cb) => cb(sessionMock as any)),
     });
 
     await expect(
@@ -205,29 +210,35 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
         const next = txChain.then(async () => {
           const session = {
             findPackage: jest.fn().mockResolvedValue(mockPackage),
-            lockDoctorAndCountActiveAndHeld: jest.fn().mockImplementation(async () => ({
-              doctor: { ...mockDoctor, maxPanelCapacity: 30 },
-              activeAndHeldCount: currentActiveAndHeld,
-            })),
+            lockDoctorAndCountActiveAndHeld: jest
+              .fn()
+              .mockImplementation(async () => ({
+                doctor: { ...mockDoctor, maxPanelCapacity: 30 },
+                activeAndHeldCount: currentActiveAndHeld,
+              })),
             findFacilityById: jest.fn().mockResolvedValue(mockFacility),
             findActiveStaffingContract: jest
               .fn()
               .mockResolvedValue({ id: 'staff-1', status: 'ACTIVE' }),
             findFamilyById: jest.fn().mockResolvedValue(mockFamily),
-            findFirstActiveAdminUser: jest
-              .fn()
-              .mockResolvedValue({ id: 'admin-1', email: 'admin@famidoc.vn', fullName: 'Admin' }),
-            createMedicalContract: jest.fn().mockImplementation(async (data) => {
-              currentActiveAndHeld += 1;
-              return {
-                id: `contract-${currentActiveAndHeld}`,
-                ...data,
-                familyUnit: mockFamily,
-                facility: mockFacility,
-                doctor: mockDoctor,
-                servicePackage: mockPackage,
-              };
+            findFirstActiveAdminUser: jest.fn().mockResolvedValue({
+              id: 'admin-1',
+              email: 'admin@famidoc.vn',
+              fullName: 'Admin',
             }),
+            createMedicalContract: jest
+              .fn()
+              .mockImplementation(async (data) => {
+                currentActiveAndHeld += 1;
+                return {
+                  id: `contract-${currentActiveAndHeld}`,
+                  ...data,
+                  familyUnit: mockFamily,
+                  facility: mockFacility,
+                  doctor: mockDoctor,
+                  servicePackage: mockPackage,
+                };
+              }),
             saveDocumensoSigners: jest.fn().mockResolvedValue(undefined),
             recordChange: jest.fn().mockResolvedValue(undefined),
           } as any;
@@ -322,15 +333,19 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
     const deleteEnvelope = jest.fn().mockResolvedValue(undefined);
     const prismaCleanupMock = {
       medicalContract: {
-        findMany: jest.fn().mockResolvedValue([
-          { id: 'expired-1', documensoEnvelopeId: 'env-exp-1' },
-        ]),
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            { id: 'expired-1', documensoEnvelopeId: 'env-exp-1' },
+          ]),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       invoice: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
-      $transaction: jest.fn().mockImplementation(async (cb) => cb(prismaCleanupMock)),
+      $transaction: jest
+        .fn()
+        .mockImplementation(async (cb) => cb(prismaCleanupMock)),
     } as any;
 
     const cleanup = new ContractHoldCleanupService(prismaCleanupMock, {
@@ -386,7 +401,9 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
     };
 
     const service = new ContractsServiceImpl({
-      transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock as any)),
+      transaction: jest
+        .fn()
+        .mockImplementation(async (cb) => cb(sessionMock as any)),
     });
 
     await service.createInitialMedicalContract(familyRepUser, {
@@ -425,7 +442,9 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
     };
 
     const service = new ContractsServiceImpl({
-      transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock as any)),
+      transaction: jest
+        .fn()
+        .mockImplementation(async (cb) => cb(sessionMock as any)),
     });
 
     await expect(
@@ -443,14 +462,16 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
       durationMonths: 1,
       periodicVisitsQuota: 8,
     };
-    const createMedicalContract = jest.fn().mockImplementation(async (data) => ({
-      id: 'contract-fam3',
-      ...data,
-      familyUnit: mockFamily,
-      facility: mockFacility,
-      doctor: { ...mockDoctor, maxPanelCapacity: 5 },
-      servicePackage: pkg1m8,
-    }));
+    const createMedicalContract = jest
+      .fn()
+      .mockImplementation(async (data) => ({
+        id: 'contract-fam3',
+        ...data,
+        familyUnit: mockFamily,
+        facility: mockFacility,
+        doctor: { ...mockDoctor, maxPanelCapacity: 5 },
+        servicePackage: pkg1m8,
+      }));
     const sessionMock = {
       findPackage: jest.fn().mockResolvedValue(pkg1m8),
       lockDoctorAndCountActiveAndHeld: jest.fn().mockResolvedValue({
@@ -458,14 +479,18 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
         activeAndHeldCount: 2,
       }),
       findFacilityById: jest.fn().mockResolvedValue(mockFacility),
-      findActiveStaffingContract: jest.fn().mockResolvedValue({ id: 'staff-1', status: 'ACTIVE' }),
+      findActiveStaffingContract: jest
+        .fn()
+        .mockResolvedValue({ id: 'staff-1', status: 'ACTIVE' }),
       findFamilyById: jest.fn().mockResolvedValue(mockFamily),
       createMedicalContract,
       recordChange: jest.fn().mockResolvedValue(undefined),
     };
 
     const service = new ContractsServiceImpl({
-      transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock as any)),
+      transaction: jest
+        .fn()
+        .mockImplementation(async (cb) => cb(sessionMock as any)),
     });
 
     const created = await service.createInitialMedicalContract(familyRepUser, {
@@ -486,7 +511,9 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
     };
 
     const service = new ContractsServiceImpl({
-      transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock as any)),
+      transaction: jest
+        .fn()
+        .mockImplementation(async (cb) => cb(sessionMock as any)),
     });
 
     await expect(

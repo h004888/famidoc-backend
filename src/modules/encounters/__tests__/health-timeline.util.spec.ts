@@ -20,7 +20,9 @@ describe('timeline.util', () => {
       const decoded = decodeTimelineCursor(encoded);
 
       expect(decoded).not.toBeNull();
-      expect(decoded!.occurredAt.toISOString()).toBe('2026-11-20T08:30:00.000Z');
+      expect(decoded!.occurredAt.toISOString()).toBe(
+        '2026-11-20T08:30:00.000Z',
+      );
       expect(decoded!.id).toBe('a1');
     });
 

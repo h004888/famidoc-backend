@@ -357,7 +357,10 @@ describe('Doctors & Facilities Controllers', () => {
       const result = await doctorsController.listDoctors(mockAdminReq, query);
 
       expect(result.items).toHaveLength(1);
-      expect(service.listDoctors).toHaveBeenCalledWith(mockAdminReq.user, query);
+      expect(service.listDoctors).toHaveBeenCalledWith(
+        mockAdminReq.user,
+        query,
+      );
     });
 
     it('should delegate listFacilityDoctors to service.listFacilityDoctors', async () => {
@@ -424,7 +427,10 @@ describe('Doctors & Facilities Controllers', () => {
 
   describe('FacilitiesController - legal document ?type= query validation', () => {
     it('delegates ?type=business and default operating type to service.getFacilityLegalDocument', async () => {
-      await facilitiesController.getMyLegalDocument(mockFacilityReq, 'business');
+      await facilitiesController.getMyLegalDocument(
+        mockFacilityReq,
+        'business',
+      );
       expect(service.getFacilityLegalDocument).toHaveBeenCalledWith(
         'me',
         mockFacilityReq.user,
@@ -460,8 +466,11 @@ describe('Doctors & Facilities Controllers', () => {
 
   describe('FacilitiesController - getMyFacilityOverview', () => {
     it('delegates GET /api/v1/facilities/me/overview to service.getMyFacilityOverview and enforces HEALTHCARE_FACILITY role metadata', async () => {
-      const result = await facilitiesController.getMyFacilityOverview(mockFacilityReq);
-      expect(service.getMyFacilityOverview).toHaveBeenCalledWith(mockFacilityReq.user);
+      const result =
+        await facilitiesController.getMyFacilityOverview(mockFacilityReq);
+      expect(service.getMyFacilityOverview).toHaveBeenCalledWith(
+        mockFacilityReq.user,
+      );
       expect(result.doctors.total).toBe(2);
 
       const allowedRoles = Reflect.getMetadata(
@@ -473,18 +482,21 @@ describe('Doctors & Facilities Controllers', () => {
 
     it('rejects non-facility roles via RolesGuard with ForbiddenException (403)', () => {
       const reflector = {
-        getAllAndOverride: jest.fn().mockReturnValue(
-          Reflect.getMetadata(
-            'allowedRoles',
-            FacilitiesController.prototype.getMyFacilityOverview,
+        getAllAndOverride: jest
+          .fn()
+          .mockReturnValue(
+            Reflect.getMetadata(
+              'allowedRoles',
+              FacilitiesController.prototype.getMyFacilityOverview,
+            ),
           ),
-        ),
       } as any;
       const guard = new RolesGuard(reflector);
 
       expect(
         guard.canActivate({
-          getHandler: () => FacilitiesController.prototype.getMyFacilityOverview,
+          getHandler: () =>
+            FacilitiesController.prototype.getMyFacilityOverview,
           getClass: () => FacilitiesController,
           switchToHttp: () => ({
             getRequest: () => mockFacilityReq,
@@ -495,7 +507,8 @@ describe('Doctors & Facilities Controllers', () => {
       for (const nonFacilityReq of [mockAdminReq, mockDoctorReq]) {
         expect(() =>
           guard.canActivate({
-            getHandler: () => FacilitiesController.prototype.getMyFacilityOverview,
+            getHandler: () =>
+              FacilitiesController.prototype.getMyFacilityOverview,
             getClass: () => FacilitiesController,
             switchToHttp: () => ({
               getRequest: () => nonFacilityReq,

@@ -195,7 +195,10 @@ export class ContractsController {
     @Body() dto: CreateMedicalContractDto,
     @Res() res: Response,
   ) {
-    const pdfBuffer = await this.service.previewFourPartyDraftPdf(req.user, dto);
+    const pdfBuffer = await this.service.previewFourPartyDraftPdf(
+      req.user,
+      dto,
+    );
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader(
       'Content-Disposition',
@@ -209,7 +212,8 @@ export class ContractsController {
   @UseGuards(RolesGuard)
   @Roles('FAMILY_REP', 'HEALTHCARE_FACILITY', 'DOCTOR', 'ADMIN')
   @ApiOperation({
-    summary: 'Lấy phiên ký Documenso nhúng theo vai trò của người dùng hiện tại',
+    summary:
+      'Lấy phiên ký Documenso nhúng theo vai trò của người dùng hiện tại',
     description:
       'Bên A (FAMILY_REP) nhận signingToken ngay sau khi tạo; Bên B/C/D nhận signingToken song song sau khi Bên A hoàn tất ký (HTTP 409 nếu Bên A chưa ký).',
   })
@@ -244,7 +248,8 @@ export class ContractsController {
   @UseGuards(RolesGuard)
   @Roles('HEALTHCARE_FACILITY', 'DOCTOR', 'ADMIN')
   @ApiOperation({
-    summary: 'Từ chối tiếp nhận hợp đồng đang chờ duyệt (PAID_PENDING_APPROVAL)',
+    summary:
+      'Từ chối tiếp nhận hợp đồng đang chờ duyệt (PAID_PENDING_APPROVAL)',
   })
   rejectEscrowContract(
     @Req() req: AuthenticatedRequest,
@@ -258,7 +263,8 @@ export class ContractsController {
   @UseGuards(RolesGuard)
   @Roles('FAMILY_REP')
   @ApiOperation({
-    summary: 'Đổi bác sĩ thay thế & bảo lưu 100% tiền tạm giữ (credit transfer)',
+    summary:
+      'Đổi bác sĩ thay thế & bảo lưu 100% tiền tạm giữ (credit transfer)',
   })
   replaceDoctorWithCredit(
     @Req() req: AuthenticatedRequest,
@@ -272,7 +278,8 @@ export class ContractsController {
   @UseGuards(RolesGuard)
   @Roles('FAMILY_REP')
   @ApiOperation({
-    summary: 'Gửi yêu cầu hoàn tiền 100% cho hợp đồng bị từ chối hoặc quá hạn 24h',
+    summary:
+      'Gửi yêu cầu hoàn tiền 100% cho hợp đồng bị từ chối hoặc quá hạn 24h',
   })
   createRefundRequest(
     @Req() req: AuthenticatedRequest,
@@ -300,7 +307,8 @@ export class ContractsController {
   @UseGuards(RolesGuard)
   @Roles('FAMILY_REP', 'HEALTHCARE_FACILITY', 'DOCTOR', 'ADMIN')
   @ApiOperation({
-    summary: 'Tải hoặc xem tệp PDF hợp đồng đã ký qua proxy Documenso (bảo mật API key)',
+    summary:
+      'Tải hoặc xem tệp PDF hợp đồng đã ký qua proxy Documenso (bảo mật API key)',
     description:
       'Chỉ trả tệp PDF đã được Documenso đóng dấu khi hợp đồng có documensoItemId và đã hoàn tất đủ 4/4 chữ ký (FAMILY_REP, HEALTHCARE_FACILITY, ASSIGNED_DOCTOR, ADMIN) hoặc đã ở trạng thái PENDING_PAYMENT/ACTIVE.',
   })
@@ -504,7 +512,8 @@ export class ContractsController {
   @ApiBody({ type: CreateStaffingContractDto })
   @ApiResponse({
     status: 201,
-    description: 'Tạo hợp đồng nhân lực B2B thành công, chờ CSYT xem xét và ký số.',
+    description:
+      'Tạo hợp đồng nhân lực B2B thành công, chờ CSYT xem xét và ký số.',
     type: StaffingContractResponseDto,
   })
   createStaffingContract(
@@ -545,7 +554,8 @@ export class ContractsController {
   @UseGuards(RolesGuard)
   @Roles('ADMIN', 'HEALTHCARE_FACILITY')
   @ApiOperation({
-    summary: 'Ký số điện tử hợp đồng cung ứng nhân lực B2B (tuần tự CSYT -> Admin)',
+    summary:
+      'Ký số điện tử hợp đồng cung ứng nhân lực B2B (tuần tự CSYT -> Admin)',
   })
   @ApiParam({ name: 'id', description: 'UUID của hợp đồng cung ứng nhân lực' })
   @ApiBody({ type: SignStaffingContractDto })
@@ -571,7 +581,8 @@ export class ContractsController {
   @UseGuards(RolesGuard)
   @Roles('HEALTHCARE_FACILITY')
   @ApiOperation({
-    summary: 'CSYT yêu cầu chỉnh sửa hợp đồng B2B (chuyển sang REVISION_REQUESTED)',
+    summary:
+      'CSYT yêu cầu chỉnh sửa hợp đồng B2B (chuyển sang REVISION_REQUESTED)',
   })
   @ApiParam({ name: 'id', description: 'UUID của hợp đồng cung ứng nhân lực' })
   @ApiBody({ type: RejectStaffingContractDto })
@@ -600,7 +611,8 @@ export class ContractsController {
   @ApiBody({ type: RejectStaffingContractDto })
   @ApiResponse({
     status: 200,
-    description: 'Đã chuyển trạng thái hợp đồng sang REVISION_REQUESTED và gửi lý do cho Admin.',
+    description:
+      'Đã chuyển trạng thái hợp đồng sang REVISION_REQUESTED và gửi lý do cho Admin.',
     type: StaffingContractResponseDto,
   })
   rejectStaffingContract(
@@ -620,7 +632,8 @@ export class ContractsController {
   @UseGuards(RolesGuard)
   @Roles('ADMIN', 'HEALTHCARE_FACILITY')
   @ApiOperation({
-    summary: 'Lấy phiên ký Documenso nhúng cho hợp đồng B2B (ký tuần tự CSYT -> Admin)',
+    summary:
+      'Lấy phiên ký Documenso nhúng cho hợp đồng B2B (ký tuần tự CSYT -> Admin)',
   })
   @ApiParam({ name: 'id', description: 'UUID của hợp đồng cung ứng nhân lực' })
   getStaffingSigningSession(
@@ -779,10 +792,14 @@ export class ContractsController {
 
   @Get(':id/renewal-preview')
   @ApiOperation({
-    summary: 'Kiểm tra điều kiện và xem trước thông tin gia hạn hợp đồng (R1–R9)',
+    summary:
+      'Kiểm tra điều kiện và xem trước thông tin gia hạn hợp đồng (R1–R9)',
   })
   @ApiParam({ name: 'id', description: 'UUID của hợp đồng gốc' })
-  @ApiResponse({ status: 200, description: 'Trả về thông tin xem trước gia hạn' })
+  @ApiResponse({
+    status: 200,
+    description: 'Trả về thông tin xem trước gia hạn',
+  })
   getRenewalPreview(
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -792,7 +809,8 @@ export class ContractsController {
 
   @Post(':id/renew')
   @ApiOperation({
-    summary: 'Xác nhận gia hạn hợp đồng và tạo kỳ mới ở trạng thái chờ thanh toán (R8, R9)',
+    summary:
+      'Xác nhận gia hạn hợp đồng và tạo kỳ mới ở trạng thái chờ thanh toán (R8, R9)',
   })
   @ApiParam({ name: 'id', description: 'UUID của hợp đồng gốc' })
   @ApiBody({ type: ConfirmContractRenewalDto })

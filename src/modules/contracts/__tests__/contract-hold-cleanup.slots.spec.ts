@@ -25,12 +25,14 @@ describe('ContractHoldCleanupService (SlotLedger release)', () => {
       medicalContract: {
         findMany: jest.fn().mockResolvedValue(expiredDrafts),
       },
-      $transaction: jest.fn(async (cb: (client: typeof tx) => Promise<boolean>) =>
-        cb(tx),
+      $transaction: jest.fn(
+        async (cb: (client: typeof tx) => Promise<boolean>) => cb(tx),
       ),
     };
 
-    const slotLedger: jest.Mocked<Pick<SlotLedgerService, 'releaseContractHolds'>> = {
+    const slotLedger: jest.Mocked<
+      Pick<SlotLedgerService, 'releaseContractHolds'>
+    > = {
       releaseContractHolds: jest.fn().mockResolvedValue(undefined),
     };
 
@@ -84,7 +86,9 @@ describe('ContractHoldCleanupService (SlotLedger release)', () => {
       medicalContract: {
         findMany: jest.fn().mockResolvedValue(expiredDrafts),
       },
-      $transaction: jest.fn(async (cb: (client: typeof tx) => Promise<boolean>) => cb(tx)),
+      $transaction: jest.fn(
+        async (cb: (client: typeof tx) => Promise<boolean>) => cb(tx),
+      ),
     };
     const service = new ContractHoldCleanupService(prisma as any);
     const res = await service.releaseExpiredHolds(now);

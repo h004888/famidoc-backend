@@ -141,7 +141,8 @@ export class AdminFacilitiesController {
     name: 'type',
     required: false,
     enum: ['operating', 'business'],
-    description: 'operating = GPHĐ KBCB (mặc định), business = Giấy phép kinh doanh',
+    description:
+      'operating = GPHĐ KBCB (mặc định), business = Giấy phép kinh doanh',
   })
   @ApiOperation({ summary: 'Tải bản scan hồ sơ pháp lý của CSYT' })
   async getLegalDocument(
@@ -150,8 +151,11 @@ export class AdminFacilitiesController {
     @Query('type') type?: string,
   ) {
     const docType = parseFacilityDocumentType(type);
-    const { bytes, contentType } =
-      await this.service.getFacilityLegalDocument(id, req.user, docType);
+    const { bytes, contentType } = await this.service.getFacilityLegalDocument(
+      id,
+      req.user,
+      docType,
+    );
     return createLegalDocumentStream(bytes, contentType);
   }
 

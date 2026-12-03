@@ -1,5 +1,8 @@
 import { SigningDeadlineWorker } from '../services/signing-deadline-worker.service';
-import { queueSigningNotices, SIGNING_EXPIRED_REASON } from '../services/signing-deadline';
+import {
+  queueSigningNotices,
+  SIGNING_EXPIRED_REASON,
+} from '../services/signing-deadline';
 
 describe('SigningDeadlineWorker', () => {
   const deadline = new Date('2026-11-25T00:00:00Z');
@@ -11,8 +14,11 @@ describe('SigningDeadlineWorker', () => {
     process.env.APP_PUBLIC_URL = 'https://famidoc.online';
     const sent = jest.fn();
     const currentTime = new Date();
-    const jobs = ['ASSIGNED_DOCTOR', 'HEALTHCARE_FACILITY'].map(role => ({
-      contractId: item.id, role, kind: 'REMINDER', nextAttemptAt: currentTime,
+    const jobs = ['ASSIGNED_DOCTOR', 'HEALTHCARE_FACILITY'].map((role) => ({
+      contractId: item.id,
+      role,
+      kind: 'REMINDER',
+      nextAttemptAt: currentTime,
     }));
     const prisma = {
       contractSigningNotice: {
@@ -22,9 +28,14 @@ describe('SigningDeadlineWorker', () => {
       medicalContract: {
         findFirst: jest.fn().mockResolvedValue({ id: item.id }),
         findUnique: jest.fn().mockResolvedValue({
-          id: item.id, contractNumber: 'FD-001', contractStatus: 'PENDING_APPROVAL',
+          id: item.id,
+          contractNumber: 'FD-001',
+          contractStatus: 'PENDING_APPROVAL',
           signingDeadlineAt: new Date(currentTime.getTime() + 30 * 60_000),
-          signatures: [{ signerRole: 'FAMILY_REP' }, { signerRole: 'HEALTHCARE_FACILITY' }],
+          signatures: [
+            { signerRole: 'FAMILY_REP' },
+            { signerRole: 'HEALTHCARE_FACILITY' },
+          ],
           documensoSigners: [],
           doctor: { user: { email: 'doctor@example.com' } },
           servicePackage: { packageName: 'Gói gia đình' },
@@ -32,13 +43,22 @@ describe('SigningDeadlineWorker', () => {
       },
     };
     try {
-      const worker = new SigningDeadlineWorker(prisma as never, {} as never, {} as never, { sendMail: sent });
+      const worker = new SigningDeadlineWorker(
+        prisma as never,
+        {} as never,
+        {} as never,
+        { sendMail: sent },
+      );
       await worker.sendNotices(currentTime);
       expect(sent).toHaveBeenCalledTimes(1);
-      expect(sent).toHaveBeenCalledWith(expect.objectContaining({
-        to: 'doctor@example.com',
-        text: expect.stringContaining('https://bacsi.famidoc.online/doctor/contracts/contract'),
-      }));
+      expect(sent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: 'doctor@example.com',
+          text: expect.stringContaining(
+            'https://bacsi.famidoc.online/doctor/contracts/contract',
+          ),
+        }),
+      );
     } finally {
       if (previousUrl === undefined) delete process.env.APP_PUBLIC_URL;
       else process.env.APP_PUBLIC_URL = previousUrl;
@@ -151,8 +171,12 @@ describe('SigningDeadlineWorker', () => {
 
   it('alerts operations when Documenso verification exceeds retry threshold', async () => {
     const { worker, sync, prisma } = setup();
-    sync.syncContractFromDocumenso.mockRejectedValue(new Error('documenso down'));
-    const errorSpy = jest.spyOn((worker as any).logger, 'error').mockImplementation();
+    sync.syncContractFromDocumenso.mockRejectedValue(
+      new Error('documenso down'),
+    );
+    const errorSpy = jest
+      .spyOn((worker as any).logger, 'error')
+      .mockImplementation();
 
     for (let i = 0; i < 5; i += 1) {
       await worker.expireContracts(now);
@@ -160,7 +184,9 @@ describe('SigningDeadlineWorker', () => {
 
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(errorSpy).toHaveBeenCalledTimes(1);
-    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('[CẢNH BÁO VẬN HÀNH]'));
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('[CẢNH BÁO VẬN HÀNH]'),
+    );
   });
 
   it('queues a single URGENT notice per remaining role when FAMILY_REP signs in the last hour', async () => {
@@ -169,7 +195,12 @@ describe('SigningDeadlineWorker', () => {
     const contractDeadline = new Date('2026-11-25T10:00:00Z');
     const signedAt = new Date('2026-11-25T09:20:00Z');
 
-    await queueSigningNotices(tx, 'contract-urgent', contractDeadline, signedAt);
+    await queueSigningNotices(
+      tx,
+      'contract-urgent',
+      contractDeadline,
+      signedAt,
+    );
 
     expect(createMany).toHaveBeenCalledTimes(1);
     const arg = createMany.mock.calls[0][0];

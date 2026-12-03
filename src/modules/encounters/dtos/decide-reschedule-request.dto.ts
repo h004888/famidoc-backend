@@ -3,7 +3,8 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class DecideRescheduleRequestDto {
   @ApiProperty({
-    description: 'Quyết định phê duyệt (APPROVE) hoặc từ chối (REJECT) yêu cầu đổi lịch',
+    description:
+      'Quyết định phê duyệt (APPROVE) hoặc từ chối (REJECT) yêu cầu đổi lịch',
     enum: ['APPROVE', 'REJECT'],
     example: 'APPROVE',
   })

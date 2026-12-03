@@ -26,8 +26,6 @@ export const COMPLAINT_CATEGORIES = [
   'OTHER',
 ] as const;
 
-export type ComplaintCategory = (typeof COMPLAINT_CATEGORIES)[number];
-
 export class ListComplaintsQueryDto {
   @ApiPropertyOptional({
     enum: ComplaintStatus,
@@ -80,7 +78,8 @@ export class SubmitIncidentComplaintDto {
   category!: string;
 
   @ApiProperty({
-    description: 'Mô tả chi tiết nội dung sự cố / phản ánh khiếu nại (10 - 4000 ký tự)',
+    description:
+      'Mô tả chi tiết nội dung sự cố / phản ánh khiếu nại (10 - 4000 ký tự)',
     example: 'Bác sĩ không đến khám theo đúng lịch hẹn đã thống nhất trước đó.',
   })
   @Transform(({ value }: { value: unknown }) =>
@@ -101,7 +100,10 @@ export class SubmitIncidentComplaintDto {
   @IsArray({ message: 'Danh sách tệp bằng chứng phải là mảng chuỗi.' })
   @ArrayMaxSize(10, { message: 'Tối đa đính kèm 10 tệp bằng chứng.' })
   @ArrayUnique({ message: 'Danh sách tệp bằng chứng bị trùng lặp.' })
-  @IsString({ each: true, message: 'Mỗi khóa tệp bằng chứng phải là chuỗi ký tự.' })
+  @IsString({
+    each: true,
+    message: 'Mỗi khóa tệp bằng chứng phải là chuỗi ký tự.',
+  })
   @Length(1, 300, {
     each: true,
     message: 'Khóa tệp bằng chứng phải từ 1 đến 300 ký tự.',
@@ -112,7 +114,8 @@ export class SubmitIncidentComplaintDto {
 export class ResolveComplaintDto {
   @ApiProperty({
     enum: ['INVESTIGATE', 'FACILITY_RESPONSE', 'RESOLVE', 'CLOSE'],
-    description: 'Hành động xử lý khiếu nại (INVESTIGATE: xác minh, FACILITY_RESPONSE: CSYT phản hồi, RESOLVE: giải quyết, CLOSE: đóng)',
+    description:
+      'Hành động xử lý khiếu nại (INVESTIGATE: xác minh, FACILITY_RESPONSE: CSYT phản hồi, RESOLVE: giải quyết, CLOSE: đóng)',
     example: 'RESOLVE',
   })
   @IsIn(['INVESTIGATE', 'FACILITY_RESPONSE', 'RESOLVE', 'CLOSE'], {
@@ -121,8 +124,10 @@ export class ResolveComplaintDto {
   action!: string;
 
   @ApiPropertyOptional({
-    description: 'Bắt buộc với FACILITY_RESPONSE và RESOLVE. Các bước mở hoặc đóng hồ sơ không cần ghi chú.',
-    example: 'Đã nhắc nhở bác sĩ và sắp xếp lịch khám bù cho gia đình trong tuần này.',
+    description:
+      'Bắt buộc với FACILITY_RESPONSE và RESOLVE. Các bước mở hoặc đóng hồ sơ không cần ghi chú.',
+    example:
+      'Đã nhắc nhở bác sĩ và sắp xếp lịch khám bù cho gia đình trong tuần này.',
   })
   @ValidateIf(
     (dto, value) =>
@@ -152,12 +157,7 @@ export class ResolveComplaintDto {
   })
   @FieldFor('action', ['RESOLVE'])
   @IsIn(
-    [
-      'NO_VIOLATION',
-      'WARNING',
-      'SERVICE_CORRECTION',
-      'REFERRED_TO_FACILITY',
-    ],
+    ['NO_VIOLATION', 'WARNING', 'SERVICE_CORRECTION', 'REFERRED_TO_FACILITY'],
     { message: 'Kết quả phân định khiếu nại không hợp lệ.' },
   )
   outcome?: string;

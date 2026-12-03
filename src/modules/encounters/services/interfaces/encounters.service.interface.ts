@@ -13,11 +13,28 @@ import type { CompleteEncounterDto } from '../../dtos/complete-encounter.dto';
 import type { UpdateParticipantAttendanceDto } from '../../dtos/update-participant-attendance.dto';
 
 export interface IEncountersService {
-  createPeriodicEncounter(actor: AuthenticatedUser, dto: CreatePeriodicEncounterDto): Promise<unknown>;
-  createAdHocEncounter(actor: AuthenticatedUser, dto: CreateAdHocEncounterDto): Promise<unknown>;
-  finalizeEncounter(actor: AuthenticatedUser, encounterId: string, dto: FinalizeEncounterDto): Promise<unknown>;
-  confirmEncounter(actor: AuthenticatedUser, encounterId: string, dto: ConfirmEncounterDto): Promise<unknown>;
-  confirmArrival(actor: AuthenticatedUser, encounterId: string): Promise<unknown>;
+  createPeriodicEncounter(
+    actor: AuthenticatedUser,
+    dto: CreatePeriodicEncounterDto,
+  ): Promise<unknown>;
+  createAdHocEncounter(
+    actor: AuthenticatedUser,
+    dto: CreateAdHocEncounterDto,
+  ): Promise<unknown>;
+  finalizeEncounter(
+    actor: AuthenticatedUser,
+    encounterId: string,
+    dto: FinalizeEncounterDto,
+  ): Promise<unknown>;
+  confirmEncounter(
+    actor: AuthenticatedUser,
+    encounterId: string,
+    dto: ConfirmEncounterDto,
+  ): Promise<unknown>;
+  confirmArrival(
+    actor: AuthenticatedUser,
+    encounterId: string,
+  ): Promise<unknown>;
   completeEncounter(
     actor: AuthenticatedUser,
     encounterId: string,
@@ -29,7 +46,11 @@ export interface IEncountersService {
     patientId: string,
     dto: UpdateParticipantAttendanceDto,
   ): Promise<unknown>;
-  requestReschedule(actor: AuthenticatedUser, encounterId: string, dto: RequestRescheduleDto): Promise<unknown>;
+  requestReschedule(
+    actor: AuthenticatedUser,
+    encounterId: string,
+    dto: RequestRescheduleDto,
+  ): Promise<unknown>;
   decideRescheduleRequest(
     actor: AuthenticatedUser,
     encounterId: string,
@@ -37,20 +58,43 @@ export interface IEncountersService {
     dto: DecideRescheduleRequestDto,
   ): Promise<unknown>;
   getPendingRescheduleRequests(actor: AuthenticatedUser): Promise<unknown>;
-  getDoctorTimetable(actor: AuthenticatedUser, query: ListEncountersQueryDto): Promise<unknown>;
-  getFamilyTimetable(actor: AuthenticatedUser, query: ListEncountersQueryDto): Promise<unknown>;
-  getFacilityScheduleBoard(actor: AuthenticatedUser, fromDate?: string, toDate?: string): Promise<unknown>;
-  getEncounterDetail(actor: AuthenticatedUser, encounterId: string): Promise<unknown>;
+  getDoctorTimetable(
+    actor: AuthenticatedUser,
+    query: ListEncountersQueryDto,
+  ): Promise<unknown>;
+  getFamilyTimetable(
+    actor: AuthenticatedUser,
+    query: ListEncountersQueryDto,
+  ): Promise<unknown>;
+  getFacilityScheduleBoard(
+    actor: AuthenticatedUser,
+    fromDate?: string,
+    toDate?: string,
+  ): Promise<unknown>;
+  getEncounterDetail(
+    actor: AuthenticatedUser,
+    encounterId: string,
+  ): Promise<unknown>;
   generateContractPeriodicCadence(
     contractId: string,
     options?: { triggeredBy?: string; force?: boolean },
   ): Promise<{ generatedCount: number; encounters: unknown[] }>;
-  finalizeCadenceSchedule(actor: AuthenticatedUser, contractId: string): Promise<{ finalizedCount: number; encounters: unknown[] }>;
-  confirmCadenceSchedule(actor: AuthenticatedUser, contractId: string): Promise<{ confirmedCount: number; encounters: unknown[] }>;
+  finalizeCadenceSchedule(
+    actor: AuthenticatedUser,
+    contractId: string,
+  ): Promise<{ finalizedCount: number; encounters: unknown[] }>;
+  confirmCadenceSchedule(
+    actor: AuthenticatedUser,
+    contractId: string,
+  ): Promise<{ confirmedCount: number; encounters: unknown[] }>;
   adjustCadenceMilestone(
     actor: AuthenticatedUser,
     encounterId: string,
-    dto: { scheduledDate?: string; scheduledTime?: string; encounterType?: string },
+    dto: {
+      scheduledDate?: string;
+      scheduledTime?: string;
+      encounterType?: string;
+    },
   ): Promise<unknown>;
   getDoctorMonthlyAvailability(
     actor: AuthenticatedUser,

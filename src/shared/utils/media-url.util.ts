@@ -13,7 +13,10 @@ export interface ImageTransformOptions {
  * @param s3Key Đường dẫn key trong bucket (vd: "avatars/user-1.jpg" hoặc "s3://photos/avatars/user-1.jpg")
  * @param options Các tùy chọn kích thước, crop và định dạng
  */
-export function buildMediaUrl(s3Key: string, options: ImageTransformOptions = {}): string {
+export function buildMediaUrl(
+  s3Key: string,
+  options: ImageTransformOptions = {},
+): string {
   if (!s3Key) return '';
   if (s3Key.startsWith('http://') || s3Key.startsWith('https://')) return s3Key;
 
@@ -43,4 +46,3 @@ export function buildMediaUrl(s3Key: string, options: ImageTransformOptions = {}
 
   return `${baseUrl}/${signature}${processingPath}`;
 }
-

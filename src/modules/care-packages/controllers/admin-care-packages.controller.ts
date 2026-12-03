@@ -50,7 +50,9 @@ export class AdminCarePackagesController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'Quản trị viên xem danh sách các gói chăm sóc (mọi trạng thái)' })
+  @ApiOperation({
+    summary: 'Quản trị viên xem danh sách các gói chăm sóc (mọi trạng thái)',
+  })
   @ApiResponse({ status: 200, description: 'Danh sách gói chăm sóc cho Admin' })
   @ApiResponse({ status: 403, description: 'Chỉ ADMIN mới có quyền truy cập' })
   list(@Query() query: AdminListCarePackagesDto) {
@@ -58,15 +60,22 @@ export class AdminCarePackagesController {
   }
 
   @Post('validate')
-  @ApiOperation({ summary: 'Kiểm tra điều khoản gói theo quy tắc xếp lịch (không lưu)' })
+  @ApiOperation({
+    summary: 'Kiểm tra điều khoản gói theo quy tắc xếp lịch (không lưu)',
+  })
   @ApiBody({ type: ValidateCarePackageDto })
-  @ApiResponse({ status: 201, description: 'Danh sách lỗi chặn, thông tin và tải lịch' })
+  @ApiResponse({
+    status: 201,
+    description: 'Danh sách lỗi chặn, thông tin và tải lịch',
+  })
   validate(@Body() dto: ValidateCarePackageDto) {
     return this.service.validate(dto);
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Xem chi tiết gói chăm sóc (bao gồm bản nháp/ngừng bán)' })
+  @ApiOperation({
+    summary: 'Xem chi tiết gói chăm sóc (bao gồm bản nháp/ngừng bán)',
+  })
   @ApiParam({ name: 'id', description: 'UUID của gói chăm sóc' })
   @ApiResponse({ status: 200, description: 'Chi tiết gói chăm sóc' })
   @ApiResponse({ status: 404, description: 'Không tìm thấy gói' })
@@ -75,16 +84,26 @@ export class AdminCarePackagesController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Tạo và mở bán ngay gói chăm sóc mới (Backend tự sinh mã)' })
+  @ApiOperation({
+    summary: 'Tạo và mở bán ngay gói chăm sóc mới (Backend tự sinh mã)',
+  })
   @ApiBody({ type: CreateCarePackageDto })
-  @ApiResponse({ status: 201, description: 'Gói được tạo thành công và đang mở bán' })
-  @ApiResponse({ status: 400, description: 'Dữ liệu không hợp lệ hoặc vi phạm quy tắc xếp lịch' })
+  @ApiResponse({
+    status: 201,
+    description: 'Gói được tạo thành công và đang mở bán',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Dữ liệu không hợp lệ hoặc vi phạm quy tắc xếp lịch',
+  })
   create(@Body() dto: CreateCarePackageDto) {
     return this.service.create(dto);
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Cập nhật trực tiếp thông tin gói chăm sóc theo ID' })
+  @ApiOperation({
+    summary: 'Cập nhật trực tiếp thông tin gói chăm sóc theo ID',
+  })
   @ApiParam({ name: 'id', description: 'UUID của gói chăm sóc cần cập nhật' })
   @ApiBody({ type: UpdateCarePackageDto })
   @ApiResponse({ status: 200, description: 'Cập nhật thành công' })
@@ -97,15 +116,22 @@ export class AdminCarePackagesController {
   }
 
   @Post(':id/versions')
-  @ApiOperation({ summary: 'Tạo phiên bản kế tiếp (next version) từ gói hiện tại' })
+  @ApiOperation({
+    summary: 'Tạo phiên bản kế tiếp (next version) từ gói hiện tại',
+  })
   @ApiParam({ name: 'id', description: 'UUID của phiên bản gói hiện tại' })
-  @ApiResponse({ status: 201, description: 'Tạo phiên bản mới thành công ở trạng thái DRAFT' })
+  @ApiResponse({
+    status: 201,
+    description: 'Tạo phiên bản mới thành công ở trạng thái DRAFT',
+  })
   createVersion(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
     return this.service.createVersion(id);
   }
 
   @Post(':id/publish')
-  @ApiOperation({ summary: 'Xuất bản gói chăm sóc ra công khai (chuyển sang ACTIVE)' })
+  @ApiOperation({
+    summary: 'Xuất bản gói chăm sóc ra công khai (chuyển sang ACTIVE)',
+  })
   @ApiParam({ name: 'id', description: 'UUID của gói cần xuất bản' })
   @ApiResponse({ status: 200, description: 'Xuất bản gói thành công' })
   publish(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
@@ -116,13 +142,18 @@ export class AdminCarePackagesController {
   @ApiOperation({ summary: 'Mở bán lại gói đã ngừng bán' })
   @ApiParam({ name: 'id', description: 'UUID của gói cần mở bán lại' })
   @ApiResponse({ status: 201, description: 'Gói được mở bán lại thành công' })
-  @ApiResponse({ status: 409, description: 'Trạng thái gói đã thay đổi hoặc đã có phiên bản mới hơn' })
+  @ApiResponse({
+    status: 409,
+    description: 'Trạng thái gói đã thay đổi hoặc đã có phiên bản mới hơn',
+  })
   reopen(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
     return this.service.reopen(id);
   }
 
   @Post(':id/retire')
-  @ApiOperation({ summary: 'Ngừng cung cấp gói chăm sóc (chuyển sang RETIRED)' })
+  @ApiOperation({
+    summary: 'Ngừng cung cấp gói chăm sóc (chuyển sang RETIRED)',
+  })
   @ApiParam({ name: 'id', description: 'UUID của gói cần ngừng bán' })
   @ApiResponse({ status: 200, description: 'Ngừng cung cấp gói thành công' })
   retire(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
@@ -135,7 +166,10 @@ export class AdminCarePackagesController {
   @ApiParam({ name: 'id', description: 'UUID của gói cần xóa' })
   @ApiResponse({ status: 200, description: 'Đã xóa gói dịch vụ' })
   @ApiResponse({ status: 404, description: 'Không tìm thấy gói dịch vụ' })
-  @ApiResponse({ status: 409, description: 'Gói đang mở bán hoặc đang có hợp đồng sử dụng' })
+  @ApiResponse({
+    status: 409,
+    description: 'Gói đang mở bán hoặc đang có hợp đồng sử dụng',
+  })
   remove(
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,

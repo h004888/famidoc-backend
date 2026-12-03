@@ -1,8 +1,4 @@
-import {
-  HttpException,
-  HttpStatus,
-  ConflictException,
-} from '@nestjs/common';
+import { HttpException, HttpStatus, ConflictException } from '@nestjs/common';
 
 import { ValidationErrorCode } from '../constants/error-codes.constant';
 import {
@@ -47,7 +43,6 @@ export class BaseApiException extends HttpException {
     const res = exception.getResponse();
     let message = exception.message;
     let detail = exception.message;
-    let invalidParams: InvalidParamItem[] | undefined;
 
     if (typeof res === 'object' && res !== null) {
       const resObj = res as Record<string, any>;
@@ -60,7 +55,6 @@ export class BaseApiException extends HttpException {
       message,
       detail,
       status,
-      invalidParams,
     });
   }
 

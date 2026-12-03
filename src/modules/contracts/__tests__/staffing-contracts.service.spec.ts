@@ -3,7 +3,6 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ContractsServiceImpl } from '../services/impl/contracts.service.impl';
@@ -113,13 +112,15 @@ describe('ContractsServiceImpl - Staffing Contracts', () => {
   beforeEach(async () => {
     sessionMock = {
       findFacilityById: jest.fn().mockResolvedValue(mockFacility as any),
-      findActiveStaffingContract: jest.fn().mockImplementation((facilityId: string) =>
-        Promise.resolve(
-          facilityId === mockFacility.id
-            ? ({ id: 'staffing-1', facilityId, status: 'ACTIVE' } as any)
-            : null,
+      findActiveStaffingContract: jest
+        .fn()
+        .mockImplementation((facilityId: string) =>
+          Promise.resolve(
+            facilityId === mockFacility.id
+              ? ({ id: 'staffing-1', facilityId, status: 'ACTIVE' } as any)
+              : null,
+          ),
         ),
-      ),
       findFacilityByUserId: jest.fn().mockResolvedValue(mockFacility as any),
       findFirstActiveAdminUser: jest.fn().mockResolvedValue({
         id: 'admin-uuid-1',
@@ -346,7 +347,9 @@ describe('ContractsServiceImpl - Staffing Contracts', () => {
     });
 
     it('allows ADMIN to sign PENDING_ADMIN_SIGNATURE and activate contract', async () => {
-      (sessionMock.lockStaffingContractForUpdate as jest.Mock).mockResolvedValue({
+      (
+        sessionMock.lockStaffingContractForUpdate as jest.Mock
+      ).mockResolvedValue({
         ...mockStaffingContract,
         status: 'PENDING_ADMIN_SIGNATURE' as const,
         facilitySignedAt: new Date(),
@@ -369,7 +372,9 @@ describe('ContractsServiceImpl - Staffing Contracts', () => {
     });
 
     it('allows ADMIN fallback Step 2 signing without signedPdfUrl when documensoEnvelopeId is null', async () => {
-      (sessionMock.lockStaffingContractForUpdate as jest.Mock).mockResolvedValue({
+      (
+        sessionMock.lockStaffingContractForUpdate as jest.Mock
+      ).mockResolvedValue({
         ...mockStaffingContract,
         documensoEnvelopeId: null,
         documensoItemId: null,
@@ -393,7 +398,9 @@ describe('ContractsServiceImpl - Staffing Contracts', () => {
       try {
         // 2026-11-18T16:30:00.000Z === 2026-11-18 23:30:00 UTC+7
         jest.setSystemTime(new Date('2026-11-18T16:30:00.000Z'));
-        (sessionMock.lockStaffingContractForUpdate as jest.Mock).mockResolvedValue({
+        (
+          sessionMock.lockStaffingContractForUpdate as jest.Mock
+        ).mockResolvedValue({
           ...mockStaffingContract,
           endDate: new Date('2026-11-18T00:00:00.000Z'),
         } as any);
@@ -545,9 +552,9 @@ describe('ContractsServiceImpl - Staffing Contracts', () => {
         ...mockStaffingContract,
         status: 'ACTIVE' as const,
       };
-      (sessionMock.lockStaffingContractForUpdate as jest.Mock).mockResolvedValue(
-        activeContract as any,
-      );
+      (
+        sessionMock.lockStaffingContractForUpdate as jest.Mock
+      ).mockResolvedValue(activeContract as any);
       (sessionMock.updateStaffingContract as jest.Mock).mockImplementationOnce(
         (_id: string, data: Record<string, unknown>) =>
           Promise.resolve({ ...activeContract, ...data } as any),
@@ -571,15 +578,19 @@ describe('ContractsServiceImpl - Staffing Contracts', () => {
     });
 
     it('blocks ACTIVE termination with 409 when blocking dependencies exist unless force=true + handoverNotes', async () => {
-      (sessionMock.lockStaffingContractForUpdate as jest.Mock).mockResolvedValue({
+      (
+        sessionMock.lockStaffingContractForUpdate as jest.Mock
+      ).mockResolvedValue({
         ...mockStaffingContract,
         status: 'ACTIVE' as const,
       } as any);
-      (sessionMock.getStaffingTerminationImpact as jest.Mock).mockResolvedValue({
-        ...zeroImpact,
-        activeMedicalContracts: 2,
-        openEncounters: 1,
-      });
+      (sessionMock.getStaffingTerminationImpact as jest.Mock).mockResolvedValue(
+        {
+          ...zeroImpact,
+          activeMedicalContracts: 2,
+          openEncounters: 1,
+        },
+      );
 
       await expect(
         service.terminateStaffingContract(
@@ -613,11 +624,13 @@ describe('ContractsServiceImpl - Staffing Contracts', () => {
     });
 
     it('returns non-blocking settlements/doctors/complaints warnings on impact check', async () => {
-      (sessionMock.getStaffingTerminationImpact as jest.Mock).mockResolvedValue({
-        ...zeroImpact,
-        unsettledSettlements: 1,
-        activeOrOnboardingDoctors: 3,
-      });
+      (sessionMock.getStaffingTerminationImpact as jest.Mock).mockResolvedValue(
+        {
+          ...zeroImpact,
+          unsettledSettlements: 1,
+          activeOrOnboardingDoctors: 3,
+        },
+      );
 
       const impact = await service.getStaffingTerminationImpact(
         adminUser,

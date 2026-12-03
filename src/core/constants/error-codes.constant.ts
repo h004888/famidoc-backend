@@ -135,4 +135,3 @@ export enum DrugCatalogErrorCode {
   DRUG_NOT_FOUND = 'DRUG_NOT_FOUND',
   DRUG_ALREADY_REVIEWED = 'DRUG_ALREADY_REVIEWED',
 }
-

@@ -1,4 +1,10 @@
-import { Encounter, EncounterRescheduleRequest, EncounterStatus, EncounterType, Prisma } from '@prisma/client';
+import {
+  Encounter,
+  EncounterRescheduleRequest,
+  EncounterStatus,
+  EncounterType,
+  Prisma,
+} from '@prisma/client';
 
 export const ENCOUNTER_INCLUDE = {
   contract: {
@@ -91,27 +97,46 @@ export interface EncountersSession {
   }> | null>;
 
   isPatientInContract(patientId: string, contractId: string): Promise<boolean>;
-  findFirstPatientOfFamily(familyId: string): Promise<{ id: string; fullName: string } | null>;
+  findFirstPatientOfFamily(
+    familyId: string,
+  ): Promise<{ id: string; fullName: string } | null>;
   ensureContractDefaultMembers?(
     contractId: string,
     familyId: string,
     representativeFullName: string,
     memberCount?: number,
   ): Promise<EncounterDetail['contract']['members']>;
-  findDoctorByUserId(userId: string): Promise<Prisma.DoctorGetPayload<{ include: { facility: true } }> | null>;
-  findDoctorById(id: string): Promise<Prisma.DoctorGetPayload<{ include: { facility: true } }> | null>;
-  findFacilityByUserId(userId: string): Promise<Prisma.HealthcareFacilityGetPayload<Record<string, never>> | null>;
+  findDoctorByUserId(
+    userId: string,
+  ): Promise<Prisma.DoctorGetPayload<{ include: { facility: true } }> | null>;
+  findDoctorById(
+    id: string,
+  ): Promise<Prisma.DoctorGetPayload<{ include: { facility: true } }> | null>;
+  findFacilityByUserId(
+    userId: string,
+  ): Promise<Prisma.HealthcareFacilityGetPayload<Record<string, never>> | null>;
 
-  createEncounter(data: Prisma.EncounterUncheckedCreateInput): Promise<Encounter>;
-  findEncounter(id: string, options?: EncounterQueryOptions): Promise<EncounterDetail | null>;
-  updateEncounter(id: string, data: Prisma.EncounterUncheckedUpdateInput): Promise<Encounter>;
+  createEncounter(
+    data: Prisma.EncounterUncheckedCreateInput,
+  ): Promise<Encounter>;
+  findEncounter(
+    id: string,
+    options?: EncounterQueryOptions,
+  ): Promise<EncounterDetail | null>;
+  updateEncounter(
+    id: string,
+    data: Prisma.EncounterUncheckedUpdateInput,
+  ): Promise<Encounter>;
   upsertParticipantAttendance?(
     encounterId: string,
     patientId: string,
     attendanceStatus: 'PLANNED' | 'PRESENT' | 'EXAMINED' | 'ABSENT',
     absenceReason?: string | null,
   ): Promise<unknown>;
-  decrementContractQuota(contractId: string, type: EncounterType): Promise<void>;
+  decrementContractQuota(
+    contractId: string,
+    type: EncounterType,
+  ): Promise<void>;
   holdTelehealthQuota(contractId: string): Promise<void>;
   releaseTelehealthQuota(contractId: string): Promise<void>;
   commitHeldTelehealthQuota(contractId: string): Promise<void>;
@@ -124,8 +149,12 @@ export interface EncountersSession {
     statuses?: EncounterStatus[],
   ): Promise<Encounter[]>;
 
-  findPendingRescheduleRequestByEncounter(encounterId: string): Promise<EncounterRescheduleRequest | null>;
-  findRescheduleRequestById(requestId: string): Promise<EncounterRescheduleRequest | null>;
+  findPendingRescheduleRequestByEncounter(
+    encounterId: string,
+  ): Promise<EncounterRescheduleRequest | null>;
+  findRescheduleRequestById(
+    requestId: string,
+  ): Promise<EncounterRescheduleRequest | null>;
   createRescheduleRequest(
     data: Prisma.EncounterRescheduleRequestUncheckedCreateInput,
   ): Promise<EncounterRescheduleRequest>;
@@ -144,9 +173,17 @@ export interface EncountersSession {
     options?: EncounterQueryOptions,
   ): Promise<[EncounterDetail[], number]>;
 
-  createNotification(data: Prisma.NotificationUncheckedCreateInput): Promise<void>;
-  createNotifications(data: Prisma.NotificationUncheckedCreateInput[]): Promise<void>;
-  createAuditLog(actorId: string, action: string, resourceId: string): Promise<void>;
+  createNotification(
+    data: Prisma.NotificationUncheckedCreateInput,
+  ): Promise<void>;
+  createNotifications(
+    data: Prisma.NotificationUncheckedCreateInput[],
+  ): Promise<void>;
+  createAuditLog(
+    actorId: string,
+    action: string,
+    resourceId: string,
+  ): Promise<void>;
 }
 
 export interface IEncountersRepository {

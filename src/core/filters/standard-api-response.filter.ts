@@ -96,22 +96,28 @@ const FIELD_LABELS: Record<string, string> = {
 
 const KNOWN_ENGLISH_MESSAGES: Record<string, string> = {
   'bad request': 'Yêu cầu không hợp lệ.',
-  unauthorized: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.',
+  unauthorized:
+    'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại.',
   forbidden: 'Bạn không có quyền thực hiện thao tác này.',
   'forbidden resource': 'Bạn không có quyền thực hiện thao tác này.',
   'not found': 'Không tìm thấy tài nguyên yêu cầu.',
   conflict: 'Dữ liệu đang xung đột với trạng thái hiện tại.',
   'too many requests': 'Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau.',
-  'internal server error': 'Hệ thống đang gặp sự cố không mong muốn. Vui lòng thử lại sau.',
-  'validation failed (uuid v 4 is expected)': 'Mã định danh (UUID) không đúng định dạng.',
-  'validation failed (uuid is expected)': 'Mã định danh (UUID) không đúng định dạng.',
+  'internal server error':
+    'Hệ thống đang gặp sự cố không mong muốn. Vui lòng thử lại sau.',
+  'validation failed (uuid v 4 is expected)':
+    'Mã định danh (UUID) không đúng định dạng.',
+  'validation failed (uuid is expected)':
+    'Mã định danh (UUID) không đúng định dạng.',
   'package code exists; create a new version instead':
     'Mã gói đã tồn tại. Vui lòng chọn mã khác hoặc tạo phiên bản mới.',
   'package version changed or a draft already exists':
     'Phiên bản gói đã thay đổi hoặc đã tồn tại bản nháp.',
   'care package not found': 'Không tìm thấy gói dịch vụ.',
-  'cannot edit a deprecated package': 'Không thể chỉnh sửa gói dịch vụ đã ngừng bán.',
-  'provide at least one field to update': 'Vui lòng cung cấp ít nhất một trường cần cập nhật.',
+  'cannot edit a deprecated package':
+    'Không thể chỉnh sửa gói dịch vụ đã ngừng bán.',
+  'provide at least one field to update':
+    'Vui lòng cung cấp ít nhất một trường cần cập nhật.',
   'maxmembers cannot be below includedmembers':
     'Số thành viên tối đa không được nhỏ hơn số thành viên đã bao gồm trong giá gói.',
   'additional-member fee must be zero when extra members are disabled':
@@ -130,6 +136,68 @@ export class StandardApiResponseFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
 
+    const rawRequestId = this.resolveRequestId(request, response);
+    const instance = request?.originalUrl || request?.url || '';
+
+    // Trường hợp 1: BaseApiException hoặc Custom Exception có toProblemDetails
+    if (
+      exception instanceof BaseApiException ||
+      typeof (exception as any)?.toProblemDetails === 'function'
+    ) {
+      const ex = exception as any;
+      const status =
+        typeof ex.getStatus === 'function'
+          ? ex.getStatus()
+          : HttpStatus.BAD_REQUEST;
+      const problem: ProblemDetails = ex.toProblemDetails(instance);
+      delete (problem as any).type;
+      problem.detail = this.ensureVietnameseDetail(problem.detail, status);
+
+      response
+        .status(status)
+        .json(this.buildErrorPayload(status, problem, rawRequestId));
+      return;
+    }
+
+    // Trường hợp 2: HttpException thông thường của NestJS
+    if (exception instanceof HttpException) {
+      const { status, problem } = this.mapHttpException(exception, instance);
+      response
+        .status(status)
+        .json(this.buildErrorPayload(status, problem, rawRequestId));
+      return;
+    }
+
+    // Trường hợp 3: Lỗi cơ sở dữ liệu Prisma (P2002, P2003, P2025, check constraint)
+    const prismaMapped = this.mapPrismaException(exception, instance);
+    if (prismaMapped) {
+      response
+        .status(prismaMapped.status)
+        .json(
+          this.buildErrorPayload(
+            prismaMapped.status,
+            prismaMapped.problem,
+            rawRequestId,
+          ),
+        );
+      return;
+    }
+
+    // Trường hợp 4: Lỗi hệ thống ngoài dự kiến (500 Unhandled Exception)
+    const status = HttpStatus.INTERNAL_SERVER_ERROR;
+    const problem: ProblemDetails = {
+      title: 'Internal Server Error',
+      errorCode: SystemErrorCode.INTERNAL_SERVER_ERROR,
+      detail: 'Hệ thống đang gặp sự cố không mong muốn. Vui lòng thử lại sau.',
+      instance,
+    };
+
+    response
+      .status(status)
+      .json(this.buildErrorPayload(status, problem, rawRequestId));
+  }
+
+  private resolveRequestId(request: Request, response: Response): string {
     const rawRequestId =
       (request?.headers?.['x-request-id'] as string) ||
       (request?.headers?.['x-correlation-id'] as string) ||
@@ -145,153 +213,95 @@ export class StandardApiResponseFilter implements ExceptionFilter {
       response.setHeader('X-Request-Id', rawRequestId);
     }
 
-    const instance = request?.originalUrl || request?.url || '';
+    return rawRequestId;
+  }
 
-    // Trường hợp 1: BaseApiException hoặc Custom Exception có toProblemDetails
-    if (
-      exception instanceof BaseApiException ||
-      typeof (exception as any)?.toProblemDetails === 'function'
-    ) {
-      const ex = exception as any;
-      const status =
-        typeof ex.getStatus === 'function' ? ex.getStatus() : HttpStatus.BAD_REQUEST;
-      const problem: ProblemDetails = ex.toProblemDetails(instance);
-      delete (problem as any).type;
-      problem.detail = this.ensureVietnameseDetail(problem.detail, status);
-
-      const errorPayload: ApiErrorResponse = {
-        success: false,
-        code: status,
-        data: null,
-        meta: null,
-        error: problem,
-        timestamp: new Date().toISOString(),
-        requestId: rawRequestId,
-      };
-
-      response.status(status).json(errorPayload);
-      return;
-    }
-
-    // Trường hợp 2: HttpException thông thường của NestJS
-    if (exception instanceof HttpException) {
-      let status = exception.getStatus();
-      const res = exception.getResponse();
-      let detail = exception.message || this.defaultVietnameseMessage(status);
-      let errorCode = 'BAD_REQUEST';
-      let invalidParams: InvalidParamItem[] | undefined;
-      let conditions: ErrorConditionItem[] | undefined;
-      let blockingReasons: string[] | undefined;
-      let existingCaseId: string | undefined;
-
-      if (typeof res === 'object' && res !== null) {
-        const resObj = res as Record<string, any>;
-        if (
-          status === HttpStatus.CONFLICT &&
-          typeof resObj.existingCaseId === 'string'
-        ) {
-          existingCaseId = resObj.existingCaseId;
-        }
-        if (
-          Array.isArray(resObj.blockingReasons) &&
-          resObj.blockingReasons.length > 0
-        ) {
-          blockingReasons = resObj.blockingReasons.filter(
-            (reason: unknown): reason is string => typeof reason === 'string',
-          );
-        }
-
-        // Xử lý lỗi validation từ class-validator
-        if (Array.isArray(resObj.message)) {
-          status = HttpStatus.UNPROCESSABLE_ENTITY;
-          errorCode = ValidationErrorCode.VALIDATION_FAILED;
-          invalidParams = this.extractValidationErrors(resObj.message);
-          detail =
-            invalidParams.length > 0
-              ? invalidParams.map((item) => item.message).join(' ')
-              : 'Dữ liệu đầu vào không hợp lệ.';
-        } else {
-          const rawMsg =
-            typeof resObj.detail === 'string' && resObj.detail.trim()
-              ? resObj.detail
-              : typeof resObj.message === 'string' && resObj.message.trim()
-                ? resObj.message
-                : detail;
-          detail = this.ensureVietnameseDetail(rawMsg, status);
-          errorCode =
-            (typeof resObj.errorCode === 'string' && resObj.errorCode) ||
-            (typeof resObj.code === 'string' && resObj.code) ||
-            this.resolveContextualErrorCode(status, instance, resObj);
-          conditions = this.extractConditions(resObj);
-        }
-      } else if (typeof res === 'string') {
-        detail = this.ensureVietnameseDetail(res, status);
-        errorCode = this.resolveContextualErrorCode(status, instance, res);
-      }
-
-      const problem: ProblemDetails = {
-        title: this.mapStatusToTitle(status),
-        errorCode,
-        detail,
-        instance,
-        ...(invalidParams && invalidParams.length > 0 ? { invalidParams } : {}),
-        ...(conditions && conditions.length > 0 ? { conditions } : {}),
-        ...(blockingReasons ? { blockingReasons } : {}),
-        ...(existingCaseId ? { existingCaseId } : {}),
-      };
-
-      const errorPayload: ApiErrorResponse = {
-        success: false,
-        code: status,
-        data: null,
-        meta: null,
-        error: problem,
-        timestamp: new Date().toISOString(),
-        requestId: rawRequestId,
-      };
-
-      response.status(status).json(errorPayload);
-      return;
-    }
-
-    // Trường hợp 3: Lỗi cơ sở dữ liệu Prisma (P2002, P2003, P2025, check constraint)
-    const prismaMapped = this.mapPrismaException(exception, instance);
-    if (prismaMapped) {
-      const errorPayload: ApiErrorResponse = {
-        success: false,
-        code: prismaMapped.status,
-        data: null,
-        meta: null,
-        error: prismaMapped.problem,
-        timestamp: new Date().toISOString(),
-        requestId: rawRequestId,
-      };
-
-      response.status(prismaMapped.status).json(errorPayload);
-      return;
-    }
-
-    // Trường hợp 4: Lỗi hệ thống ngoài dự kiến (500 Unhandled Exception)
-    const status = HttpStatus.INTERNAL_SERVER_ERROR;
-    const errorCode = SystemErrorCode.INTERNAL_SERVER_ERROR;
-    const problem: ProblemDetails = {
-      title: 'Internal Server Error',
-      errorCode,
-      detail: 'Hệ thống đang gặp sự cố không mong muốn. Vui lòng thử lại sau.',
-      instance,
-    };
-
-    const errorPayload: ApiErrorResponse = {
+  private buildErrorPayload(
+    status: number,
+    problem: ProblemDetails,
+    requestId: string,
+  ): ApiErrorResponse {
+    return {
       success: false,
       code: status,
       data: null,
       meta: null,
       error: problem,
       timestamp: new Date().toISOString(),
-      requestId: rawRequestId,
+      requestId,
+    };
+  }
+
+  private mapHttpException(
+    exception: HttpException,
+    instance: string,
+  ): { status: number; problem: ProblemDetails } {
+    let status = exception.getStatus();
+    const res = exception.getResponse();
+    let detail = exception.message || this.defaultVietnameseMessage(status);
+    let errorCode = 'BAD_REQUEST';
+    let invalidParams: InvalidParamItem[] | undefined;
+    let conditions: ErrorConditionItem[] | undefined;
+    let blockingReasons: string[] | undefined;
+    let existingCaseId: string | undefined;
+
+    if (typeof res === 'object' && res !== null) {
+      const resObj = res as Record<string, any>;
+      if (
+        status === HttpStatus.CONFLICT &&
+        typeof resObj.existingCaseId === 'string'
+      ) {
+        existingCaseId = resObj.existingCaseId;
+      }
+      if (
+        Array.isArray(resObj.blockingReasons) &&
+        resObj.blockingReasons.length > 0
+      ) {
+        blockingReasons = resObj.blockingReasons.filter(
+          (reason: unknown): reason is string => typeof reason === 'string',
+        );
+      }
+
+      // Xử lý lỗi validation từ class-validator
+      if (Array.isArray(resObj.message)) {
+        status = HttpStatus.UNPROCESSABLE_ENTITY;
+        errorCode = ValidationErrorCode.VALIDATION_FAILED;
+        invalidParams = this.extractValidationErrors(resObj.message);
+        detail =
+          invalidParams.length > 0
+            ? invalidParams.map((item) => item.message).join(' ')
+            : 'Dữ liệu đầu vào không hợp lệ.';
+      } else {
+        const rawMsg =
+          typeof resObj.detail === 'string' && resObj.detail.trim()
+            ? resObj.detail
+            : typeof resObj.message === 'string' && resObj.message.trim()
+              ? resObj.message
+              : detail;
+        detail = this.ensureVietnameseDetail(rawMsg, status);
+        errorCode =
+          (typeof resObj.errorCode === 'string' && resObj.errorCode) ||
+          (typeof resObj.code === 'string' && resObj.code) ||
+          this.resolveContextualErrorCode(status, instance, resObj);
+        conditions = this.extractConditions(resObj);
+      }
+    } else if (typeof res === 'string') {
+      detail = this.ensureVietnameseDetail(res, status);
+      errorCode = this.resolveContextualErrorCode(status, instance, res);
+    }
+
+    const problem: ProblemDetails = {
+      title: this.mapStatusToTitle(status),
+      errorCode,
+      detail,
+      instance,
+      ...(invalidParams && invalidParams.length > 0 ? { invalidParams } : {}),
+      ...(conditions && conditions.length > 0 ? { conditions } : {}),
+      ...(blockingReasons ? { blockingReasons } : {}),
+      ...(existingCaseId ? { existingCaseId } : {}),
     };
 
-    response.status(status).json(errorPayload);
+    return { status, problem };
   }
 
   private mapPrismaException(
@@ -332,7 +342,10 @@ export class StandardApiResponseFilter implements ExceptionFilter {
     }
 
     if (code === 'P2003') {
-      const field = typeof err.meta?.field_name === 'string' ? err.meta.field_name : 'dữ liệu liên kết';
+      const field =
+        typeof err.meta?.field_name === 'string'
+          ? err.meta.field_name
+          : 'dữ liệu liên kết';
       return {
         status: HttpStatus.BAD_REQUEST,
         problem: {
@@ -349,7 +362,10 @@ export class StandardApiResponseFilter implements ExceptionFilter {
         status: HttpStatus.NOT_FOUND,
         problem: {
           title: 'Resource Not Found',
-          errorCode: this.resolveContextualErrorCode(HttpStatus.NOT_FOUND, instance),
+          errorCode: this.resolveContextualErrorCode(
+            HttpStatus.NOT_FOUND,
+            instance,
+          ),
           detail: 'Không tìm thấy dữ liệu yêu cầu.',
           instance,
         },
@@ -384,14 +400,21 @@ export class StandardApiResponseFilter implements ExceptionFilter {
     return null;
   }
 
-  private extractConditions(resObj: Record<string, any>): ErrorConditionItem[] | undefined {
+  private extractConditions(
+    resObj: Record<string, any>,
+  ): ErrorConditionItem[] | undefined {
     if (Array.isArray(resObj.conditions) && resObj.conditions.length > 0) {
       return resObj.conditions
-        .filter((item): item is Record<string, any> => Boolean(item && typeof item === 'object'))
+        .filter((item): item is Record<string, any> =>
+          Boolean(item && typeof item === 'object'),
+        )
         .map((item) => ({
           code: String(item.code ?? 'CONDITION'),
           condition: String(item.condition ?? item.code ?? ''),
-          message: this.ensureVietnameseDetail(String(item.message ?? ''), HttpStatus.BAD_REQUEST),
+          message: this.ensureVietnameseDetail(
+            String(item.message ?? ''),
+            HttpStatus.BAD_REQUEST,
+          ),
         }));
     }
 
@@ -400,7 +423,9 @@ export class StandardApiResponseFilter implements ExceptionFilter {
         ? new Set(resObj.requiresAcknowledgement.map(String))
         : new Set<string>();
       return resObj.findings
-        .filter((item): item is Record<string, any> => Boolean(item && typeof item === 'object'))
+        .filter((item): item is Record<string, any> =>
+          Boolean(item && typeof item === 'object'),
+        )
         .map((item) => {
           const code = String(item.code ?? 'RULE');
           const condition = requiredAck.has(code)
@@ -422,15 +447,23 @@ export class StandardApiResponseFilter implements ExceptionFilter {
       const trimmed = String(msgStr).trim();
       const parts = trimmed.split(' ');
       let field = parts[0] || 'unknown';
-      if (parts[0] === 'property' && parts[2] === 'should' && parts[3] === 'not') {
+      if (
+        parts[0] === 'property' &&
+        parts[2] === 'should' &&
+        parts[3] === 'not'
+      ) {
         field = parts[1] || 'unknown';
       }
 
       // Khi NestJS ValidationPipe bọc prefix nested (vd: "quotas.Số lượt khám tại nhà..."),
       // chuẩn hóa lại field và bỏ prefix khỏi message tiếng Việt.
       let cleanMsg = trimmed;
-      const nestedPrefixMatch = /^([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)*)\.(.+)$/.exec(trimmed);
-      if (nestedPrefixMatch && VIETNAMESE_CHAR_REGEX.test(nestedPrefixMatch[2])) {
+      const nestedPrefixMatch =
+        /^([a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)*)\.(.+)$/.exec(trimmed);
+      if (
+        nestedPrefixMatch &&
+        VIETNAMESE_CHAR_REGEX.test(nestedPrefixMatch[2])
+      ) {
         const prefix = nestedPrefixMatch[1];
         cleanMsg = nestedPrefixMatch[2];
         field = this.inferNestedField(prefix, cleanMsg);
@@ -519,10 +552,12 @@ export class StandardApiResponseFilter implements ExceptionFilter {
     if (lower.includes('mô tả gói')) return 'description';
     if (lower.includes('thời hạn gói')) return 'durationMonths';
     if (lower.includes('giá gói trọn kỳ')) return 'priceVnd';
-    if (lower.includes('đơn giá lượt khám tại nhà')) return 'homeVisitUnitPriceVnd';
+    if (lower.includes('đơn giá lượt khám tại nhà'))
+      return 'homeVisitUnitPriceVnd';
     if (lower.includes('thành viên trong giá gói')) return 'includedMembers';
     if (lower.includes('thành viên tối đa')) return 'maxMembers';
-    if (lower.includes('phụ phí thêm thành viên')) return 'additionalMemberMonthlyPriceVnd';
+    if (lower.includes('phụ phí thêm thành viên'))
+      return 'additionalMemberMonthlyPriceVnd';
     if (lower.includes('hạn mức khám tại nhà')) return 'quotas';
     if (lower.includes('lượt khám tại nhà')) return 'quotas.homeVisits';
     if (lower.includes('lượt tư vấn video')) return 'quotas.videoConsultations';
@@ -548,12 +583,16 @@ export class StandardApiResponseFilter implements ExceptionFilter {
       return `${label} không được để trống.`;
     }
 
-    const minLenMatch = /longer than or equal to (\d+) characters/i.exec(msgStr);
+    const minLenMatch = /longer than or equal to (\d+) characters/i.exec(
+      msgStr,
+    );
     if (minLenMatch) {
       return `${label} phải có ít nhất ${minLenMatch[1]} ký tự.`;
     }
 
-    const maxLenMatch = /shorter than or equal to (\d+) characters/i.exec(msgStr);
+    const maxLenMatch = /shorter than or equal to (\d+) characters/i.exec(
+      msgStr,
+    );
     if (maxLenMatch) {
       return `${label} không được vượt quá ${maxLenMatch[1]} ký tự.`;
     }
@@ -563,7 +602,9 @@ export class StandardApiResponseFilter implements ExceptionFilter {
       return `${label} phải lớn hơn hoặc bằng ${minValMatch[1]}.`;
     }
 
-    const maxValMatch = /must not be greater than (-?\d+(?:\.\d+)?)/i.exec(msgStr);
+    const maxValMatch = /must not be greater than (-?\d+(?:\.\d+)?)/i.exec(
+      msgStr,
+    );
     if (maxValMatch) {
       return maxValMatch[1] === '0'
         ? `${label} phải bằng 0.`

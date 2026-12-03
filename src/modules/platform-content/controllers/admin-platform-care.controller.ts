@@ -41,8 +41,13 @@ export class AdminPlatformCareController {
   constructor(private readonly service: PlatformContentService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Quản trị viên xem toàn bộ nội dung chăm sóc nền tảng' })
-  @ApiResponse({ status: 200, description: 'Danh sách nội dung mọi trạng thái' })
+  @ApiOperation({
+    summary: 'Quản trị viên xem toàn bộ nội dung chăm sóc nền tảng',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Danh sách nội dung mọi trạng thái',
+  })
   @ApiResponse({ status: 403, description: 'Chỉ ADMIN mới có quyền truy cập' })
   list() {
     return this.service.listCareItems();
@@ -73,7 +78,10 @@ export class AdminPlatformCareController {
   @Delete(':id')
   @ApiOperation({ summary: 'Ngừng công khai nội dung chăm sóc (xóa mềm)' })
   @ApiParam({ name: 'id', description: 'UUID của mục nội dung' })
-  @ApiResponse({ status: 200, description: 'Nội dung được chuyển sang ngừng hoạt động' })
+  @ApiResponse({
+    status: 200,
+    description: 'Nội dung được chuyển sang ngừng hoạt động',
+  })
   @ApiResponse({ status: 404, description: 'Không tìm thấy nội dung' })
   deactivate(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
     return this.service.deactivateCareItem(id);

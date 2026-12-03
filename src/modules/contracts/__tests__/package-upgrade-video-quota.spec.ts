@@ -77,10 +77,34 @@ describe('Số lượt video khi nâng gói (UC-18)', () => {
     session.findActivePackageByLineage.mockResolvedValue(newPackage);
     session.countFamilyMembers.mockResolvedValue(4);
     session.findActivePatientsByFamilyId.mockResolvedValue([
-      { id: 'p1', fullName: 'A', dateOfBirth: new Date(), gender: 'MALE', relationshipToRep: 'SELF' },
-      { id: 'p2', fullName: 'B', dateOfBirth: new Date(), gender: 'FEMALE', relationshipToRep: 'SPOUSE' },
-      { id: 'p3', fullName: 'C', dateOfBirth: new Date(), gender: 'MALE', relationshipToRep: 'CHILD' },
-      { id: 'p4', fullName: 'D', dateOfBirth: new Date(), gender: 'FEMALE', relationshipToRep: 'CHILD' },
+      {
+        id: 'p1',
+        fullName: 'A',
+        dateOfBirth: new Date(),
+        gender: 'MALE',
+        relationshipToRep: 'SELF',
+      },
+      {
+        id: 'p2',
+        fullName: 'B',
+        dateOfBirth: new Date(),
+        gender: 'FEMALE',
+        relationshipToRep: 'SPOUSE',
+      },
+      {
+        id: 'p3',
+        fullName: 'C',
+        dateOfBirth: new Date(),
+        gender: 'MALE',
+        relationshipToRep: 'CHILD',
+      },
+      {
+        id: 'p4',
+        fullName: 'D',
+        dateOfBirth: new Date(),
+        gender: 'FEMALE',
+        relationshipToRep: 'CHILD',
+      },
     ]);
   });
 

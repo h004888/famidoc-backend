@@ -42,10 +42,15 @@ export class ReviewsController {
   ) {}
 
   @Post('doctors')
-  @ApiOperation({ summary: 'Người đại diện gia đình gửi đánh giá và nhận xét cho bác sĩ' })
+  @ApiOperation({
+    summary: 'Người đại diện gia đình gửi đánh giá và nhận xét cho bác sĩ',
+  })
   @ApiBody({ type: SubmitDoctorReviewDto })
   @ApiResponse({ status: 201, description: 'Gửi đánh giá bác sĩ thành công' })
-  @ApiResponse({ status: 400, description: 'Dữ liệu đánh giá không hợp lệ hoặc không có quyền đánh giá' })
+  @ApiResponse({
+    status: 400,
+    description: 'Dữ liệu đánh giá không hợp lệ hoặc không có quyền đánh giá',
+  })
   submitDoctorReview(
     @Req() req: AuthenticatedRequest,
     @Body() dto: SubmitDoctorReviewDto,

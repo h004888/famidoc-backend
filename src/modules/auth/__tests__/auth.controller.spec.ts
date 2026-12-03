@@ -39,6 +39,10 @@ describe('AuthController - refresh & logout', () => {
       { refreshToken: 'rt-1' },
     );
 
-    expect(authService.logout).toHaveBeenCalledWith('u-1', 'Bearer at-1', 'rt-1');
+    expect(authService.logout).toHaveBeenCalledWith(
+      'u-1',
+      'Bearer at-1',
+      'rt-1',
+    );
   });
 });

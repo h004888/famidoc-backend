@@ -52,14 +52,19 @@ describe('ContractLifecycleWorkerService (R1, R2, R3)', () => {
             },
           ]),
       },
-      $transaction: jest.fn(async (cb: (client: typeof tx) => Promise<void>) => cb(tx)),
+      $transaction: jest.fn(async (cb: (client: typeof tx) => Promise<void>) =>
+        cb(tx),
+      ),
     };
 
     const autoScheduleFirstVisit: any = {
       scheduleOnContractActivated: jest.fn().mockResolvedValue(undefined),
     };
 
-    const worker = new ContractLifecycleWorkerService(prisma, autoScheduleFirstVisit);
+    const worker = new ContractLifecycleWorkerService(
+      prisma,
+      autoScheduleFirstVisit,
+    );
     const result = await worker.runDailyLifecycleTransitions(now);
 
     expect(result).toEqual({ activatedRenewals: 1, expiredContracts: 1 });
@@ -86,7 +91,9 @@ describe('ContractLifecycleWorkerService (R1, R2, R3)', () => {
         data: { contractStatus: 'ACTIVE' },
       }),
     );
-    expect(autoScheduleFirstVisit.scheduleOnContractActivated).toHaveBeenCalledWith(tx, 'ren-1');
+    expect(
+      autoScheduleFirstVisit.scheduleOnContractActivated,
+    ).toHaveBeenCalledWith(tx, 'ren-1');
     expect(tx.medicalContract.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'old-expired-2' },

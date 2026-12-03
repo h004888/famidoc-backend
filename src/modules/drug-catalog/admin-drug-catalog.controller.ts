@@ -32,7 +32,9 @@ export class AdminDrugCatalogController {
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
-  @ApiOperation({ summary: 'Danh sách và tìm kiếm thuốc trong danh mục (Admin)' })
+  @ApiOperation({
+    summary: 'Danh sách và tìm kiếm thuốc trong danh mục (Admin)',
+  })
   listCatalog(@Query('q') q = '') {
     return this.drugCatalogService.listCatalog(q);
   }

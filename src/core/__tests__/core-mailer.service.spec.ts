@@ -110,7 +110,9 @@ describe('CoreMailerService', () => {
     process.env.SMTP_URL = 'smtps://user:pass@mail.famidoc.online:465';
     process.env.MAIL_TIMEOUT_MS = '5000';
 
-    global.fetch = jest.fn().mockRejectedValue(new Error('JMAP timeout')) as any;
+    global.fetch = jest
+      .fn()
+      .mockRejectedValue(new Error('JMAP timeout')) as any;
     const sendMailMock = jest.fn().mockResolvedValue({ messageId: 'smtp-1' });
     const createTransportSpy = jest
       .spyOn(nodemailer, 'createTransport')
@@ -151,7 +153,11 @@ describe('CoreMailerService', () => {
 
     const service = new CoreMailerService();
     await expect(
-      service.sendMail({ to: 'user@gmail.com', subject: 'OTP', text: '123456' }),
+      service.sendMail({
+        to: 'user@gmail.com',
+        subject: 'OTP',
+        text: '123456',
+      }),
     ).rejects.toThrow(ServiceUnavailableException);
     service.onModuleDestroy();
   });

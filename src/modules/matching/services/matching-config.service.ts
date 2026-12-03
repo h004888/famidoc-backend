@@ -11,7 +11,8 @@ import type {
   UpdateMatchingConfigDto,
 } from '../dtos/matching-config.dto';
 
-export const DEFAULT_SYSTEMONE_ENDPOINT = 'https://api.typesafe.ai/v1/systemone';
+export const DEFAULT_SYSTEMONE_ENDPOINT =
+  'https://api.typesafe.ai/v1/systemone';
 export const DEFAULT_SYSTEMONE_MODEL = 'jev-1.14.0';
 export const DEFAULT_SYSTEMONE_TIMEOUT_MS = 25000;
 export const DEFAULT_SYSTEMONE_QUESTION_TYPE: SystemOneQuestionType = 'score';
@@ -36,16 +37,23 @@ export const MATCHING_CONFIG_KEYS = {
 const ALL_CONFIG_KEYS = Object.values(MATCHING_CONFIG_KEYS);
 
 const KEY_DESCRIPTIONS: Record<string, string> = {
-  [MATCHING_CONFIG_KEYS.ENABLED]: 'Bật/tắt model decision chuẩn System One cho Track B',
+  [MATCHING_CONFIG_KEYS.ENABLED]:
+    'Bật/tắt model decision chuẩn System One cho Track B',
   [MATCHING_CONFIG_KEYS.URL]: 'Endpoint URL chuẩn POST /v1/systemone',
   [MATCHING_CONFIG_KEYS.MODEL]: 'Tên model decision trên endpoint System One',
-  [MATCHING_CONFIG_KEYS.QUESTION_TYPE]: 'Loại câu hỏi System One (score hoặc noul)',
-  [MATCHING_CONFIG_KEYS.API_KEY]: 'Bearer API Key cho endpoint System One (nếu cần)',
-  [MATCHING_CONFIG_KEYS.TIMEOUT_MS]: 'Thời gian chờ tối đa khi gọi System One (ms)',
-  [MATCHING_CONFIG_KEYS.MAX_CANDIDATES]: 'Số ứng viên tối đa gửi sang model mỗi lượt',
-  [MATCHING_CONFIG_KEYS.MIN_FIT_THRESHOLD]: 'Ngưỡng điểm phù hợp tối thiểu [0..1]',
+  [MATCHING_CONFIG_KEYS.QUESTION_TYPE]:
+    'Loại câu hỏi System One (score hoặc noul)',
+  [MATCHING_CONFIG_KEYS.API_KEY]:
+    'Bearer API Key cho endpoint System One (nếu cần)',
+  [MATCHING_CONFIG_KEYS.TIMEOUT_MS]:
+    'Thời gian chờ tối đa khi gọi System One (ms)',
+  [MATCHING_CONFIG_KEYS.MAX_CANDIDATES]:
+    'Số ứng viên tối đa gửi sang model mỗi lượt',
+  [MATCHING_CONFIG_KEYS.MIN_FIT_THRESHOLD]:
+    'Ngưỡng điểm phù hợp tối thiểu [0..1]',
   [MATCHING_CONFIG_KEYS.FIT_WEIGHT]: 'Trọng số điểm phù hợp của model [0..1]',
-  [MATCHING_CONFIG_KEYS.VACANCY_WEIGHT]: 'Trọng số độ trống slot đối tác [0..1]',
+  [MATCHING_CONFIG_KEYS.VACANCY_WEIGHT]:
+    'Trọng số độ trống slot đối tác [0..1]',
 };
 
 export interface EffectiveMatchingConfig {
@@ -139,7 +147,9 @@ export function assertSafeSystemOneUrl(rawUrl: string): URL {
 
   const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (!host) {
-    throw new BadRequestException('Endpoint URL thiếu tên miền hoặc địa chỉ máy chủ.');
+    throw new BadRequestException(
+      'Endpoint URL thiếu tên miền hoặc địa chỉ máy chủ.',
+    );
   }
 
   const blockedHosts = new Set([
@@ -182,6 +192,71 @@ export class MatchingConfigService {
     const num = Number(raw);
     if (!Number.isFinite(num) || num < min || num > max) return fallback;
     return num;
+  }
+
+  private resolveApiKeyConfig(
+    dbKeyEntry: { value: string; updatedAt: Date } | undefined,
+  ): { apiKey: string; apiKeySource: 'db' | 'env' | 'none' } {
+    const envKey = process.env.TYPESAFE_API_KEY?.trim() || '';
+    if (dbKeyEntry !== undefined) {
+      const apiKey = dbKeyEntry.value.trim();
+      return { apiKey, apiKeySource: apiKey ? 'db' : 'none' };
+    }
+    if (envKey) {
+      return { apiKey: envKey, apiKeySource: 'env' };
+    }
+    return { apiKey: '', apiKeySource: 'none' };
+  }
+
+  private resolveNumericMatchingSettings(
+    dbMap: Map<string, { value: string; updatedAt: Date }>,
+  ) {
+    const timeoutMs = Math.floor(
+      this.parseBoundedNumber(
+        dbMap.get(MATCHING_CONFIG_KEYS.TIMEOUT_MS)?.value ??
+          process.env.TYPESAFE_JEV_TIMEOUT_MS,
+        DEFAULT_SYSTEMONE_TIMEOUT_MS,
+        500,
+        120000,
+      ),
+    );
+    const maxCandidates = Math.floor(
+      this.parseBoundedNumber(
+        dbMap.get(MATCHING_CONFIG_KEYS.MAX_CANDIDATES)?.value ??
+          process.env.MAX_JEV_CANDIDATES,
+        DEFAULT_MAX_CANDIDATES,
+        1,
+        30,
+      ),
+    );
+    const minFitThreshold = this.parseBoundedNumber(
+      dbMap.get(MATCHING_CONFIG_KEYS.MIN_FIT_THRESHOLD)?.value ??
+        process.env.JEV_MIN_FIT_THRESHOLD,
+      DEFAULT_MIN_FIT_THRESHOLD,
+      0,
+      1,
+    );
+    const fitWeight = this.parseBoundedNumber(
+      dbMap.get(MATCHING_CONFIG_KEYS.FIT_WEIGHT)?.value ??
+        process.env.JEV_FIT_WEIGHT,
+      DEFAULT_FIT_WEIGHT,
+      0,
+      1,
+    );
+    const vacancyWeight = this.parseBoundedNumber(
+      dbMap.get(MATCHING_CONFIG_KEYS.VACANCY_WEIGHT)?.value ??
+        process.env.JEV_VACANCY_WEIGHT,
+      DEFAULT_VACANCY_WEIGHT,
+      0,
+      1,
+    );
+    return {
+      timeoutMs,
+      maxCandidates,
+      minFitThreshold,
+      fitWeight,
+      vacancyWeight,
+    };
   }
 
   async getEffectiveConfig(): Promise<EffectiveMatchingConfig> {
@@ -227,61 +302,10 @@ export class MatchingConfigService {
     const questionType: SystemOneQuestionType =
       qTypeRaw === 'noul' ? 'noul' : 'score';
 
-    const dbKeyEntry = dbMap.get(MATCHING_CONFIG_KEYS.API_KEY);
-    const envKey = process.env.TYPESAFE_API_KEY?.trim() || '';
-    let apiKey = '';
-    let apiKeySource: 'db' | 'env' | 'none' = 'none';
-    if (dbKeyEntry !== undefined) {
-      apiKey = dbKeyEntry.value.trim();
-      apiKeySource = apiKey ? 'db' : 'none';
-    } else if (envKey) {
-      apiKey = envKey;
-      apiKeySource = 'env';
-    }
-
-    const timeoutMs = Math.floor(
-      this.parseBoundedNumber(
-        dbMap.get(MATCHING_CONFIG_KEYS.TIMEOUT_MS)?.value ??
-          process.env.TYPESAFE_JEV_TIMEOUT_MS,
-        DEFAULT_SYSTEMONE_TIMEOUT_MS,
-        500,
-        120000,
-      ),
+    const { apiKey, apiKeySource } = this.resolveApiKeyConfig(
+      dbMap.get(MATCHING_CONFIG_KEYS.API_KEY),
     );
-
-    const maxCandidates = Math.floor(
-      this.parseBoundedNumber(
-        dbMap.get(MATCHING_CONFIG_KEYS.MAX_CANDIDATES)?.value ??
-          process.env.MAX_JEV_CANDIDATES,
-        DEFAULT_MAX_CANDIDATES,
-        1,
-        30,
-      ),
-    );
-
-    const minFitThreshold = this.parseBoundedNumber(
-      dbMap.get(MATCHING_CONFIG_KEYS.MIN_FIT_THRESHOLD)?.value ??
-        process.env.JEV_MIN_FIT_THRESHOLD,
-      DEFAULT_MIN_FIT_THRESHOLD,
-      0,
-      1,
-    );
-
-    const fitWeight = this.parseBoundedNumber(
-      dbMap.get(MATCHING_CONFIG_KEYS.FIT_WEIGHT)?.value ??
-        process.env.JEV_FIT_WEIGHT,
-      DEFAULT_FIT_WEIGHT,
-      0,
-      1,
-    );
-
-    const vacancyWeight = this.parseBoundedNumber(
-      dbMap.get(MATCHING_CONFIG_KEYS.VACANCY_WEIGHT)?.value ??
-        process.env.JEV_VACANCY_WEIGHT,
-      DEFAULT_VACANCY_WEIGHT,
-      0,
-      1,
-    );
+    const numeric = this.resolveNumericMatchingSettings(dbMap);
 
     let updatedAt: Date | null = null;
     for (const entry of dbMap.values()) {
@@ -297,11 +321,7 @@ export class MatchingConfigService {
       questionType,
       apiKey,
       apiKeySource,
-      timeoutMs,
-      maxCandidates,
-      minFitThreshold,
-      fitWeight,
-      vacancyWeight,
+      ...numeric,
       updatedAt,
     };
   }
@@ -325,49 +345,24 @@ export class MatchingConfigService {
     };
   }
 
-  async getAdminConfig(actor: AuthenticatedUser): Promise<AdminMatchingConfigView> {
+  async getAdminConfig(
+    actor: AuthenticatedUser,
+  ): Promise<AdminMatchingConfigView> {
     if (actor.role !== 'ADMIN') {
-      throw new ForbiddenException('Chỉ Quản trị viên được xem cấu hình System One.');
+      throw new ForbiddenException(
+        'Chỉ Quản trị viên được xem cấu hình System One.',
+      );
     }
     const effective = await this.getEffectiveConfig();
     return this.toAdminView(effective);
   }
 
-  async updateAdminConfig(
-    actor: AuthenticatedUser,
+  private buildConfigUpserts(
     dto: UpdateMatchingConfigDto,
-    clientIp: string,
-  ): Promise<AdminMatchingConfigView> {
-    if (actor.role !== 'ADMIN') {
-      throw new ForbiddenException('Chỉ Quản trị viên được thay đổi cấu hình System One.');
-    }
-    if (!this.prisma) {
-      throw new BadRequestException('Không có kết nối cơ sở dữ liệu để lưu cấu hình.');
-    }
-
-    const current = await this.getEffectiveConfig();
-
-    const nextEndpoint =
-      dto.endpointUrl !== undefined
-        ? assertSafeSystemOneUrl(dto.endpointUrl).toString()
-        : current.endpointUrl;
-
-    const nextModel =
-      dto.modelName !== undefined ? dto.modelName.trim() : current.modelName;
-    if (!nextModel) {
-      throw new BadRequestException('Tên model không được để trống.');
-    }
-
-    const nextFitWeight = dto.fitWeight ?? current.fitWeight;
-    const nextVacancyWeight = dto.vacancyWeight ?? current.vacancyWeight;
-    if (Math.abs(nextFitWeight + nextVacancyWeight - 1) > 0.01) {
-      throw new BadRequestException(
-        'Tổng trọng số độ phù hợp model và độ trống slot phải bằng 1.00.',
-      );
-    }
-
+    nextEndpoint: string,
+    nextModel: string,
+  ): Array<{ key: string; value: string }> {
     const upserts: Array<{ key: string; value: string }> = [];
-
     if (dto.enabled !== undefined) {
       upserts.push({
         key: MATCHING_CONFIG_KEYS.ENABLED,
@@ -433,6 +428,47 @@ export class MatchingConfigService {
         value: String(dto.vacancyWeight),
       });
     }
+    return upserts;
+  }
+
+  async updateAdminConfig(
+    actor: AuthenticatedUser,
+    dto: UpdateMatchingConfigDto,
+    clientIp: string,
+  ): Promise<AdminMatchingConfigView> {
+    if (actor.role !== 'ADMIN') {
+      throw new ForbiddenException(
+        'Chỉ Quản trị viên được thay đổi cấu hình System One.',
+      );
+    }
+    if (!this.prisma) {
+      throw new BadRequestException(
+        'Không có kết nối cơ sở dữ liệu để lưu cấu hình.',
+      );
+    }
+
+    const current = await this.getEffectiveConfig();
+
+    const nextEndpoint =
+      dto.endpointUrl !== undefined
+        ? assertSafeSystemOneUrl(dto.endpointUrl).toString()
+        : current.endpointUrl;
+
+    const nextModel =
+      dto.modelName !== undefined ? dto.modelName.trim() : current.modelName;
+    if (!nextModel) {
+      throw new BadRequestException('Tên model không được để trống.');
+    }
+
+    const nextFitWeight = dto.fitWeight ?? current.fitWeight;
+    const nextVacancyWeight = dto.vacancyWeight ?? current.vacancyWeight;
+    if (Math.abs(nextFitWeight + nextVacancyWeight - 1) > 0.01) {
+      throw new BadRequestException(
+        'Tổng trọng số độ phù hợp model và độ trống slot phải bằng 1.00.',
+      );
+    }
+
+    const upserts = this.buildConfigUpserts(dto, nextEndpoint, nextModel);
 
     await this.prisma.$transaction(async (tx) => {
       for (const item of upserts) {
@@ -490,7 +526,9 @@ export class MatchingConfigService {
     message?: string;
   }> {
     if (actor.role !== 'ADMIN') {
-      throw new ForbiddenException('Chỉ Quản trị viên được quét danh sách model.');
+      throw new ForbiddenException(
+        'Chỉ Quản trị viên được quét danh sách model.',
+      );
     }
 
     const current = await this.getEffectiveConfig();
@@ -530,7 +568,9 @@ export class MatchingConfigService {
           name: String(m.name ?? m.model ?? '').trim(),
           parameterSize: m.details?.parameter_size,
           quantizationLevel: m.details?.quantization_level,
-          capabilities: Array.isArray(m.capabilities) ? m.capabilities : undefined,
+          capabilities: Array.isArray(m.capabilities)
+            ? m.capabilities
+            : undefined,
           sizeBytes: typeof m.size === 'number' ? m.size : undefined,
         }))
         .filter((m) => m.name.length > 0);

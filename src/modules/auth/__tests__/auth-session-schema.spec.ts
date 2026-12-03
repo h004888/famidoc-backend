@@ -26,6 +26,8 @@ describe('AuthSession Prisma Schema & Migration', () => {
     expect(sql).toContain('CREATE TABLE "auth_sessions"');
     expect(sql).toContain('"token_hash" VARCHAR(64) NOT NULL');
     expect(sql).toContain('CREATE UNIQUE INDEX');
-    expect(sql).toContain('FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE');
+    expect(sql).toContain(
+      'FOREIGN KEY ("user_id") REFERENCES "users"("id") ON DELETE CASCADE',
+    );
   });
 });

@@ -26,8 +26,14 @@ const makeInput = (
 });
 
 describe('Care package form validation', () => {
-  const createMetadata = { type: 'body' as const, metatype: CreateCarePackageDto };
-  const updateMetadata = { type: 'body' as const, metatype: UpdateCarePackageDto };
+  const createMetadata = {
+    type: 'body' as const,
+    metatype: CreateCarePackageDto,
+  };
+  const updateMetadata = {
+    type: 'body' as const,
+    metatype: UpdateCarePackageDto,
+  };
 
   it('trims text and accepts custom durationMonths > 0 without code or quotaPeriod', async () => {
     const body = makeInput({
@@ -58,16 +64,25 @@ describe('Care package form validation', () => {
 
   it('allows partial updates and validates supplied text', async () => {
     await expect(
-      carePackagesValidationPipe.transform({ priceVnd: 200_000 }, updateMetadata),
+      carePackagesValidationPipe.transform(
+        { priceVnd: 200_000 },
+        updateMetadata,
+      ),
     ).resolves.toMatchObject({ priceVnd: 200_000 });
     await expect(
       carePackagesValidationPipe.transform({ name: 'Gói' }, updateMetadata),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
-      carePackagesValidationPipe.transform({ description: null }, updateMetadata),
+      carePackagesValidationPipe.transform(
+        { description: null },
+        updateMetadata,
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
-      carePackagesValidationPipe.transform({ description: ' ' }, updateMetadata),
+      carePackagesValidationPipe.transform(
+        { description: ' ' },
+        updateMetadata,
+      ),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 });
@@ -107,7 +122,9 @@ describe('CarePackagesServiceImpl', () => {
     expect(item.publishedAt).not.toBeNull();
     expect((await service.listPublic({ page: 1, limit: 20 })).total).toBe(1);
     expect(await service.getPublic(item.id)).toEqual(item);
-    expect((await service.quote(item.id, { memberCount: 2 })).pricing.totalPriceVnd).toBe(item.priceVnd);
+    expect(
+      (await service.quote(item.id, { memberCount: 2 })).pricing.totalPriceVnd,
+    ).toBe(item.priceVnd);
   });
 
   it('tạo đồng thời hai gói vẫn sinh hai mã code khác nhau và không trùng DB', async () => {
@@ -115,23 +132,31 @@ describe('CarePackagesServiceImpl', () => {
       service.create(makeInput()),
       service.create(makeInput()),
     ]);
-    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(2);
-    const [first, second] = results.map((r) => (r as PromiseFulfilledResult<any>).value);
+    expect(
+      results.filter((result) => result.status === 'fulfilled'),
+    ).toHaveLength(2);
+    const [first, second] = results.map(
+      (r) => (r as PromiseFulfilledResult<any>).value,
+    );
     expect(first.code).not.toBe(second.code);
   });
 
   it('rejects invalid member bounds and empty/zero quotas', async () => {
-    await expect(service.create(makeInput({ maxMembers: 1 }))).rejects.toBeInstanceOf(
-      BaseApiException,
-    );
-    await expect(service.create(makeInput({ maxMembers: 2 }))).rejects.toBeInstanceOf(
-      BaseApiException,
-    );
     await expect(
-      service.create(makeInput({ quotas: { videoConsultations: 0, homeVisits: 1 } })),
+      service.create(makeInput({ maxMembers: 1 })),
     ).rejects.toBeInstanceOf(BaseApiException);
     await expect(
-      service.create(makeInput({ quotas: { videoConsultations: 2, homeVisits: 0 } })),
+      service.create(makeInput({ maxMembers: 2 })),
+    ).rejects.toBeInstanceOf(BaseApiException);
+    await expect(
+      service.create(
+        makeInput({ quotas: { videoConsultations: 0, homeVisits: 1 } }),
+      ),
+    ).rejects.toBeInstanceOf(BaseApiException);
+    await expect(
+      service.create(
+        makeInput({ quotas: { videoConsultations: 2, homeVisits: 0 } }),
+      ),
     ).rejects.toThrow('ít nhất 1 lượt khám tại nhà');
   });
 
@@ -142,14 +167,16 @@ describe('CarePackagesServiceImpl', () => {
     });
     expect(updated.additionalMemberMonthlyPriceVnd).toBe(0);
     expect(updated.priceVnd).toBe(item.priceVnd);
-    await expect(service.update(item.id, {})).rejects.toBeInstanceOf(BaseApiException);
+    await expect(service.update(item.id, {})).rejects.toBeInstanceOf(
+      BaseApiException,
+    );
   });
 
   it('validates partial edits against the current package', async () => {
     const item = await service.create(makeInput());
-    await expect(service.update(item.id, { includedMembers: 5 })).rejects.toBeInstanceOf(
-      BaseApiException,
-    );
+    await expect(
+      service.update(item.id, { includedMembers: 5 }),
+    ).rejects.toBeInstanceOf(BaseApiException);
     expect((await service.getAdmin(item.id)).includedMembers).toBe(2);
   });
 
@@ -173,8 +200,12 @@ describe('CarePackagesServiceImpl', () => {
     expect(updated.version).toBe(1);
     expect(updated.status).toBe('ACTIVE');
     expect((await service.listAdmin({ page: 1, limit: 20 })).total).toBe(1);
-    await expect(service.getPublic(item.id)).resolves.toMatchObject({ priceVnd: 1_100_000 });
-    await expect(service.publish(item.id)).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.getPublic(item.id)).resolves.toMatchObject({
+      priceVnd: 1_100_000,
+    });
+    await expect(service.publish(item.id)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
   });
 
   it('creates a new version without changing old prices or quotas', async () => {
@@ -199,7 +230,9 @@ describe('CarePackagesServiceImpl', () => {
     const publicList = await service.listPublic({ page: 1, limit: 20 });
     expect(publicList.total).toBe(1);
     expect(publicList.items[0].id).toBe(draft.id);
-    await expect(service.getPublic(old.id)).rejects.toBeInstanceOf(ResourceNotFoundException);
+    await expect(service.getPublic(old.id)).rejects.toBeInstanceOf(
+      ResourceNotFoundException,
+    );
   });
 
   it('cho phép tự do đơn giá và phụ phí (đã bỏ P1, P2, P4, P5, P6) và S2 chỉ trả INFO không chặn lưu', async () => {
@@ -224,17 +257,23 @@ describe('CarePackagesServiceImpl', () => {
     );
     expect(validation.ok).toBe(true);
     expect(validation.requiresAcknowledgement).toEqual([]);
-    expect(validation.findings.find((f) => f.code === 'S2')?.level).toBe('INFO');
+    expect(validation.findings.find((f) => f.code === 'S2')?.level).toBe(
+      'INFO',
+    );
   });
 
   it('rejects packages whose home + video visits exceed 7 per month (S1)', async () => {
     await expect(
-      service.create(makeInput({ quotas: { videoConsultations: 6, homeVisits: 2 } })),
+      service.create(
+        makeInput({ quotas: { videoConsultations: 6, homeVisits: 2 } }),
+      ),
     ).rejects.toMatchObject({
       errorCode: 'CARE_PACKAGE_RULE_BLOCKED',
     });
     await expect(
-      service.create(makeInput({ quotas: { videoConsultations: 50, homeVisits: 8 } })),
+      service.create(
+        makeInput({ quotas: { videoConsultations: 50, homeVisits: 8 } }),
+      ),
     ).rejects.toThrow('vượt trần tối đa 7 lượt');
   });
 
@@ -264,8 +303,12 @@ describe('CarePackagesServiceImpl', () => {
   });
 
   it('reports a missing package', async () => {
-    await expect(service.getAdmin('missing')).rejects.toBeInstanceOf(ResourceNotFoundException);
-    await expect(service.getPublic('missing')).rejects.toBeInstanceOf(ResourceNotFoundException);
+    await expect(service.getAdmin('missing')).rejects.toBeInstanceOf(
+      ResourceNotFoundException,
+    );
+    await expect(service.getPublic('missing')).rejects.toBeInstanceOf(
+      ResourceNotFoundException,
+    );
   });
 
   it('xóa mềm thành công gói DEPRECATED/DRAFT, chặn xóa gói ACTIVE và gói đang được sử dụng', async () => {
@@ -280,7 +323,9 @@ describe('CarePackagesServiceImpl', () => {
     expect(typeof deleted.deletedAt).toBe('string');
 
     expect((await service.listAdmin({ page: 1, limit: 20 })).total).toBe(0);
-    await expect(service.getAdmin(active.id)).rejects.toBeInstanceOf(ResourceNotFoundException);
+    await expect(service.getAdmin(active.id)).rejects.toBeInstanceOf(
+      ResourceNotFoundException,
+    );
 
     const inUse = await service.create(makeInput());
     await service.retire(inUse.id);

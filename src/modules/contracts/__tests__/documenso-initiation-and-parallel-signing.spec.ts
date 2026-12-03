@@ -1,4 +1,10 @@
-import { ValidationPipe, ConflictException, ServiceUnavailableException, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  ValidationPipe,
+  ConflictException,
+  ServiceUnavailableException,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 import { ContractsServiceImpl } from '../services/impl/contracts.service.impl';
 import { CreateMedicalContractDto } from '../dtos/create-medical-contract.dto';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
@@ -63,7 +69,11 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
     onboardingStatus: 'ACTIVE',
     maxPanelCapacity: 30,
     activePanelCount: 5,
-    user: { id: 'user-doc-1', email: 'doc@medsev.vn', fullName: 'BS. Lê Hoàng Nam' },
+    user: {
+      id: 'user-doc-1',
+      email: 'doc@medsev.vn',
+      fullName: 'BS. Lê Hoàng Nam',
+    },
   };
 
   const mockFamily = {
@@ -175,18 +185,22 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       const sessionMock: any = {
         findPackage: jest.fn().mockResolvedValue(mockPkg),
         findFacilityById: jest.fn().mockResolvedValue(mockFacility),
-        findActiveStaffingContract: jest.fn().mockImplementation((facilityId: string) =>
-          Promise.resolve(
-            facilityId === mockFacility.id
-              ? { id: 'staffing-1', facilityId, status: 'ACTIVE' }
-              : null,
-          )
-        ),
+        findActiveStaffingContract: jest
+          .fn()
+          .mockImplementation((facilityId: string) =>
+            Promise.resolve(
+              facilityId === mockFacility.id
+                ? { id: 'staffing-1', facilityId, status: 'ACTIVE' }
+                : null,
+            ),
+          ),
         findDoctorById: jest.fn().mockResolvedValue(mockDoctor),
         findFamilyById: jest.fn().mockResolvedValue(mockFamily),
-        findFirstActiveAdminUser: jest
-          .fn()
-          .mockResolvedValue({ id: 'user-admin-1', email: 'admin@famidoc.online', fullName: 'Admin' }),
+        findFirstActiveAdminUser: jest.fn().mockResolvedValue({
+          id: 'user-admin-1',
+          email: 'admin@famidoc.online',
+          fullName: 'Admin',
+        }),
         createMedicalContract: jest.fn().mockImplementation(async (data) => {
           const rec = makeContractRecord(data);
           createdContracts.push(rec);
@@ -199,7 +213,9 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         recordChange: jest.fn(),
       };
       const repoMock = {
-        transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(sessionMock)),
       };
       const pdfRendererMock = {
         renderPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-1.4 mock')),
@@ -209,10 +225,38 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           envelopeId: 'envelope_999',
           envelopeItemId: 'item_999',
           signers: [
-            { role: 'FAMILY_REP', recipientId: 1, token: 'tok-a', signingUrl: 'https://sign.famidoc.online/sign/tok-a', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'HEALTHCARE_FACILITY', recipientId: 2, token: 'tok-b', signingUrl: 'https://sign.famidoc.online/sign/tok-b', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'ASSIGNED_DOCTOR', recipientId: 3, token: 'tok-c', signingUrl: 'https://sign.famidoc.online/sign/tok-c', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'ADMIN', recipientId: 4, token: 'tok-d', signingUrl: 'https://sign.famidoc.online/sign/tok-d', status: 'NOT_SIGNED', completedAt: null },
+            {
+              role: 'FAMILY_REP',
+              recipientId: 1,
+              token: 'tok-a',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-a',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'HEALTHCARE_FACILITY',
+              recipientId: 2,
+              token: 'tok-b',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-b',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'ASSIGNED_DOCTOR',
+              recipientId: 3,
+              token: 'tok-c',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-c',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'ADMIN',
+              recipientId: 4,
+              token: 'tok-d',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-d',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
           ],
         }),
       };
@@ -250,20 +294,24 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       const sessionMock: any = {
         findPackage: jest.fn().mockResolvedValue(mockPkg),
         findFacilityById: jest.fn().mockResolvedValue(mockFacility),
-        findActiveStaffingContract: jest.fn().mockImplementation((facilityId: string) =>
-          Promise.resolve(
-            facilityId === mockFacility.id
-              ? { id: 'staffing-1', facilityId, status: 'ACTIVE' }
-              : null,
-          )
-        ),
+        findActiveStaffingContract: jest
+          .fn()
+          .mockImplementation((facilityId: string) =>
+            Promise.resolve(
+              facilityId === mockFacility.id
+                ? { id: 'staffing-1', facilityId, status: 'ACTIVE' }
+                : null,
+            ),
+          ),
         findDoctorById: jest.fn().mockResolvedValue(mockDoctor),
         findFamilyById: jest.fn().mockResolvedValue(mockFamily),
         findFirstActiveAdminUser: jest.fn().mockResolvedValue(null),
         createMedicalContract: jest.fn(),
       };
       const repoMock = {
-        transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(sessionMock)),
       };
       const pdfRendererMock = {
         renderPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-1.4 mock')),
@@ -299,24 +347,30 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       const sessionMock: any = {
         findPackage: jest.fn().mockResolvedValue(mockPkg),
         findFacilityById: jest.fn().mockResolvedValue(mockFacility),
-        findActiveStaffingContract: jest.fn().mockImplementation((facilityId: string) =>
-          Promise.resolve(
-            facilityId === mockFacility.id
-              ? { id: 'staffing-1', facilityId, status: 'ACTIVE' }
-              : null,
-          )
-        ),
+        findActiveStaffingContract: jest
+          .fn()
+          .mockImplementation((facilityId: string) =>
+            Promise.resolve(
+              facilityId === mockFacility.id
+                ? { id: 'staffing-1', facilityId, status: 'ACTIVE' }
+                : null,
+            ),
+          ),
         findDoctorById: jest.fn().mockResolvedValue(mockDoctor),
         findFamilyById: jest.fn().mockResolvedValue(mockFamily),
-        findFirstActiveAdminUser: jest
-          .fn()
-          .mockResolvedValue({ id: 'user-admin-1', email: 'admin@famidoc.online', fullName: 'Admin' }),
+        findFirstActiveAdminUser: jest.fn().mockResolvedValue({
+          id: 'user-admin-1',
+          email: 'admin@famidoc.online',
+          fullName: 'Admin',
+        }),
         createMedicalContract: jest
           .fn()
           .mockRejectedValue(new Error('DB unique constraint error')),
       };
       const repoMock = {
-        transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(sessionMock)),
       };
       const pdfRendererMock = {
         renderPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-1.4 mock')),
@@ -326,10 +380,38 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           envelopeId: 'envelope_rollback_db_fail',
           envelopeItemId: 'item_rollback_db_fail',
           signers: [
-            { role: 'FAMILY_REP', recipientId: 1, token: 'tok-a', signingUrl: 'https://sign.famidoc.online/sign/tok-a', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'HEALTHCARE_FACILITY', recipientId: 2, token: 'tok-b', signingUrl: 'https://sign.famidoc.online/sign/tok-b', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'ASSIGNED_DOCTOR', recipientId: 3, token: 'tok-c', signingUrl: 'https://sign.famidoc.online/sign/tok-c', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'ADMIN', recipientId: 4, token: 'tok-d', signingUrl: 'https://sign.famidoc.online/sign/tok-d', status: 'NOT_SIGNED', completedAt: null },
+            {
+              role: 'FAMILY_REP',
+              recipientId: 1,
+              token: 'tok-a',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-a',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'HEALTHCARE_FACILITY',
+              recipientId: 2,
+              token: 'tok-b',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-b',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'ASSIGNED_DOCTOR',
+              recipientId: 3,
+              token: 'tok-c',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-c',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'ADMIN',
+              recipientId: 4,
+              token: 'tok-d',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-d',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
           ],
         }),
         deleteEnvelope: jest.fn().mockResolvedValue(undefined),
@@ -371,25 +453,29 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       const sessionMock: any = {
         findPackage: jest.fn().mockResolvedValue(mockPkg),
         findFacilityById: jest.fn().mockResolvedValue(mockFacility),
-        findActiveStaffingContract: jest.fn().mockImplementation((facilityId: string) =>
-          Promise.resolve(
-            facilityId === mockFacility.id
-              ? { id: 'staffing-1', facilityId, status: 'ACTIVE' }
-              : null,
-          )
-        ),
+        findActiveStaffingContract: jest
+          .fn()
+          .mockImplementation((facilityId: string) =>
+            Promise.resolve(
+              facilityId === mockFacility.id
+                ? { id: 'staffing-1', facilityId, status: 'ACTIVE' }
+                : null,
+            ),
+          ),
         findDoctorById: jest.fn().mockResolvedValue(mockDoctor),
         findFamilyById: jest.fn().mockResolvedValue(mockFamily),
         findFirstActiveAdminUser: jest.fn().mockResolvedValue(demoAdmin),
-        createMedicalContract: jest.fn().mockImplementation(async (data) =>
-          makeContractRecord(data),
-        ),
+        createMedicalContract: jest
+          .fn()
+          .mockImplementation(async (data) => makeContractRecord(data)),
         saveDocumensoSigners: jest.fn().mockResolvedValue(undefined),
         createContractMembers: jest.fn(),
         recordChange: jest.fn(),
       };
       const repoMock = {
-        transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(sessionMock)),
       };
       const pdfRendererMock = {
         renderPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-1.4 mock')),
@@ -399,10 +485,38 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           envelopeId: 'envelope_demo',
           envelopeItemId: 'item_demo',
           signers: [
-            { role: 'FAMILY_REP', recipientId: 1, token: 'tok-a', signingUrl: 'https://sign.famidoc.online/sign/tok-a', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'HEALTHCARE_FACILITY', recipientId: 2, token: 'tok-b', signingUrl: 'https://sign.famidoc.online/sign/tok-b', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'ASSIGNED_DOCTOR', recipientId: 3, token: 'tok-c', signingUrl: 'https://sign.famidoc.online/sign/tok-c', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'ADMIN', recipientId: 4, token: 'tok-d', signingUrl: 'https://sign.famidoc.online/sign/tok-d', status: 'NOT_SIGNED', completedAt: null },
+            {
+              role: 'FAMILY_REP',
+              recipientId: 1,
+              token: 'tok-a',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-a',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'HEALTHCARE_FACILITY',
+              recipientId: 2,
+              token: 'tok-b',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-b',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'ASSIGNED_DOCTOR',
+              recipientId: 3,
+              token: 'tok-c',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-c',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'ADMIN',
+              recipientId: 4,
+              token: 'tok-d',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-d',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
           ],
         }),
       };
@@ -432,11 +546,17 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           buildDemoSessionAndService();
 
         await expect(
-          service.createInitialMedicalContract(familyUser, createContractPayload),
+          service.createInitialMedicalContract(
+            familyUser,
+            createContractPayload,
+          ),
         ).rejects.toThrow(BadRequestException);
 
         await expect(
-          service.createInitialMedicalContract(familyUser, createContractPayload),
+          service.createInitialMedicalContract(
+            familyUser,
+            createContractPayload,
+          ),
         ).rejects.toThrow(/DEMO|\.invalid|thử nghiệm/);
 
         expect(pdfRendererMock.renderPdf).not.toHaveBeenCalled();
@@ -479,35 +599,69 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       const contract = makeContractRecord();
       const signatures: Array<{ signerRole: any; signerUserId: string }> = [];
       const documensoSigners = [
-        { signerRole: 'FAMILY_REP', documensoToken: 'tok-a', documensoSigningUrl: 'https://sign.famidoc.online/sign/tok-a' },
-        { signerRole: 'HEALTHCARE_FACILITY', documensoToken: 'tok-b', documensoSigningUrl: 'https://sign.famidoc.online/sign/tok-b' },
-        { signerRole: 'ASSIGNED_DOCTOR', documensoToken: 'tok-c', documensoSigningUrl: 'https://sign.famidoc.online/sign/tok-c' },
-        { signerRole: 'ADMIN', documensoToken: 'tok-d', documensoSigningUrl: 'https://sign.famidoc.online/sign/tok-d' },
+        {
+          signerRole: 'FAMILY_REP',
+          documensoToken: 'tok-a',
+          documensoSigningUrl: 'https://sign.famidoc.online/sign/tok-a',
+        },
+        {
+          signerRole: 'HEALTHCARE_FACILITY',
+          documensoToken: 'tok-b',
+          documensoSigningUrl: 'https://sign.famidoc.online/sign/tok-b',
+        },
+        {
+          signerRole: 'ASSIGNED_DOCTOR',
+          documensoToken: 'tok-c',
+          documensoSigningUrl: 'https://sign.famidoc.online/sign/tok-c',
+        },
+        {
+          signerRole: 'ADMIN',
+          documensoToken: 'tok-d',
+          documensoSigningUrl: 'https://sign.famidoc.online/sign/tok-d',
+        },
       ];
       const sessionMock: any = {
         findContractForUpdate: jest.fn().mockResolvedValue(contract),
-        findContractSignatures: jest.fn().mockImplementation(async () => [...signatures]),
+        findContractSignatures: jest
+          .fn()
+          .mockImplementation(async () => [...signatures]),
         findDocumensoSigners: jest.fn().mockResolvedValue(documensoSigners),
         saveSignature: jest.fn().mockImplementation(async (data) => {
-          signatures.push({ signerRole: data.signerRole, signerUserId: data.signerUserId });
+          signatures.push({
+            signerRole: data.signerRole,
+            signerUserId: data.signerUserId,
+          });
           return { id: `sig-${signatures.length}`, ...data };
         }),
         updateContractStatus: jest.fn(),
         recordChange: jest.fn(),
       };
       const repoMock = {
-        transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(sessionMock)),
       };
       const service = new ContractsServiceImpl(repoMock as any);
 
       // Trước khi Bên A ký: cả Admin, Cơ sở y tế, Bác sĩ đều bị chặn 409
-      await expect(service.getSigningSession(adminUser, contract.id)).rejects.toThrow(ConflictException);
-      await expect(service.getSigningSession(facilityUser, contract.id)).rejects.toThrow(ConflictException);
-      await expect(service.getSigningSession(doctorUser, contract.id)).rejects.toThrow(ConflictException);
+      await expect(
+        service.getSigningSession(adminUser, contract.id),
+      ).rejects.toThrow(ConflictException);
+      await expect(
+        service.getSigningSession(facilityUser, contract.id),
+      ).rejects.toThrow(ConflictException);
+      await expect(
+        service.getSigningSession(doctorUser, contract.id),
+      ).rejects.toThrow(ConflictException);
 
-      const familySession = await service.getSigningSession(familyUser, contract.id);
+      const familySession = await service.getSigningSession(
+        familyUser,
+        contract.id,
+      );
       expect(familySession.signingToken).toBe('tok-a');
-      expect(familySession.signingUrl).toBe('https://sign.famidoc.online/sign/tok-a');
+      expect(familySession.signingUrl).toBe(
+        'https://sign.famidoc.online/sign/tok-a',
+      );
       // 0/4 chữ ký: chưa được trả URL PDF đã ký.
       expect(familySession.signedPdfUrl).toBeNull();
 
@@ -521,9 +675,18 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       );
 
       // Sau khi Bên A ký: cả B, C, D mở khóa song song
-      const docSession = await service.getSigningSession(doctorUser, contract.id);
-      const facSession = await service.getSigningSession(facilityUser, contract.id);
-      const admSession = await service.getSigningSession(adminUser, contract.id);
+      const docSession = await service.getSigningSession(
+        doctorUser,
+        contract.id,
+      );
+      const facSession = await service.getSigningSession(
+        facilityUser,
+        contract.id,
+      );
+      const admSession = await service.getSigningSession(
+        adminUser,
+        contract.id,
+      );
 
       expect(docSession.signingToken).toBe('tok-c');
       expect(facSession.signingToken).toBe('tok-b');
@@ -545,7 +708,10 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       );
 
       // 3/4 chữ ký: vẫn chưa có URL PDF đã ký.
-      const sessionAtThreeOfFour = await service.getSigningSession(adminUser, contract.id);
+      const sessionAtThreeOfFour = await service.getSigningSession(
+        adminUser,
+        contract.id,
+      );
       expect(sessionAtThreeOfFour.signedRoles).toHaveLength(3);
       expect(sessionAtThreeOfFour.signedPdfUrl).toBeNull();
 
@@ -556,10 +722,16 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         '127.0.0.1',
       );
 
-      expect(sessionMock.updateContractStatus).toHaveBeenCalledWith(contract.id, 'PENDING_PAYMENT');
+      expect(sessionMock.updateContractStatus).toHaveBeenCalledWith(
+        contract.id,
+        'PENDING_PAYMENT',
+      );
 
       // 4/4 chữ ký: mở khóa URL PDF đã ký.
-      const sessionAtFourOfFour = await service.getSigningSession(adminUser, contract.id);
+      const sessionAtFourOfFour = await service.getSigningSession(
+        adminUser,
+        contract.id,
+      );
       expect(sessionAtFourOfFour.signedRoles).toHaveLength(4);
       expect(sessionAtFourOfFour.signedPdfUrl).toBe(
         '/api/v1/contracts/medical/contract-1/signed-pdf',
@@ -567,20 +739,30 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
     });
 
     it('getSigningSession(): coi hợp đồng đã đủ điều kiện khi 3/4 chữ ký nhưng đã PENDING_PAYMENT', async () => {
-      const contract = makeContractRecord({ contractStatus: 'PENDING_PAYMENT' });
+      const contract = makeContractRecord({
+        contractStatus: 'PENDING_PAYMENT',
+      });
       const sessionMock: any = {
         findContractForUpdate: jest.fn().mockResolvedValue(contract),
-        findContractSignatures: jest.fn().mockResolvedValue([
-          { signerRole: 'FAMILY_REP' },
-          { signerRole: 'HEALTHCARE_FACILITY' },
-          { signerRole: 'ASSIGNED_DOCTOR' },
-        ]),
+        findContractSignatures: jest
+          .fn()
+          .mockResolvedValue([
+            { signerRole: 'FAMILY_REP' },
+            { signerRole: 'HEALTHCARE_FACILITY' },
+            { signerRole: 'ASSIGNED_DOCTOR' },
+          ]),
         findDocumensoSigners: jest.fn().mockResolvedValue([
-          { signerRole: 'ADMIN', documensoToken: 'tok-d', documensoSigningUrl: 'https://sign.famidoc.online/sign/tok-d' },
+          {
+            signerRole: 'ADMIN',
+            documensoToken: 'tok-d',
+            documensoSigningUrl: 'https://sign.famidoc.online/sign/tok-d',
+          },
         ]),
       };
       const repoMock = {
-        transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(sessionMock)),
       };
       const service = new ContractsServiceImpl(repoMock as any);
 
@@ -600,7 +782,9 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         findContractForUpdate: jest.fn().mockResolvedValue(contract),
       };
       const repoMock = {
-        transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(sessionMock)),
       };
       const service = new ContractsServiceImpl(repoMock as any);
 
@@ -613,18 +797,24 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       const contractWithoutItem = makeContractRecord({ documensoItemId: null });
       const sessionMock: any = {
         findContractForUpdate: jest.fn().mockResolvedValue(contractWithoutItem),
-        findContractSignatures: jest.fn().mockResolvedValue([
-          { signerRole: 'FAMILY_REP' },
-          { signerRole: 'HEALTHCARE_FACILITY' },
-          { signerRole: 'ASSIGNED_DOCTOR' },
-          { signerRole: 'ADMIN' },
-        ]),
+        findContractSignatures: jest
+          .fn()
+          .mockResolvedValue([
+            { signerRole: 'FAMILY_REP' },
+            { signerRole: 'HEALTHCARE_FACILITY' },
+            { signerRole: 'ASSIGNED_DOCTOR' },
+            { signerRole: 'ADMIN' },
+          ]),
       };
       const repoMock = {
-        transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(sessionMock)),
       };
       const documensoMock = {
-        downloadSignedItemPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-signed')),
+        downloadSignedItemPdf: jest
+          .fn()
+          .mockResolvedValue(Buffer.from('%PDF-signed')),
       };
 
       const service = new ContractsServiceImpl(
@@ -634,9 +824,9 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         documensoMock as any,
       );
 
-      await expect(service.downloadSignedPdf(familyUser, 'contract-1')).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        service.downloadSignedPdf(familyUser, 'contract-1'),
+      ).rejects.toThrow(NotFoundException);
       expect(documensoMock.downloadSignedItemPdf).not.toHaveBeenCalled();
     });
 
@@ -648,7 +838,9 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
     ])(
       'downloadSignedPdf(): ném 409 Conflict khi hợp đồng mới có %s chữ ký',
       async (_label, roles) => {
-        const contract = makeContractRecord({ documensoItemId: 'item_signed_1' });
+        const contract = makeContractRecord({
+          documensoItemId: 'item_signed_1',
+        });
         const sessionMock: any = {
           findContractForUpdate: jest.fn().mockResolvedValue(contract),
           findContractSignatures: jest
@@ -656,10 +848,14 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
             .mockResolvedValue(roles.map((signerRole) => ({ signerRole }))),
         };
         const repoMock = {
-          transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+          transaction: jest
+            .fn()
+            .mockImplementation(async (cb) => cb(sessionMock)),
         };
         const documensoMock = {
-          downloadSignedItemPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-signed')),
+          downloadSignedItemPdf: jest
+            .fn()
+            .mockResolvedValue(Buffer.from('%PDF-signed')),
         };
 
         const service = new ContractsServiceImpl(
@@ -680,18 +876,24 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       const contract = makeContractRecord({ documensoItemId: 'item_signed_1' });
       const sessionMock: any = {
         findContractForUpdate: jest.fn().mockResolvedValue(contract),
-        findContractSignatures: jest.fn().mockResolvedValue([
-          { signerRole: 'FAMILY_REP' },
-          { signerRole: 'HEALTHCARE_FACILITY' },
-          { signerRole: 'ASSIGNED_DOCTOR' },
-          { signerRole: 'ADMIN' },
-        ]),
+        findContractSignatures: jest
+          .fn()
+          .mockResolvedValue([
+            { signerRole: 'FAMILY_REP' },
+            { signerRole: 'HEALTHCARE_FACILITY' },
+            { signerRole: 'ASSIGNED_DOCTOR' },
+            { signerRole: 'ADMIN' },
+          ]),
       };
       const repoMock = {
-        transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(sessionMock)),
       };
       const documensoMock = {
-        downloadSignedItemPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-signed')),
+        downloadSignedItemPdf: jest
+          .fn()
+          .mockResolvedValue(Buffer.from('%PDF-signed')),
       };
 
       const service = new ContractsServiceImpl(
@@ -704,7 +906,9 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       const res = await service.downloadSignedPdf(familyUser, 'contract-1');
       expect(res.buffer.toString('ascii')).toBe('%PDF-signed');
       expect(res.filename).toBe('MC-DOCUMENSO-01-signed.pdf');
-      expect(documensoMock.downloadSignedItemPdf).toHaveBeenCalledWith('item_signed_1');
+      expect(documensoMock.downloadSignedItemPdf).toHaveBeenCalledWith(
+        'item_signed_1',
+      );
     });
 
     it('downloadSignedPdf(): cho phép tải khi signatures chỉ 3 role nhưng trạng thái đã PENDING_PAYMENT', async () => {
@@ -714,17 +918,23 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       });
       const sessionMock: any = {
         findContractForUpdate: jest.fn().mockResolvedValue(contract),
-        findContractSignatures: jest.fn().mockResolvedValue([
-          { signerRole: 'FAMILY_REP' },
-          { signerRole: 'HEALTHCARE_FACILITY' },
-          { signerRole: 'ASSIGNED_DOCTOR' },
-        ]),
+        findContractSignatures: jest
+          .fn()
+          .mockResolvedValue([
+            { signerRole: 'FAMILY_REP' },
+            { signerRole: 'HEALTHCARE_FACILITY' },
+            { signerRole: 'ASSIGNED_DOCTOR' },
+          ]),
       };
       const repoMock = {
-        transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(sessionMock)),
       };
       const documensoMock = {
-        downloadSignedItemPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-signed')),
+        downloadSignedItemPdf: jest
+          .fn()
+          .mockResolvedValue(Buffer.from('%PDF-signed')),
       };
 
       const service = new ContractsServiceImpl(
@@ -736,7 +946,9 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
 
       const res = await service.downloadSignedPdf(familyUser, 'contract-1');
       expect(res.buffer.toString('ascii')).toBe('%PDF-signed');
-      expect(documensoMock.downloadSignedItemPdf).toHaveBeenCalledWith('item_signed_1');
+      expect(documensoMock.downloadSignedItemPdf).toHaveBeenCalledWith(
+        'item_signed_1',
+      );
     });
   });
 
@@ -745,12 +957,18 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       const sessionMock: any = {
         findFamilyGateStatus: jest.fn().mockResolvedValue({
           activeContract: null,
-          pendingContract: { id: 'c-pend', contractNumber: 'MC-1', contractStatus: 'PENDING_APPROVAL' },
+          pendingContract: {
+            id: 'c-pend',
+            contractNumber: 'MC-1',
+            contractStatus: 'PENDING_APPROVAL',
+          },
           patientCount: 0,
         }),
       };
       const repoMock = {
-        transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(sessionMock)),
       };
       const service = new ContractsServiceImpl(repoMock as any);
 
@@ -767,13 +985,21 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         documensoItemId: 'item-backfill-1',
       });
       const storedSigners: any[] = [
-        { signerRole: 'FAMILY_REP', documensoToken: 'tok-a', documensoSigningUrl: 'https://sign.famidoc.online/sign/tok-a' },
+        {
+          signerRole: 'FAMILY_REP',
+          documensoToken: 'tok-a',
+          documensoSigningUrl: 'https://sign.famidoc.online/sign/tok-a',
+        },
       ];
       let insideTx = false;
       const sessionMock: any = {
         findContractForUpdate: jest.fn().mockResolvedValue(contract),
-        findContractSignatures: jest.fn().mockResolvedValue([{ signerRole: 'FAMILY_REP' }]),
-        findDocumensoSigners: jest.fn().mockImplementation(async () => [...storedSigners]),
+        findContractSignatures: jest
+          .fn()
+          .mockResolvedValue([{ signerRole: 'FAMILY_REP' }]),
+        findDocumensoSigners: jest
+          .fn()
+          .mockImplementation(async () => [...storedSigners]),
         findFamilyById: jest.fn().mockResolvedValue(mockFamily),
         findFacilityById: jest.fn().mockResolvedValue(mockFacility),
         findDoctorById: jest.fn().mockResolvedValue(mockDoctor),
@@ -807,10 +1033,35 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
             title: 'HD',
             envelopeItems: [{ id: 'item-backfill-1' }],
             recipients: [
-              { id: 10, email: 'family@example.com', name: 'A', token: 'tok-a', signingStatus: 'SIGNED' },
-              { id: 11, email: 'fac@medsev.vn', name: 'B', token: 'tok-b', signingStatus: 'NOT_SIGNED' },
-              { id: 12, email: '  DOC@MEDSEV.VN ', name: 'C', token: 'tok-c-backfill', signingUrl: 'https://sign.famidoc.online/sign/tok-c-backfill', signingStatus: 'NOT_SIGNED' },
-              { id: 13, email: 'admin@famidoc.online', name: 'D', token: 'tok-d', signingStatus: 'NOT_SIGNED' },
+              {
+                id: 10,
+                email: 'family@example.com',
+                name: 'A',
+                token: 'tok-a',
+                signingStatus: 'SIGNED',
+              },
+              {
+                id: 11,
+                email: 'fac@medsev.vn',
+                name: 'B',
+                token: 'tok-b',
+                signingStatus: 'NOT_SIGNED',
+              },
+              {
+                id: 12,
+                email: '  DOC@MEDSEV.VN ',
+                name: 'C',
+                token: 'tok-c-backfill',
+                signingUrl: 'https://sign.famidoc.online/sign/tok-c-backfill',
+                signingStatus: 'NOT_SIGNED',
+              },
+              {
+                id: 13,
+                email: 'admin@famidoc.online',
+                name: 'D',
+                token: 'tok-d',
+                signingStatus: 'NOT_SIGNED',
+              },
             ],
           };
         }),
@@ -829,7 +1080,9 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       expect(sessionMock.saveDocumensoSigners).toHaveBeenCalledTimes(1);
       expect(session.canSign).toBe(true);
       expect(session.signingToken).toBe('tok-c-backfill');
-      expect(session.signingUrl).toBe('https://sign.famidoc.online/sign/tok-c-backfill');
+      expect(session.signingUrl).toBe(
+        'https://sign.famidoc.online/sign/tok-c-backfill',
+      );
     });
 
     it('backfill (2B): không fallback theo signingOrder và không chèn DB khi email không khớp -> ném 404', async () => {
@@ -852,7 +1105,9 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         saveDocumensoSigners: jest.fn(),
       };
       const repoMock = {
-        transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(sessionMock)),
       };
       const documensoMock = {
         isConfigured: jest.fn().mockReturnValue(true),
@@ -864,10 +1119,38 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           envelopeItems: [{ id: 'item-mismatch-1' }],
           recipients: [
             // signingOrder=1 nhưng email đã bị đổi
-            { id: 10, email: 'changed-family@example.com', name: 'A', token: 'tok-wrong', signingOrder: 1, signingStatus: 'NOT_SIGNED' },
-            { id: 11, email: 'fac@medsev.vn', name: 'B', token: 'tok-b', signingOrder: 2, signingStatus: 'NOT_SIGNED' },
-            { id: 12, email: 'doc@medsev.vn', name: 'C', token: 'tok-c', signingOrder: 3, signingStatus: 'NOT_SIGNED' },
-            { id: 13, email: 'admin@famidoc.online', name: 'D', token: 'tok-d', signingOrder: 4, signingStatus: 'NOT_SIGNED' },
+            {
+              id: 10,
+              email: 'changed-family@example.com',
+              name: 'A',
+              token: 'tok-wrong',
+              signingOrder: 1,
+              signingStatus: 'NOT_SIGNED',
+            },
+            {
+              id: 11,
+              email: 'fac@medsev.vn',
+              name: 'B',
+              token: 'tok-b',
+              signingOrder: 2,
+              signingStatus: 'NOT_SIGNED',
+            },
+            {
+              id: 12,
+              email: 'doc@medsev.vn',
+              name: 'C',
+              token: 'tok-c',
+              signingOrder: 3,
+              signingStatus: 'NOT_SIGNED',
+            },
+            {
+              id: 13,
+              email: 'admin@famidoc.online',
+              name: 'D',
+              token: 'tok-d',
+              signingOrder: 4,
+              signingStatus: 'NOT_SIGNED',
+            },
           ],
         }),
       };
@@ -879,9 +1162,9 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         documensoMock as any,
       );
 
-      await expect(service.getSigningSession(familyUser, contract.id)).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        service.getSigningSession(familyUser, contract.id),
+      ).rejects.toThrow(NotFoundException);
       expect(sessionMock.saveDocumensoSigners).not.toHaveBeenCalled();
     });
 
@@ -892,13 +1175,23 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       });
       const storedSigners: any[] = [];
       const storedSignatures: any[] = [
-        { id: 'legacy-1', signerRole: 'FAMILY_REP', documensoRecipientId: null },
+        {
+          id: 'legacy-1',
+          signerRole: 'FAMILY_REP',
+          documensoRecipientId: null,
+        },
       ];
       let insideTx = false;
       const sessionMock: any = {
-        findContractForUpdate: jest.fn().mockImplementation(async () => ({ ...contractState })),
-        findContractSignatures: jest.fn().mockImplementation(async () => [...storedSignatures]),
-        findDocumensoSigners: jest.fn().mockImplementation(async () => [...storedSigners]),
+        findContractForUpdate: jest
+          .fn()
+          .mockImplementation(async () => ({ ...contractState })),
+        findContractSignatures: jest
+          .fn()
+          .mockImplementation(async () => [...storedSignatures]),
+        findDocumensoSigners: jest
+          .fn()
+          .mockImplementation(async () => [...storedSigners]),
         findFamilyById: jest.fn().mockResolvedValue(mockFamily),
         findFacilityById: jest.fn().mockResolvedValue(mockFacility),
         findDoctorById: jest.fn().mockResolvedValue(mockDoctor),
@@ -909,22 +1202,26 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         }),
         updateContractDocumensoEnvelope: jest
           .fn()
-          .mockImplementation(async (_id: string, envId: string, itemId: string) => {
-            if (contractState.documensoEnvelopeId !== null) return false;
-            contractState.documensoEnvelopeId = envId;
-            contractState.documensoItemId = itemId;
-            return true;
-          }),
+          .mockImplementation(
+            async (_id: string, envId: string, itemId: string) => {
+              if (contractState.documensoEnvelopeId !== null) return false;
+              contractState.documensoEnvelopeId = envId;
+              contractState.documensoItemId = itemId;
+              return true;
+            },
+          ),
         saveDocumensoSigners: jest.fn().mockImplementation(async (rows) => {
           storedSigners.push(...rows);
         }),
-        clearLegacyNonDocumensoSignatures: jest.fn().mockImplementation(async () => {
-          for (let i = storedSignatures.length - 1; i >= 0; i--) {
-            if (storedSignatures[i].documensoRecipientId == null) {
-              storedSignatures.splice(i, 1);
+        clearLegacyNonDocumensoSignatures: jest
+          .fn()
+          .mockImplementation(async () => {
+            for (let i = storedSignatures.length - 1; i >= 0; i--) {
+              if (storedSignatures[i].documensoRecipientId == null) {
+                storedSignatures.splice(i, 1);
+              }
             }
-          }
-        }),
+          }),
       };
       const repoMock = {
         transaction: jest.fn().mockImplementation(async (cb) => {
@@ -947,10 +1244,38 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
             envelopeId: 'env-lazy-1',
             envelopeItemId: 'item-lazy-1',
             signers: [
-              { role: 'FAMILY_REP', recipientId: 1, token: 'tok-a-lazy', signingUrl: 'https://sign.famidoc.online/sign/tok-a-lazy', status: 'NOT_SIGNED', completedAt: null },
-              { role: 'HEALTHCARE_FACILITY', recipientId: 2, token: 'tok-b-lazy', signingUrl: 'https://sign.famidoc.online/sign/tok-b-lazy', status: 'NOT_SIGNED', completedAt: null },
-              { role: 'ASSIGNED_DOCTOR', recipientId: 3, token: 'tok-c-lazy', signingUrl: 'https://sign.famidoc.online/sign/tok-c-lazy', status: 'NOT_SIGNED', completedAt: null },
-              { role: 'ADMIN', recipientId: 4, token: 'tok-d-lazy', signingUrl: 'https://sign.famidoc.online/sign/tok-d-lazy', status: 'NOT_SIGNED', completedAt: null },
+              {
+                role: 'FAMILY_REP',
+                recipientId: 1,
+                token: 'tok-a-lazy',
+                signingUrl: 'https://sign.famidoc.online/sign/tok-a-lazy',
+                status: 'NOT_SIGNED',
+                completedAt: null,
+              },
+              {
+                role: 'HEALTHCARE_FACILITY',
+                recipientId: 2,
+                token: 'tok-b-lazy',
+                signingUrl: 'https://sign.famidoc.online/sign/tok-b-lazy',
+                status: 'NOT_SIGNED',
+                completedAt: null,
+              },
+              {
+                role: 'ASSIGNED_DOCTOR',
+                recipientId: 3,
+                token: 'tok-c-lazy',
+                signingUrl: 'https://sign.famidoc.online/sign/tok-c-lazy',
+                status: 'NOT_SIGNED',
+                completedAt: null,
+              },
+              {
+                role: 'ADMIN',
+                recipientId: 4,
+                token: 'tok-d-lazy',
+                signingUrl: 'https://sign.famidoc.online/sign/tok-d-lazy',
+                status: 'NOT_SIGNED',
+                completedAt: null,
+              },
             ],
           };
         }),
@@ -966,16 +1291,21 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       );
 
       // Admin gọi trước: tạo envelope 1A, xóa legacy signature của Bên A, rồi bị chặn 409 vì Bên A chưa ký trên Documenso
-      await expect(service.getSigningSession(adminUser, contractState.id)).rejects.toThrow(
-        ConflictException,
-      );
+      await expect(
+        service.getSigningSession(adminUser, contractState.id),
+      ).rejects.toThrow(ConflictException);
       expect(documensoMock.createFourPartyEnvelope).toHaveBeenCalledTimes(1);
-      expect(sessionMock.clearLegacyNonDocumensoSignatures).toHaveBeenCalledWith(contractState.id);
+      expect(
+        sessionMock.clearLegacyNonDocumensoSignatures,
+      ).toHaveBeenCalledWith(contractState.id);
       expect(storedSignatures).toHaveLength(0);
       expect(storedSigners).toHaveLength(4);
 
       // Bên A gọi lại: dùng đúng envelope vừa tạo, nhận token ký Documenso
-      const familySession = await service.getSigningSession(familyUser, contractState.id);
+      const familySession = await service.getSigningSession(
+        familyUser,
+        contractState.id,
+      );
       expect(documensoMock.createFourPartyEnvelope).toHaveBeenCalledTimes(1);
       expect(familySession.canSign).toBe(true);
       expect(familySession.signingToken).toBe('tok-a-lazy');
@@ -988,9 +1318,13 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       });
       const storedSigners: any[] = [];
       const sessionMock: any = {
-        findContractForUpdate: jest.fn().mockImplementation(async () => ({ ...contractState })),
+        findContractForUpdate: jest
+          .fn()
+          .mockImplementation(async () => ({ ...contractState })),
         findContractSignatures: jest.fn().mockResolvedValue([]),
-        findDocumensoSigners: jest.fn().mockImplementation(async () => [...storedSigners]),
+        findDocumensoSigners: jest
+          .fn()
+          .mockImplementation(async () => [...storedSigners]),
         findFamilyById: jest.fn().mockResolvedValue(mockFamily),
         findFacilityById: jest.fn().mockResolvedValue(mockFacility),
         findDoctorById: jest.fn().mockResolvedValue(mockDoctor),
@@ -1001,19 +1335,23 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         }),
         updateContractDocumensoEnvelope: jest
           .fn()
-          .mockImplementation(async (_id: string, envId: string, itemId: string) => {
-            if (contractState.documensoEnvelopeId !== null) return false;
-            contractState.documensoEnvelopeId = envId;
-            contractState.documensoItemId = itemId;
-            return true;
-          }),
+          .mockImplementation(
+            async (_id: string, envId: string, itemId: string) => {
+              if (contractState.documensoEnvelopeId !== null) return false;
+              contractState.documensoEnvelopeId = envId;
+              contractState.documensoItemId = itemId;
+              return true;
+            },
+          ),
         saveDocumensoSigners: jest.fn().mockImplementation(async (rows) => {
           storedSigners.push(...rows);
         }),
         clearLegacyNonDocumensoSignatures: jest.fn(),
       };
       const repoMock = {
-        transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(sessionMock)),
       };
       const pdfRendererMock = {
         renderPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-1.4 race')),
@@ -1022,8 +1360,12 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       // Đồng bộ hai luồng cùng hoàn tất tạo Envelope ngoài TX trước khi vào TX 2
       let firstReady!: () => void;
       let secondReady!: () => void;
-      const barrier1 = new Promise<void>((r) => { firstReady = r; });
-      const barrier2 = new Promise<void>((r) => { secondReady = r; });
+      const barrier1 = new Promise<void>((r) => {
+        firstReady = r;
+      });
+      const barrier2 = new Promise<void>((r) => {
+        secondReady = r;
+      });
       let callIndex = 0;
 
       const documensoMock = {
@@ -1042,10 +1384,38 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
             envelopeId: `env-race-${idx}`,
             envelopeItemId: `item-race-${idx}`,
             signers: [
-              { role: 'FAMILY_REP', recipientId: idx * 10 + 1, token: `tok-a-${idx}`, signingUrl: `https://sign.famidoc.online/sign/tok-a-${idx}`, status: 'NOT_SIGNED', completedAt: null },
-              { role: 'HEALTHCARE_FACILITY', recipientId: idx * 10 + 2, token: `tok-b-${idx}`, signingUrl: `https://sign.famidoc.online/sign/tok-b-${idx}`, status: 'NOT_SIGNED', completedAt: null },
-              { role: 'ASSIGNED_DOCTOR', recipientId: idx * 10 + 3, token: `tok-c-${idx}`, signingUrl: `https://sign.famidoc.online/sign/tok-c-${idx}`, status: 'NOT_SIGNED', completedAt: null },
-              { role: 'ADMIN', recipientId: idx * 10 + 4, token: `tok-d-${idx}`, signingUrl: `https://sign.famidoc.online/sign/tok-d-${idx}`, status: 'NOT_SIGNED', completedAt: null },
+              {
+                role: 'FAMILY_REP',
+                recipientId: idx * 10 + 1,
+                token: `tok-a-${idx}`,
+                signingUrl: `https://sign.famidoc.online/sign/tok-a-${idx}`,
+                status: 'NOT_SIGNED',
+                completedAt: null,
+              },
+              {
+                role: 'HEALTHCARE_FACILITY',
+                recipientId: idx * 10 + 2,
+                token: `tok-b-${idx}`,
+                signingUrl: `https://sign.famidoc.online/sign/tok-b-${idx}`,
+                status: 'NOT_SIGNED',
+                completedAt: null,
+              },
+              {
+                role: 'ASSIGNED_DOCTOR',
+                recipientId: idx * 10 + 3,
+                token: `tok-c-${idx}`,
+                signingUrl: `https://sign.famidoc.online/sign/tok-c-${idx}`,
+                status: 'NOT_SIGNED',
+                completedAt: null,
+              },
+              {
+                role: 'ADMIN',
+                recipientId: idx * 10 + 4,
+                token: `tok-d-${idx}`,
+                signingUrl: `https://sign.famidoc.online/sign/tok-d-${idx}`,
+                status: 'NOT_SIGNED',
+                completedAt: null,
+              },
             ],
           };
         }),
@@ -1087,10 +1457,14 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         findDoctorById: jest.fn().mockResolvedValue(mockDoctor),
         findFirstActiveAdminUser: jest.fn().mockResolvedValue(null),
         updateContractDocumensoEnvelope: jest.fn().mockResolvedValue(true),
-        saveDocumensoSigners: jest.fn().mockRejectedValue(new Error('DB write failure')),
+        saveDocumensoSigners: jest
+          .fn()
+          .mockRejectedValue(new Error('DB write failure')),
       };
       const repoMock = {
-        transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(sessionMock)),
       };
       const pdfRendererMock = {
         renderPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-1.4')),
@@ -1101,10 +1475,38 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           envelopeId: 'env-lazy-rollback',
           envelopeItemId: 'item-lazy-rollback',
           signers: [
-            { role: 'FAMILY_REP', recipientId: 1, token: 'tok-a', signingUrl: 'https://sign.famidoc.online/sign/tok-a', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'HEALTHCARE_FACILITY', recipientId: 2, token: 'tok-b', signingUrl: 'https://sign.famidoc.online/sign/tok-b', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'ASSIGNED_DOCTOR', recipientId: 3, token: 'tok-c', signingUrl: 'https://sign.famidoc.online/sign/tok-c', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'ADMIN', recipientId: 4, token: 'tok-d', signingUrl: 'https://sign.famidoc.online/sign/tok-d', status: 'NOT_SIGNED', completedAt: null },
+            {
+              role: 'FAMILY_REP',
+              recipientId: 1,
+              token: 'tok-a',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-a',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'HEALTHCARE_FACILITY',
+              recipientId: 2,
+              token: 'tok-b',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-b',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'ASSIGNED_DOCTOR',
+              recipientId: 3,
+              token: 'tok-c',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-c',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'ADMIN',
+              recipientId: 4,
+              token: 'tok-d',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-d',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
           ],
         }),
         deleteEnvelope: jest.fn().mockResolvedValue(undefined),
@@ -1119,17 +1521,23 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         pdfRendererMock as any,
       );
 
-      await expect(service.getSigningSession(familyUser, contract.id)).rejects.toThrow(
-        'DB write failure',
+      await expect(
+        service.getSigningSession(familyUser, contract.id),
+      ).rejects.toThrow('DB write failure');
+      expect(documensoMock.deleteEnvelope).toHaveBeenCalledWith(
+        'env-lazy-rollback',
       );
-      expect(documensoMock.deleteEnvelope).toHaveBeenCalledWith('env-lazy-rollback');
     });
 
     it.each([
       {
         label: 'isDemo=true',
         actor: adminUser,
-        overrides: { isDemo: true, documensoEnvelopeId: null, documensoItemId: null },
+        overrides: {
+          isDemo: true,
+          documensoEnvelopeId: null,
+          documensoItemId: null,
+        },
         signatures: [],
       },
       {
@@ -1141,19 +1549,31 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       {
         label: 'PENDING_PAYMENT',
         actor: adminUser,
-        overrides: { contractStatus: 'PENDING_PAYMENT', documensoEnvelopeId: null, documensoItemId: null },
+        overrides: {
+          contractStatus: 'PENDING_PAYMENT',
+          documensoEnvelopeId: null,
+          documensoItemId: null,
+        },
         signatures: [],
       },
       {
         label: 'ACTIVE',
         actor: familyUser,
-        overrides: { contractStatus: 'ACTIVE', documensoEnvelopeId: null, documensoItemId: null },
+        overrides: {
+          contractStatus: 'ACTIVE',
+          documensoEnvelopeId: null,
+          documensoItemId: null,
+        },
         signatures: [],
       },
       {
         label: 'TERMINATED',
         actor: familyUser,
-        overrides: { contractStatus: 'TERMINATED', documensoEnvelopeId: null, documensoItemId: null },
+        overrides: {
+          contractStatus: 'TERMINATED',
+          documensoEnvelopeId: null,
+          documensoItemId: null,
+        },
         signatures: [],
       },
     ])(
@@ -1166,7 +1586,9 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           findDocumensoSigners: jest.fn().mockResolvedValue([]),
         };
         const repoMock = {
-          transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+          transaction: jest
+            .fn()
+            .mockImplementation(async (cb) => cb(sessionMock)),
         };
         const documensoMock = {
           isConfigured: jest.fn().mockReturnValue(true),
@@ -1221,16 +1643,20 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           email: 'admin@famidoc.online',
           fullName: 'Admin',
         }),
-        createUpgrade: jest.fn().mockImplementation(async (data) =>
-          makeContractRecord({ id: 'upgrade-ctr-1', ...data }),
-        ),
+        createUpgrade: jest
+          .fn()
+          .mockImplementation(async (data) =>
+            makeContractRecord({ id: 'upgrade-ctr-1', ...data }),
+          ),
         saveDocumensoSigners: jest.fn().mockImplementation(async (rows) => {
           savedSigners.push(...rows);
         }),
         recordChange: jest.fn(),
       };
       const repoMock = {
-        transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(sessionMock)),
       };
       const pdfRendererMock = {
         renderPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-1.4 upgrade')),
@@ -1241,10 +1667,38 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           envelopeId: 'env-upgrade-1',
           envelopeItemId: 'item-upgrade-1',
           signers: [
-            { role: 'FAMILY_REP', recipientId: 1, token: 'tok-up-a', signingUrl: 'https://sign.famidoc.online/sign/tok-up-a', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'HEALTHCARE_FACILITY', recipientId: 2, token: 'tok-up-b', signingUrl: 'https://sign.famidoc.online/sign/tok-up-b', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'ASSIGNED_DOCTOR', recipientId: 3, token: 'tok-up-c', signingUrl: 'https://sign.famidoc.online/sign/tok-up-c', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'ADMIN', recipientId: 4, token: 'tok-up-d', signingUrl: 'https://sign.famidoc.online/sign/tok-up-d', status: 'NOT_SIGNED', completedAt: null },
+            {
+              role: 'FAMILY_REP',
+              recipientId: 1,
+              token: 'tok-up-a',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-up-a',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'HEALTHCARE_FACILITY',
+              recipientId: 2,
+              token: 'tok-up-b',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-up-b',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'ASSIGNED_DOCTOR',
+              recipientId: 3,
+              token: 'tok-up-c',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-up-c',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'ADMIN',
+              recipientId: 4,
+              token: 'tok-up-d',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-up-d',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
           ],
         }),
       };
@@ -1265,10 +1719,14 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         }),
       ).rejects.toThrow(BadRequestException);
 
-      const summary = await service.createPackageUpgradeContract(familyUser, oldContract.id, {
-        packageId: mockPkg.id,
-        kind: 'RENEWAL',
-      });
+      const summary = await service.createPackageUpgradeContract(
+        familyUser,
+        oldContract.id,
+        {
+          packageId: mockPkg.id,
+          kind: 'RENEWAL',
+        },
+      );
 
       expect(documensoMock.createFourPartyEnvelope).not.toHaveBeenCalled();
       expect(savedSigners).toHaveLength(0);
@@ -1300,10 +1758,14 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         findFacilityById: jest.fn().mockResolvedValue(mockFacility),
         findDoctorById: jest.fn().mockResolvedValue(mockDoctor),
         findFirstActiveAdminUser: jest.fn().mockResolvedValue(null),
-        createUpgrade: jest.fn().mockRejectedValue(new Error('DB upgrade insert failed')),
+        createUpgrade: jest
+          .fn()
+          .mockRejectedValue(new Error('DB upgrade insert failed')),
       };
       const repoMock = {
-        transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(sessionMock)),
       };
       const pdfRendererMock = {
         renderPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-1.4 upgrade')),
@@ -1314,10 +1776,38 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           envelopeId: 'env-upgrade-rollback',
           envelopeItemId: 'item-upgrade-rollback',
           signers: [
-            { role: 'FAMILY_REP', recipientId: 1, token: 'tok-up-a', signingUrl: 'https://sign.famidoc.online/sign/tok-up-a', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'HEALTHCARE_FACILITY', recipientId: 2, token: 'tok-up-b', signingUrl: 'https://sign.famidoc.online/sign/tok-up-b', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'ASSIGNED_DOCTOR', recipientId: 3, token: 'tok-up-c', signingUrl: 'https://sign.famidoc.online/sign/tok-up-c', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'ADMIN', recipientId: 4, token: 'tok-up-d', signingUrl: 'https://sign.famidoc.online/sign/tok-up-d', status: 'NOT_SIGNED', completedAt: null },
+            {
+              role: 'FAMILY_REP',
+              recipientId: 1,
+              token: 'tok-up-a',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-up-a',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'HEALTHCARE_FACILITY',
+              recipientId: 2,
+              token: 'tok-up-b',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-up-b',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'ASSIGNED_DOCTOR',
+              recipientId: 3,
+              token: 'tok-up-c',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-up-c',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'ADMIN',
+              recipientId: 4,
+              token: 'tok-up-d',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-up-d',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
           ],
         }),
         deleteEnvelope: jest.fn().mockResolvedValue(undefined),
@@ -1351,8 +1841,12 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       const savedRows: any[] = [];
       const sessionMock: any = {
         findContractForUpdate: jest.fn().mockResolvedValue(contract),
-        findContractSignatures: jest.fn().mockResolvedValue([{ signerRole: 'FAMILY_REP' }]),
-        findDocumensoSigners: jest.fn().mockImplementation(async () => [...savedRows]),
+        findContractSignatures: jest
+          .fn()
+          .mockResolvedValue([{ signerRole: 'FAMILY_REP' }]),
+        findDocumensoSigners: jest
+          .fn()
+          .mockImplementation(async () => [...savedRows]),
         findFamilyById: jest.fn().mockResolvedValue(mockFamily),
         findFacilityById: jest.fn().mockResolvedValue(mockFacility),
         findDoctorById: jest.fn().mockResolvedValue(mockDoctor),
@@ -1366,7 +1860,9 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         }),
       };
       const repoMock = {
-        transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(sessionMock)),
       };
 
       // Case A: token rỗng -> bỏ qua, insert nothing, ném 404
@@ -1375,12 +1871,24 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         getEnvelope: jest.fn().mockResolvedValue({
           id: 'env-bf-edge',
           recipients: [
-            { id: 12, email: 'doc@medsev.vn', token: '   ', signingStatus: 'NOT_SIGNED' },
+            {
+              id: 12,
+              email: 'doc@medsev.vn',
+              token: '   ',
+              signingStatus: 'NOT_SIGNED',
+            },
           ],
         }),
       };
-      const svcA = new ContractsServiceImpl(repoMock as any, undefined, undefined, documensoEmptyTok as any);
-      await expect(svcA.getSigningSession(doctorUser, contract.id)).rejects.toThrow(NotFoundException);
+      const svcA = new ContractsServiceImpl(
+        repoMock as any,
+        undefined,
+        undefined,
+        documensoEmptyTok as any,
+      );
+      await expect(
+        svcA.getSigningSession(doctorUser, contract.id),
+      ).rejects.toThrow(NotFoundException);
       expect(sessionMock.saveDocumensoSigners).not.toHaveBeenCalled();
 
       // Case B: email trùng giữa 2 vai trò (Bác sĩ và Admin cùng dùng 1 email) -> mơ hồ -> bỏ qua, ném 404
@@ -1394,12 +1902,24 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         getEnvelope: jest.fn().mockResolvedValue({
           id: 'env-bf-edge',
           recipients: [
-            { id: 12, email: 'doc@medsev.vn', token: 'tok-dup', signingStatus: 'NOT_SIGNED' },
+            {
+              id: 12,
+              email: 'doc@medsev.vn',
+              token: 'tok-dup',
+              signingStatus: 'NOT_SIGNED',
+            },
           ],
         }),
       };
-      const svcB = new ContractsServiceImpl(repoMock as any, undefined, undefined, documensoDupEmail as any);
-      await expect(svcB.getSigningSession(doctorUser, contract.id)).rejects.toThrow(NotFoundException);
+      const svcB = new ContractsServiceImpl(
+        repoMock as any,
+        undefined,
+        undefined,
+        documensoDupEmail as any,
+      );
+      await expect(
+        svcB.getSigningSession(doctorUser, contract.id),
+      ).rejects.toThrow(NotFoundException);
       expect(sessionMock.saveDocumensoSigners).not.toHaveBeenCalled();
 
       // Case C: timestamp signedAt không hợp lệ -> completedAt = null (không phải Invalid Date)
@@ -1423,7 +1943,12 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           ],
         }),
       };
-      const svcC = new ContractsServiceImpl(repoMock as any, undefined, undefined, documensoBadDate as any);
+      const svcC = new ContractsServiceImpl(
+        repoMock as any,
+        undefined,
+        undefined,
+        documensoBadDate as any,
+      );
       const res = await svcC.getSigningSession(doctorUser, contract.id);
       expect(res.signingToken).toBe('tok-doc-valid');
       expect(savedRows[0].completedAt).toBeNull();
@@ -1439,7 +1964,10 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           .fn()
           .mockResolvedValueOnce(pendingContract)
           .mockResolvedValueOnce(pendingContract)
-          .mockResolvedValueOnce({ ...pendingContract, contractStatus: 'TERMINATED' }),
+          .mockResolvedValueOnce({
+            ...pendingContract,
+            contractStatus: 'TERMINATED',
+          }),
         findContractSignatures: jest
           .fn()
           .mockResolvedValueOnce([])
@@ -1457,27 +1985,42 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         saveDocumensoSigners: jest.fn(),
       };
       const repoMock = {
-        transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(sessionMock)),
       };
       const documensoMock = {
         isConfigured: jest.fn().mockReturnValue(true),
         getEnvelope: jest.fn().mockResolvedValue({
           id: 'env-bf-stale',
           recipients: [
-            { id: 13, email: 'admin@famidoc.online', token: 'tok-d', signingStatus: 'NOT_SIGNED' },
+            {
+              id: 13,
+              email: 'admin@famidoc.online',
+              token: 'tok-d',
+              signingStatus: 'NOT_SIGNED',
+            },
           ],
         }),
       };
-      const service = new ContractsServiceImpl(repoMock as any, undefined, undefined, documensoMock as any);
+      const service = new ContractsServiceImpl(
+        repoMock as any,
+        undefined,
+        undefined,
+        documensoMock as any,
+      );
 
       // Chưa có chữ ký Bên A -> ném 409 mà không gọi getEnvelope
-      await expect(service.getSigningSession(adminUser, pendingContract.id)).rejects.toThrow(
-        ConflictException,
-      );
+      await expect(
+        service.getSigningSession(adminUser, pendingContract.id),
+      ).rejects.toThrow(ConflictException);
       expect(documensoMock.getEnvelope).not.toHaveBeenCalled();
 
       // Bên A đã ký, nhưng giữa TX 1 và TX 2 hợp đồng chuyển sang TERMINATED -> không lưu signer, trả 200 read-only
-      const staleRes = await service.getSigningSession(adminUser, pendingContract.id);
+      const staleRes = await service.getSigningSession(
+        adminUser,
+        pendingContract.id,
+      );
       expect(documensoMock.getEnvelope).toHaveBeenCalledTimes(1);
       expect(sessionMock.saveDocumensoSigners).not.toHaveBeenCalled();
       expect(staleRes).toMatchObject({
@@ -1489,7 +2032,10 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
     });
 
     it('lazy provision (1A): không gắn envelope nếu TX 2 thấy hợp đồng đã chuyển trạng thái và xóa envelope thừa', async () => {
-      const pending = makeContractRecord({ documensoEnvelopeId: null, documensoItemId: null });
+      const pending = makeContractRecord({
+        documensoEnvelopeId: null,
+        documensoItemId: null,
+      });
       const active = makeContractRecord({
         contractStatus: 'ACTIVE',
         documensoEnvelopeId: null,
@@ -1511,7 +2057,9 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         clearLegacyNonDocumensoSignatures: jest.fn(),
       };
       const repoMock = {
-        transaction: jest.fn().mockImplementation(async (cb) => cb(sessionMock)),
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(sessionMock)),
       };
       const pdfRendererMock = {
         renderPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-1.4')),
@@ -1522,10 +2070,38 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           envelopeId: 'env-stale-lazy',
           envelopeItemId: 'item-stale-lazy',
           signers: [
-            { role: 'FAMILY_REP', recipientId: 1, token: 'tok-a', signingUrl: 'https://sign.famidoc.online/sign/tok-a', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'HEALTHCARE_FACILITY', recipientId: 2, token: 'tok-b', signingUrl: 'https://sign.famidoc.online/sign/tok-b', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'ASSIGNED_DOCTOR', recipientId: 3, token: 'tok-c', signingUrl: 'https://sign.famidoc.online/sign/tok-c', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'ADMIN', recipientId: 4, token: 'tok-d', signingUrl: 'https://sign.famidoc.online/sign/tok-d', status: 'NOT_SIGNED', completedAt: null },
+            {
+              role: 'FAMILY_REP',
+              recipientId: 1,
+              token: 'tok-a',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-a',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'HEALTHCARE_FACILITY',
+              recipientId: 2,
+              token: 'tok-b',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-b',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'ASSIGNED_DOCTOR',
+              recipientId: 3,
+              token: 'tok-c',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-c',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'ADMIN',
+              recipientId: 4,
+              token: 'tok-d',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-d',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
           ],
         }),
         deleteEnvelope: jest.fn().mockResolvedValue(undefined),
@@ -1541,9 +2117,13 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       );
 
       const res = await service.getSigningSession(familyUser, pending.id);
-      expect(sessionMock.updateContractDocumensoEnvelope).not.toHaveBeenCalled();
+      expect(
+        sessionMock.updateContractDocumensoEnvelope,
+      ).not.toHaveBeenCalled();
       expect(sessionMock.saveDocumensoSigners).not.toHaveBeenCalled();
-      expect(documensoMock.deleteEnvelope).toHaveBeenCalledWith('env-stale-lazy');
+      expect(documensoMock.deleteEnvelope).toHaveBeenCalledWith(
+        'env-stale-lazy',
+      );
       expect(res).toMatchObject({
         contractStatus: 'ACTIVE',
         canSign: false,
@@ -1554,7 +2134,10 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
 
     it('createPackageUpgradeContract(): hỗ trợ ACTIVE/RENEWAL không ký lại Documenso, trả envelope khi existing và ném ConflictException khi gói bị ngừng', async () => {
       const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const makeUpgradeSession = (oldOverrides: Record<string, any> = {}, pkgOverrides: Record<string, any> = {}) => {
+      const makeUpgradeSession = (
+        oldOverrides: Record<string, any> = {},
+        pkgOverrides: Record<string, any> = {},
+      ) => {
         const oldContract = makeContractRecord({
           id: 'old-ctr-1',
           contractStatus: 'EXPIRED',
@@ -1571,7 +2154,9 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           findContractForUpdate: jest.fn().mockResolvedValue(oldContract),
           findOpenUpgrade: jest.fn().mockResolvedValue(null),
           hasOtherActiveContract: jest.fn().mockResolvedValue(false),
-          findPackage: jest.fn().mockResolvedValue({ ...mockPkg, ...pkgOverrides }),
+          findPackage: jest
+            .fn()
+            .mockResolvedValue({ ...mockPkg, ...pkgOverrides }),
           countFamilyMembers: jest.fn().mockResolvedValue(2),
           findFamilyById: jest.fn().mockResolvedValue(mockFamily),
           findFacilityById: jest.fn().mockResolvedValue(mockFacility),
@@ -1579,9 +2164,11 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           findFirstActiveAdminUser: jest.fn().mockResolvedValue(null),
           updateContractStatus: jest.fn(),
           refreshDoctorPanel: jest.fn(),
-          createUpgrade: jest.fn().mockImplementation(async (data) =>
-            makeContractRecord({ id: 'new-up-1', ...data }),
-          ),
+          createUpgrade: jest
+            .fn()
+            .mockImplementation(async (data) =>
+              makeContractRecord({ id: 'new-up-1', ...data }),
+            ),
           saveDocumensoSigners: jest.fn(),
           recordChange: jest.fn(),
         };
@@ -1594,10 +2181,38 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           envelopeId: 'env-up-case',
           envelopeItemId: 'item-up-case',
           signers: [
-            { role: 'FAMILY_REP', recipientId: 1, token: 'tok-up-a', signingUrl: 'https://sign.famidoc.online/sign/tok-up-a', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'HEALTHCARE_FACILITY', recipientId: 2, token: 'tok-up-b', signingUrl: 'https://sign.famidoc.online/sign/tok-up-b', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'ASSIGNED_DOCTOR', recipientId: 3, token: 'tok-up-c', signingUrl: 'https://sign.famidoc.online/sign/tok-up-c', status: 'NOT_SIGNED', completedAt: null },
-            { role: 'ADMIN', recipientId: 4, token: 'tok-up-d', signingUrl: 'https://sign.famidoc.online/sign/tok-up-d', status: 'NOT_SIGNED', completedAt: null },
+            {
+              role: 'FAMILY_REP',
+              recipientId: 1,
+              token: 'tok-up-a',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-up-a',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'HEALTHCARE_FACILITY',
+              recipientId: 2,
+              token: 'tok-up-b',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-up-b',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'ASSIGNED_DOCTOR',
+              recipientId: 3,
+              token: 'tok-up-c',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-up-c',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
+            {
+              role: 'ADMIN',
+              recipientId: 4,
+              token: 'tok-up-d',
+              signingUrl: 'https://sign.famidoc.online/sign/tok-up-d',
+              status: 'NOT_SIGNED',
+              completedAt: null,
+            },
           ],
         }),
         deleteEnvelope: jest.fn().mockResolvedValue(undefined),
@@ -1607,7 +2222,10 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       };
 
       // 1. ACTIVE + RENEWAL -> giữ nguyên trạng thái HĐ cũ, tạo HĐ gia hạn PENDING_PAYMENT không cần Documenso
-      const activeCase = makeUpgradeSession({ contractStatus: 'ACTIVE', endDate: yesterday });
+      const activeCase = makeUpgradeSession({
+        contractStatus: 'ACTIVE',
+        endDate: yesterday,
+      });
       const docActive = makeDocumenso(true);
       const svcActive = new ContractsServiceImpl(
         { transaction: (cb: any) => cb(activeCase.sessionMock) } as any,
@@ -1617,11 +2235,17 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         undefined,
         pdfRendererMock as any,
       );
-      const renewalSummary = await svcActive.createPackageUpgradeContract(familyUser, activeCase.oldContract.id, {
-        packageId: mockPkg.id,
-        kind: 'RENEWAL',
-      });
-      expect(activeCase.sessionMock.updateContractStatus).not.toHaveBeenCalled();
+      const renewalSummary = await svcActive.createPackageUpgradeContract(
+        familyUser,
+        activeCase.oldContract.id,
+        {
+          packageId: mockPkg.id,
+          kind: 'RENEWAL',
+        },
+      );
+      expect(
+        activeCase.sessionMock.updateContractStatus,
+      ).not.toHaveBeenCalled();
       expect(docActive.createFourPartyEnvelope).not.toHaveBeenCalled();
       expect(renewalSummary.documensoEnvelopeId).toBeNull();
       expect(renewalSummary.contractStatus).toBe('PENDING_PAYMENT');
@@ -1637,10 +2261,14 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         undefined,
         pdfRendererMock as any,
       );
-      await svcDemo.createPackageUpgradeContract(familyUser, demoCase.oldContract.id, {
-        packageId: mockPkg.id,
-        kind: 'RENEWAL',
-      });
+      await svcDemo.createPackageUpgradeContract(
+        familyUser,
+        demoCase.oldContract.id,
+        {
+          packageId: mockPkg.id,
+          kind: 'RENEWAL',
+        },
+      );
       expect(docDemo.createFourPartyEnvelope).not.toHaveBeenCalled();
 
       // 3. Documenso chưa cấu hình -> không tạo envelope
@@ -1654,10 +2282,14 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         undefined,
         pdfRendererMock as any,
       );
-      await svcUnconf.createPackageUpgradeContract(familyUser, unconfCase.oldContract.id, {
-        packageId: mockPkg.id,
-        kind: 'RENEWAL',
-      });
+      await svcUnconf.createPackageUpgradeContract(
+        familyUser,
+        unconfCase.oldContract.id,
+        {
+          packageId: mockPkg.id,
+          kind: 'RENEWAL',
+        },
+      );
       expect(docUnconf.createFourPartyEnvelope).not.toHaveBeenCalled();
 
       // 4. existing open upgrade -> trả về hợp đồng đang mở (idempotent)
@@ -1703,10 +2335,14 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         pdfRendererMock as any,
       );
       await expect(
-        svcRetired.createPackageUpgradeContract(familyUser, retiredCase.oldContract.id, {
-          packageId: mockPkg.id,
-          kind: 'RENEWAL',
-        }),
+        svcRetired.createPackageUpgradeContract(
+          familyUser,
+          retiredCase.oldContract.id,
+          {
+            packageId: mockPkg.id,
+            kind: 'RENEWAL',
+          },
+        ),
       ).rejects.toThrow(ConflictException);
       expect(docRetired.createFourPartyEnvelope).not.toHaveBeenCalled();
       expect(docRetired.deleteEnvelope).not.toHaveBeenCalled();

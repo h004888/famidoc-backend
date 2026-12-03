@@ -15,14 +15,6 @@ export interface RenderedSignature {
   ipAddress: string;
 }
 
-export interface RenderedContractDocument {
-  contractId: string;
-  contractNumber: string;
-  termsHash: string;
-  renderedHtml: string;
-  signatures: RenderedSignature[];
-}
-
 @Injectable()
 export class ContractDocumentRendererService {
   formatVietnamDateTime(date: Date | string): string {
@@ -79,28 +71,8 @@ export class ContractDocumentRendererService {
     });
   }
 
-  renderHtml(contract: any, signatures: any[]): string {
-    const formattedSignatures = this.renderSignatures(signatures);
-    const termsHash =
-      contract.termsHash ||
-      signatures?.[0]?.termsHash ||
-      'CHƯA XÁC ĐỊNH';
-    const termsHashShort = this.shortenHash(termsHash);
-
-    const familyName =
-      contract.familyUnit?.familyName ||
-      contract.familyUnit?.familyCode ||
-      contract.familyId;
-    const facilityName =
-      contract.facility?.facilityName || contract.facilityId;
-    const doctorName =
-      contract.doctor?.doctorName || contract.doctorId || 'Chưa phân công';
-    const packageName =
-      contract.servicePackage?.packageName ||
-      contract.billingSnapshot?.packageName ||
-      'Gói chăm sóc y tế gia đình';
-
-    const membersHtml = (contract.members || [])
+  private renderMembersRowsHtml(members: any[]): string {
+    return (members || [])
       .map((m: any, index: number) => {
         const p = m.patient || {};
         const dob = p.dateOfBirth
@@ -117,8 +89,12 @@ export class ContractDocumentRendererService {
         `;
       })
       .join('');
+  }
 
-    const signaturesHtml = formattedSignatures
+  private renderSignaturesRowsHtml(
+    formattedSignatures: ReturnType<ContractDocumentRendererService['renderSignatures']>,
+  ): string {
+    return formattedSignatures
       .map((sig) => {
         return `
           <tr style="background-color: #fafafa;">
@@ -131,6 +107,28 @@ export class ContractDocumentRendererService {
         `;
       })
       .join('');
+  }
+
+  renderHtml(contract: any, signatures: any[]): string {
+    const formattedSignatures = this.renderSignatures(signatures);
+    const termsHash =
+      contract.termsHash || signatures?.[0]?.termsHash || 'CHƯA XÁC ĐỊNH';
+    const termsHashShort = this.shortenHash(termsHash);
+
+    const familyName =
+      contract.familyUnit?.familyName ||
+      contract.familyUnit?.familyCode ||
+      contract.familyId;
+    const facilityName = contract.facility?.facilityName || contract.facilityId;
+    const doctorName =
+      contract.doctor?.doctorName || contract.doctorId || 'Chưa phân công';
+    const packageName =
+      contract.servicePackage?.packageName ||
+      contract.billingSnapshot?.packageName ||
+      'Gói chăm sóc y tế gia đình';
+
+    const membersHtml = this.renderMembersRowsHtml(contract.members || []);
+    const signaturesHtml = this.renderSignaturesRowsHtml(formattedSignatures);
 
     return `
 <!DOCTYPE html>

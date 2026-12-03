@@ -27,11 +27,6 @@ export const MAX_BULK_IMPORT_FILE_BYTES = 2 * 1024 * 1024;
 export const MAX_BULK_IMPORT_READ_ROWS = 100;
 export const MAX_BULK_IMPORT_CONFIRM_BATCH = 30;
 
-export type DoctorBulkImportRowStatus =
-  | 'NEW_VALID'
-  | 'EXISTING_SKIPPED'
-  | 'INVALID';
-
 export interface BulkDoctorNormalizedRowDto {
   rowNumber: number;
   doctorName: string;
@@ -86,7 +81,8 @@ export interface BulkImportDoctorsPreviewResponseDto {
 
 export class ConfirmBulkDoctorItemDto {
   @ApiPropertyOptional({
-    description: 'Số thứ tự dòng trong file Excel gốc (dùng để đối chiếu báo cáo)',
+    description:
+      'Số thứ tự dòng trong file Excel gốc (dùng để đối chiếu báo cáo)',
     example: 2,
   })
   @IsOptional()
@@ -168,7 +164,8 @@ export class ConfirmBulkDoctorItemDto {
 
 export class ConfirmBulkImportDoctorsDto {
   @ApiProperty({
-    description: 'Danh sách tối đa 30 bác sĩ hợp lệ được xác nhận khởi tạo tài khoản',
+    description:
+      'Danh sách tối đa 30 bác sĩ hợp lệ được xác nhận khởi tạo tài khoản',
     type: [ConfirmBulkDoctorItemDto],
   })
   @IsArray({ message: 'Danh sách bác sĩ phải là một mảng' })

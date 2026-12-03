@@ -29,7 +29,12 @@ export interface PlanContractVisitsInput {
 
 export type PlanContractVisitsResult =
   | { ok: true; visits: PlannedVisit[] }
-  | { ok: false; reason: 'INSUFFICIENT_DAYS'; needed: number; available: number };
+  | {
+      ok: false;
+      reason: 'INSUFFICIENT_DAYS';
+      needed: number;
+      available: number;
+    };
 
 const DAY_MS = 86_400_000;
 
@@ -59,7 +64,10 @@ export function buildCandidateDays(
       : input.startDate;
   const start = parseIso(effectiveStart);
   const end = parseIso(input.endDate);
-  const rangeDays = Math.max(1, Math.round((end.getTime() - start.getTime()) / DAY_MS));
+  const rangeDays = Math.max(
+    1,
+    Math.round((end.getTime() - start.getTime()) / DAY_MS),
+  );
 
   const takenByDate = new Map<string, Set<PlannerSlotWindow>>();
   for (const o of input.occupied) {
@@ -104,10 +112,10 @@ export function pickDaysByDp(
   );
   const INF = Number.POSITIVE_INFINITY;
   const dp: number[][] = Array.from({ length: count + 1 }, () =>
-    new Array<number>(m + 1).fill(INF),
+    Array.from({ length: m + 1 }, () => INF),
   );
   const take: boolean[][] = Array.from({ length: count + 1 }, () =>
-    new Array<boolean>(m + 1).fill(false),
+    Array.from({ length: m + 1 }, () => false),
   );
   for (let j = 0; j <= m; j++) dp[0][j] = 0;
   for (let i = 1; i <= count; i++) {

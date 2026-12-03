@@ -63,28 +63,7 @@ export function normalizeB2bSupplementaryTerms(
   return trimmed;
 }
 
-export function buildB2bStaffingContractHtml(
-  input: BuildB2bStaffingContractHtmlInput,
-): string {
-  const platformLegal = resolvePlatformLegalIdentity(input.admin);
-  const createdDateStr = formatDateVi(input.createdAt ?? new Date());
-  const startDateStr = formatDateVi(input.startDate);
-  const endDateStr = formatDateVi(input.endDate);
-  const supplementaryTerms =
-    normalizeB2bSupplementaryTerms(input.contractTerms) ||
-    'Không có thỏa thuận bổ sung nào khác.';
-
-  const licenseIssuer =
-    input.facilityLicenseIssuer?.trim() || 'Bộ Y tế / Sở Y tế có thẩm quyền';
-  const licenseDateStr = formatDateVi(input.facilityLicenseDate);
-  const facilityHotline = input.facilityHotline?.trim() || input.facilityPhone;
-
-  return `<!DOCTYPE html>
-<html lang="vi">
-<head>
-  <meta charset="UTF-8" />
-  <title>Hợp đồng Nguyên tắc Hợp tác B2B - ${escapeHtml(input.contractNumber)}</title>
-  <style>
+const B2B_STAFFING_CONTRACT_STYLES = `  <style>
     @page {
       size: A4;
       margin: 18mm 16mm 18mm 16mm;
@@ -251,11 +230,21 @@ export function buildB2bStaffingContractHtml(
       break-inside: avoid;
       page-break-inside: avoid;
     }
-  </style>
-</head>
-<body>
-  <div class="doc-container">
-    <div class="header-quoc-hieu">
+  </style>`;
+
+function buildB2bHeaderAndPartiesHtml(
+  input: BuildB2bStaffingContractHtmlInput,
+  platformLegal: ReturnType<typeof resolvePlatformLegalIdentity>,
+  dates: {
+    createdDateStr: string;
+    startDateStr: string;
+    endDateStr: string;
+    licenseIssuer: string;
+    licenseDateStr: string;
+    facilityHotline: string;
+  },
+): string {
+  return `    <div class="header-quoc-hieu">
       <div class="country">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
       <div class="motto">Độc lập - Tự do - Hạnh phúc</div>
     </div>
@@ -264,8 +253,8 @@ export function buildB2bStaffingContractHtml(
       <h1>HỢP ĐỒNG NGUYÊN TẮC HỢP TÁC CUNG ỨNG NHÂN LỰC &amp; DỊCH VỤ Y TẾ B2B</h1>
       <div class="meta-row">
         <span><strong>Số hợp đồng:</strong> ${escapeHtml(input.contractNumber)}</span>
-        <span><strong>Ngày lập:</strong> ${escapeHtml(createdDateStr)}</span>
-        <span><strong>Thời hạn:</strong> ${escapeHtml(startDateStr)} – ${escapeHtml(endDateStr)}</span>
+        <span><strong>Ngày lập:</strong> ${escapeHtml(dates.createdDateStr)}</span>
+        <span><strong>Thời hạn:</strong> ${escapeHtml(dates.startDateStr)} – ${escapeHtml(dates.endDateStr)}</span>
       </div>
     </div>
 
@@ -300,14 +289,22 @@ export function buildB2bStaffingContractHtml(
     <div class="party-box">
       <div class="party-heading">2. BÊN B (Cơ sở khám bệnh, chữa bệnh đối tác)</div>
       <div class="field-line"><span class="field-label">Tên cơ sở y tế:</span> ${escapeHtml(input.facilityName)}</div>
-      <div class="field-line"><span class="field-label">Giấy phép hoạt động KBCB số:</span> ${escapeHtml(input.facilityLicenseNumber)} — <span class="field-label">Cơ quan cấp:</span> ${escapeHtml(licenseIssuer)} — <span class="field-label">Ngày cấp:</span> ${escapeHtml(licenseDateStr)}</div>
+      <div class="field-line"><span class="field-label">Giấy phép hoạt động KBCB số:</span> ${escapeHtml(input.facilityLicenseNumber)} — <span class="field-label">Cơ quan cấp:</span> ${escapeHtml(dates.licenseIssuer)} — <span class="field-label">Ngày cấp:</span> ${escapeHtml(dates.licenseDateStr)}</div>
       <div class="field-line"><span class="field-label">Mã số thuế / Mã số DN:</span> ${escapeHtml(input.facilityTaxCode)}</div>
       <div class="field-line"><span class="field-label">Địa chỉ trụ sở:</span> ${escapeHtml(input.facilityAddress)}</div>
-      <div class="field-line"><span class="field-label">Người đại diện:</span> ${escapeHtml(input.facilityRepresentativeName)} — <span class="field-label">Email:</span> ${escapeHtml(input.facilityEmail)} — <span class="field-label">SĐT / Hotline:</span> ${escapeHtml(input.facilityPhone)} / ${escapeHtml(facilityHotline)}</div>
+      <div class="field-line"><span class="field-label">Người đại diện:</span> ${escapeHtml(input.facilityRepresentativeName)} — <span class="field-label">Email:</span> ${escapeHtml(input.facilityEmail)} — <span class="field-label">SĐT / Hotline:</span> ${escapeHtml(input.facilityPhone)} / ${escapeHtml(dates.facilityHotline)}</div>
       <div class="field-line"><span class="field-label">Tài khoản quyết toán B2B:</span> ${escapeHtml(input.facilityBankName)} — STK: ${escapeHtml(input.facilityBankAccountNumber)} (${escapeHtml(input.facilityBankAccountHolder)})</div>
-    </div>
+    </div>`;
+}
 
-    <div class="section-title">II. TỶ LỆ PHÂN CHIA DOANH THU &amp; THỜI HẠN HIỆU LỰC</div>
+function buildB2bClausesAndSignaturesHtml(
+  input: BuildB2bStaffingContractHtmlInput,
+  platformLegal: ReturnType<typeof resolvePlatformLegalIdentity>,
+  startDateStr: string,
+  endDateStr: string,
+  supplementaryTerms: string,
+): string {
+  return `    <div class="section-title">II. TỶ LỆ PHÂN CHIA DOANH THU &amp; THỜI HẠN HIỆU LỰC</div>
     <table class="pricing-table">
       <tr>
         <th>Tỷ lệ doanh thu Bên B (Cơ sở Y tế) hưởng</th>
@@ -419,7 +416,53 @@ export function buildB2bStaffingContractHtml(
     </div>
     <p class="sig-footer-note">
       <strong>Lưu ý đối chiếu:</strong> Chữ ký điện tử của Hai Bên được thực hiện trên hệ thống Documenso và lưu kèm nhật ký kiểm toán điện tử (danh tính, email xác thực, IP, dấu thời gian và mã băm SHA-256) theo Luật Giao dịch điện tử 20/2023/QH15.
-    </p>
+    </p>`;
+}
+
+export function buildB2bStaffingContractHtml(
+  input: BuildB2bStaffingContractHtmlInput,
+): string {
+  const platformLegal = resolvePlatformLegalIdentity(input.admin);
+  const createdDateStr = formatDateVi(input.createdAt ?? new Date());
+  const startDateStr = formatDateVi(input.startDate);
+  const endDateStr = formatDateVi(input.endDate);
+  const supplementaryTerms =
+    normalizeB2bSupplementaryTerms(input.contractTerms) ||
+    'Không có thỏa thuận bổ sung nào khác.';
+
+  const licenseIssuer =
+    input.facilityLicenseIssuer?.trim() || 'Bộ Y tế / Sở Y tế có thẩm quyền';
+  const licenseDateStr = formatDateVi(input.facilityLicenseDate);
+  const facilityHotline = input.facilityHotline?.trim() || input.facilityPhone;
+
+  const headerAndParties = buildB2bHeaderAndPartiesHtml(input, platformLegal, {
+    createdDateStr,
+    startDateStr,
+    endDateStr,
+    licenseIssuer,
+    licenseDateStr,
+    facilityHotline,
+  });
+  const clausesAndSignatures = buildB2bClausesAndSignaturesHtml(
+    input,
+    platformLegal,
+    startDateStr,
+    endDateStr,
+    supplementaryTerms,
+  );
+
+  return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Hợp đồng Nguyên tắc Hợp tác B2B - ${escapeHtml(input.contractNumber)}</title>
+${B2B_STAFFING_CONTRACT_STYLES}
+</head>
+<body>
+  <div class="doc-container">
+${headerAndParties}
+
+${clausesAndSignatures}
   </div>
 </body>
 </html>`;

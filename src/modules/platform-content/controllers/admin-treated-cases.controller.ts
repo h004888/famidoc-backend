@@ -43,16 +43,22 @@ export class AdminTreatedCasesController {
   constructor(private readonly service: PlatformContentService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Quản trị viên xem mọi ca bệnh tiêu biểu của bác sĩ' })
+  @ApiOperation({
+    summary: 'Quản trị viên xem mọi ca bệnh tiêu biểu của bác sĩ',
+  })
   @ApiParam({ name: 'doctorId', description: 'UUID của bác sĩ' })
   @ApiResponse({ status: 200, description: 'Danh sách ca bệnh mọi trạng thái' })
   @ApiResponse({ status: 403, description: 'Chỉ ADMIN mới có quyền truy cập' })
-  list(@Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string) {
+  list(
+    @Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string,
+  ) {
     return this.service.listTreatedCases(doctorId);
   }
 
   @Post()
-  @ApiOperation({ summary: 'Quản trị viên nhập ca bệnh tiêu biểu mới (chờ duyệt)' })
+  @ApiOperation({
+    summary: 'Quản trị viên nhập ca bệnh tiêu biểu mới (chờ duyệt)',
+  })
   @ApiParam({ name: 'doctorId', description: 'UUID của bác sĩ' })
   @ApiBody({ type: CreateTreatedCaseDto })
   @ApiResponse({ status: 201, description: 'Tạo ca bệnh ở trạng thái PENDING' })
@@ -65,12 +71,17 @@ export class AdminTreatedCasesController {
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Cập nhật nội dung ca bệnh (quay lại chờ duyệt nếu nội dung đổi)' })
+  @ApiOperation({
+    summary: 'Cập nhật nội dung ca bệnh (quay lại chờ duyệt nếu nội dung đổi)',
+  })
   @ApiParam({ name: 'doctorId', description: 'UUID của bác sĩ' })
   @ApiParam({ name: 'id', description: 'UUID của ca bệnh' })
   @ApiBody({ type: UpdateTreatedCaseDto })
   @ApiResponse({ status: 200, description: 'Cập nhật thành công' })
-  @ApiResponse({ status: 404, description: 'Không tìm thấy ca bệnh của bác sĩ' })
+  @ApiResponse({
+    status: 404,
+    description: 'Không tìm thấy ca bệnh của bác sĩ',
+  })
   update(
     @Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -84,7 +95,10 @@ export class AdminTreatedCasesController {
   @ApiParam({ name: 'doctorId', description: 'UUID của bác sĩ' })
   @ApiParam({ name: 'id', description: 'UUID của ca bệnh' })
   @ApiResponse({ status: 201, description: 'Ca bệnh được duyệt và công khai' })
-  @ApiResponse({ status: 404, description: 'Không tìm thấy ca bệnh của bác sĩ' })
+  @ApiResponse({
+    status: 404,
+    description: 'Không tìm thấy ca bệnh của bác sĩ',
+  })
   approve(
     @Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -98,8 +112,14 @@ export class AdminTreatedCasesController {
   @ApiParam({ name: 'doctorId', description: 'UUID của bác sĩ' })
   @ApiParam({ name: 'id', description: 'UUID của ca bệnh' })
   @ApiBody({ type: RejectTreatedCaseDto })
-  @ApiResponse({ status: 201, description: 'Ca bệnh bị từ chối và không công khai' })
-  @ApiResponse({ status: 404, description: 'Không tìm thấy ca bệnh của bác sĩ' })
+  @ApiResponse({
+    status: 201,
+    description: 'Ca bệnh bị từ chối và không công khai',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Không tìm thấy ca bệnh của bác sĩ',
+  })
   reject(
     @Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,

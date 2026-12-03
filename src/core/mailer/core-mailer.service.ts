@@ -42,7 +42,10 @@ export class CoreMailerService implements OnModuleDestroy {
   private jmapCache: JmapContext | null = null;
 
   onModuleDestroy(): void {
-    if (this.smtpTransporter && typeof this.smtpTransporter.close === 'function') {
+    if (
+      this.smtpTransporter &&
+      typeof this.smtpTransporter.close === 'function'
+    ) {
       this.smtpTransporter.close();
     }
     this.smtpTransporter = null;
@@ -258,9 +261,50 @@ export class CoreMailerService implements OnModuleDestroy {
       timeoutMs,
     );
 
+    const emailPayload = this.buildJmapEmailPayload(
+      options,
+      fromAddr,
+      toAddrs,
+      ctx.draftsMailboxId,
+    );
+    const requestBody = this.buildJmapSubmissionBody(
+      ctx,
+      fromAddr,
+      toAddrs,
+      emailPayload,
+    );
+
+    const res = await fetch(ctx.apiUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: config.authHeader,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(requestBody),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+
+    if (!res.ok) {
+      throw new Error(`JMAP submission HTTP ${res.status}`);
+    }
+
+    const body = (await res.json()) as {
+      methodResponses?: Array<[string, Record<string, any>, string]>;
+    };
+    this.assertJmapResponsesOk(body.methodResponses ?? []);
+
+    return body;
+  }
+
+  private buildJmapEmailPayload(
+    options: SendMailOptions & { from: string },
+    fromAddr: { name?: string; email: string },
+    toAddrs: Array<{ name?: string; email: string }>,
+    draftsMailboxId: string,
+  ): Record<string, unknown> {
     const bodyValues: Record<string, { value: string }> = {};
     const emailPayload: Record<string, unknown> = {
-      mailboxIds: { [ctx.draftsMailboxId]: true },
+      mailboxIds: { [draftsMailboxId]: true },
       from: [fromAddr],
       to: toAddrs,
       subject: options.subject,
@@ -282,6 +326,21 @@ export class CoreMailerService implements OnModuleDestroy {
       emailPayload.htmlBody = [{ partId: 'html', type: 'text/html' }];
     }
 
+    return emailPayload;
+  }
+
+  private buildJmapSubmissionBody(
+    ctx: {
+      accountId: string;
+      submissionAccountId: string;
+      draftsMailboxId: string;
+      sentMailboxId?: string | null;
+      identityId: string;
+    },
+    fromAddr: { name?: string; email: string },
+    toAddrs: Array<{ name?: string; email: string }>,
+    emailPayload: Record<string, unknown>,
+  ): Record<string, unknown> {
     const onSuccessPatch: Record<string, unknown> = {
       [`mailboxIds/${ctx.draftsMailboxId}`]: null,
       'keywords/$draft': null,
@@ -291,63 +350,51 @@ export class CoreMailerService implements OnModuleDestroy {
       onSuccessPatch[`mailboxIds/${ctx.sentMailboxId}`] = true;
     }
 
-    const res = await fetch(ctx.apiUrl, {
-      method: 'POST',
-      headers: {
-        Authorization: config.authHeader,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        using: [
-          'urn:ietf:params:jmap:core',
-          'urn:ietf:params:jmap:mail',
-          'urn:ietf:params:jmap:submission',
+    return {
+      using: [
+        'urn:ietf:params:jmap:core',
+        'urn:ietf:params:jmap:mail',
+        'urn:ietf:params:jmap:submission',
+      ],
+      methodCalls: [
+        [
+          'Email/set',
+          {
+            accountId: ctx.accountId,
+            create: { draft1: emailPayload },
+          },
+          'e0',
         ],
-        methodCalls: [
-          [
-            'Email/set',
-            {
-              accountId: ctx.accountId,
-              create: { draft1: emailPayload },
-            },
-            'e0',
-          ],
-          [
-            'EmailSubmission/set',
-            {
-              accountId: ctx.submissionAccountId,
-              create: {
-                sub1: {
-                  identityId: ctx.identityId,
-                  emailId: '#draft1',
-                  envelope: {
-                    mailFrom: { email: fromAddr.email, parameters: null },
-                    rcptTo: toAddrs.map((r) => ({
-                      email: r.email,
-                      parameters: null,
-                    })),
-                  },
+        [
+          'EmailSubmission/set',
+          {
+            accountId: ctx.submissionAccountId,
+            create: {
+              sub1: {
+                identityId: ctx.identityId,
+                emailId: '#draft1',
+                envelope: {
+                  mailFrom: { email: fromAddr.email, parameters: null },
+                  rcptTo: toAddrs.map((r) => ({
+                    email: r.email,
+                    parameters: null,
+                  })),
                 },
               },
-              onSuccessUpdateEmail: {
-                '#sub1': onSuccessPatch,
-              },
             },
-            's0',
-          ],
+            onSuccessUpdateEmail: {
+              '#sub1': onSuccessPatch,
+            },
+          },
+          's0',
         ],
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-
-    if (!res.ok) {
-      throw new Error(`JMAP submission HTTP ${res.status}`);
-    }
-
-    const body = (await res.json()) as {
-      methodResponses?: Array<[string, Record<string, any>, string]>;
+      ],
     };
-    const responses = body.methodResponses ?? [];
+  }
+
+  private assertJmapResponsesOk(
+    responses: Array<[string, Record<string, any>, string]>,
+  ): void {
     for (const [name, payload] of responses) {
       if (name === 'error') {
         throw new Error(`JMAP error: ${JSON.stringify(payload)}`);
@@ -358,8 +405,6 @@ export class CoreMailerService implements OnModuleDestroy {
         );
       }
     }
-
-    return body;
   }
 
   private async sendViaSmtp(

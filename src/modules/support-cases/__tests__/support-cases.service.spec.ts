@@ -317,7 +317,10 @@ describe('SupportCasesService', () => {
       caseCode: 'CH-11223344',
     });
     tx.supportCase.findUnique.mockResolvedValue(
-      makeDetailRow({ caseType: 'COMPLAINT_QUESTION', caseCode: 'CH-11223344' }),
+      makeDetailRow({
+        caseType: 'COMPLAINT_QUESTION',
+        caseCode: 'CH-11223344',
+      }),
     );
 
     const res = await service.createComplaintCase(FAMILY_ACTOR, {
@@ -409,7 +412,10 @@ describe('SupportCasesService', () => {
     expect(created.contextSnapshot).toMatchObject({ latestTransaction: null });
     const expectedPaymentScope = {
       environment: 'LIVE',
-      OR: [{ invoiceId: INVOICE_ID }, { invoiceId: null, paymentCode: 'FD998877' }],
+      OR: [
+        { invoiceId: INVOICE_ID },
+        { invoiceId: null, paymentCode: 'FD998877' },
+      ],
     };
     expect(tx.paymentTransaction.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: expectedPaymentScope }),
@@ -460,10 +466,7 @@ describe('SupportCasesService', () => {
       caseType: 'PAYMENT_ISSUE',
       status: 'OPEN',
       familyUserId: FAMILY_ACTOR.id,
-      messages: [
-        { senderRole: 'FAMILY_REP' },
-        { senderRole: 'FAMILY_REP' },
-      ],
+      messages: [{ senderRole: 'FAMILY_REP' }, { senderRole: 'FAMILY_REP' }],
     });
     await expect(
       service.postMessage(FAMILY_ACTOR, CASE_ID, {
@@ -479,10 +482,7 @@ describe('SupportCasesService', () => {
         caseType: 'PAYMENT_ISSUE',
         status: 'NEED_MORE_INFO',
         familyUserId: FAMILY_ACTOR.id,
-        messages: [
-          { senderRole: 'FAMILY_REP' },
-          { senderRole: 'FAMILY_REP' },
-        ],
+        messages: [{ senderRole: 'FAMILY_REP' }, { senderRole: 'FAMILY_REP' }],
       })
       .mockResolvedValueOnce(makeDetailRow({ status: 'IN_REVIEW' }));
 
@@ -498,7 +498,9 @@ describe('SupportCasesService', () => {
     );
     expect(updated.status).toBe('IN_REVIEW');
     expect(tx.supportMessage.create).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ isSupplement: true }) }),
+      expect.objectContaining({
+        data: expect.objectContaining({ isSupplement: true }),
+      }),
     );
 
     const supplement = makeDetailRow().messages[0];
@@ -507,24 +509,32 @@ describe('SupportCasesService', () => {
       messages: [{ ...supplement, isSupplement: true }],
     });
     tx.supportCase.findUnique.mockResolvedValue(afterSupplement);
-    await expect(service.getCaseDetail(FAMILY_ACTOR, CASE_ID)).resolves.toMatchObject({
+    await expect(
+      service.getCaseDetail(FAMILY_ACTOR, CASE_ID),
+    ).resolves.toMatchObject({
       familyCanReply: false,
       remainingFamilyMessages: 0,
     });
-    await expect(service.postMessage(FAMILY_ACTOR, CASE_ID, { body: 'Gửi thêm một lượt' }))
-      .rejects.toThrow(ConflictException);
+    await expect(
+      service.postMessage(FAMILY_ACTOR, CASE_ID, { body: 'Gửi thêm một lượt' }),
+    ).rejects.toThrow(ConflictException);
   });
 
   it('chỉ cấp một lượt bổ sung và yêu cầu Admin nêu nội dung cần bổ sung', async () => {
     const { service, tx } = createMocks();
     const awaitingEvidence = makeDetailRow({ status: 'NEED_MORE_INFO' });
     tx.supportCase.findUnique.mockResolvedValue(awaitingEvidence);
-    await expect(service.getCaseDetail(FAMILY_ACTOR, CASE_ID)).resolves.toMatchObject({
+    await expect(
+      service.getCaseDetail(FAMILY_ACTOR, CASE_ID),
+    ).resolves.toMatchObject({
       familyCanReply: true,
       remainingFamilyMessages: 1,
     });
     await expect(
-      service.updateStatus(ADMIN_ACTOR, CASE_ID, { status: 'NEED_MORE_INFO', replyMessage: '  ' }),
+      service.updateStatus(ADMIN_ACTOR, CASE_ID, {
+        status: 'NEED_MORE_INFO',
+        replyMessage: '  ',
+      }),
     ).rejects.toThrow(BadRequestException);
     expect(tx.supportCase.update).not.toHaveBeenCalled();
 
@@ -610,10 +620,15 @@ describe('SupportCasesService', () => {
       mimetype: 'application/octet-stream',
       originalname: 'bien-lai.pdf',
     } as Express.Multer.File);
-    expect(uploaded.attachmentKey).toContain(`${FAMILY_ACTOR.id}/support-cases/`);
+    expect(uploaded.attachmentKey).toContain(
+      `${FAMILY_ACTOR.id}/support-cases/`,
+    );
     expect(storage.uploadFile).toHaveBeenCalledTimes(1);
     expect(storage.uploadFile).toHaveBeenCalledWith(
-      expect.objectContaining({ mimetype: 'image/png', originalname: 'dinh-kem.png' }),
+      expect.objectContaining({
+        mimetype: 'image/png',
+        originalname: 'dinh-kem.png',
+      }),
       FAMILY_ACTOR.id + '/support-cases',
     );
 

@@ -1,5 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEmail, IsNotEmpty, IsString, Length, Matches } from 'class-validator';
+import {
+  IsEmail,
+  IsNotEmpty,
+  IsString,
+  Length,
+  Matches,
+} from 'class-validator';
 
 export class VerifyEmailOtpDto {
   @ApiProperty({
@@ -12,7 +18,8 @@ export class VerifyEmailOtpDto {
 
   @ApiProperty({
     example: '123456',
-    description: 'Mã OTP 6 chữ số nhận qua email (hoặc 123456 trên môi trường dev)',
+    description:
+      'Mã OTP 6 chữ số nhận qua email (hoặc 123456 trên môi trường dev)',
   })
   @IsString()
   @IsNotEmpty()

@@ -19,14 +19,25 @@ import { PAYMENTS_REPOSITORY_TOKEN } from './repositories/interfaces/payments.re
 import { SePayWebhookController } from './controllers/sepay-webhook.controller';
 import { SePayApiClient } from './sepay/sepay-api.client';
 import { SePayReconciliationConfig } from './sepay/sepay-reconciliation.config';
-import { SePayWebhookEvents, SePayWebhookExceptionFilter } from './sepay/sepay-webhook-events';
+import {
+  SePayWebhookEvents,
+  SePayWebhookExceptionFilter,
+} from './sepay/sepay-webhook-events';
 
 @Module({
   imports: [AuthAccessModule, EncountersModule],
-  controllers: [PaymentSettingsController, PaymentsController, SePayWebhookController],
+  controllers: [
+    PaymentSettingsController,
+    PaymentsController,
+    SePayWebhookController,
+  ],
   providers: [
-    PaymentSettingsCrypto, PaymentSettingsRepository, PaymentSettingsService, PaymentSettingsBootstrapService,
-    PaymentSettingsCheckService, PaymentConfigurationTestService,
+    PaymentSettingsCrypto,
+    PaymentSettingsRepository,
+    PaymentSettingsService,
+    PaymentSettingsBootstrapService,
+    PaymentSettingsCheckService,
+    PaymentConfigurationTestService,
     PaymentsServiceImpl,
     { provide: PAYMENTS_SERVICE_TOKEN, useExisting: PaymentsServiceImpl },
     PaymentsClock,
@@ -40,7 +51,9 @@ import { SePayWebhookEvents, SePayWebhookExceptionFilter } from './sepay/sepay-w
     { provide: PAYMENTS_REPOSITORY_TOKEN, useClass: PaymentsRepositoryImpl },
   ],
   exports: [
-    PaymentSettingsService, PaymentSettingsRepository, PaymentConfigurationTestService,
+    PaymentSettingsService,
+    PaymentSettingsRepository,
+    PaymentConfigurationTestService,
     PaymentsServiceImpl,
     PAYMENTS_SERVICE_TOKEN,
     PaymentsConfig,

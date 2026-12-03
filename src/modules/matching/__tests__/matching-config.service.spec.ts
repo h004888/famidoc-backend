@@ -167,7 +167,9 @@ describe('MatchingConfigService & System One Admin Test (Tasks 4.3 & 4.4)', () =
         }),
       }),
     );
-    const auditDetails = JSON.stringify(auditMock.mock.calls[0][0].data.details);
+    const auditDetails = JSON.stringify(
+      auditMock.mock.calls[0][0].data.details,
+    );
     expect(auditDetails).not.toContain('sk_secret_9999');
     expect(updated.apiKeyMasked).toBe('sk_****9999');
   });

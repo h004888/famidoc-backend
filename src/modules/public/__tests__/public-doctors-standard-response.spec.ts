@@ -28,7 +28,8 @@ describe('Public Doctors API — Standard Response & Error Formatting', () => {
             ratingAvg: 4.95,
             totalReviews: 42,
             isAvailable: true,
-            avatarUrl: 'https://images.unsplash.com/photo-1622253692010-333f2da6031d',
+            avatarUrl:
+              'https://images.unsplash.com/photo-1622253692010-333f2da6031d',
             facility: {
               id: 'c71e982d-bf41-4796-b611-3d964cb7d8a1',
               facilityName: 'Phòng khám Đa khoa Quốc tế FamiDoc',
@@ -84,7 +85,9 @@ describe('Public Doctors API — Standard Response & Error Formatting', () => {
       expect(res.headers['x-request-id']).toBe('req_test_doc_01');
       expect(res.body.success).toBe(true);
       expect(res.body.code).toBe(200);
-      expect(res.body.message).toBe('Tra cứu danh bạ bác sĩ gia đình thành công');
+      expect(res.body.message).toBe(
+        'Tra cứu danh bạ bác sĩ gia đình thành công',
+      );
       expect(res.body.requestId).toBe('req_test_doc_01');
       expect(res.body.timestamp).toBeDefined();
 

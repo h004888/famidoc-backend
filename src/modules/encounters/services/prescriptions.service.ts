@@ -14,7 +14,12 @@ import {
 } from '../../../core/constants/error-codes.constant';
 import { BaseApiException } from '../../../core/exceptions/api.exception';
 import { Icd10Service } from '../../icd10/icd10.service';
-import { isVisitDayReached, throwVisitNotStarted } from '../utils/visit-day.util';
+import {
+  assertHomeVisitArrivalConfirmed,
+  isVisitDayReached,
+  throwVisitNotStarted,
+  throwVisitRecordLocked,
+} from '../utils/visit-day.util';
 import {
   assertDiagnoses,
   type ResolvedDiagnosisRow,
@@ -86,15 +91,6 @@ function visitFieldError(
   });
 }
 
-function formatVisitStart(scheduledDate: Date, scheduledTime: Date): string {
-  const hh = String(scheduledTime.getUTCHours()).padStart(2, '0');
-  const mm = String(scheduledTime.getUTCMinutes()).padStart(2, '0');
-  const dd = String(scheduledDate.getUTCDate()).padStart(2, '0');
-  const mo = String(scheduledDate.getUTCMonth() + 1).padStart(2, '0');
-  const yyyy = scheduledDate.getUTCFullYear();
-  return `${hh}:${mm} ngày ${dd}/${mo}/${yyyy}`;
-}
-
 async function prescriptionTransaction<T>(
   prisma: PrismaService,
   action: (tx: Prisma.TransactionClient) => Promise<T>,
@@ -102,7 +98,10 @@ async function prescriptionTransaction<T>(
   try {
     return await serializable(prisma, action);
   } catch (error) {
-    if (error instanceof ConflictException && error.message.startsWith('Concurrent'))
+    if (
+      error instanceof ConflictException &&
+      error.message.startsWith('Concurrent')
+    )
       throw new BaseApiException({
         errorCode: EncounterRecordErrorCode.PRESCRIPTION_CONCURRENT_UPDATE,
         status: HttpStatus.CONFLICT,
@@ -111,7 +110,8 @@ async function prescriptionTransaction<T>(
         conditions: [
           {
             code: 'NO_CONCURRENT_UPDATE',
-            condition: 'Đơn thuốc không bị thay đổi đồng thời bởi thao tác khác',
+            condition:
+              'Đơn thuốc không bị thay đổi đồng thời bởi thao tác khác',
             message:
               'Đơn thuốc vừa được cập nhật. Vui lòng tải lại trước khi thao tác tiếp.',
           },
@@ -256,7 +256,14 @@ export function doctorVisitScope(
     OR: [
       {
         encounterStatus: {
-          in: ['IN_PROGRESS', 'PENDING_RECORD', 'WRAP_UP', 'COMPLETED', 'DISPUTED', 'NO_SHOW'],
+          in: [
+            'IN_PROGRESS',
+            'PENDING_RECORD',
+            'WRAP_UP',
+            'COMPLETED',
+            'DISPUTED',
+            'NO_SHOW',
+          ],
         },
       },
       {
@@ -318,11 +325,14 @@ export class PrescriptionsService {
         .map(({ participants, contract, clinicalEmrs, ...visit }) => {
           const recipient = contract.familyUnit.representativeUser;
           const clinicalEmr = clinicalEmrs[0];
-          const patient = clinicalEmr?.patient ?? participants[0]?.patient ?? null;
+          const patient =
+            clinicalEmr?.patient ?? participants[0]?.patient ?? null;
           const record = clinicalEmr?.prescriptions[0];
           return {
             ...visit,
-            patient: patient ? { id: patient.id, fullName: patient.fullName } : null,
+            patient: patient
+              ? { id: patient.id, fullName: patient.fullName }
+              : null,
             recipient:
               (!patient || patient.familyId === contract.familyId) &&
               recipient.role === 'FAMILY_REP' &&
@@ -348,6 +358,103 @@ export class PrescriptionsService {
     };
   }
 
+  private async resolveOrCreateEmrForShare(
+    tx: Prisma.TransactionClient,
+    actorId: string,
+    encounterId: string,
+    dto: SharePrescriptionDto,
+    now: Date,
+  ) {
+    const visit = await tx.encounter.findFirst({
+      where: { id: encounterId, ...doctorVisitScope(actorId, now) },
+      select: visitSelect,
+    });
+    if (!visit)
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.VISIT_NOT_FOUND,
+        status: HttpStatus.NOT_FOUND,
+        message: 'Không tìm thấy buổi khám đủ điều kiện kê đơn.',
+      });
+    if (LOCKED_VISIT_STATUSES.has(visit.encounterStatus)) {
+      throwVisitRecordLocked(
+        'Ca khám đã hoàn tất hoặc đang bị khóa (khiếu nại/vắng mặt/đã hủy), không thể kê đơn thuốc.',
+      );
+    }
+    assertHomeVisitArrivalConfirmed(visit);
+    // Chọn đúng người bệnh khi một buổi khám có nhiều thành viên.
+    const patientIds = new Set([
+      ...visit.participants.map(({ patient }) => patient.id),
+      ...visit.clinicalEmrs.map(({ patientId }) => patientId),
+    ]);
+    const targetPatientId =
+      dto.patientId ??
+      (patientIds.size === 1 ? [...patientIds][0] : undefined);
+    if (!targetPatientId || !patientIds.has(targetPatientId)) {
+      throw visitFieldError(
+        'patientId',
+        !targetPatientId
+          ? ValidationIssue.REQUIRED
+          : ValidationIssue.NOT_FOUND,
+        'Vui lòng chọn thành viên được khám để kê đơn.',
+      );
+    }
+    const existingEmr = visit.clinicalEmrs.find(
+      (emr) => emr.patientId === targetPatientId,
+    );
+    if (existingEmr?.isFinalized && dto.exam) {
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+        status: HttpStatus.CONFLICT,
+        message: 'Thông tin khám đã xác nhận được giữ nguyên khi kê đơn.',
+        conditions: [
+          {
+            code: 'VISIT_RECORD_UNLOCKED',
+            condition: 'Thông tin khám chưa được xác nhận',
+            message: 'Thông tin khám đã xác nhận được giữ nguyên khi kê đơn.',
+          },
+        ],
+      });
+    }
+    if (existingEmr?.prescriptions.length) {
+      throw new BaseApiException({
+        errorCode:
+          EncounterRecordErrorCode.VISIT_PRESCRIPTION_ALREADY_ISSUED,
+        status: HttpStatus.CONFLICT,
+        message: 'Buổi khám này đã có đơn thuốc.',
+        conditions: [
+          {
+            code: 'NO_ISSUED_PRESCRIPTION',
+            condition: 'Buổi khám chưa có đơn thuốc nào',
+            message: 'Buổi khám này đã có đơn thuốc.',
+          },
+        ],
+      });
+    }
+    let emrId = existingEmr?.id;
+    if (!emrId) {
+      if (!dto.exam)
+        throw visitFieldError(
+          'exam',
+          ValidationIssue.REQUIRED,
+          'Vui lòng nhập thông tin khám trước khi gửi đơn.',
+        );
+      const emr = await tx.clinicalEmr.create({
+        data: {
+          encounterId,
+          patientId: targetPatientId,
+          chiefComplaint: dto.exam.chiefComplaint,
+          clinicalFindings: dto.exam.clinicalFindings,
+          icd10Code: dto.exam.icd10Code,
+          icd10Diagnosis: dto.exam.icd10Diagnosis,
+          treatmentPlan: dto.exam.treatmentPlan,
+        },
+        select: { id: true },
+      });
+      emrId = emr.id;
+    }
+    return { visit, emrId };
+  }
+
   async share(
     actor: AuthenticatedUser,
     encounterId: string,
@@ -365,123 +472,13 @@ export class PrescriptionsService {
     try {
       return await this.prisma.$transaction(
         async (tx) => {
-          const visit = await tx.encounter.findFirst({
-            where: { id: encounterId, ...doctorVisitScope(actor.id, now) },
-            select: visitSelect,
-          });
-          if (!visit)
-            throw new BaseApiException({
-              errorCode: EncounterRecordErrorCode.VISIT_NOT_FOUND,
-              status: HttpStatus.NOT_FOUND,
-              message: 'Không tìm thấy buổi khám đủ điều kiện kê đơn.',
-            });
-          if (LOCKED_VISIT_STATUSES.has(visit.encounterStatus)) {
-            const msg =
-              'Ca khám đã hoàn tất hoặc đang bị khóa (khiếu nại/vắng mặt/đã hủy), không thể kê đơn thuốc.';
-            throw new BaseApiException({
-              errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-              status: HttpStatus.CONFLICT,
-              message: msg,
-              detail: msg,
-              conditions: [
-                {
-                  code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-                  condition:
-                    'Ca khám không ở trạng thái bị khóa (khiếu nại/vắng mặt/đã hủy/đã hoàn tất)',
-                  message: msg,
-                },
-              ],
-            });
-          }
-          if (
-            visit.encounterType === 'HOME_VISIT' &&
-            !visit.familyConfirmedArrivalAt
-          ) {
-            const msg =
-              'Cần đại diện gia đình xác nhận bác sĩ đã có mặt tại nhà trước khi mở khóa Sổ khám.';
-            throw new BaseApiException({
-              errorCode: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
-              status: HttpStatus.CONFLICT,
-              message: msg,
-              detail: msg,
-              conditions: [
-                {
-                  code: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
-                  condition:
-                    'Gia đình phải xác nhận bác sĩ đã đến thăm khám trước khi mở khóa Sổ khám',
-                  message: msg,
-                },
-              ],
-            });
-          }
-          // Chọn đúng người bệnh khi một buổi khám có nhiều thành viên.
-          const patientIds = new Set([
-            ...visit.participants.map(({ patient }) => patient.id),
-            ...visit.clinicalEmrs.map(({ patientId }) => patientId),
-          ]);
-          const targetPatientId =
-            dto.patientId ?? (patientIds.size === 1 ? [...patientIds][0] : undefined);
-          if (!targetPatientId || !patientIds.has(targetPatientId)) {
-            throw visitFieldError(
-              'patientId',
-              !targetPatientId ? ValidationIssue.REQUIRED : ValidationIssue.NOT_FOUND,
-              'Vui lòng chọn thành viên được khám để kê đơn.',
-            );
-          }
-          const existingEmr = visit.clinicalEmrs.find(
-            (emr) => emr.patientId === targetPatientId,
+          const { visit, emrId } = await this.resolveOrCreateEmrForShare(
+            tx,
+            actor.id,
+            encounterId,
+            dto,
+            now,
           );
-          if (existingEmr?.isFinalized && dto.exam) {
-            throw new BaseApiException({
-              errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-              status: HttpStatus.CONFLICT,
-              message: 'Thông tin khám đã xác nhận được giữ nguyên khi kê đơn.',
-              conditions: [
-                {
-                  code: 'VISIT_RECORD_UNLOCKED',
-                  condition: 'Thông tin khám chưa được xác nhận',
-                  message:
-                    'Thông tin khám đã xác nhận được giữ nguyên khi kê đơn.',
-                },
-              ],
-            });
-          }
-          if (existingEmr?.prescriptions.length) {
-            throw new BaseApiException({
-              errorCode: EncounterRecordErrorCode.VISIT_PRESCRIPTION_ALREADY_ISSUED,
-              status: HttpStatus.CONFLICT,
-              message: 'Buổi khám này đã có đơn thuốc.',
-              conditions: [
-                {
-                  code: 'NO_ISSUED_PRESCRIPTION',
-                  condition: 'Buổi khám chưa có đơn thuốc nào',
-                  message: 'Buổi khám này đã có đơn thuốc.',
-                },
-              ],
-            });
-          }
-          let emrId = existingEmr?.id;
-          if (!emrId) {
-            if (!dto.exam)
-              throw visitFieldError(
-                'exam',
-                ValidationIssue.REQUIRED,
-                'Vui lòng nhập thông tin khám trước khi gửi đơn.',
-              );
-            const emr = await tx.clinicalEmr.create({
-              data: {
-                encounterId,
-                patientId: targetPatientId,
-                chiefComplaint: dto.exam.chiefComplaint,
-                clinicalFindings: dto.exam.clinicalFindings,
-                icd10Code: dto.exam.icd10Code,
-                icd10Diagnosis: dto.exam.icd10Diagnosis,
-                treatmentPlan: dto.exam.treatmentPlan,
-              },
-              select: { id: true },
-            });
-            emrId = emr.id;
-          }
           return this.createSharedPrescription(
             tx,
             actor.id,
@@ -556,7 +553,11 @@ export class PrescriptionsService {
           ({ patient }) => patient.id === entry.patientId,
         );
         const patient = emr?.patient ?? participant?.patient;
-        if (!visit || patient?.familyId !== familyId || visit.contract.familyId !== familyId) {
+        if (
+          !visit ||
+          patient?.familyId !== familyId ||
+          visit.contract.familyId !== familyId
+        ) {
           throw new BaseApiException({
             errorCode: EncounterRecordErrorCode.VISIT_NOT_FOUND,
             status: HttpStatus.NOT_FOUND,
@@ -564,44 +565,11 @@ export class PrescriptionsService {
           });
         }
         if (LOCKED_VISIT_STATUSES.has(visit.encounterStatus)) {
-          const msg =
-            'Ca khám đã hoàn tất hoặc đang bị khóa (khiếu nại/vắng mặt/đã hủy), không thể kê đơn thuốc.';
-          throw new BaseApiException({
-            errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-            status: HttpStatus.CONFLICT,
-            message: msg,
-            detail: msg,
-            conditions: [
-              {
-                code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-                condition:
-                  'Ca khám không ở trạng thái bị khóa (khiếu nại/vắng mặt/đã hủy/đã hoàn tất)',
-                message: msg,
-              },
-            ],
-          });
+          throwVisitRecordLocked(
+            'Ca khám đã hoàn tất hoặc đang bị khóa (khiếu nại/vắng mặt/đã hủy), không thể kê đơn thuốc.',
+          );
         }
-        if (
-          visit.encounterType === 'HOME_VISIT' &&
-          !visit.familyConfirmedArrivalAt
-        ) {
-          const msg =
-            'Cần đại diện gia đình xác nhận bác sĩ đã có mặt tại nhà trước khi mở khóa Sổ khám.';
-          throw new BaseApiException({
-            errorCode: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
-            status: HttpStatus.CONFLICT,
-            message: msg,
-            detail: msg,
-            conditions: [
-              {
-                code: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
-                condition:
-                  'Gia đình phải xác nhận bác sĩ đã đến thăm khám trước khi mở khóa Sổ khám',
-                message: msg,
-              },
-            ],
-          });
-        }
+        assertHomeVisitArrivalConfirmed(visit);
         if (!emr?.isFinalized)
           throw new BaseApiException({
             errorCode: EncounterRecordErrorCode.VISIT_RECORD_NOT_FINALIZED,
@@ -611,7 +579,8 @@ export class PrescriptionsService {
             conditions: [
               {
                 code: 'VISIT_RECORD_FINALIZED',
-                condition: 'Sổ khám của từng thành viên phải được xác nhận trước',
+                condition:
+                  'Sổ khám của từng thành viên phải được xác nhận trước',
                 message:
                   'Cần xác nhận sổ khám của từng thành viên trước khi gửi đơn gia đình.',
               },
@@ -619,7 +588,8 @@ export class PrescriptionsService {
           });
         if (emr.prescriptions.length)
           throw new BaseApiException({
-            errorCode: EncounterRecordErrorCode.VISIT_PRESCRIPTION_ALREADY_ISSUED,
+            errorCode:
+              EncounterRecordErrorCode.VISIT_PRESCRIPTION_ALREADY_ISSUED,
             status: HttpStatus.CONFLICT,
             message:
               'Một thành viên đã được kê đơn cho lần khám đã chọn. Hãy tải lại danh sách.',
@@ -706,27 +676,7 @@ export class PrescriptionsService {
         ],
       });
     }
-    if (
-      visit.encounterType === 'HOME_VISIT' &&
-      !visit.familyConfirmedArrivalAt
-    ) {
-      const msg =
-        'Cần đại diện gia đình xác nhận bác sĩ đã có mặt tại nhà trước khi mở khóa Sổ khám.';
-      throw new BaseApiException({
-        errorCode: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
-        status: HttpStatus.CONFLICT,
-        message: msg,
-        detail: msg,
-        conditions: [
-          {
-            code: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
-            condition:
-              'Gia đình phải xác nhận bác sĩ đã đến thăm khám trước khi mở khóa Sổ khám',
-            message: msg,
-          },
-        ],
-      });
-    }
+    assertHomeVisitArrivalConfirmed(visit);
     const member = await tx.patient.findFirst({
       where: {
         id: patientId,
@@ -1106,6 +1056,203 @@ export class PrescriptionsService {
     });
   }
 
+  private assertConfirmVisitRecordEligible(
+    existingEmr: any,
+    dto: ConfirmVisitRecordDto,
+  ): void {
+    if (existingEmr?.isFinalized) {
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+        status: HttpStatus.CONFLICT,
+        message: 'Trang khám đã được xác nhận.',
+        conditions: [
+          {
+            code: 'VISIT_RECORD_UNLOCKED',
+            condition: 'Trang khám chưa được xác nhận',
+            message: 'Trang khám đã được xác nhận nên không thể xác nhận lại.',
+          },
+        ],
+      });
+    }
+    if (existingEmr?.prescriptions.length && (dto.prescription || dto.exam)) {
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.VISIT_PRESCRIPTION_ALREADY_ISSUED,
+        status: HttpStatus.CONFLICT,
+        message:
+          'Trang khám đã có đơn thuốc. Bạn có thể xác nhận nội dung đã lưu.',
+        conditions: [
+          {
+            code: 'NO_ISSUED_PRESCRIPTION',
+            condition: 'Trang khám chưa có đơn thuốc nào',
+            message:
+              'Trang khám đã có đơn thuốc nên không thể gửi lại nội dung khám hoặc đơn mới.',
+          },
+        ],
+      });
+    }
+    if (!existingEmr && !dto.exam) {
+      throw visitFieldError(
+        'exam',
+        ValidationIssue.REQUIRED,
+        'Vui lòng nhập thông tin khám trước khi xác nhận.',
+      );
+    }
+  }
+
+  private async saveConfirmedClinicalEmrAndVitals(
+    tx: Prisma.TransactionClient,
+    id: string,
+    actorId: string,
+    visit: Prisma.EncounterGetPayload<{ select: typeof visitSelect }>,
+    existingEmr: any,
+    dto: ConfirmVisitRecordDto,
+    vietnamNow: Date,
+    now: Date,
+  ) {
+    const resolvedDiagnoses =
+      dto.exam?.diagnoses !== undefined
+        ? await this.resolveDiagnosesCatalog(dto.exam.diagnoses)
+        : undefined;
+    const icd10Code =
+      resolvedDiagnoses?.primary.icd10Code ?? dto.exam?.icd10Code;
+    const icd10Diagnosis =
+      resolvedDiagnoses?.primary.nameSnapshot ?? dto.exam?.icd10Diagnosis;
+
+    if (!(icd10Code ?? existingEmr?.icd10Code)?.trim()) {
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.ICD10_PRIMARY_REQUIRED,
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        message: 'Phải chọn đúng 1 bệnh chính trong danh sách chẩn đoán.',
+      });
+    }
+
+    const examPatch = this.buildExamWriteData(
+      dto.exam,
+      icd10Code,
+      icd10Diagnosis,
+    );
+
+    // Xác nhận nội bộ gắn với tài khoản bác sĩ và thời điểm ghi nhận.
+    const confirmation = { isFinalized: true, finalizedAt: now };
+    const record = existingEmr
+      ? await tx.clinicalEmr.update({
+          where: { id: existingEmr.id },
+          data: { ...examPatch, ...confirmation },
+          select: { id: true },
+        })
+      : await tx.clinicalEmr.create({
+          data: {
+            chiefComplaint: dto.exam?.chiefComplaint ?? '',
+            clinicalFindings: dto.exam?.clinicalFindings ?? '',
+            icd10Code: icd10Code ?? '',
+            icd10Diagnosis: icd10Diagnosis ?? '',
+            treatmentPlan: dto.exam?.treatmentPlan ?? '',
+            ...examPatch,
+            encounterId: id,
+            patientId: dto.patientId,
+            ...confirmation,
+          },
+          select: { id: true },
+        });
+    if (resolvedDiagnoses) {
+      await this.replaceDiagnoses(tx, record.id, resolvedDiagnoses.rows);
+    }
+    if (dto.exam?.homeMedications !== undefined) {
+      await this.replaceHomeMedications(
+        tx,
+        record.id,
+        dto.exam.homeMedications,
+      );
+    }
+    await this.upsertVisitVitals(tx, record.id, dto.patientId, dto.vitals);
+    if (dto.vitals?.weightKg !== undefined) {
+      await tx.patient.update({
+        where: { id: dto.patientId },
+        data: { weightKg: dto.vitals.weightKg },
+      });
+    }
+    if (dto.prescription) {
+      if (resolvedDiagnoses) {
+        await this.createSharedPrescription(
+          tx,
+          actorId,
+          visit,
+          record.id,
+          dto.prescription,
+          vietnamNow,
+          undefined,
+          resolvedDiagnoses.rows,
+        );
+      } else {
+        await this.createSharedPrescription(
+          tx,
+          actorId,
+          visit,
+          record.id,
+          dto.prescription,
+          vietnamNow,
+        );
+      }
+    }
+    return record;
+  }
+
+  private async finalizeConfirmVisitRecordEffects(
+    tx: Prisma.TransactionClient,
+    id: string,
+    actorId: string,
+    visit: Prisma.EncounterGetPayload<{ select: typeof visitSelect }>,
+    patientId: string,
+    recordId: string,
+  ): Promise<void> {
+    await tx.encounterParticipant.upsert({
+      where: {
+        encounterId_patientId: { encounterId: id, patientId },
+      },
+      update: { attendanceStatus: 'EXAMINED' },
+      create: {
+        encounterId: id,
+        patientId,
+        attendanceStatus: 'EXAMINED',
+      },
+    });
+    if (visit.encounterType === 'TELEHEALTH') {
+      const shouldCompleteEncounter =
+        visit.encounterStatus === 'PENDING_RECORD' ||
+        visit.encounterStatus === 'IN_PROGRESS' ||
+        (visit.encounterStatus === 'CONFIRMED' &&
+          visit.familyConfirmedArrivalAt != null);
+      if (shouldCompleteEncounter) {
+        await tx.encounter.updateMany({
+          where: {
+            id,
+            encounterStatus: {
+              in: ['CONFIRMED', 'IN_PROGRESS', 'PENDING_RECORD'],
+            },
+          },
+          data: { encounterStatus: 'COMPLETED' },
+        });
+      }
+      await tx.notification.create({
+        data: {
+          userId: visit.contract.familyUnit.representativeUser.id,
+          type: 'ENCOUNTER_COMPLETED',
+          title: 'Buổi khám đã hoàn tất',
+          content:
+            'Bác sĩ đã hoàn tất ghi nhận bệnh án cho buổi khám. Bạn có thể xem lại sổ khám và gửi đánh giá bác sĩ.',
+          referenceId: id,
+        },
+      });
+    }
+    await writeBusinessAudit(
+      tx,
+      actorId,
+      'CONFIRM_VISIT_RECORD',
+      'ClinicalEmr',
+      recordId,
+    );
+  }
+
   async confirmVisitRecord(
     actor: AuthenticatedUser,
     id: string,
@@ -1128,192 +1275,47 @@ export class PrescriptionsService {
         dto.patientId,
         vietnamNow,
       );
-      if (existingEmr?.isFinalized) {
-        throw new BaseApiException({
-          errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-          status: HttpStatus.CONFLICT,
-          message: 'Trang khám đã được xác nhận.',
-          conditions: [
-            {
-              code: 'VISIT_RECORD_UNLOCKED',
-              condition: 'Trang khám chưa được xác nhận',
-              message: 'Trang khám đã được xác nhận nên không thể xác nhận lại.',
-            },
-          ],
-        });
-      }
-      if (
-        existingEmr?.prescriptions.length &&
-        (dto.prescription || dto.exam)
-      ) {
-        throw new BaseApiException({
-          errorCode: EncounterRecordErrorCode.VISIT_PRESCRIPTION_ALREADY_ISSUED,
-          status: HttpStatus.CONFLICT,
-          message:
-            'Trang khám đã có đơn thuốc. Bạn có thể xác nhận nội dung đã lưu.',
-          conditions: [
-            {
-              code: 'NO_ISSUED_PRESCRIPTION',
-              condition: 'Trang khám chưa có đơn thuốc nào',
-              message:
-                'Trang khám đã có đơn thuốc nên không thể gửi lại nội dung khám hoặc đơn mới.',
-            },
-          ],
-        });
-      }
-      if (!existingEmr && !dto.exam) {
-        throw visitFieldError(
-          'exam',
-          ValidationIssue.REQUIRED,
-          'Vui lòng nhập thông tin khám trước khi xác nhận.',
-        );
-      }
-
-      const resolvedDiagnoses =
-        dto.exam?.diagnoses !== undefined
-          ? await this.resolveDiagnosesCatalog(dto.exam.diagnoses)
-          : undefined;
-      const icd10Code =
-        resolvedDiagnoses?.primary.icd10Code ?? dto.exam?.icd10Code;
-      const icd10Diagnosis =
-        resolvedDiagnoses?.primary.nameSnapshot ?? dto.exam?.icd10Diagnosis;
-
-      if (!(icd10Code ?? existingEmr?.icd10Code)?.trim()) {
-        throw new BaseApiException({
-          errorCode: EncounterRecordErrorCode.ICD10_PRIMARY_REQUIRED,
-          status: HttpStatus.UNPROCESSABLE_ENTITY,
-          message: 'Phải chọn đúng 1 bệnh chính trong danh sách chẩn đoán.',
-        });
-      }
-
-      const examPatch = this.buildExamWriteData(
-        dto.exam,
-        icd10Code,
-        icd10Diagnosis,
-      );
-
-      // Xác nhận nội bộ gắn với tài khoản bác sĩ và thời điểm ghi nhận.
-      const confirmation = { isFinalized: true, finalizedAt: now };
-      const record = existingEmr
-        ? await tx.clinicalEmr.update({
-            where: { id: existingEmr.id },
-            data: { ...examPatch, ...confirmation },
-            select: { id: true },
-          })
-        : await tx.clinicalEmr.create({
-            data: {
-              chiefComplaint: dto.exam?.chiefComplaint ?? '',
-              clinicalFindings: dto.exam?.clinicalFindings ?? '',
-              icd10Code: icd10Code ?? '',
-              icd10Diagnosis: icd10Diagnosis ?? '',
-              treatmentPlan: dto.exam?.treatmentPlan ?? '',
-              ...examPatch,
-              encounterId: id,
-              patientId: dto.patientId,
-              ...confirmation,
-            },
-            select: { id: true },
-          });
-      if (resolvedDiagnoses) {
-        await this.replaceDiagnoses(tx, record.id, resolvedDiagnoses.rows);
-      }
-      if (dto.exam?.homeMedications !== undefined) {
-        await this.replaceHomeMedications(
-          tx,
-          record.id,
-          dto.exam.homeMedications,
-        );
-      }
-      await this.upsertVisitVitals(tx, record.id, dto.patientId, dto.vitals);
-      if (dto.vitals?.weightKg !== undefined) {
-        await tx.patient.update({
-          where: { id: dto.patientId },
-          data: { weightKg: dto.vitals.weightKg },
-        });
-      }
-      if (dto.prescription) {
-        if (resolvedDiagnoses) {
-          await this.createSharedPrescription(
-            tx,
-            actor.id,
-            visit,
-            record.id,
-            dto.prescription,
-            vietnamNow,
-            undefined,
-            resolvedDiagnoses.rows,
-          );
-        } else {
-          await this.createSharedPrescription(
-            tx,
-            actor.id,
-            visit,
-            record.id,
-            dto.prescription,
-            vietnamNow,
-          );
-        }
-      }
-      await tx.encounterParticipant.upsert({
-        where: {
-          encounterId_patientId: { encounterId: id, patientId: dto.patientId },
-        },
-        update: { attendanceStatus: 'EXAMINED' },
-        create: {
-          encounterId: id,
-          patientId: dto.patientId,
-          attendanceStatus: 'EXAMINED',
-        },
-      });
-      if (visit.encounterType === 'TELEHEALTH') {
-        const shouldCompleteEncounter =
-          visit.encounterStatus === 'PENDING_RECORD' ||
-          visit.encounterStatus === 'IN_PROGRESS' ||
-          (visit.encounterStatus === 'CONFIRMED' &&
-            visit.familyConfirmedArrivalAt != null);
-        if (shouldCompleteEncounter) {
-          await tx.encounter.updateMany({
-            where: {
-              id,
-              encounterStatus: {
-                in: ['CONFIRMED', 'IN_PROGRESS', 'PENDING_RECORD'],
-              },
-            },
-            data: { encounterStatus: 'COMPLETED' },
-          });
-        }
-        await tx.notification.create({
-          data: {
-            userId: visit.contract.familyUnit.representativeUser.id,
-            type: 'ENCOUNTER_COMPLETED',
-            title: 'Buổi khám đã hoàn tất',
-            content:
-              'Bác sĩ đã hoàn tất ghi nhận bệnh án cho buổi khám. Bạn có thể xem lại sổ khám và gửi đánh giá bác sĩ.',
-            referenceId: id,
-          },
-        });
-      }
-      await writeBusinessAudit(
+      this.assertConfirmVisitRecordEligible(existingEmr, dto);
+      const record = await this.saveConfirmedClinicalEmrAndVitals(
         tx,
+        id,
         actor.id,
-        'CONFIRM_VISIT_RECORD',
-        'ClinicalEmr',
+        visit,
+        existingEmr,
+        dto,
+        vietnamNow,
+        now,
+      );
+      await this.finalizeConfirmVisitRecordEffects(
+        tx,
+        id,
+        actor.id,
+        visit,
+        dto.patientId,
         record.id,
       );
       return { encounterId: id, finalizedAt: now };
     });
   }
 
-  private async createSharedPrescription(
-    tx: Prisma.TransactionClient,
-    actorId: string,
+  private assertPrescriptionRecipientAndContext(
     visit: Prisma.EncounterGetPayload<{ select: typeof visitSelect }>,
-    emrId: string,
+    patient: {
+      id: string;
+      fullName: string;
+      familyId: string;
+      dateOfBirth: Date | null;
+      gender: any;
+    },
     dto: PrescriptionInputDto,
     vietnamNow: Date,
-    replacement?: { id: string; reason: string },
-    resolvedDiagnoses?: ResolvedDiagnosisRow[],
-  ) {
+  ): {
+    recipientId: string;
+    ageMonths: number;
+    validatedDateOfBirth: Date;
+    trimmedAddress: string;
+    trimmedPhone: string;
+  } {
     const recipient = visit.contract.familyUnit.representativeUser;
     if (
       dto.recipientAuthorized !== true ||
@@ -1337,19 +1339,6 @@ export class PrescriptionsService {
         ],
       });
     }
-    const { patient, ...exam } = await tx.clinicalEmr.findUniqueOrThrow({
-      where: { id: emrId },
-      select: {
-        chiefComplaint: true,
-        clinicalFindings: true,
-        icd10Code: true,
-        icd10Diagnosis: true,
-        treatmentPlan: true,
-        patient: {
-          select: { id: true, fullName: true, familyId: true, dateOfBirth: true, gender: true },
-        },
-      },
-    });
     if (patient.familyId !== visit.contract.familyId) {
       throw new BaseApiException({
         errorCode: ContractErrorCode.PATIENT_NOT_IN_FAMILY,
@@ -1392,25 +1381,24 @@ export class PrescriptionsService {
         'Trẻ dưới 72 tháng tuổi cần có cân nặng và họ tên người đưa trẻ đến khám.',
       );
     }
+    return {
+      recipientId: recipient.id,
+      ageMonths,
+      validatedDateOfBirth: patient.dateOfBirth,
+      trimmedAddress: context.address.trim(),
+      trimmedPhone: context.phone.trim(),
+    };
+  }
 
-    let effectiveReplacement = replacement;
-    let previousMedicationNames: Set<string> | null = null;
-    if (!effectiveReplacement && dto.replacesPrescriptionId) {
-      const previousRx = await this.assertReplaceablePrescription(
-        tx,
-        patient.id,
-        dto.replacesPrescriptionId,
-      );
-      previousMedicationNames = new Set(
-        previousRx.details.map((d) => d.medicationName.trim().toLowerCase()),
-      );
-      const visitDate = vietnamNow.toISOString().slice(0, 10);
-      effectiveReplacement = {
-        id: previousRx.id,
-        reason: `Tái khám tại nhà ngày ${visitDate}, cập nhật đơn.`,
-      };
-    }
-
+  private async validatePrescriptionDrugDetails(
+    tx: Prisma.TransactionClient,
+    emrId: string,
+    examIcd10Code: string,
+    dto: PrescriptionInputDto,
+    previousMedicationNames: Set<string> | null,
+    resolvedDiagnoses?: ResolvedDiagnosisRow[],
+  ): Promise<void> {
+    const context = dto.clinicalContext!;
     let longTermEligible: boolean | null = null;
     for (const [index, drug] of dto.details.entries()) {
       if (prescriptionDrugName(drug).length > 150)
@@ -1468,7 +1456,7 @@ export class PrescriptionsService {
           longTermEligible = await this.isLongTermDiagnosisEligible(
             tx,
             emrId,
-            exam.icd10Code,
+            examIcd10Code,
             resolvedDiagnoses,
           );
         }
@@ -1494,6 +1482,35 @@ export class PrescriptionsService {
         }
       }
     }
+  }
+
+  private async persistSharedPrescriptionRecord(
+    tx: Prisma.TransactionClient,
+    actorId: string,
+    visit: Prisma.EncounterGetPayload<{ select: typeof visitSelect }>,
+    emrId: string,
+    recipientId: string,
+    patient: {
+      id: string;
+      fullName: string;
+      gender: any;
+    },
+    validatedDateOfBirth: Date,
+    ageMonths: number,
+    exam: {
+      chiefComplaint: string;
+      clinicalFindings: string;
+      icd10Code: string;
+      icd10Diagnosis: string;
+      treatmentPlan: string;
+    },
+    dto: PrescriptionInputDto,
+    vietnamNow: Date,
+    trimmedAddress: string,
+    trimmedPhone: string,
+    effectiveReplacement?: { id: string; reason: string },
+  ) {
+    const context = dto.clinicalContext!;
     const prescribedDate = new Date(
       `${vietnamNow.toISOString().slice(0, 10)}T00:00:00.000Z`,
     );
@@ -1505,7 +1522,7 @@ export class PrescriptionsService {
       patient: {
         id: patient.id,
         fullName: patient.fullName,
-        dateOfBirth: patient.dateOfBirth.toISOString().slice(0, 10),
+        dateOfBirth: validatedDateOfBirth.toISOString().slice(0, 10),
         gender: patient.gender,
         ageMonths,
       },
@@ -1517,7 +1534,7 @@ export class PrescriptionsService {
       data: {
         emrId,
         prescriptionCode: `FMD-${randomUUID()}`,
-        recipientUserId: recipient.id,
+        recipientUserId: recipientId,
         prescribedDate,
         validUntil,
         recordSnapshot,
@@ -1540,8 +1557,8 @@ export class PrescriptionsService {
         instructions: dto.instructions || null,
         clinicalContext: {
           ...context,
-          address: context.address.trim(),
-          phone: context.phone.trim(),
+          address: trimmedAddress,
+          phone: trimmedPhone,
           ageMonths,
           treatmentMode: 'OUTPATIENT',
         },
@@ -1568,7 +1585,7 @@ export class PrescriptionsService {
     });
     await tx.notification.create({
       data: {
-        userId: recipient.id,
+        userId: recipientId,
         type: 'PRESCRIPTION_SHARED',
         title: 'Bác sĩ đã gửi đơn thuốc',
         content: 'Mở hồ sơ gia đình để xem đơn thuốc và lời dặn của bác sĩ.',
@@ -1583,6 +1600,93 @@ export class PrescriptionsService {
       prescription.id,
     );
     return { ...prescription, shared: true };
+  }
+
+  private async createSharedPrescription(
+    tx: Prisma.TransactionClient,
+    actorId: string,
+    visit: Prisma.EncounterGetPayload<{ select: typeof visitSelect }>,
+    emrId: string,
+    dto: PrescriptionInputDto,
+    vietnamNow: Date,
+    replacement?: { id: string; reason: string },
+    resolvedDiagnoses?: ResolvedDiagnosisRow[],
+  ) {
+    const { patient, ...exam } = await tx.clinicalEmr.findUniqueOrThrow({
+      where: { id: emrId },
+      select: {
+        chiefComplaint: true,
+        clinicalFindings: true,
+        icd10Code: true,
+        icd10Diagnosis: true,
+        treatmentPlan: true,
+        patient: {
+          select: {
+            id: true,
+            fullName: true,
+            familyId: true,
+            dateOfBirth: true,
+            gender: true,
+          },
+        },
+      },
+    });
+    const {
+      recipientId,
+      ageMonths,
+      validatedDateOfBirth,
+      trimmedAddress,
+      trimmedPhone,
+    } = this.assertPrescriptionRecipientAndContext(
+      visit,
+      patient,
+      dto,
+      vietnamNow,
+    );
+
+    let effectiveReplacement = replacement;
+    let previousMedicationNames: Set<string> | null = null;
+    if (!effectiveReplacement && dto.replacesPrescriptionId) {
+      const previousRx = await this.assertReplaceablePrescription(
+        tx,
+        patient.id,
+        dto.replacesPrescriptionId,
+      );
+      previousMedicationNames = new Set(
+        previousRx.details.map((d) => d.medicationName.trim().toLowerCase()),
+      );
+      const visitDate = vietnamNow.toISOString().slice(0, 10);
+      effectiveReplacement = {
+        id: previousRx.id,
+        reason: `Tái khám tại nhà ngày ${visitDate}, cập nhật đơn.`,
+      };
+    }
+
+    await this.validatePrescriptionDrugDetails(
+      tx,
+      emrId,
+      exam.icd10Code,
+      dto,
+      previousMedicationNames,
+      resolvedDiagnoses,
+    );
+
+    return this.persistSharedPrescriptionRecord(
+      tx,
+      actorId,
+      visit,
+      emrId,
+      recipientId,
+      patient,
+      validatedDateOfBirth,
+      ageMonths,
+      exam,
+      dto,
+      vietnamNow,
+      trimmedAddress,
+      trimmedPhone,
+      effectiveReplacement,
+    );
   }
 
   async replace(

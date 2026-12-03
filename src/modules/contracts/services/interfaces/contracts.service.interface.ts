@@ -52,14 +52,8 @@ export interface IContractsService {
     options?: FindMedicalContractOptions,
     ip?: string,
   ): Promise<DetailedMedicalContract>;
-  getCareNeedsSummary(
-    actor: AuthenticatedUser,
-    id: string,
-  ): Promise<any>;
-  getContractDocument(
-    actor: AuthenticatedUser,
-    id: string,
-  ): Promise<any>;
+  getCareNeedsSummary(actor: AuthenticatedUser, id: string): Promise<any>;
+  getContractDocument(actor: AuthenticatedUser, id: string): Promise<any>;
   initiateFourPartyContract(
     actor: AuthenticatedUser,
     dto: CreateMedicalContractDto,
@@ -99,10 +93,7 @@ export interface IContractsService {
     contractId: string,
     payload: { bankName: string; accountNumber: string; accountHolder: string },
   ): Promise<any>;
-  getRefundRequest(
-    actor: AuthenticatedUser,
-    contractId: string,
-  ): Promise<any>;
+  getRefundRequest(actor: AuthenticatedUser, contractId: string): Promise<any>;
   signInitialMedicalContract(
     actor: AuthenticatedUser,
     id: string,

@@ -9,7 +9,12 @@ import {
 import { JwtAuthGuard } from '../../../core/auth/jwt-auth.guard';
 import { RolesGuard } from '../../../core/auth/roles.guard';
 import type { AuthenticatedRequest } from '../../../core/auth/authenticated-request';
-import { Gender, AllergenType, AllergySeverity, PatientDocumentType } from '@prisma/client';
+import {
+  Gender,
+  AllergenType,
+  AllergySeverity,
+  PatientDocumentType,
+} from '@prisma/client';
 import type { CreatePatientDto } from '../dtos/create-patient.dto';
 import type { UpdatePatientDto } from '../dtos/update-patient.dto';
 import type { CreateAllergyDto } from '../dtos/create-allergy.dto';
@@ -129,7 +134,10 @@ describe('PatientsController', () => {
 
       const result = await controller.createPatient(mockFamilyRepReq, dto);
 
-      expect(service.createPatient).toHaveBeenCalledWith(mockFamilyRepReq.user, dto);
+      expect(service.createPatient).toHaveBeenCalledWith(
+        mockFamilyRepReq.user,
+        dto,
+      );
       expect(result).toEqual(mockPatient);
     });
   });
@@ -140,7 +148,9 @@ describe('PatientsController', () => {
 
       const result = await controller.listFamilyMembers(mockFamilyRepReq);
 
-      expect(service.listFamilyMembers).toHaveBeenCalledWith(mockFamilyRepReq.user);
+      expect(service.listFamilyMembers).toHaveBeenCalledWith(
+        mockFamilyRepReq.user,
+      );
       expect(result).toEqual([mockPatient]);
     });
   });
@@ -149,9 +159,15 @@ describe('PatientsController', () => {
     it('lấy chi tiết bệnh nhân thành công', async () => {
       service.getPatientById.mockResolvedValue(mockPatient);
 
-      const result = await controller.getPatientById(mockFamilyRepReq, 'patient-uuid-1');
+      const result = await controller.getPatientById(
+        mockFamilyRepReq,
+        'patient-uuid-1',
+      );
 
-      expect(service.getPatientById).toHaveBeenCalledWith(mockFamilyRepReq.user, 'patient-uuid-1');
+      expect(service.getPatientById).toHaveBeenCalledWith(
+        mockFamilyRepReq.user,
+        'patient-uuid-1',
+      );
       expect(result).toEqual(mockPatient);
     });
   });
@@ -162,9 +178,17 @@ describe('PatientsController', () => {
       const updated = { ...mockPatient, fullName: 'Nguyễn Văn Con Mới' };
       service.updatePatient.mockResolvedValue(updated);
 
-      const result = await controller.updatePatient(mockFamilyRepReq, 'patient-uuid-1', dto);
+      const result = await controller.updatePatient(
+        mockFamilyRepReq,
+        'patient-uuid-1',
+        dto,
+      );
 
-      expect(service.updatePatient).toHaveBeenCalledWith(mockFamilyRepReq.user, 'patient-uuid-1', dto);
+      expect(service.updatePatient).toHaveBeenCalledWith(
+        mockFamilyRepReq.user,
+        'patient-uuid-1',
+        dto,
+      );
       expect(result).toEqual(updated);
     });
   });
@@ -179,9 +203,17 @@ describe('PatientsController', () => {
       };
       service.addAllergy.mockResolvedValue(mockAllergy);
 
-      const result = await controller.addAllergy(mockFamilyRepReq, 'patient-uuid-1', dto);
+      const result = await controller.addAllergy(
+        mockFamilyRepReq,
+        'patient-uuid-1',
+        dto,
+      );
 
-      expect(service.addAllergy).toHaveBeenCalledWith(mockFamilyRepReq.user, 'patient-uuid-1', dto);
+      expect(service.addAllergy).toHaveBeenCalledWith(
+        mockFamilyRepReq.user,
+        'patient-uuid-1',
+        dto,
+      );
       expect(result).toEqual(mockAllergy);
     });
   });
@@ -190,9 +222,15 @@ describe('PatientsController', () => {
     it('xem danh sách dị ứng thành công', async () => {
       service.listAllergies.mockResolvedValue([mockAllergy]);
 
-      const result = await controller.listAllergies(mockFamilyRepReq, 'patient-uuid-1');
+      const result = await controller.listAllergies(
+        mockFamilyRepReq,
+        'patient-uuid-1',
+      );
 
-      expect(service.listAllergies).toHaveBeenCalledWith(mockFamilyRepReq.user, 'patient-uuid-1');
+      expect(service.listAllergies).toHaveBeenCalledWith(
+        mockFamilyRepReq.user,
+        'patient-uuid-1',
+      );
       expect(result).toEqual([mockAllergy]);
     });
   });
@@ -230,9 +268,15 @@ describe('PatientsController', () => {
     it('xem danh sách hồ sơ y tế thành công', async () => {
       service.listDocuments.mockResolvedValue([mockDocument]);
 
-      const result = await controller.listDocuments(mockFamilyRepReq, 'patient-uuid-1');
+      const result = await controller.listDocuments(
+        mockFamilyRepReq,
+        'patient-uuid-1',
+      );
 
-      expect(service.listDocuments).toHaveBeenCalledWith(mockFamilyRepReq.user, 'patient-uuid-1');
+      expect(service.listDocuments).toHaveBeenCalledWith(
+        mockFamilyRepReq.user,
+        'patient-uuid-1',
+      );
       expect(result).toEqual([mockDocument]);
     });
   });
@@ -261,8 +305,14 @@ describe('PatientsController', () => {
         'patient-uuid-1',
         'doc-uuid-1',
       );
-      expect(mockRes.setHeader).toHaveBeenCalledWith('Content-Type', 'application/pdf');
-      expect(mockRes.setHeader).toHaveBeenCalledWith('Content-Disposition', 'inline');
+      expect(mockRes.setHeader).toHaveBeenCalledWith(
+        'Content-Type',
+        'application/pdf',
+      );
+      expect(mockRes.setHeader).toHaveBeenCalledWith(
+        'Content-Disposition',
+        'inline',
+      );
       expect(mockRes.setHeader).toHaveBeenCalledWith(
         'Cache-Control',
         'private, max-age=300',
@@ -334,7 +384,11 @@ describe('PatientsController', () => {
     it('listVitalSigns chuyển tham số days tới service', async () => {
       service.listVitalSigns.mockResolvedValue([mockVital]);
 
-      const result = await controller.listVitalSigns(mockFamilyRepReq, 'patient-uuid-1', '14');
+      const result = await controller.listVitalSigns(
+        mockFamilyRepReq,
+        'patient-uuid-1',
+        '14',
+      );
 
       expect(service.listVitalSigns).toHaveBeenCalledWith(
         mockFamilyRepReq.user,
@@ -349,9 +403,13 @@ describe('PatientsController', () => {
       service.updateVitalSign.mockResolvedValue(mockVital);
       service.deleteVitalSign.mockResolvedValue(mockVital);
 
-      const created = await controller.addVitalSign(mockFamilyRepReq, 'patient-uuid-1', {
-        systolicBp: 120,
-      });
+      const created = await controller.addVitalSign(
+        mockFamilyRepReq,
+        'patient-uuid-1',
+        {
+          systolicBp: 120,
+        },
+      );
       expect(created).toEqual(mockVital);
 
       const updated = await controller.updateVitalSign(

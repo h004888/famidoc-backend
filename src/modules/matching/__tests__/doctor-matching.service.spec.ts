@@ -89,10 +89,12 @@ describe('DoctorMatchingService & Admin Queue (Tasks 4.1 & 4.2)', () => {
         findUnique: jest.fn().mockResolvedValue(candidateB),
       },
       medicalContract: {
-        findMany: jest.fn().mockResolvedValue([
-          ...Array.from({ length: 27 }, () => ({ doctorId: 'doc-a' })),
-          ...Array.from({ length: 3 }, () => ({ doctorId: 'doc-b' })),
-        ]),
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            ...Array.from({ length: 27 }, () => ({ doctorId: 'doc-a' })),
+            ...Array.from({ length: 3 }, () => ({ doctorId: 'doc-b' })),
+          ]),
         count: jest.fn().mockResolvedValue(3),
       },
       matchingSession: {
@@ -178,7 +180,11 @@ describe('DoctorMatchingService & Admin Queue (Tasks 4.1 & 4.2)', () => {
         // doc-a: 0.70*0.82 + 0.30*(3/30) = 0.574 + 0.03 = 0.604
         { doctorId: 'doc-a', fitScore: 0.82 },
         // doc-b: 0.70*0.80 + 0.30*(27/30) = 0.560 + 0.27 = 0.830
-        { doctorId: 'doc-b', fitScore: 0.8, rationale: 'Phù hợp và còn nhiều slot' },
+        {
+          doctorId: 'doc-b',
+          fitScore: 0.8,
+          rationale: 'Phù hợp và còn nhiều slot',
+        },
       ],
     });
 
@@ -189,7 +195,8 @@ describe('DoctorMatchingService & Admin Queue (Tasks 4.1 & 4.2)', () => {
       ageGroups: ['Người cao tuổi'],
       careCategories: ['Tăng huyết áp'],
       districtArea: 'Quận 1',
-      careDescription: 'Cần theo dõi huyết áp tại nhà cho ông bà, SĐT 0901234567',
+      careDescription:
+        'Cần theo dõi huyết áp tại nhà cho ông bà, SĐT 0901234567',
     });
 
     expect(result.outcome).toBe('MATCHED');
@@ -313,11 +320,9 @@ describe('DoctorMatchingService & Admin Queue (Tasks 4.1 & 4.2)', () => {
       status: MatchingQueueStatus.QUEUED,
     });
 
-    const cancelled = await service.cancelQueueRequest(
-      familyUser,
-      'queue-1',
-      { reason: 'Đã chọn bác sĩ khác' },
-    );
+    const cancelled = await service.cancelQueueRequest(familyUser, 'queue-1', {
+      reason: 'Đã chọn bác sĩ khác',
+    });
     expect(cancelled.status).toBe(MatchingQueueStatus.CANCELLED);
 
     prismaMock.matchingQueueRequest.findMany.mockResolvedValueOnce([

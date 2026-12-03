@@ -14,10 +14,15 @@ describe('TelehealthWebhookController', () => {
   });
 
   it('từ chối 401 khi chữ ký webhook không hợp lệ', async () => {
-    service.handleWebhookEvent.mockRejectedValue(new Error('invalid signature'));
+    service.handleWebhookEvent.mockRejectedValue(
+      new Error('invalid signature'),
+    );
 
     await expect(
-      controller.handleWebhook({ rawBody: Buffer.from('{}') } as any, 'Bearer bad'),
+      controller.handleWebhook(
+        { rawBody: Buffer.from('{}') } as any,
+        'Bearer bad',
+      ),
     ).rejects.toThrow(UnauthorizedException);
   });
 

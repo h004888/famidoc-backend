@@ -1,4 +1,3 @@
-import { ConflictException } from '@nestjs/common';
 import { PrismaPaymentsSession } from '../repositories/impl/payments.repository.impl';
 import { PaymentsServiceImpl } from '../services/impl/payments.service.impl';
 import { PaymentsClock } from '../payments.clock';
@@ -277,11 +276,11 @@ describe('Payment Renewal Activation (Case A & Case B, R8–R9)', () => {
     );
 
     // 1. issuePayment cắt expiresAt <= holdExpiresAt (5 phút)
-    const issued = await service.createVietQRPayment(
-      'ren-case-a',
-      undefined,
-      { id: 'u-fam-1', role: 'FAMILY_REP', familyUnitId: 'fam-1' } as any,
-    );
+    const issued = await service.createVietQRPayment('ren-case-a', undefined, {
+      id: 'u-fam-1',
+      role: 'FAMILY_REP',
+      familyUnitId: 'fam-1',
+    } as any);
     expect(Date.parse(issued.expiresAt)).toBeLessThanOrEqual(
       Date.parse(baseContract.holdExpiresAt!),
     );
@@ -305,7 +304,9 @@ describe('Payment Renewal Activation (Case A & Case B, R8–R9)', () => {
       (BillingContractStatus as any).PENDING_ACTIVATION,
     );
     expect(webhookRes.activation?.activated).toBe(false);
-    expect(webhookRes.activation?.blockingReasons).toContain('AWAITING_START_DATE');
+    expect(webhookRes.activation?.blockingReasons).toContain(
+      'AWAITING_START_DATE',
+    );
 
     const statusView = await service.getPaymentStatus(issued.id, {
       id: 'u-fam-1',
@@ -330,11 +331,11 @@ describe('Payment Renewal Activation (Case A & Case B, R8–R9)', () => {
       plannedUntil: '2027-02-26T00:00:00.000Z',
     };
     savedContracts.push(caseB);
-    const issuedB = await service.createVietQRPayment(
-      'ren-case-b',
-      undefined,
-      { id: 'u-fam-1', role: 'FAMILY_REP', familyUnitId: 'fam-1' } as any,
-    );
+    const issuedB = await service.createVietQRPayment('ren-case-b', undefined, {
+      id: 'u-fam-1',
+      role: 'FAMILY_REP',
+      familyUnitId: 'fam-1',
+    } as any);
     const webhookB = await (service as any).handleIncomingTransaction({
       providerTransactionId: 'sepay:9002',
       gateway: 'TEST_BANK',

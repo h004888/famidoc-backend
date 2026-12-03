@@ -14,12 +14,14 @@ export function validateCarePackageTerms(terms: CarePackageTerms): void {
     throw new BaseApiException({
       errorCode: CarePackageErrorCode.CARE_PACKAGE_TERMS_INVALID,
       status: HttpStatus.BAD_REQUEST,
-      message: 'Số thành viên tối đa phải lớn hơn hoặc bằng số thành viên trong giá gói.',
+      message:
+        'Số thành viên tối đa phải lớn hơn hoặc bằng số thành viên trong giá gói.',
       invalidParams: [
         {
           field: 'maxMembers',
           issue: 'MIN_VALUE',
-          message: 'Số thành viên tối đa phải lớn hơn hoặc bằng số thành viên trong giá gói.',
+          message:
+            'Số thành viên tối đa phải lớn hơn hoặc bằng số thành viên trong giá gói.',
         },
       ],
     });
@@ -32,12 +34,14 @@ export function validateCarePackageTerms(terms: CarePackageTerms): void {
     throw new BaseApiException({
       errorCode: CarePackageErrorCode.CARE_PACKAGE_TERMS_INVALID,
       status: HttpStatus.BAD_REQUEST,
-      message: 'Phụ phí thêm thành viên phải bằng 0đ khi gói không cho phép thêm thành viên.',
+      message:
+        'Phụ phí thêm thành viên phải bằng 0đ khi gói không cho phép thêm thành viên.',
       invalidParams: [
         {
           field: 'additionalMemberMonthlyPriceVnd',
           issue: 'MAX_VALUE',
-          message: 'Phụ phí thêm thành viên phải bằng 0đ khi gói không cho phép thêm thành viên.',
+          message:
+            'Phụ phí thêm thành viên phải bằng 0đ khi gói không cho phép thêm thành viên.',
         },
       ],
     });
@@ -50,12 +54,14 @@ export function validateCarePackageTerms(terms: CarePackageTerms): void {
     throw new BaseApiException({
       errorCode: CarePackageErrorCode.CARE_PACKAGE_TERMS_INVALID,
       status: HttpStatus.BAD_REQUEST,
-      message: 'Giá gói trọn kỳ phải bằng đơn giá khám tại nhà nhân với số lượt khám tại nhà.',
+      message:
+        'Giá gói trọn kỳ phải bằng đơn giá khám tại nhà nhân với số lượt khám tại nhà.',
       invalidParams: [
         {
           field: 'priceVnd',
           issue: 'INVALID_VALUE',
-          message: 'Giá gói trọn kỳ phải bằng đơn giá khám tại nhà nhân với số lượt khám tại nhà.',
+          message:
+            'Giá gói trọn kỳ phải bằng đơn giá khám tại nhà nhân với số lượt khám tại nhà.',
         },
       ],
     });

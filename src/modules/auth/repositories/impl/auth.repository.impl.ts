@@ -38,7 +38,7 @@ export class AuthRepositoryImpl
     const user = await this.prismaService.user.findFirst({
       where: { phone: cleanPhone },
     });
-    if (user) return (user as unknown as AuthEntity);
+    if (user) return user as unknown as AuthEntity;
 
     let altPhone: string | null = null;
     if (cleanPhone.startsWith('0')) {
@@ -50,7 +50,7 @@ export class AuthRepositoryImpl
       const altUser = await this.prismaService.user.findFirst({
         where: { phone: altPhone },
       });
-      if (altUser) return (altUser as unknown as AuthEntity);
+      if (altUser) return altUser as unknown as AuthEntity;
     }
     return null;
   }
@@ -107,7 +107,9 @@ export class AuthRepositoryImpl
     return user as unknown as AuthEntity;
   }
 
-  async createFamilyRepWithProfile(data: CreateFamilyRepDbData): Promise<AuthEntity> {
+  async createFamilyRepWithProfile(
+    data: CreateFamilyRepDbData,
+  ): Promise<AuthEntity> {
     return this.prismaService.$transaction((tx) =>
       this.createFamilyRepEntities(tx, data),
     );
@@ -154,8 +156,7 @@ export class AuthRepositoryImpl
     });
 
     const payloadValue = (data.payload ?? undefined) as
-      | Prisma.InputJsonValue
-      | undefined;
+      Prisma.InputJsonValue | undefined;
 
     const row = await this.prismaService.otpChallenge.upsert({
       where: {

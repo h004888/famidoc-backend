@@ -17,11 +17,24 @@ import { SchedulingModule } from '../scheduling/scheduling.module';
 import { Icd10Module } from '../icd10/icd10.module';
 
 @Module({
-  imports: [AuthAccessModule, PrismaModule, StorageModule, SchedulingModule, Icd10Module],
-  controllers: [EncountersController, PrescriptionsController, MedicalBooksController],
+  imports: [
+    AuthAccessModule,
+    PrismaModule,
+    StorageModule,
+    SchedulingModule,
+    Icd10Module,
+  ],
+  controllers: [
+    EncountersController,
+    PrescriptionsController,
+    MedicalBooksController,
+  ],
   providers: [
     { provide: ENCOUNTERS_SERVICE_TOKEN, useClass: EncountersServiceImpl },
-    { provide: ENCOUNTERS_REPOSITORY_TOKEN, useClass: EncountersRepositoryImpl },
+    {
+      provide: ENCOUNTERS_REPOSITORY_TOKEN,
+      useClass: EncountersRepositoryImpl,
+    },
     EncounterRemindersService,
     AutoScheduleFirstVisitService,
     PrescriptionsService,

@@ -124,13 +124,15 @@ describe('Unpaid contract cancellation & replacement', () => {
     sessionMock = {
       findPackage: jest.fn().mockResolvedValue(mockPackage),
       findFacilityById: jest.fn().mockResolvedValue(mockFacility),
-      findActiveStaffingContract: jest.fn().mockImplementation((facilityId: string) =>
-        Promise.resolve(
-          facilityId === mockFacility.id
-            ? { id: 'staffing-1', facilityId, status: 'ACTIVE' }
-            : null,
-        )
-      ),
+      findActiveStaffingContract: jest
+        .fn()
+        .mockImplementation((facilityId: string) =>
+          Promise.resolve(
+            facilityId === mockFacility.id
+              ? { id: 'staffing-1', facilityId, status: 'ACTIVE' }
+              : null,
+          ),
+        ),
       findDoctorById: jest.fn().mockResolvedValue(mockDoctor),
       findFamilyById: jest.fn().mockResolvedValue(mockFamily),
       findFamilyByRepresentativeUserId: jest.fn().mockResolvedValue(null),
@@ -197,13 +199,14 @@ describe('Unpaid contract cancellation & replacement', () => {
         },
         {
           provide: ContractPdfRendererService,
-          useValue: { renderPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF')) },
+          useValue: {
+            renderPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF')),
+          },
         },
       ],
     }).compile();
-    documensoService = documensoModule.get<ContractsServiceImpl>(
-      ContractsServiceImpl,
-    );
+    documensoService =
+      documensoModule.get<ContractsServiceImpl>(ContractsServiceImpl);
 
     const controllerModule: TestingModule = await Test.createTestingModule({
       controllers: [ContractsController],

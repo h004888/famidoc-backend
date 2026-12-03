@@ -9,9 +9,12 @@ export interface PrismaModelDelegate<T> {
   delete(args: any): Promise<T>;
 }
 
-export abstract class BasePrismaRepository<T, CreateDto, UpdateDto, Id = string>
-  implements IBaseRepository<T, CreateDto, UpdateDto, Id>
-{
+export abstract class BasePrismaRepository<
+  T,
+  CreateDto,
+  UpdateDto,
+  Id = string,
+> implements IBaseRepository<T, CreateDto, UpdateDto, Id> {
   protected constructor(protected readonly delegate: PrismaModelDelegate<T>) {}
 
   findAll(): Promise<T[]> {

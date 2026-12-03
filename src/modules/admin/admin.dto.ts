@@ -1,7 +1,17 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ComplaintStatus, UserRole } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { IsEnum, IsIn, IsInt, IsOptional, IsString, Length, Max, MaxLength, Min } from 'class-validator';
+import {
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Length,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 import { ListCarePackagesDto } from '../care-packages/dtos/list-care-packages.dto';
 
 function trim({ value }: { value: unknown }) {
@@ -83,9 +93,15 @@ export class AdminOverviewQuery extends AdminEnvironmentQuery {
 }
 
 export class AdminFinanceReportQuery extends AdminEnvironmentQuery {
-  @ApiPropertyOptional({ minimum: 2000, maximum: 2200, description: 'Mặc định là năm hiện tại theo giờ Việt Nam.' })
+  @ApiPropertyOptional({
+    minimum: 2000,
+    maximum: 2200,
+    description: 'Mặc định là năm hiện tại theo giờ Việt Nam.',
+  })
   @IsOptional()
-  @Transform(({ value }) => typeof value === 'string' && /^\d{4}$/.test(value) ? Number(value) : value)
+  @Transform(({ value }) =>
+    typeof value === 'string' && /^\d{4}$/.test(value) ? Number(value) : value,
+  )
   @IsInt()
   @Min(2000)
   @Max(2200)
@@ -106,13 +122,23 @@ export class AdminAccountStatusDto {
 
 // Tỷ lệ chia doanh thu mặc định cho hợp đồng B2B mới: CSYT + nền tảng luôn bằng 100%.
 export class AdminUpdateRevenueConfigDto {
-  @ApiProperty({ minimum: 50, maximum: 95, example: 85, description: 'Phần trăm doanh thu thuộc cơ sở y tế' })
+  @ApiProperty({
+    minimum: 50,
+    maximum: 95,
+    example: 85,
+    description: 'Phần trăm doanh thu thuộc cơ sở y tế',
+  })
   @IsInt()
   @Min(50)
   @Max(95)
   facilityRevenueRate!: number;
 
-  @ApiProperty({ minimum: 5, maximum: 50, example: 15, description: 'Phần trăm hoa hồng nền tảng' })
+  @ApiProperty({
+    minimum: 5,
+    maximum: 50,
+    example: 15,
+    description: 'Phần trăm hoa hồng nền tảng',
+  })
   @IsInt()
   @Min(5)
   @Max(50)

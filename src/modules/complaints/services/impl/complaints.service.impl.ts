@@ -69,7 +69,9 @@ export class ComplaintsServiceImpl implements IComplaintsService {
     } else if (actor.role === 'HEALTHCARE_FACILITY') {
       where.contract = { facility: { userId: actor.id } };
     } else if (actor.role !== 'ADMIN') {
-      throw new ForbiddenException('Bạn không có quyền xem danh sách khiếu nại.');
+      throw new ForbiddenException(
+        'Bạn không có quyền xem danh sách khiếu nại.',
+      );
     }
 
     return this.repository.transaction(async (session) => {
@@ -134,65 +136,7 @@ export class ComplaintsServiceImpl implements IComplaintsService {
         dto.encounterId &&
         typeof session.findEncounterForNoShowCheck === 'function'
       ) {
-        const enc = await session.findEncounterForNoShowCheck(dto.encounterId);
-        if (enc && enc.encounterType === 'HOME_VISIT') {
-          if (enc.familyConfirmedArrivalAt) {
-            const msg =
-              'Gia đình đã xác nhận bác sĩ có mặt, không thể báo bác sĩ không đến.';
-            throw new BaseApiException({
-              errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-              status: HttpStatus.CONFLICT,
-              message: msg,
-              detail: msg,
-              conditions: [
-                {
-                  code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-                  condition: 'Gia đình chưa xác nhận bác sĩ đến khám',
-                  message: msg,
-                },
-              ],
-            });
-          }
-          if (enc.encounterStatus !== 'CONFIRMED') {
-            const msg =
-              'Ca khám không ở trạng thái đã xác nhận (CONFIRMED), không thể báo bác sĩ không đến.';
-            throw new BaseApiException({
-              errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-              status: HttpStatus.CONFLICT,
-              message: msg,
-              detail: msg,
-              conditions: [
-                {
-                  code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-                  condition: 'Ca khám phải ở trạng thái CONFIRMED để báo bác sĩ không đến',
-                  message: msg,
-                },
-              ],
-            });
-          }
-          const deadlines = computeHomeVisitDeadlines({
-            scheduledDate: enc.scheduledDate,
-            scheduledTime: enc.scheduledTime,
-            slotWindow: enc.slotWindow,
-          });
-          if (Date.now() <= deadlines.sessionEndAt.getTime()) {
-            const msg =
-              'Chỉ có thể báo bác sĩ không đến thăm khám sau khi đã quá giờ kết thúc khung ca khám.';
-            throw new BaseApiException({
-              errorCode: EncounterRecordErrorCode.DOCTOR_ABSENT_BEFORE_SESSION_END,
-              status: HttpStatus.BAD_REQUEST,
-              message: msg,
-              detail: msg,
-              conditions: [
-                {
-                  code: EncounterRecordErrorCode.DOCTOR_ABSENT_BEFORE_SESSION_END,
-                  condition: 'Thời điểm hiện tại phải sau giờ kết thúc khung ca khám',
-                  message: msg,
-                },
-              ],
-            });
-          }
-        }
+        await this.assertDoctorAbsentComplaintEligible(session, dto.encounterId);
       }
       // Bằng chứng chỉ tham chiếu object đã tải trong vùng của người gửi, không nhận link tùy ý.
       const keys = dto.evidenceKeys ?? [];
@@ -246,6 +190,74 @@ export class ComplaintsServiceImpl implements IComplaintsService {
     });
   }
 
+  private async assertDoctorAbsentComplaintEligible(
+    session: { findEncounterForNoShowCheck?: (id: string) => Promise<any> },
+    encounterId: string,
+  ): Promise<void> {
+    const enc = await session.findEncounterForNoShowCheck!(encounterId);
+    if (!enc || enc.encounterType !== 'HOME_VISIT') {
+      return;
+    }
+    if (enc.familyConfirmedArrivalAt) {
+      const msg =
+        'Gia đình đã xác nhận bác sĩ có mặt, không thể báo bác sĩ không đến.';
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+        status: HttpStatus.CONFLICT,
+        message: msg,
+        detail: msg,
+        conditions: [
+          {
+            code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+            condition: 'Gia đình chưa xác nhận bác sĩ đến khám',
+            message: msg,
+          },
+        ],
+      });
+    }
+    if (enc.encounterStatus !== 'CONFIRMED') {
+      const msg =
+        'Ca khám không ở trạng thái đã xác nhận (CONFIRMED), không thể báo bác sĩ không đến.';
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+        status: HttpStatus.CONFLICT,
+        message: msg,
+        detail: msg,
+        conditions: [
+          {
+            code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+            condition:
+              'Ca khám phải ở trạng thái CONFIRMED để báo bác sĩ không đến',
+            message: msg,
+          },
+        ],
+      });
+    }
+    const deadlines = computeHomeVisitDeadlines({
+      scheduledDate: enc.scheduledDate,
+      scheduledTime: enc.scheduledTime,
+      slotWindow: enc.slotWindow,
+    });
+    if (Date.now() <= deadlines.sessionEndAt.getTime()) {
+      const msg =
+        'Chỉ có thể báo bác sĩ không đến thăm khám sau khi đã quá giờ kết thúc khung ca khám.';
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.DOCTOR_ABSENT_BEFORE_SESSION_END,
+        status: HttpStatus.BAD_REQUEST,
+        message: msg,
+        detail: msg,
+        conditions: [
+          {
+            code: EncounterRecordErrorCode.DOCTOR_ABSENT_BEFORE_SESSION_END,
+            condition:
+              'Thời điểm hiện tại phải sau giờ kết thúc khung ca khám',
+            message: msg,
+          },
+        ],
+      });
+    }
+  }
+
   getComplaintDetail(actor: AuthenticatedUser, id: string) {
     return this.repository.transaction(async (session) => {
       const item = await session.findComplaint(id);
@@ -285,7 +297,9 @@ export class ComplaintsServiceImpl implements IComplaintsService {
         item.status === 'CLOSED' ||
         (item.status === 'RESOLVED' && dto.action !== 'CLOSE')
       )
-        throw new ConflictException('Khiếu nại này đã được giải quyết trước đó.');
+        throw new ConflictException(
+          'Khiếu nại này đã được giải quyết trước đó.',
+        );
       if (dto.action === 'FACILITY_RESPONSE') {
         if (actor.role !== 'HEALTHCARE_FACILITY')
           throw new ForbiddenException(

@@ -11,7 +11,8 @@ export class RequestRescheduleDto {
   proposedDate!: string;
 
   @ApiProperty({
-    description: 'Giờ khám mới mong muốn đề xuất (định dạng HH:mm hoặc HH:mm:ss)',
+    description:
+      'Giờ khám mới mong muốn đề xuất (định dạng HH:mm hoặc HH:mm:ss)',
     example: '10:00:00',
   })
   @Matches(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/, {

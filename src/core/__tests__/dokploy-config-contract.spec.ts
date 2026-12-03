@@ -3,7 +3,10 @@ import * as path from 'path';
 
 describe('Dokploy Configuration & GHCR Setup Contract', () => {
   const rootDir = path.resolve(__dirname, '../../../');
-  const setupDocPath = path.join(rootDir, 'docs/deployment/dokploy-ghcr-setup.md');
+  const setupDocPath = path.join(
+    rootDir,
+    'docs/deployment/dokploy-ghcr-setup.md',
+  );
 
   it('phải tồn tại tài liệu hướng dẫn docs/deployment/dokploy-ghcr-setup.md với đầy đủ hướng dẫn tích hợp', () => {
     expect(fs.existsSync(setupDocPath)).toBe(true);

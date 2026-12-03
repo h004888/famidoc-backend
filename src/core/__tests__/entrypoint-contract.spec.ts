@@ -29,7 +29,9 @@ describe('Docker Entrypoint & Dockerfile Contract', () => {
     expect(content).toContain('openssl');
     expect(content).toContain('npm prune --omit=dev');
     expect(content).toContain('npm cache clean --force');
-    expect(content).toContain('COPY --from=builder /app/node_modules ./node_modules');
+    expect(content).toContain(
+      'COPY --from=builder /app/node_modules ./node_modules',
+    );
     expect(content).not.toContain('npm ci --omit=dev');
   });
 

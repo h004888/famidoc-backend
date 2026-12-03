@@ -1,4 +1,9 @@
-import { ForbiddenException, Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import { DoctorClinicalTier } from '@prisma/client';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 import type {
@@ -152,7 +157,10 @@ export class JevClientService {
     return this.resolveEnvFallbackConfig();
   }
 
-  private truncateText(text: string | null | undefined, maxLen: number): string {
+  private truncateText(
+    text: string | null | undefined,
+    maxLen: number,
+  ): string {
     const clean = (text ?? '').replace(/\s+/g, ' ').trim();
     if (!clean) return 'Không có mô tả thêm';
     return clean.length > maxLen ? `${clean.slice(0, maxLen - 1)}…` : clean;
@@ -190,7 +198,8 @@ export class JevClientService {
           instructions: `Bác sĩ ${c.id} có phù hợp với gói dịch vụ và nhu cầu chăm sóc của hộ gia đình không?`,
           criteria: {
             true: 'Bác sĩ phù hợp về chuyên khoa, kinh nghiệm, ca bệnh, trình độ và khu vực phục vụ.',
-            false: 'Bác sĩ không phù hợp chuyên khoa, trình độ hoặc quá lệch nhu cầu gia đình.',
+            false:
+              'Bác sĩ không phù hợp chuyên khoa, trình độ hoặc quá lệch nhu cầu gia đình.',
           },
         };
       } else {
@@ -387,7 +396,9 @@ export class JevClientService {
           academicTitle: 'PGS.TS.BS',
           experienceYears: 15,
           bio: 'Chuyên sâu điều trị tăng huyết áp, suy tim và chăm sóc người cao tuổi tại nhà.',
-          treatedCases: ['Kiểm soát tăng huyết áp kháng trị ở bệnh nhân 75 tuổi'],
+          treatedCases: [
+            'Kiểm soát tăng huyết áp kháng trị ở bệnh nhân 75 tuổi',
+          ],
           facilityAddress: 'Quận 1, TP.HCM',
           ratingAvg: 4.9,
         },
@@ -460,8 +471,7 @@ export class JevClientService {
         return Math.max(0, Math.min(1, rawValue / (levels - 1)));
       }
     }
-    const scaled =
-      rawValue > 1 && rawValue <= 100 ? rawValue / 100 : rawValue;
+    const scaled = rawValue > 1 && rawValue <= 100 ? rawValue / 100 : rawValue;
     return Math.max(0, Math.min(1, scaled));
   }
 
@@ -491,9 +501,7 @@ export class JevClientService {
         if (!candidateIds.has(doctorId)) continue;
 
         const rowType =
-          typeof row.type === 'string'
-            ? row.type.toLowerCase()
-            : questionType;
+          typeof row.type === 'string' ? row.type.toLowerCase() : questionType;
         const rawScore =
           rowType === 'noul'
             ? Number(row.noul ?? row.score ?? row.value ?? row.answer)
@@ -542,9 +550,7 @@ export class JevClientService {
         if (typeof value !== 'object' || value === null) continue;
         const obj = value as Record<string, unknown>;
         const answerType =
-          typeof obj.type === 'string'
-            ? obj.type.toLowerCase()
-            : questionType;
+          typeof obj.type === 'string' ? obj.type.toLowerCase() : questionType;
 
         if (answerType === 'noul' || obj.noul !== undefined) {
           const noulVal = Number(obj.noul ?? obj.score ?? obj.value);

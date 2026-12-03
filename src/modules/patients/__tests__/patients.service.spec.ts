@@ -1,8 +1,18 @@
 import { Readable } from 'stream';
-import { ForbiddenException, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  NotFoundException,
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
 import { PatientsServiceImpl } from '../services/impl/patients.service.impl';
 import type { IPatientsRepository } from '../repositories/interfaces/patients.repository.interface';
-import { Gender, AllergenType, AllergySeverity, PatientDocumentType } from '@prisma/client';
+import {
+  Gender,
+  AllergenType,
+  AllergySeverity,
+  PatientDocumentType,
+} from '@prisma/client';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 import type { CreatePatientDto } from '../dtos/create-patient.dto';
 import type { UpdatePatientDto } from '../dtos/update-patient.dto';
@@ -90,7 +100,10 @@ describe('PatientsServiceImpl', () => {
       objectExists: jest.fn(),
     };
 
-    service = new PatientsServiceImpl(repository, storage as unknown as StorageService);
+    service = new PatientsServiceImpl(
+      repository,
+      storage as unknown as StorageService,
+    );
   });
 
   describe('createPatient', () => {
@@ -127,11 +140,16 @@ describe('PatientsServiceImpl', () => {
         createdAt: new Date(),
         updatedAt: new Date(),
       });
-      repository.create.mockResolvedValue({ ...mockPatient, familyId: 'family-uuid-db' });
+      repository.create.mockResolvedValue({
+        ...mockPatient,
+        familyId: 'family-uuid-db',
+      });
 
       const result = await service.createPatient(repWithoutFamilyId, dto);
 
-      expect(repository.findFamilyUnitByRepresentativeUserId).toHaveBeenCalledWith('user-rep-uuid-1');
+      expect(
+        repository.findFamilyUnitByRepresentativeUserId,
+      ).toHaveBeenCalledWith('user-rep-uuid-1');
       expect(repository.create).toHaveBeenCalledWith('family-uuid-db', dto);
       expect(result.familyId).toBe('family-uuid-db');
     });
@@ -145,22 +163,37 @@ describe('PatientsServiceImpl', () => {
 
       repository.findFamilyUnitByRepresentativeUserId.mockResolvedValue(null);
 
-      await expect(service.createPatient(repWithoutFamilyId, dto)).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.createPatient(repWithoutFamilyId, dto),
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('ADMIN tạo bệnh nhân bắt buộc phải truyền familyId trong DTO', async () => {
-      await expect(service.createPatient(mockAdmin, dto)).rejects.toThrow(BadRequestException);
+      await expect(service.createPatient(mockAdmin, dto)).rejects.toThrow(
+        BadRequestException,
+      );
 
-      const adminDto: CreatePatientDto = { ...dto, familyId: 'family-uuid-target' };
-      repository.create.mockResolvedValue({ ...mockPatient, familyId: 'family-uuid-target' });
+      const adminDto: CreatePatientDto = {
+        ...dto,
+        familyId: 'family-uuid-target',
+      };
+      repository.create.mockResolvedValue({
+        ...mockPatient,
+        familyId: 'family-uuid-target',
+      });
 
       const result = await service.createPatient(mockAdmin, adminDto);
-      expect(repository.create).toHaveBeenCalledWith('family-uuid-target', adminDto);
+      expect(repository.create).toHaveBeenCalledWith(
+        'family-uuid-target',
+        adminDto,
+      );
       expect(result.familyId).toBe('family-uuid-target');
     });
 
     it('chặn tạo bệnh nhân với HTTP 403 khi hộ gia đình chưa có hợp đồng ACTIVE', async () => {
-      repository.findActiveContractByFamilyId = jest.fn().mockResolvedValue(null);
+      repository.findActiveContractByFamilyId = jest
+        .fn()
+        .mockResolvedValue(null);
       repository.countPatientsByFamilyId = jest.fn();
       repository.createAndAttachToContract = jest.fn();
 
@@ -225,20 +258,30 @@ describe('PatientsServiceImpl', () => {
 
     it('chặn ngày sinh trong tương lai hoặc tuổi vượt quá 120 năm bằng BadRequestException', async () => {
       await expect(
-        service.createPatient(mockFamilyRep, { ...dto, dateOfBirth: '2999-01-01' }),
+        service.createPatient(mockFamilyRep, {
+          ...dto,
+          dateOfBirth: '2999-01-01',
+        }),
       ).rejects.toThrow(BadRequestException);
 
       await expect(
-        service.createPatient(mockFamilyRep, { ...dto, dateOfBirth: '1850-01-01' }),
+        service.createPatient(mockFamilyRep, {
+          ...dto,
+          dateOfBirth: '1850-01-01',
+        }),
       ).rejects.toThrow(BadRequestException);
 
       expect(repository.create).not.toHaveBeenCalled();
     });
 
     it('chặn trùng SELF bằng ConflictException trên fallback path', async () => {
-      repository.findActiveDuplicateByFamilyId = jest.fn().mockResolvedValue('SELF');
+      repository.findActiveDuplicateByFamilyId = jest
+        .fn()
+        .mockResolvedValue('SELF');
 
-      await expect(service.createPatient(mockFamilyRep, dto)).rejects.toThrow(ConflictException);
+      await expect(service.createPatient(mockFamilyRep, dto)).rejects.toThrow(
+        ConflictException,
+      );
       expect(repository.create).not.toHaveBeenCalled();
     });
   });
@@ -259,7 +302,10 @@ describe('PatientsServiceImpl', () => {
     });
 
     it('ADMIN lấy toàn bộ danh sách bệnh nhân', async () => {
-      repository.findAll.mockResolvedValue([mockPatient, mockOtherFamilyPatient]);
+      repository.findAll.mockResolvedValue([
+        mockPatient,
+        mockOtherFamilyPatient,
+      ]);
 
       const result = await service.listFamilyMembers(mockAdmin);
 
@@ -272,7 +318,10 @@ describe('PatientsServiceImpl', () => {
     it('FAMILY_REP lấy chi tiết bệnh nhân thuộc hộ gia đình mình thành công', async () => {
       repository.findById.mockResolvedValue(mockPatient);
 
-      const result = await service.getPatientById(mockFamilyRep, 'patient-uuid-1');
+      const result = await service.getPatientById(
+        mockFamilyRep,
+        'patient-uuid-1',
+      );
 
       expect(repository.findById).toHaveBeenCalledWith('patient-uuid-1');
       expect(result).toEqual({
@@ -284,13 +333,17 @@ describe('PatientsServiceImpl', () => {
     it('FAMILY_REP truy cập bệnh nhân không thuộc hộ gia đình mình bị ném ForbiddenException', async () => {
       repository.findById.mockResolvedValue(mockOtherFamilyPatient);
 
-      await expect(service.getPatientById(mockFamilyRep, 'patient-uuid-2')).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.getPatientById(mockFamilyRep, 'patient-uuid-2'),
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('truy vấn bệnh nhân không tồn tại bị ném NotFoundException', async () => {
       repository.findById.mockResolvedValue(null);
 
-      await expect(service.getPatientById(mockFamilyRep, 'non-existent')).rejects.toThrow(NotFoundException);
+      await expect(
+        service.getPatientById(mockFamilyRep, 'non-existent'),
+      ).rejects.toThrow(NotFoundException);
     });
 
     it('ADMIN có quyền xem bất kỳ hồ sơ bệnh nhân nào', async () => {
@@ -314,16 +367,25 @@ describe('PatientsServiceImpl', () => {
       const updated = { ...mockPatient, fullName: 'Nguyễn Văn Con Mới' };
       repository.update.mockResolvedValue(updated);
 
-      const result = await service.updatePatient(mockFamilyRep, 'patient-uuid-1', updateDto);
+      const result = await service.updatePatient(
+        mockFamilyRep,
+        'patient-uuid-1',
+        updateDto,
+      );
 
-      expect(repository.update).toHaveBeenCalledWith('patient-uuid-1', updateDto);
+      expect(repository.update).toHaveBeenCalledWith(
+        'patient-uuid-1',
+        updateDto,
+      );
       expect(result.fullName).toBe('Nguyễn Văn Con Mới');
     });
 
     it('FAMILY_REP sửa bệnh nhân khác hộ bị ném ForbiddenException', async () => {
       repository.findById.mockResolvedValue(mockOtherFamilyPatient);
 
-      await expect(service.updatePatient(mockFamilyRep, 'patient-uuid-2', updateDto)).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.updatePatient(mockFamilyRep, 'patient-uuid-2', updateDto),
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('ADMIN có thể cập nhật bất kỳ bệnh nhân nào', async () => {
@@ -331,7 +393,11 @@ describe('PatientsServiceImpl', () => {
       const updated = { ...mockOtherFamilyPatient, fullName: 'Đã Cập Nhật' };
       repository.update.mockResolvedValue(updated);
 
-      const result = await service.updatePatient(mockAdmin, 'patient-uuid-2', updateDto);
+      const result = await service.updatePatient(
+        mockAdmin,
+        'patient-uuid-2',
+        updateDto,
+      );
       expect(result.fullName).toBe('Đã Cập Nhật');
     });
   });
@@ -342,7 +408,10 @@ describe('PatientsServiceImpl', () => {
       const detached = { ...mockPatient, status: 'INACTIVE' as const };
       repository.softDeactivate = jest.fn().mockResolvedValue(detached);
 
-      const result = await service.detachPatient(mockFamilyRep, 'patient-uuid-1');
+      const result = await service.detachPatient(
+        mockFamilyRep,
+        'patient-uuid-1',
+      );
 
       expect(repository.softDeactivate).toHaveBeenCalledWith('patient-uuid-1');
       expect(result.status).toBe('INACTIVE');
@@ -393,32 +462,48 @@ describe('PatientsServiceImpl', () => {
       repository.findById.mockResolvedValue(mockPatient);
       repository.addAllergy.mockResolvedValue(mockAllergy);
 
-      const result = await service.addAllergy(mockFamilyRep, 'patient-uuid-1', allergyDto);
+      const result = await service.addAllergy(
+        mockFamilyRep,
+        'patient-uuid-1',
+        allergyDto,
+      );
 
-      expect(repository.addAllergy).toHaveBeenCalledWith('patient-uuid-1', allergyDto);
+      expect(repository.addAllergy).toHaveBeenCalledWith(
+        'patient-uuid-1',
+        allergyDto,
+      );
       expect(result).toEqual(mockAllergy);
     });
 
     it('FAMILY_REP khai báo dị ứng cho người ngoài hộ bị ném ForbiddenException', async () => {
       repository.findById.mockResolvedValue(mockOtherFamilyPatient);
 
-      await expect(service.addAllergy(mockFamilyRep, 'patient-uuid-2', allergyDto)).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.addAllergy(mockFamilyRep, 'patient-uuid-2', allergyDto),
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('FAMILY_REP xem danh sách dị ứng của bệnh nhân trong hộ thành công', async () => {
       repository.findById.mockResolvedValue(mockPatient);
       repository.findAllergiesByPatientId.mockResolvedValue([mockAllergy]);
 
-      const result = await service.listAllergies(mockFamilyRep, 'patient-uuid-1');
+      const result = await service.listAllergies(
+        mockFamilyRep,
+        'patient-uuid-1',
+      );
 
-      expect(repository.findAllergiesByPatientId).toHaveBeenCalledWith('patient-uuid-1');
+      expect(repository.findAllergiesByPatientId).toHaveBeenCalledWith(
+        'patient-uuid-1',
+      );
       expect(result).toEqual([mockAllergy]);
     });
 
     it('FAMILY_REP xem danh sách dị ứng của bệnh nhân ngoài hộ bị ném ForbiddenException', async () => {
       repository.findById.mockResolvedValue(mockOtherFamilyPatient);
 
-      await expect(service.listAllergies(mockFamilyRep, 'patient-uuid-2')).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.listAllergies(mockFamilyRep, 'patient-uuid-2'),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 
@@ -448,7 +533,11 @@ describe('PatientsServiceImpl', () => {
       repository.findById.mockResolvedValue(mockPatient);
       repository.addDocument.mockResolvedValue(mockDoc);
 
-      const result = await service.addDocument(mockFamilyRep, 'patient-uuid-1', docDto);
+      const result = await service.addDocument(
+        mockFamilyRep,
+        'patient-uuid-1',
+        docDto,
+      );
 
       expect(repository.addDocument).toHaveBeenCalledWith(
         'patient-uuid-1',
@@ -468,7 +557,9 @@ describe('PatientsServiceImpl', () => {
 
     it('FAMILY_REP upload file PDF đơn thuốc thật lên SeaweedFS S3 thành công', async () => {
       repository.findById.mockResolvedValue(mockPatient);
-      storage.uploadFile.mockResolvedValue('patient-documents/patient-uuid-1/173000-1.pdf');
+      storage.uploadFile.mockResolvedValue(
+        'patient-documents/patient-uuid-1/173000-1.pdf',
+      );
       const createdInternalDoc = {
         ...mockDoc,
         id: 'doc-uuid-presc',
@@ -545,16 +636,23 @@ describe('PatientsServiceImpl', () => {
     it('FAMILY_REP đính kèm tài liệu y tế cho người ngoài hộ bị ném ForbiddenException', async () => {
       repository.findById.mockResolvedValue(mockOtherFamilyPatient);
 
-      await expect(service.addDocument(mockFamilyRep, 'patient-uuid-2', docDto)).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.addDocument(mockFamilyRep, 'patient-uuid-2', docDto),
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('FAMILY_REP xem danh sách tài liệu y tế thành công', async () => {
       repository.findById.mockResolvedValue(mockPatient);
       repository.findDocumentsByPatientId.mockResolvedValue([mockDoc]);
 
-      const result = await service.listDocuments(mockFamilyRep, 'patient-uuid-1');
+      const result = await service.listDocuments(
+        mockFamilyRep,
+        'patient-uuid-1',
+      );
 
-      expect(repository.findDocumentsByPatientId).toHaveBeenCalledWith('patient-uuid-1');
+      expect(repository.findDocumentsByPatientId).toHaveBeenCalledWith(
+        'patient-uuid-1',
+      );
       expect(result[0]).toMatchObject({
         ...mockDoc,
         downloadPath: mockDoc.fileUrl,
@@ -564,7 +662,9 @@ describe('PatientsServiceImpl', () => {
     it('FAMILY_REP xem danh sách tài liệu y tế người ngoài hộ bị ném ForbiddenException', async () => {
       repository.findById.mockResolvedValue(mockOtherFamilyPatient);
 
-      await expect(service.listDocuments(mockFamilyRep, 'patient-uuid-2')).rejects.toThrow(ForbiddenException);
+      await expect(
+        service.listDocuments(mockFamilyRep, 'patient-uuid-2'),
+      ).rejects.toThrow(ForbiddenException);
     });
 
     it('tải tệp tài liệu nội bộ hợp lệ và chặn truy cập trái quyền (403)', async () => {
@@ -581,9 +681,15 @@ describe('PatientsServiceImpl', () => {
         contentType: 'image/png',
       });
 
-      const fileRes = await service.getDocumentFile(mockFamilyRep, 'patient-uuid-1', 'doc-int-1');
+      const fileRes = await service.getDocumentFile(
+        mockFamilyRep,
+        'patient-uuid-1',
+        'doc-int-1',
+      );
       expect(fileRes.contentType).toBe('image/png');
-      expect(storage.downloadFile).toHaveBeenCalledWith('patient-documents/patient-uuid-1/test.png');
+      expect(storage.downloadFile).toHaveBeenCalledWith(
+        'patient-documents/patient-uuid-1/test.png',
+      );
 
       repository.findById.mockResolvedValueOnce(mockOtherFamilyPatient);
       await expect(
@@ -623,12 +729,20 @@ describe('PatientsServiceImpl', () => {
         new NotFoundException('Không tìm thấy tệp tài liệu trên kho lưu trữ.'),
       );
       await expect(
-        service.getDocumentFileStream(mockFamilyRep, 'patient-uuid-1', 'doc-stream-1'),
+        service.getDocumentFileStream(
+          mockFamilyRep,
+          'patient-uuid-1',
+          'doc-stream-1',
+        ),
       ).rejects.toThrow(NotFoundException);
 
       repository.findById.mockResolvedValueOnce(mockOtherFamilyPatient);
       await expect(
-        service.getDocumentFileStream(mockFamilyRep, 'patient-uuid-2', 'doc-stream-1'),
+        service.getDocumentFileStream(
+          mockFamilyRep,
+          'patient-uuid-2',
+          'doc-stream-1',
+        ),
       ).rejects.toThrow(ForbiddenException);
     });
 
@@ -642,9 +756,15 @@ describe('PatientsServiceImpl', () => {
       (repository.findDocumentById as jest.Mock).mockResolvedValue(internalDoc);
       (repository.deleteDocument as jest.Mock).mockResolvedValue(internalDoc);
 
-      const deleted = await service.deleteDocument(mockFamilyRep, 'patient-uuid-1', 'doc-del-1');
+      const deleted = await service.deleteDocument(
+        mockFamilyRep,
+        'patient-uuid-1',
+        'doc-del-1',
+      );
       expect(repository.deleteDocument).toHaveBeenCalledWith('doc-del-1');
-      expect(storage.deleteFile).toHaveBeenCalledWith('patient-documents/patient-uuid-1/del.pdf');
+      expect(storage.deleteFile).toHaveBeenCalledWith(
+        'patient-documents/patient-uuid-1/del.pdf',
+      );
       expect(deleted.id).toBe('doc-del-1');
 
       repository.findById.mockResolvedValueOnce(mockOtherFamilyPatient);
@@ -669,7 +789,11 @@ describe('PatientsServiceImpl', () => {
       repository.findAllergyById = jest.fn().mockResolvedValue(mockAllergy);
       repository.deleteAllergy = jest.fn().mockResolvedValue(mockAllergy);
 
-      const result = await service.deleteAllergy(mockFamilyRep, 'patient-uuid-1', 'allergy-1');
+      const result = await service.deleteAllergy(
+        mockFamilyRep,
+        'patient-uuid-1',
+        'allergy-1',
+      );
 
       expect(repository.deleteAllergy).toHaveBeenCalledWith('allergy-1');
       expect(result).toEqual(mockAllergy);
@@ -708,12 +832,16 @@ describe('PatientsServiceImpl', () => {
       repository.findById.mockResolvedValue(mockPatient);
       repository.addVitalSign = jest.fn().mockResolvedValue(baseVital);
 
-      const result = await service.addVitalSign(mockFamilyRep, 'patient-uuid-1', {
-        systolicBp: 145,
-        diastolicBp: 92,
-        temperature: 36.8,
-        bloodGlucose: 6.2,
-      });
+      const result = await service.addVitalSign(
+        mockFamilyRep,
+        'patient-uuid-1',
+        {
+          systolicBp: 145,
+          diastolicBp: 92,
+          temperature: 36.8,
+          bloodGlucose: 6.2,
+        },
+      );
 
       expect(repository.addVitalSign).toHaveBeenCalledWith(
         'patient-uuid-1',
@@ -727,9 +855,15 @@ describe('PatientsServiceImpl', () => {
 
     it('lấy danh sách chỉ số sinh tồn với tham số days hợp lệ', async () => {
       repository.findById.mockResolvedValue(mockPatient);
-      repository.findVitalSignsByPatientId = jest.fn().mockResolvedValue([baseVital]);
+      repository.findVitalSignsByPatientId = jest
+        .fn()
+        .mockResolvedValue([baseVital]);
 
-      const result = await service.listVitalSigns(mockFamilyRep, 'patient-uuid-1', 14);
+      const result = await service.listVitalSigns(
+        mockFamilyRep,
+        'patient-uuid-1',
+        14,
+      );
 
       expect(repository.findVitalSignsByPatientId).toHaveBeenCalledWith(
         'patient-uuid-1',
@@ -748,7 +882,9 @@ describe('PatientsServiceImpl', () => {
       repository.deleteVitalSign = jest.fn();
 
       await expect(
-        service.updateVitalSign(mockFamilyRep, 'patient-uuid-1', 'vit-1', { heartRate: 80 }),
+        service.updateVitalSign(mockFamilyRep, 'patient-uuid-1', 'vit-1', {
+          heartRate: 80,
+        }),
       ).rejects.toThrow(ForbiddenException);
 
       await expect(
@@ -767,10 +903,15 @@ describe('PatientsServiceImpl', () => {
       });
       repository.deleteVitalSign = jest.fn().mockResolvedValue(baseVital);
 
-      const updated = await service.updateVitalSign(mockFamilyRep, 'patient-uuid-1', 'vit-1', {
-        systolicBp: 120,
-        diastolicBp: 78,
-      });
+      const updated = await service.updateVitalSign(
+        mockFamilyRep,
+        'patient-uuid-1',
+        'vit-1',
+        {
+          systolicBp: 120,
+          diastolicBp: 78,
+        },
+      );
       expect(repository.updateVitalSign).toHaveBeenCalledWith(
         'vit-1',
         { systolicBp: 120, diastolicBp: 78 },
@@ -778,7 +919,11 @@ describe('PatientsServiceImpl', () => {
       );
       expect(updated.isAbnormalAlert).toBe(false);
 
-      const deleted = await service.deleteVitalSign(mockFamilyRep, 'patient-uuid-1', 'vit-1');
+      const deleted = await service.deleteVitalSign(
+        mockFamilyRep,
+        'patient-uuid-1',
+        'vit-1',
+      );
       expect(repository.deleteVitalSign).toHaveBeenCalledWith('vit-1');
       expect(deleted.id).toBe('vit-1');
     });

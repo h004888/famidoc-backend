@@ -46,7 +46,9 @@ describe('NotificationsController (/me/notifications alias)', () => {
       providers: [
         {
           provide: ContractRemindersService,
-          useValue: { runExpiryReminders: jest.fn().mockResolvedValue({ created: 3 }) },
+          useValue: {
+            runExpiryReminders: jest.fn().mockResolvedValue({ created: 3 }),
+          },
         },
         {
           provide: NOTIFICATIONS_SERVICE_TOKEN,
@@ -61,7 +63,9 @@ describe('NotificationsController (/me/notifications alias)', () => {
       .compile();
 
     controller = module.get<NotificationsController>(NotificationsController);
-    remindersService = module.get<ContractRemindersService>(ContractRemindersService);
+    remindersService = module.get<ContractRemindersService>(
+      ContractRemindersService,
+    );
   });
 
   it('should support /me/notifications alias in controller path metadata', () => {

@@ -36,7 +36,10 @@ describe('Task 7: Encounter write paths through SlotLedgerService', () => {
     } as unknown as jest.Mocked<SlotLedgerService>;
   }
 
-  function createServiceWithMockSession(session: any, ledger: SlotLedgerService) {
+  function createServiceWithMockSession(
+    session: any,
+    ledger: SlotLedgerService,
+  ) {
     const repo = {
       transaction: jest.fn(async (cb: (s: any) => Promise<any>) => cb(session)),
     };
@@ -57,7 +60,9 @@ describe('Task 7: Encounter write paths through SlotLedgerService', () => {
     const tx = {
       $executeRaw: jest.fn().mockResolvedValue(1),
       encounter: { findMany: jest.fn().mockResolvedValue([]) },
-      medicalContract: { findUnique: jest.fn().mockResolvedValue({ familyId: 'fam-1' }) },
+      medicalContract: {
+        findUnique: jest.fn().mockResolvedValue({ familyId: 'fam-1' }),
+      },
     };
     const session = {
       tx,
@@ -78,10 +83,15 @@ describe('Task 7: Encounter write paths through SlotLedgerService', () => {
         proposedDate: '2099-05-11',
         slotWindow: 'MORNING',
       })
-      .then(() => null, (e) => e);
+      .then(
+        () => null,
+        (e) => e,
+      );
 
     expect(err).toBeInstanceOf(ConflictException);
-    expect((err as ConflictException).getResponse()).toMatchObject({ code: 'SLOT_TAKEN' });
+    expect((err as ConflictException).getResponse()).toMatchObject({
+      code: 'SLOT_TAKEN',
+    });
     expect(session.updateEncounter).not.toHaveBeenCalled();
   });
 
@@ -90,7 +100,9 @@ describe('Task 7: Encounter write paths through SlotLedgerService', () => {
     const tx = {
       $executeRaw: jest.fn().mockResolvedValue(1),
       encounter: { findMany: jest.fn().mockResolvedValue([]) },
-      medicalContract: { findUnique: jest.fn().mockResolvedValue({ familyId: 'fam-1' }) },
+      medicalContract: {
+        findUnique: jest.fn().mockResolvedValue({ familyId: 'fam-1' }),
+      },
     };
     const session = {
       tx,
@@ -134,7 +146,9 @@ describe('Task 7: Encounter write paths through SlotLedgerService', () => {
   it('(c) decideRescheduleRequest APPROVE → gọi move; move ném SLOT_TAKEN → encounter giữ ngày cũ', async () => {
     const ledger = createLedgerMock();
     const tx = {
-      encounterRescheduleRequest: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      encounterRescheduleRequest: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
       encounter: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const baseEncounter = {
@@ -166,7 +180,9 @@ describe('Task 7: Encounter write paths through SlotLedgerService', () => {
       findDoctorByUserId: jest.fn().mockResolvedValue({ id: 'doc-1' }),
       findEncounters: jest.fn().mockResolvedValue([[], 0]),
       updateEncounter: jest.fn().mockResolvedValue({}),
-      updateRescheduleRequest: jest.fn().mockResolvedValue({ ...baseReq, status: 'APPROVED' }),
+      updateRescheduleRequest: jest
+        .fn()
+        .mockResolvedValue({ ...baseReq, status: 'APPROVED' }),
       createAuditLog: jest.fn(),
       createNotifications: jest.fn(),
     };
@@ -185,15 +201,24 @@ describe('Task 7: Encounter write paths through SlotLedgerService', () => {
     // Trường hợp move ném SLOT_TAKEN → updateEncounter không được gọi
     session.updateEncounter.mockClear();
     (ledger.move as jest.Mock).mockRejectedValueOnce(
-      new ConflictException({ code: 'SLOT_TAKEN', date: '2099-05-12', slotWindow: 'AFTERNOON' }),
+      new ConflictException({
+        code: 'SLOT_TAKEN',
+        date: '2099-05-12',
+        slotWindow: 'AFTERNOON',
+      }),
     );
     const err = await service
       .decideRescheduleRequest(doctorActor, 'enc-res-1', 'req-1', {
         decision: 'APPROVE',
       })
-      .then(() => null, (e) => e);
+      .then(
+        () => null,
+        (e) => e,
+      );
     expect(err).toBeInstanceOf(ConflictException);
-    expect((err as ConflictException).getResponse()).toMatchObject({ code: 'SLOT_TAKEN' });
+    expect((err as ConflictException).getResponse()).toMatchObject({
+      code: 'SLOT_TAKEN',
+    });
     expect(session.updateEncounter).not.toHaveBeenCalled();
   });
 
@@ -215,7 +240,9 @@ describe('Task 7: Encounter write paths through SlotLedgerService', () => {
         findMany: jest.fn().mockResolvedValue([]),
       },
       encounter: { findMany: jest.fn().mockResolvedValue([]) },
-      medicalContract: { findUnique: jest.fn().mockResolvedValue({ familyId: 'fam-1' }) },
+      medicalContract: {
+        findUnique: jest.fn().mockResolvedValue({ familyId: 'fam-1' }),
+      },
     };
     const session = {
       tx,
@@ -237,7 +264,9 @@ describe('Task 7: Encounter write paths through SlotLedgerService', () => {
         },
         doctor: { user: { id: 'user-doc-1' } },
       }),
-      findPendingRescheduleRequestByEncounter: jest.fn().mockResolvedValue(null),
+      findPendingRescheduleRequestByEncounter: jest
+        .fn()
+        .mockResolvedValue(null),
       createRescheduleRequest: jest.fn(),
     };
 
@@ -248,10 +277,15 @@ describe('Task 7: Encounter write paths through SlotLedgerService', () => {
         proposedTime: '08:00:00',
         rescheduleReason: 'Bận đột xuất',
       })
-      .then(() => null, (e) => e);
+      .then(
+        () => null,
+        (e) => e,
+      );
 
     expect(err).toBeInstanceOf(ConflictException);
-    expect((err as ConflictException).getResponse()).toMatchObject({ code: 'SLOT_TAKEN' });
+    expect((err as ConflictException).getResponse()).toMatchObject({
+      code: 'SLOT_TAKEN',
+    });
     expect(session.createRescheduleRequest).not.toHaveBeenCalled();
   });
 
@@ -326,7 +360,11 @@ describe('Task 7: Encounter write paths through SlotLedgerService', () => {
   it('(g) bác sĩ từ chối lịch video REQUESTED → encounter CANCELLED và releaseEncounter', async () => {
     const ledger = createLedgerMock();
     const tx = {};
-    const doctorActor = { id: 'user-doc-1', role: 'DOCTOR', familyUnitId: null } as AuthenticatedUser;
+    const doctorActor = {
+      id: 'user-doc-1',
+      role: 'DOCTOR',
+      familyUnitId: null,
+    } as AuthenticatedUser;
     const session = {
       tx,
       findEncounter: jest.fn().mockResolvedValue({
@@ -350,7 +388,9 @@ describe('Task 7: Encounter write paths through SlotLedgerService', () => {
     };
 
     const service = createServiceWithMockSession(session, ledger);
-    await service.confirmEncounter(doctorActor, 'enc-video-1', { confirmed: false } as any);
+    await service.confirmEncounter(doctorActor, 'enc-video-1', {
+      confirmed: false,
+    } as any);
 
     expect(ledger.releaseEncounter).toHaveBeenCalledWith(tx, 'enc-video-1');
   });

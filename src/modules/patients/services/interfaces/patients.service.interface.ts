@@ -1,5 +1,9 @@
 import type { Readable } from 'stream';
-import type { Patient, PatientAllergy, PatientChronicCondition } from '@prisma/client';
+import type {
+  Patient,
+  PatientAllergy,
+  PatientChronicCondition,
+} from '@prisma/client';
 import type { AuthenticatedUser } from '../../../../core/auth/authenticated-request';
 import type { CreatePatientDto } from '../../dtos/create-patient.dto';
 import type { UpdatePatientDto } from '../../dtos/update-patient.dto';
@@ -18,14 +22,32 @@ import type {
 export const PATIENTS_SERVICE_TOKEN = Symbol('PATIENTS_SERVICE');
 
 export interface IPatientsService {
-  createPatient(user: AuthenticatedUser, dto: CreatePatientDto): Promise<Patient>;
+  createPatient(
+    user: AuthenticatedUser,
+    dto: CreatePatientDto,
+  ): Promise<Patient>;
   listFamilyMembers(user: AuthenticatedUser): Promise<Patient[]>;
   getPatientById(user: AuthenticatedUser, id: string): Promise<PatientDetail>;
-  updatePatient(user: AuthenticatedUser, id: string, dto: UpdatePatientDto): Promise<Patient>;
+  updatePatient(
+    user: AuthenticatedUser,
+    id: string,
+    dto: UpdatePatientDto,
+  ): Promise<Patient>;
   detachPatient(user: AuthenticatedUser, id: string): Promise<Patient>;
-  addAllergy(user: AuthenticatedUser, patientId: string, dto: CreateAllergyDto): Promise<PatientAllergy>;
-  listAllergies(user: AuthenticatedUser, patientId: string): Promise<PatientAllergy[]>;
-  deleteAllergy(user: AuthenticatedUser, patientId: string, allergyId: string): Promise<PatientAllergy>;
+  addAllergy(
+    user: AuthenticatedUser,
+    patientId: string,
+    dto: CreateAllergyDto,
+  ): Promise<PatientAllergy>;
+  listAllergies(
+    user: AuthenticatedUser,
+    patientId: string,
+  ): Promise<PatientAllergy[]>;
+  deleteAllergy(
+    user: AuthenticatedUser,
+    patientId: string,
+    allergyId: string,
+  ): Promise<PatientAllergy>;
   addChronicCondition(
     user: AuthenticatedUser,
     patientId: string,
@@ -71,13 +93,25 @@ export interface IPatientsService {
     patientId: string,
     documentId: string,
   ): Promise<SerializedPatientDocument>;
-  addVitalSign(user: AuthenticatedUser, patientId: string, dto: CreateVitalSignDto): Promise<SerializedVitalSign>;
-  listVitalSigns(user: AuthenticatedUser, patientId: string, days?: number): Promise<SerializedVitalSign[]>;
+  addVitalSign(
+    user: AuthenticatedUser,
+    patientId: string,
+    dto: CreateVitalSignDto,
+  ): Promise<SerializedVitalSign>;
+  listVitalSigns(
+    user: AuthenticatedUser,
+    patientId: string,
+    days?: number,
+  ): Promise<SerializedVitalSign[]>;
   updateVitalSign(
     user: AuthenticatedUser,
     patientId: string,
     vitalId: string,
     dto: UpdateVitalSignDto,
   ): Promise<SerializedVitalSign>;
-  deleteVitalSign(user: AuthenticatedUser, patientId: string, vitalId: string): Promise<SerializedVitalSign>;
+  deleteVitalSign(
+    user: AuthenticatedUser,
+    patientId: string,
+    vitalId: string,
+  ): Promise<SerializedVitalSign>;
 }

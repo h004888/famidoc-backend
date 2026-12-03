@@ -165,7 +165,9 @@ export interface ContractsSession {
     renewHold?: boolean,
   ): Promise<void>;
   getRenewalGraceDays?(): Promise<number>;
-  findActivePackageByLineage?(lineageCode: string): Promise<ServicePackage | null>;
+  findActivePackageByLineage?(
+    lineageCode: string,
+  ): Promise<ServicePackage | null>;
   findActivePatientsByFamilyId?(familyId: string): Promise<
     Array<{
       id: string;
@@ -212,7 +214,9 @@ export interface ContractsSession {
   ): Promise<void>;
   findFacilityById(id: string): Promise<HealthcareFacility | null>;
   findFacilityById(id: string): Promise<StaffingFacilityWithUser | null>;
-  findFacilityByUserId(userId: string): Promise<StaffingFacilityWithUser | null>;
+  findFacilityByUserId(
+    userId: string,
+  ): Promise<StaffingFacilityWithUser | null>;
   findDoctorById(id: string): Promise<any | null>;
   lockDoctorAndCountActiveAndHeld?(
     doctorId: string,
@@ -228,7 +232,10 @@ export interface ContractsSession {
   findDoctorByUserId(userId: string): Promise<any | null>;
   findFamilyById(id: string): Promise<any | null>;
   findFamilyByRepresentativeUserId(userId: string): Promise<any | null>;
-  updateFamilyHomeAddress?(familyId: string, homeAddress: string): Promise<void>;
+  updateFamilyHomeAddress?(
+    familyId: string,
+    homeAddress: string,
+  ): Promise<void>;
   findPatientsByIdsAndFamilyId(
     patientIds: string[],
     familyId: string,
@@ -250,9 +257,7 @@ export interface ContractsSession {
     total: number;
   }>;
   findMedicalContractById(id: string): Promise<DetailedMedicalContract | null>;
-  findPatientsWithClinicalProfile?(
-    patientIds: string[],
-  ): Promise<any[]>;
+  findPatientsWithClinicalProfile?(patientIds: string[]): Promise<any[]>;
   /**
    * Hợp đồng cung ứng nhân lực B2B đang ACTIVE và còn hiệu lực tại `atDate`
    * (`startDate <= atDate < endDate`) của một cơ sở y tế.

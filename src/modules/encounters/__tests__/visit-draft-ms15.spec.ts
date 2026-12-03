@@ -36,7 +36,8 @@ const catalogEntries = [
   },
   {
     code: 'B96.2',
-    nameVi: 'Escherichia coli [E. coli] là nguyên nhân gây bệnh phân loại ở chương khác',
+    nameVi:
+      'Escherichia coli [E. coli] là nguyên nhân gây bệnh phân loại ở chương khác',
     nameEn: 'Escherichia coli as the cause of diseases classified elsewhere',
     chapter: 'I',
     daggerAsterisk: 'NONE',

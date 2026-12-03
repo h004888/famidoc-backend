@@ -21,7 +21,8 @@ export class SubmitFacilityLegalProfileDto {
   facilityName?: string;
 
   @ApiProperty({
-    description: 'Số Giấy phép hoạt động khám bệnh, chữa bệnh (GPHĐ) do Bộ Y tế / Sở Y tế cấp',
+    description:
+      'Số Giấy phép hoạt động khám bệnh, chữa bệnh (GPHĐ) do Bộ Y tế / Sở Y tế cấp',
     example: '01293/BYT-GPHĐ',
   })
   @IsNotEmpty({ message: 'Số giấy phép hoạt động không được để trống' })
@@ -94,12 +95,14 @@ export class SubmitFacilityLegalProfileDto {
   @IsString()
   @MaxLength(20)
   @Matches(/^[A-Z0-9_-]{2,20}$/i, {
-    message: 'Mã ngân hàng chỉ gồm chữ cái, số hoặc dấu gạch ngang/dưới (2-20 ký tự)',
+    message:
+      'Mã ngân hàng chỉ gồm chữ cái, số hoặc dấu gạch ngang/dưới (2-20 ký tự)',
   })
   bankCode?: string;
 
   @ApiProperty({
-    description: 'Số tài khoản ngân hàng thụ hưởng của cơ sở y tế (tối đa 19 ký tự chữ/số)',
+    description:
+      'Số tài khoản ngân hàng thụ hưởng của cơ sở y tế (tối đa 19 ký tự chữ/số)',
     example: '0011002233445',
   })
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
@@ -112,7 +115,8 @@ export class SubmitFacilityLegalProfileDto {
   bankAccountNumber!: string;
 
   @ApiProperty({
-    description: 'Tên chủ tài khoản (phải đúng tên pháp nhân hoặc người đại diện hợp pháp)',
+    description:
+      'Tên chủ tài khoản (phải đúng tên pháp nhân hoặc người đại diện hợp pháp)',
     example: 'CONG TY CO PHAN BENH VIEN AN SINH',
   })
   @IsNotEmpty({ message: 'Tên chủ tài khoản không được để trống' })

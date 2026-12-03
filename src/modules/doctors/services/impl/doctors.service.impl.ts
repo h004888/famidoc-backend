@@ -20,7 +20,7 @@ import {
   toVietnamCalendarDate,
 } from '../../../../core/business/business-helpers';
 import type { AuthenticatedUser } from '../../../../core/auth/authenticated-request';
-import { DoctorCredentialType } from '@prisma/client';
+import { DoctorCredentialType, type Prisma } from '@prisma/client';
 import type {
   FacilityLegalDocumentType,
   IDoctorsService,
@@ -135,7 +135,10 @@ export class DoctorsServiceImpl implements IDoctorsService {
     initialPassword: string;
   }): Promise<{ mailSent: boolean; mailWarning?: string }> {
     if (!this.mailerService?.sendMail) {
-      return { mailSent: false, mailWarning: 'Dịch vụ gửi mail chưa được cấu hình' };
+      return {
+        mailSent: false,
+        mailWarning: 'Dịch vụ gửi mail chưa được cấu hình',
+      };
     }
 
     try {
@@ -157,7 +160,8 @@ export class DoctorsServiceImpl implements IDoctorsService {
       );
       return {
         mailSent: false,
-        mailWarning: 'Tài khoản đã được tạo nhưng gửi email thông tin đăng nhập thất bại',
+        mailWarning:
+          'Tài khoản đã được tạo nhưng gửi email thông tin đăng nhập thất bại',
       };
     }
   }
@@ -290,31 +294,15 @@ export class DoctorsServiceImpl implements IDoctorsService {
     return buildDoctorImportTemplateWorkbookBuffer();
   }
 
-  async previewDoctorsExcelImport(
-    actor: AuthenticatedUser,
-    file?: Express.Multer.File,
-  ): Promise<BulkImportDoctorsPreviewResponseDto> {
-    const facility = await this.assertActiveFacilityWithB2bContract(actor);
-    if (!file) {
-      throw new BadRequestException(
-        'Vui lòng tải lên tệp Excel (.xlsx) để kiểm tra danh sách bác sĩ',
-      );
-    }
-
-    const parsed = await parseDoctorsExcelBuffer(
-      file.buffer,
-      file.originalname,
-    );
-
-    const validRows: BulkDoctorNormalizedRowDto[] = [];
-    const existingRows: BulkDoctorExistingRowDto[] = [];
+  private partitionParsedExcelRows(
+    parsedRows: Awaited<ReturnType<typeof parseDoctorsExcelBuffer>>['rows'],
+  ) {
     const invalidRows: BulkDoctorInvalidRowDto[] = [];
-
     const candidateRows: BulkDoctorNormalizedRowDto[] = [];
     const seenEmails = new Map<string, number>();
     const seenPhones = new Map<string, number>();
 
-    for (const item of parsed.rows) {
+    for (const item of parsedRows) {
       if (!item.isValid) {
         invalidRows.push(item.invalidRow);
         continue;
@@ -357,110 +345,153 @@ export class DoctorsServiceImpl implements IDoctorsService {
       candidateRows.push(row);
     }
 
-    if (candidateRows.length > 0) {
-      const candidateEmails = candidateRows.map((r) => r.email);
-      const candidatePhones = Array.from(
-        new Set(candidateRows.flatMap((r) => getVietnamesePhoneVariants(r.phone))),
-      );
+    return { invalidRows, candidateRows };
+  }
 
-      const existingUsers = await this.prisma.user.findMany({
-        where: {
-          OR: [
-            ...candidateEmails.map((em) => ({
-              email: { equals: em, mode: 'insensitive' as const },
-            })),
-            { phone: { in: candidatePhones } },
-          ],
-        },
-        select: {
-          id: true,
-          email: true,
-          phone: true,
-          fullName: true,
-          role: true,
-          doctor: {
-            select: {
-              id: true,
-              facilityId: true,
-              doctorName: true,
-              onboardingStatus: true,
-            },
+  private async classifyExcelCandidateRowsAgainstDb(
+    facilityId: string,
+    candidateRows: BulkDoctorNormalizedRowDto[],
+    invalidRows: BulkDoctorInvalidRowDto[],
+  ) {
+    const validRows: BulkDoctorNormalizedRowDto[] = [];
+    const existingRows: BulkDoctorExistingRowDto[] = [];
+    if (candidateRows.length === 0) {
+      return { validRows, existingRows };
+    }
+
+    const candidateEmails = candidateRows.map((r) => r.email);
+    const candidatePhones = Array.from(
+      new Set(
+        candidateRows.flatMap((r) => getVietnamesePhoneVariants(r.phone)),
+      ),
+    );
+
+    const existingUsers = await this.prisma.user.findMany({
+      where: {
+        OR: [
+          ...candidateEmails.map((em) => ({
+            email: { equals: em, mode: 'insensitive' as const },
+          })),
+          { phone: { in: candidatePhones } },
+        ],
+      },
+      select: {
+        id: true,
+        email: true,
+        phone: true,
+        fullName: true,
+        role: true,
+        doctor: {
+          select: {
+            id: true,
+            facilityId: true,
+            doctorName: true,
+            onboardingStatus: true,
           },
         },
-      });
+      },
+    });
 
-      const byEmail = new Map<string, (typeof existingUsers)[number]>();
-      const byPhone = new Map<string, (typeof existingUsers)[number]>();
-      for (const user of existingUsers) {
-        if (user.email) byEmail.set(normalizeEmailValue(user.email), user);
-        if (user.phone) {
-          byPhone.set(normalizeVietnameseMobilePhone(user.phone), user);
-        }
+    const byEmail = new Map<string, (typeof existingUsers)[number]>();
+    const byPhone = new Map<string, (typeof existingUsers)[number]>();
+    for (const user of existingUsers) {
+      if (user.email) byEmail.set(normalizeEmailValue(user.email), user);
+      if (user.phone) {
+        byPhone.set(normalizeVietnameseMobilePhone(user.phone), user);
+      }
+    }
+
+    for (const row of candidateRows) {
+      const emailOwner = byEmail.get(row.email);
+      const phoneOwner = byPhone.get(row.phone);
+
+      if (
+        emailOwner &&
+        phoneOwner &&
+        emailOwner.id === phoneOwner.id &&
+        emailOwner.doctor?.facilityId === facilityId
+      ) {
+        existingRows.push({
+          rowNumber: row.rowNumber,
+          doctorName: row.doctorName,
+          email: row.email,
+          phone: row.phone,
+          existingDoctorId: emailOwner.doctor.id,
+          existingDoctorName: emailOwner.doctor.doctorName,
+          existingOnboardingStatus: emailOwner.doctor.onboardingStatus,
+          reason:
+            'Bác sĩ đã tồn tại tại cơ sở y tế này (tự động bỏ qua an toàn)',
+        });
+        continue;
       }
 
-      for (const row of candidateRows) {
-        const emailOwner = byEmail.get(row.email);
-        const phoneOwner = byPhone.get(row.phone);
+      if (emailOwner || phoneOwner) {
+        const conflictErrors: string[] = [];
+        if (emailOwner && phoneOwner && emailOwner.id !== phoneOwner.id) {
+          conflictErrors.push(
+            'Email và số điện thoại đang trùng với hai tài khoản khác nhau trên hệ thống',
+          );
+        } else if (emailOwner) {
+          conflictErrors.push(
+            emailOwner.doctor?.facilityId === facilityId
+              ? `Email đã thuộc về bác sĩ ${emailOwner.doctor.doctorName} tại CSYT nhưng số điện thoại không khớp`
+              : 'Email đã tồn tại trên hệ thống',
+          );
+        } else if (phoneOwner) {
+          conflictErrors.push(
+            phoneOwner.doctor?.facilityId === facilityId
+              ? `Số điện thoại đã thuộc về bác sĩ ${phoneOwner.doctor.doctorName} tại CSYT nhưng email không khớp`
+              : 'Số điện thoại đã tồn tại trên hệ thống',
+          );
+        }
 
-        if (
-          emailOwner &&
-          phoneOwner &&
-          emailOwner.id === phoneOwner.id &&
-          emailOwner.doctor?.facilityId === facility.id
-        ) {
-          existingRows.push({
-            rowNumber: row.rowNumber,
+        invalidRows.push({
+          rowNumber: row.rowNumber,
+          raw: {
             doctorName: row.doctorName,
             email: row.email,
             phone: row.phone,
-            existingDoctorId: emailOwner.doctor.id,
-            existingDoctorName: emailOwner.doctor.doctorName,
-            existingOnboardingStatus: emailOwner.doctor.onboardingStatus,
-            reason:
-              'Bác sĩ đã tồn tại tại cơ sở y tế này (tự động bỏ qua an toàn)',
-          });
-          continue;
-        }
-
-        if (emailOwner || phoneOwner) {
-          const conflictErrors: string[] = [];
-          if (emailOwner && phoneOwner && emailOwner.id !== phoneOwner.id) {
-            conflictErrors.push(
-              'Email và số điện thoại đang trùng với hai tài khoản khác nhau trên hệ thống',
-            );
-          } else if (emailOwner) {
-            conflictErrors.push(
-              emailOwner.doctor?.facilityId === facility.id
-                ? `Email đã thuộc về bác sĩ ${emailOwner.doctor.doctorName} tại CSYT nhưng số điện thoại không khớp`
-                : 'Email đã tồn tại trên hệ thống',
-            );
-          } else if (phoneOwner) {
-            conflictErrors.push(
-              phoneOwner.doctor?.facilityId === facility.id
-                ? `Số điện thoại đã thuộc về bác sĩ ${phoneOwner.doctor.doctorName} tại CSYT nhưng email không khớp`
-                : 'Số điện thoại đã tồn tại trên hệ thống',
-            );
-          }
-
-          invalidRows.push({
-            rowNumber: row.rowNumber,
-            raw: {
-              doctorName: row.doctorName,
-              email: row.email,
-              phone: row.phone,
-              specialty: row.specialty,
-              academicTitle: row.academicTitle,
-              experienceYears: row.experienceYears,
-              bio: row.bio,
-            },
-            errors: conflictErrors,
-          });
-          continue;
-        }
-
-        validRows.push(row);
+            specialty: row.specialty,
+            academicTitle: row.academicTitle,
+            experienceYears: row.experienceYears,
+            bio: row.bio,
+          },
+          errors: conflictErrors,
+        });
+        continue;
       }
+
+      validRows.push(row);
     }
+
+    return { validRows, existingRows };
+  }
+
+  async previewDoctorsExcelImport(
+    actor: AuthenticatedUser,
+    file?: Express.Multer.File,
+  ): Promise<BulkImportDoctorsPreviewResponseDto> {
+    const facility = await this.assertActiveFacilityWithB2bContract(actor);
+    if (!file) {
+      throw new BadRequestException(
+        'Vui lòng tải lên tệp Excel (.xlsx) để kiểm tra danh sách bác sĩ',
+      );
+    }
+
+    const parsed = await parseDoctorsExcelBuffer(
+      file.buffer,
+      file.originalname,
+    );
+
+    const { invalidRows, candidateRows } = this.partitionParsedExcelRows(
+      parsed.rows,
+    );
+    const { validRows, existingRows } =
+      await this.classifyExcelCandidateRowsAgainstDb(
+        facility.id,
+        candidateRows,
+        invalidRows,
+      );
 
     invalidRows.sort((a, b) => a.rowNumber - b.rowNumber);
 
@@ -479,29 +510,12 @@ export class DoctorsServiceImpl implements IDoctorsService {
     };
   }
 
-  async confirmDoctorsBulkImport(
-    actor: AuthenticatedUser,
-    dto: ConfirmBulkImportDoctorsDto,
-    ip: string,
-  ): Promise<ConfirmBulkImportDoctorsResponseDto> {
-    const facility = await this.assertActiveFacilityWithB2bContract(actor);
-
-    const items = dto?.doctors ?? [];
-    if (items.length === 0) {
-      throw new BadRequestException(
-        'Vui lòng chọn ít nhất 1 bác sĩ để khởi tạo tài khoản',
-      );
-    }
-    if (items.length > MAX_BULK_IMPORT_CONFIRM_BATCH) {
-      throw new BadRequestException(
-        `Mỗi lượt xác nhận chỉ được khởi tạo tối đa ${MAX_BULK_IMPORT_CONFIRM_BATCH} bác sĩ mới`,
-      );
-    }
-
-    const failedRows: BulkImportFailedRowDto[] = [];
+  private deduplicateBulkImportItems(
+    items: ConfirmBulkImportDoctorsDto['doctors'],
+    failedRows: BulkImportFailedRowDto[],
+  ) {
     const seenEmails = new Set<string>();
     const seenPhones = new Set<string>();
-
     const dedupedItems: Array<{
       rowNumber?: number;
       email: string;
@@ -524,7 +538,8 @@ export class DoctorsServiceImpl implements IDoctorsService {
           doctorName,
           email,
           phone,
-          reason: 'Email hoặc số điện thoại bị trùng lặp trong danh sách xác nhận',
+          reason:
+            'Email hoặc số điện thoại bị trùng lặp trong danh sách xác nhận',
         });
         continue;
       }
@@ -542,54 +557,131 @@ export class DoctorsServiceImpl implements IDoctorsService {
         bio: item.bio?.trim() || undefined,
       });
     }
+    return dedupedItems;
+  }
 
-    const readyToCreate: typeof dedupedItems = [];
-    if (dedupedItems.length > 0) {
-      const candidateEmails = dedupedItems.map((i) => i.email);
-      const candidatePhones = Array.from(
-        new Set(dedupedItems.flatMap((i) => getVietnamesePhoneVariants(i.phone))),
-      );
-      const existingUsers = await this.prisma.user.findMany({
-        where: {
-          OR: [
-            ...candidateEmails.map((em) => ({
-              email: { equals: em, mode: 'insensitive' as const },
-            })),
-            { phone: { in: candidatePhones } },
-          ],
-        },
-        select: { email: true, phone: true },
-      });
+  private async filterExistingBulkImportUsers<
+    T extends {
+      rowNumber?: number;
+      doctorName: string;
+      email: string;
+      phone: string;
+    },
+  >(dedupedItems: T[], failedRows: BulkImportFailedRowDto[]): Promise<T[]> {
+    const readyToCreate: T[] = [];
+    if (dedupedItems.length === 0) return readyToCreate;
 
-      const existingEmailSet = new Set(
-        existingUsers
-          .map((u) => (u.email ? normalizeEmailValue(u.email) : ''))
-          .filter(Boolean),
-      );
-      const existingPhoneSet = new Set(
-        existingUsers
-          .map((u) => (u.phone ? normalizeVietnameseMobilePhone(u.phone) : ''))
-          .filter(Boolean),
-      );
+    const candidateEmails = dedupedItems.map((i) => i.email);
+    const candidatePhones = Array.from(
+      new Set(
+        dedupedItems.flatMap((i) => getVietnamesePhoneVariants(i.phone)),
+      ),
+    );
+    const existingUsers = await this.prisma.user.findMany({
+      where: {
+        OR: [
+          ...candidateEmails.map((em) => ({
+            email: { equals: em, mode: 'insensitive' as const },
+          })),
+          { phone: { in: candidatePhones } },
+        ],
+      },
+      select: { email: true, phone: true },
+    });
 
-      for (const item of dedupedItems) {
-        if (
-          existingEmailSet.has(item.email) ||
-          existingPhoneSet.has(item.phone)
-        ) {
-          failedRows.push({
-            rowNumber: item.rowNumber,
-            doctorName: item.doctorName,
-            email: item.email,
-            phone: item.phone,
-            reason:
-              'Email hoặc số điện thoại đã tồn tại trên hệ thống trước lúc xác nhận',
-          });
-          continue;
-        }
-        readyToCreate.push(item);
+    const existingEmailSet = new Set(
+      existingUsers
+        .map((u) => (u.email ? normalizeEmailValue(u.email) : ''))
+        .filter(Boolean),
+    );
+    const existingPhoneSet = new Set(
+      existingUsers
+        .map((u) => (u.phone ? normalizeVietnameseMobilePhone(u.phone) : ''))
+        .filter(Boolean),
+    );
+
+    for (const item of dedupedItems) {
+      if (
+        existingEmailSet.has(item.email) ||
+        existingPhoneSet.has(item.phone)
+      ) {
+        failedRows.push({
+          rowNumber: item.rowNumber,
+          doctorName: item.doctorName,
+          email: item.email,
+          phone: item.phone,
+          reason:
+            'Email hoặc số điện thoại đã tồn tại trên hệ thống trước lúc xác nhận',
+        });
+        continue;
       }
+      readyToCreate.push(item);
     }
+    return readyToCreate;
+  }
+
+  private async sendBulkProvisioningEmails(
+    createdPendingMail: Array<{
+      rowNumber?: number;
+      doctor: DoctorResponseDto;
+      email: string;
+      doctorName: string;
+      initialPassword: string;
+    }>,
+    facilityName: string,
+  ): Promise<BulkImportCreatedDoctorDto[]> {
+    const createdDoctors: BulkImportCreatedDoctorDto[] = [];
+    const MAIL_CONCURRENCY = 5;
+    for (let i = 0; i < createdPendingMail.length; i += MAIL_CONCURRENCY) {
+      const chunk = createdPendingMail.slice(i, i + MAIL_CONCURRENCY);
+      const chunkResults = await Promise.all(
+        chunk.map(async (entry) => {
+          const mailResult = await this.sendDoctorProvisioningEmail({
+            email: entry.email,
+            doctorName: entry.doctorName,
+            facilityName,
+            initialPassword: entry.initialPassword,
+          });
+          return {
+            rowNumber: entry.rowNumber,
+            doctor: entry.doctor,
+            mailSent: mailResult.mailSent,
+            ...(mailResult.mailWarning
+              ? { mailWarning: mailResult.mailWarning }
+              : {}),
+          };
+        }),
+      );
+      createdDoctors.push(...chunkResults);
+    }
+    return createdDoctors;
+  }
+
+  async confirmDoctorsBulkImport(
+    actor: AuthenticatedUser,
+    dto: ConfirmBulkImportDoctorsDto,
+    ip: string,
+  ): Promise<ConfirmBulkImportDoctorsResponseDto> {
+    const facility = await this.assertActiveFacilityWithB2bContract(actor);
+
+    const items = dto?.doctors ?? [];
+    if (items.length === 0) {
+      throw new BadRequestException(
+        'Vui lòng chọn ít nhất 1 bác sĩ để khởi tạo tài khoản',
+      );
+    }
+    if (items.length > MAX_BULK_IMPORT_CONFIRM_BATCH) {
+      throw new BadRequestException(
+        `Mỗi lượt xác nhận chỉ được khởi tạo tối đa ${MAX_BULK_IMPORT_CONFIRM_BATCH} bác sĩ mới`,
+      );
+    }
+
+    const failedRows: BulkImportFailedRowDto[] = [];
+    const dedupedItems = this.deduplicateBulkImportItems(items, failedRows);
+    const readyToCreate = await this.filterExistingBulkImportUsers(
+      dedupedItems,
+      failedRows,
+    );
 
     const preparedItems = await Promise.all(
       readyToCreate.map(async (item) => {
@@ -647,30 +739,10 @@ export class DoctorsServiceImpl implements IDoctorsService {
       }
     }
 
-    const createdDoctors: BulkImportCreatedDoctorDto[] = [];
-    const MAIL_CONCURRENCY = 5;
-    for (let i = 0; i < createdPendingMail.length; i += MAIL_CONCURRENCY) {
-      const chunk = createdPendingMail.slice(i, i + MAIL_CONCURRENCY);
-      const chunkResults = await Promise.all(
-        chunk.map(async (entry) => {
-          const mailResult = await this.sendDoctorProvisioningEmail({
-            email: entry.email,
-            doctorName: entry.doctorName,
-            facilityName: facility.facilityName,
-            initialPassword: entry.initialPassword,
-          });
-          return {
-            rowNumber: entry.rowNumber,
-            doctor: entry.doctor,
-            mailSent: mailResult.mailSent,
-            ...(mailResult.mailWarning
-              ? { mailWarning: mailResult.mailWarning }
-              : {}),
-          };
-        }),
-      );
-      createdDoctors.push(...chunkResults);
-    }
+    const createdDoctors = await this.sendBulkProvisioningEmails(
+      createdPendingMail,
+      facility.facilityName,
+    );
 
     const mailSentCount = createdDoctors.filter((d) => d.mailSent).length;
     const mailFailedCount = createdDoctors.length - mailSentCount;
@@ -725,30 +797,11 @@ export class DoctorsServiceImpl implements IDoctorsService {
     return uploadedFiles.files?.[index];
   }
 
-  async submitDoctorCredentials(
+  private validateDoctorCredentialSubmissionState(
     actor: AuthenticatedUser,
-    doctorId: string,
+    doctor: any,
     dto: SubmitDoctorCredentialsDto,
-    ip: string,
-    uploadedFiles?: UploadedDoctorCredentialFiles,
-  ): Promise<DoctorResponseDto> {
-    const doctor =
-      doctorId === 'me'
-        ? await this.prisma.doctor.findFirst({
-            where: { userId: actor.id },
-            include: { facility: true, credentials: true, user: { select: { email: true, phone: true } } },
-          })
-        : await this.prisma.doctor.findUnique({
-            where: { id: doctorId },
-            include: { facility: true, credentials: true, user: { select: { email: true, phone: true } } },
-          });
-
-    if (!doctor) {
-      throw new NotFoundException('Không tìm thấy thông tin bác sĩ');
-    }
-
-    const actualDoctorId = doctor.id;
-
+  ): void {
     if (actor.role === 'DOCTOR' && doctor.userId !== actor.id) {
       throw new ForbiddenException(
         'Bạn không có quyền nộp chứng chỉ cho bác sĩ khác',
@@ -812,9 +865,16 @@ export class DoctorsServiceImpl implements IDoctorsService {
           .join(', ')}.`,
       );
     }
+  }
 
+  private async uploadAndPrepareDoctorCredentials(
+    actualDoctorId: string,
+    dto: SubmitDoctorCredentialsDto,
+    existingCredentials: any[],
+    uploadedFiles?: UploadedDoctorCredentialFiles,
+  ) {
     const existingByType = new Map<DoctorCredentialType, any>(
-      (doctor.credentials ?? []).map((c: any) => [c.credentialType, c]),
+      (existingCredentials ?? []).map((c: any) => [c.credentialType, c]),
     );
 
     const preparedCredentials: Array<{
@@ -894,6 +954,49 @@ export class DoctorsServiceImpl implements IDoctorsService {
         rejectionReason: null,
       });
     }
+
+    return preparedCredentials;
+  }
+
+  async submitDoctorCredentials(
+    actor: AuthenticatedUser,
+    doctorId: string,
+    dto: SubmitDoctorCredentialsDto,
+    ip: string,
+    uploadedFiles?: UploadedDoctorCredentialFiles,
+  ): Promise<DoctorResponseDto> {
+    const doctor =
+      doctorId === 'me'
+        ? await this.prisma.doctor.findFirst({
+            where: { userId: actor.id },
+            include: {
+              facility: true,
+              credentials: true,
+              user: { select: { email: true, phone: true } },
+            },
+          })
+        : await this.prisma.doctor.findUnique({
+            where: { id: doctorId },
+            include: {
+              facility: true,
+              credentials: true,
+              user: { select: { email: true, phone: true } },
+            },
+          });
+
+    if (!doctor) {
+      throw new NotFoundException('Không tìm thấy thông tin bác sĩ');
+    }
+
+    const actualDoctorId = doctor.id;
+    this.validateDoctorCredentialSubmissionState(actor, doctor, dto);
+
+    const preparedCredentials = await this.uploadAndPrepareDoctorCredentials(
+      actualDoctorId,
+      dto,
+      doctor.credentials ?? [],
+      uploadedFiles,
+    );
 
     const updatedDoctor = await this.prisma.$transaction(async (tx) => {
       await tx.doctorCredential.deleteMany({
@@ -1005,21 +1108,11 @@ export class DoctorsServiceImpl implements IDoctorsService {
     return this.storage.downloadFile(credential.fileKey);
   }
 
-  async approveDoctorCredentialsByFacility(
+  private validateFacilityCredentialReview(
     actor: AuthenticatedUser,
-    doctorId: string,
+    doctor: any,
     dto: FacilityVerifyCredentialsDto,
-    ip: string,
-  ): Promise<DoctorResponseDto> {
-    const doctor = await this.prisma.doctor.findUnique({
-      where: { id: doctorId },
-      include: { facility: true, credentials: true, user: { select: { email: true, phone: true } } },
-    });
-
-    if (!doctor) {
-      throw new NotFoundException('Không tìm thấy thông tin bác sĩ');
-    }
-
+  ): void {
     if (actor.role === 'HEALTHCARE_FACILITY') {
       if (doctor.facility.userId !== actor.id) {
         throw new ForbiddenException(
@@ -1066,109 +1159,385 @@ export class DoctorsServiceImpl implements IDoctorsService {
       }
     }
 
-    if (!dto.approved && (!dto.rejectionReason || !dto.rejectionReason.trim())) {
+    if (
+      !dto.approved &&
+      (!dto.rejectionReason || !dto.rejectionReason.trim())
+    ) {
       throw new BadRequestException(
         'Vui lòng cung cấp lý do từ chối thẩm định (rejectionReason)',
       );
     }
+  }
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      if (dto.approved) {
-        await tx.doctorCredential.updateMany({
-          where: { doctorId },
-          data: {
-            facilityVerified: true,
-            facilityVerifiedBy: actor.id,
-            facilityVerifiedAt: new Date(),
-            rejectionReason: null,
-          },
-        });
+  private async applyFacilityCredentialDecisionInTx(
+    tx: Prisma.TransactionClient,
+    actorId: string,
+    doctorId: string,
+    doctor: any,
+    dto: FacilityVerifyCredentialsDto,
+    ip: string,
+  ) {
+    if (dto.approved) {
+      await tx.doctorCredential.updateMany({
+        where: { doctorId },
+        data: {
+          facilityVerified: true,
+          facilityVerifiedBy: actorId,
+          facilityVerifiedAt: new Date(),
+          rejectionReason: null,
+        },
+      });
 
-        const doc = await tx.doctor.update({
-          where: { id: doctorId },
-          data: {
-            onboardingStatus: 'FACILITY_VERIFIED',
-            rejectionReason: null,
-            updatedAt: new Date(),
-          },
-          include: { facility: true, credentials: true, user: { select: { email: true, phone: true } } },
-        });
+      const doc = await tx.doctor.update({
+        where: { id: doctorId },
+        data: {
+          onboardingStatus: 'FACILITY_VERIFIED',
+          rejectionReason: null,
+          updatedAt: new Date(),
+        },
+        include: {
+          facility: true,
+          credentials: true,
+          user: { select: { email: true, phone: true } },
+        },
+      });
 
-        await tx.auditLog.create({
-          data: {
-            actorUserId: actor.id,
-            action: 'DOCTOR_CREDENTIALS_FACILITY_VERIFIED',
-            resourceName: 'Doctor',
-            resourceId: doctorId,
-            clientIp: ip || '127.0.0.1',
-            timestamp: new Date(),
-          },
-        });
+      await tx.auditLog.create({
+        data: {
+          actorUserId: actorId,
+          action: 'DOCTOR_CREDENTIALS_FACILITY_VERIFIED',
+          resourceName: 'Doctor',
+          resourceId: doctorId,
+          clientIp: ip || '127.0.0.1',
+          timestamp: new Date(),
+        },
+      });
 
-        const admins = await tx.user.findMany({
-          where: { role: 'ADMIN', status: 'ACTIVE' },
-        });
+      const admins = await tx.user.findMany({
+        where: { role: 'ADMIN', status: 'ACTIVE' },
+      });
 
-        for (const admin of admins) {
-          await tx.notification.create({
-            data: {
-              userId: admin.id,
-              title: 'Hồ sơ bác sĩ đã được CSYT thẩm định Cấp 1',
-              content: `Hồ sơ bác sĩ ${doctor.doctorName} (${doctor.facility.facilityName}) đã qua thẩm định Cấp 1, chờ phê duyệt Cấp 2.`,
-              type: 'DOCTOR_FACILITY_VERIFIED',
-              referenceId: doctor.id,
-            },
-          });
-        }
-
-        return doc;
-      } else {
-        const rejectionReason =
-          dto.rejectionReason?.trim() || 'Cơ sở y tế từ chối thẩm định';
-        await tx.doctorCredential.updateMany({
-          where: { doctorId },
-          data: {
-            facilityVerified: false,
-            rejectionReason,
-          },
-        });
-
-        const doc = await tx.doctor.update({
-          where: { id: doctorId },
-          data: {
-            onboardingStatus: 'PENDING_SUBMISSION',
-            rejectionReason,
-            updatedAt: new Date(),
-          },
-          include: { facility: true, credentials: true, user: { select: { email: true, phone: true } } },
-        });
-
-        await tx.auditLog.create({
-          data: {
-            actorUserId: actor.id,
-            action: 'DOCTOR_CREDENTIALS_FACILITY_REJECTED',
-            resourceName: 'Doctor',
-            resourceId: doctorId,
-            clientIp: ip || '127.0.0.1',
-            timestamp: new Date(),
-          },
-        });
-
+      for (const admin of admins) {
         await tx.notification.create({
           data: {
-            userId: doctor.userId,
-            title: 'Hồ sơ văn bằng chuyên môn bị Cơ sở y tế từ chối',
-            content: `Cơ sở y tế đã từ chối hồ sơ chuyên môn của bạn. Lý do: ${dto.rejectionReason || 'Không đạt yêu cầu'}. Vui lòng cập nhật lại.`,
-            type: 'DOCTOR_FACILITY_REJECTED',
+            userId: admin.id,
+            title: 'Hồ sơ bác sĩ đã được CSYT thẩm định Cấp 1',
+            content: `Hồ sơ bác sĩ ${doctor.doctorName} (${doctor.facility.facilityName}) đã qua thẩm định Cấp 1, chờ phê duyệt Cấp 2.`,
+            type: 'DOCTOR_FACILITY_VERIFIED',
             referenceId: doctor.id,
           },
         });
-
-        return doc;
       }
+
+      return doc;
+    }
+
+    const rejectionReason =
+      dto.rejectionReason?.trim() || 'Cơ sở y tế từ chối thẩm định';
+    await tx.doctorCredential.updateMany({
+      where: { doctorId },
+      data: {
+        facilityVerified: false,
+        rejectionReason,
+      },
     });
 
+    const doc = await tx.doctor.update({
+      where: { id: doctorId },
+      data: {
+        onboardingStatus: 'PENDING_SUBMISSION',
+        rejectionReason,
+        updatedAt: new Date(),
+      },
+      include: {
+        facility: true,
+        credentials: true,
+        user: { select: { email: true, phone: true } },
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: actorId,
+        action: 'DOCTOR_CREDENTIALS_FACILITY_REJECTED',
+        resourceName: 'Doctor',
+        resourceId: doctorId,
+        clientIp: ip || '127.0.0.1',
+        timestamp: new Date(),
+      },
+    });
+
+    await tx.notification.create({
+      data: {
+        userId: doctor.userId,
+        title: 'Hồ sơ văn bằng chuyên môn bị Cơ sở y tế từ chối',
+        content: `Cơ sở y tế đã từ chối hồ sơ chuyên môn của bạn. Lý do: ${dto.rejectionReason || 'Không đạt yêu cầu'}. Vui lòng cập nhật lại.`,
+        type: 'DOCTOR_FACILITY_REJECTED',
+        referenceId: doctor.id,
+      },
+    });
+
+    return doc;
+  }
+
+  async approveDoctorCredentialsByFacility(
+    actor: AuthenticatedUser,
+    doctorId: string,
+    dto: FacilityVerifyCredentialsDto,
+    ip: string,
+  ): Promise<DoctorResponseDto> {
+    const doctor = await this.prisma.doctor.findUnique({
+      where: { id: doctorId },
+      include: {
+        facility: true,
+        credentials: true,
+        user: { select: { email: true, phone: true } },
+      },
+    });
+
+    if (!doctor) {
+      throw new NotFoundException('Không tìm thấy thông tin bác sĩ');
+    }
+
+    this.validateFacilityCredentialReview(actor, doctor, dto);
+
+    const updated = await this.prisma.$transaction((tx) =>
+      this.applyFacilityCredentialDecisionInTx(
+        tx,
+        actor.id,
+        doctorId,
+        doctor,
+        dto,
+        ip,
+      ),
+    );
+
     return this.formatDoctor(updated);
+  }
+
+  private async applyPlatformCredentialDecisionInTx(
+    tx: Prisma.TransactionClient,
+    actorId: string,
+    doctorId: string,
+    doctor: any,
+    approved: boolean,
+    rejectionReason: string | undefined,
+    ip: string,
+  ) {
+    if (approved) {
+      await tx.doctorCredential.updateMany({
+        where: { doctorId },
+        data: {
+          platformApproved: true,
+          platformApprovedBy: actorId,
+          platformApprovedAt: new Date(),
+          rejectionReason: null,
+        },
+      });
+
+      await tx.user.update({
+        where: { id: doctor.userId },
+        data: { status: 'ACTIVE' },
+      });
+
+      const doc = await tx.doctor.update({
+        where: { id: doctorId },
+        data: {
+          onboardingStatus: 'ACTIVE',
+          rejectionReason: null,
+          updatedAt: new Date(),
+        },
+        include: {
+          facility: true,
+          credentials: true,
+          user: { select: { email: true, phone: true } },
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorUserId: actorId,
+          action: 'DOCTOR_CREDENTIALS_PLATFORM_APPROVED',
+          resourceName: 'Doctor',
+          resourceId: doctorId,
+          clientIp: ip || '127.0.0.1',
+          timestamp: new Date(),
+        },
+      });
+
+      await tx.notification.create({
+        data: {
+          userId: doctor.userId,
+          title: 'Chúc mừng! Hồ sơ bác sĩ của bạn đã được phê duyệt',
+          content:
+            'Hồ sơ văn bằng và chứng chỉ hành nghề của bạn đã được Quản trị viên FamiDoc phê duyệt cấp 2. Tài khoản của bạn hiện đã được kích hoạt (ACTIVE) và sẵn sàng tiếp nhận hộ gia đình.',
+          type: 'DOCTOR_PLATFORM_APPROVED',
+          referenceId: doctor.id,
+        },
+      });
+
+      if (doctor.facility?.userId) {
+        await tx.notification.create({
+          data: {
+            userId: doctor.facility.userId,
+            title: 'Hoàn tất onboarding bác sĩ trực thuộc',
+            content: `Bác sĩ ${doctor.doctorName} đã được Quản trị viên Nền tảng phê duyệt Cấp 2 và chính thức kích hoạt hoạt động (ACTIVE).`,
+            type: 'DOCTOR_ONBOARDING_COMPLETED',
+            referenceId: doctor.id,
+          },
+        });
+      }
+
+      return doc;
+    }
+
+    await tx.doctorCredential.updateMany({
+      where: { doctorId },
+      data: {
+        facilityVerified: false,
+        platformApproved: false,
+        rejectionReason,
+      },
+    });
+
+    const doc = await tx.doctor.update({
+      where: { id: doctorId },
+      data: {
+        onboardingStatus: 'PENDING_SUBMISSION',
+        rejectionReason,
+        updatedAt: new Date(),
+      },
+      include: {
+        facility: true,
+        credentials: true,
+        user: { select: { email: true, phone: true } },
+      },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: actorId,
+        action: 'DOCTOR_CREDENTIALS_PLATFORM_REJECTED',
+        resourceName: 'Doctor',
+        resourceId: doctorId,
+        clientIp: ip || '127.0.0.1',
+        timestamp: new Date(),
+      },
+    });
+
+    await tx.notification.create({
+      data: {
+        userId: doctor.userId,
+        title: 'Hồ sơ văn bằng chuyên môn bị Quản trị viên từ chối',
+        content: `Quản trị viên đã từ chối phê duyệt hồ sơ chuyên môn của bạn. Lý do: ${rejectionReason}. Vui lòng kiểm tra và bổ sung lại.`,
+        type: 'DOCTOR_PLATFORM_REJECTED',
+        referenceId: doctor.id,
+      },
+    });
+
+    if (doctor.facility?.userId) {
+      await tx.notification.create({
+        data: {
+          userId: doctor.facility.userId,
+          title: 'Hồ sơ bác sĩ bị Quản trị viên từ chối ở Cấp 2',
+          content: `Hồ sơ bác sĩ ${doctor.doctorName} không đạt phê duyệt Cấp 2. Lý do: ${rejectionReason}. Bác sĩ cần bổ sung và gửi lại để CSYT thẩm định lại.`,
+          type: 'DOCTOR_PLATFORM_REJECTED',
+          referenceId: doctor.id,
+        },
+      });
+    }
+
+    return doc;
+  }
+
+  private async sendPlatformCredentialReviewEmails(
+    doctor: any,
+    approved: boolean,
+    rejectionReason?: string,
+  ): Promise<void> {
+    if (!this.mailerService?.sendMail) return;
+
+    const docUser = await this.prisma.user.findUnique({
+      where: { id: doctor.userId },
+    });
+    const facUser = doctor.facility?.userId
+      ? await this.prisma.user.findUnique({
+          where: { id: doctor.facility.userId },
+        })
+      : null;
+
+    const loginUrl = resolveAppPublicUrl('/login');
+
+    if (approved) {
+      if (docUser?.email) {
+        try {
+          await this.mailerService.sendMail({
+            to: docUser.email,
+            ...buildDoctorLevel2ApprovedEmail({
+              doctorName: doctor.doctorName,
+              loginUrl,
+            }),
+          });
+        } catch (err) {
+          this.logger.warn(
+            `Gửi email duyệt Cấp 2 tới bác sĩ ${docUser.email} thất bại: ${(err as Error)?.message ?? err}`,
+          );
+        }
+      }
+
+      if (facUser?.email && facUser.email !== docUser?.email) {
+        try {
+          await this.mailerService.sendMail({
+            to: facUser.email,
+            ...buildDoctorLevel2ApprovedFacilityNoticeEmail({
+              facilityName: doctor.facility.facilityName,
+              doctorName: doctor.doctorName,
+              loginUrl,
+            }),
+          });
+        } catch (err) {
+          this.logger.warn(
+            `Gửi email duyệt Cấp 2 tới CSYT ${facUser.email} thất bại: ${(err as Error)?.message ?? err}`,
+          );
+        }
+      }
+      return;
+    }
+
+    if (docUser?.email) {
+      try {
+        await this.mailerService.sendMail({
+          to: docUser.email,
+          ...buildDoctorLevel2RejectedEmail({
+            doctorName: doctor.doctorName,
+            rejectionReason: rejectionReason ?? '',
+            loginUrl,
+          }),
+        });
+      } catch (err) {
+        this.logger.warn(
+          `Gửi email từ chối Cấp 2 tới bác sĩ ${docUser.email} thất bại: ${(err as Error)?.message ?? err}`,
+        );
+      }
+    }
+
+    if (facUser?.email && facUser.email !== docUser?.email) {
+      try {
+        await this.mailerService.sendMail({
+          to: facUser.email,
+          ...buildDoctorLevel2RejectedFacilityNoticeEmail({
+            facilityName: doctor.facility.facilityName,
+            doctorName: doctor.doctorName,
+            rejectionReason: rejectionReason ?? '',
+            loginUrl,
+          }),
+        });
+      } catch (err) {
+        this.logger.warn(
+          `Gửi email từ chối Cấp 2 tới CSYT ${facUser.email} thất bại: ${(err as Error)?.message ?? err}`,
+        );
+      }
+    }
   }
 
   async approveDoctorCredentialsByPlatform(
@@ -1185,7 +1554,11 @@ export class DoctorsServiceImpl implements IDoctorsService {
 
     const doctor = await this.prisma.doctor.findUnique({
       where: { id: doctorId },
-      include: { facility: true, credentials: true, user: { select: { email: true, phone: true } } },
+      include: {
+        facility: true,
+        credentials: true,
+        user: { select: { email: true, phone: true } },
+      },
     });
 
     if (!doctor) {
@@ -1198,7 +1571,10 @@ export class DoctorsServiceImpl implements IDoctorsService {
       );
     }
 
-    if (!dto.approved && (!dto.rejectionReason || !dto.rejectionReason.trim())) {
+    if (
+      !dto.approved &&
+      (!dto.rejectionReason || !dto.rejectionReason.trim())
+    ) {
       throw new BadRequestException(
         'Vui lòng cung cấp lý do từ chối phê duyệt (rejectionReason)',
       );
@@ -1208,207 +1584,23 @@ export class DoctorsServiceImpl implements IDoctorsService {
       ? dto.rejectionReason?.trim() || 'Quản trị viên từ chối phê duyệt cấp 2'
       : undefined;
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      if (dto.approved) {
-        await tx.doctorCredential.updateMany({
-          where: { doctorId },
-          data: {
-            platformApproved: true,
-            platformApprovedBy: actor.id,
-            platformApprovedAt: new Date(),
-            rejectionReason: null,
-          },
-        });
+    const updated = await this.prisma.$transaction((tx) =>
+      this.applyPlatformCredentialDecisionInTx(
+        tx,
+        actor.id,
+        doctorId,
+        doctor,
+        dto.approved,
+        rejectionReason,
+        ip,
+      ),
+    );
 
-        await tx.user.update({
-          where: { id: doctor.userId },
-          data: { status: 'ACTIVE' },
-        });
-
-        const doc = await tx.doctor.update({
-          where: { id: doctorId },
-          data: {
-            onboardingStatus: 'ACTIVE',
-            rejectionReason: null,
-            updatedAt: new Date(),
-          },
-          include: { facility: true, credentials: true, user: { select: { email: true, phone: true } } },
-        });
-
-        await tx.auditLog.create({
-          data: {
-            actorUserId: actor.id,
-            action: 'DOCTOR_CREDENTIALS_PLATFORM_APPROVED',
-            resourceName: 'Doctor',
-            resourceId: doctorId,
-            clientIp: ip || '127.0.0.1',
-            timestamp: new Date(),
-          },
-        });
-
-        await tx.notification.create({
-          data: {
-            userId: doctor.userId,
-            title: 'Chúc mừng! Hồ sơ bác sĩ của bạn đã được phê duyệt',
-            content:
-              'Hồ sơ văn bằng và chứng chỉ hành nghề của bạn đã được Quản trị viên FamiDoc phê duyệt cấp 2. Tài khoản của bạn hiện đã được kích hoạt (ACTIVE) và sẵn sàng tiếp nhận hộ gia đình.',
-            type: 'DOCTOR_PLATFORM_APPROVED',
-            referenceId: doctor.id,
-          },
-        });
-
-        if (doctor.facility?.userId) {
-          await tx.notification.create({
-            data: {
-              userId: doctor.facility.userId,
-              title: 'Hoàn tất onboarding bác sĩ trực thuộc',
-              content: `Bác sĩ ${doctor.doctorName} đã được Quản trị viên Nền tảng phê duyệt Cấp 2 và chính thức kích hoạt hoạt động (ACTIVE).`,
-              type: 'DOCTOR_ONBOARDING_COMPLETED',
-              referenceId: doctor.id,
-            },
-          });
-        }
-
-        return doc;
-      } else {
-        await tx.doctorCredential.updateMany({
-          where: { doctorId },
-          data: {
-            facilityVerified: false,
-            platformApproved: false,
-            rejectionReason,
-          },
-        });
-
-        const doc = await tx.doctor.update({
-          where: { id: doctorId },
-          data: {
-            onboardingStatus: 'PENDING_SUBMISSION',
-            rejectionReason,
-            updatedAt: new Date(),
-          },
-          include: { facility: true, credentials: true, user: { select: { email: true, phone: true } } },
-        });
-
-        await tx.auditLog.create({
-          data: {
-            actorUserId: actor.id,
-            action: 'DOCTOR_CREDENTIALS_PLATFORM_REJECTED',
-            resourceName: 'Doctor',
-            resourceId: doctorId,
-            clientIp: ip || '127.0.0.1',
-            timestamp: new Date(),
-          },
-        });
-
-        await tx.notification.create({
-          data: {
-            userId: doctor.userId,
-            title: 'Hồ sơ văn bằng chuyên môn bị Quản trị viên từ chối',
-            content: `Quản trị viên đã từ chối phê duyệt hồ sơ chuyên môn của bạn. Lý do: ${rejectionReason}. Vui lòng kiểm tra và bổ sung lại.`,
-            type: 'DOCTOR_PLATFORM_REJECTED',
-            referenceId: doctor.id,
-          },
-        });
-
-        if (doctor.facility?.userId) {
-          await tx.notification.create({
-            data: {
-              userId: doctor.facility.userId,
-              title: 'Hồ sơ bác sĩ bị Quản trị viên từ chối ở Cấp 2',
-              content: `Hồ sơ bác sĩ ${doctor.doctorName} không đạt phê duyệt Cấp 2. Lý do: ${rejectionReason}. Bác sĩ cần bổ sung và gửi lại để CSYT thẩm định lại.`,
-              type: 'DOCTOR_PLATFORM_REJECTED',
-              referenceId: doctor.id,
-            },
-          });
-        }
-
-        return doc;
-      }
-    });
-
-    if (this.mailerService?.sendMail) {
-      const docUser = await this.prisma.user.findUnique({
-        where: { id: doctor.userId },
-      });
-      const facUser = doctor.facility?.userId
-        ? await this.prisma.user.findUnique({
-            where: { id: doctor.facility.userId },
-          })
-        : null;
-
-      const loginUrl = resolveAppPublicUrl('/login');
-
-      if (dto.approved) {
-        if (docUser?.email) {
-          try {
-            await this.mailerService.sendMail({
-              to: docUser.email,
-              ...buildDoctorLevel2ApprovedEmail({
-                doctorName: doctor.doctorName,
-                loginUrl,
-              }),
-            });
-          } catch (err) {
-            this.logger.warn(
-              `Gửi email duyệt Cấp 2 tới bác sĩ ${docUser.email} thất bại: ${(err as Error)?.message ?? err}`,
-            );
-          }
-        }
-
-        if (facUser?.email && facUser.email !== docUser?.email) {
-          try {
-            await this.mailerService.sendMail({
-              to: facUser.email,
-              ...buildDoctorLevel2ApprovedFacilityNoticeEmail({
-                facilityName: doctor.facility.facilityName,
-                doctorName: doctor.doctorName,
-                loginUrl,
-              }),
-            });
-          } catch (err) {
-            this.logger.warn(
-              `Gửi email duyệt Cấp 2 tới CSYT ${facUser.email} thất bại: ${(err as Error)?.message ?? err}`,
-            );
-          }
-        }
-      } else {
-        if (docUser?.email) {
-          try {
-            await this.mailerService.sendMail({
-              to: docUser.email,
-              ...buildDoctorLevel2RejectedEmail({
-                doctorName: doctor.doctorName,
-                rejectionReason: rejectionReason ?? '',
-                loginUrl,
-              }),
-            });
-          } catch (err) {
-            this.logger.warn(
-              `Gửi email từ chối Cấp 2 tới bác sĩ ${docUser.email} thất bại: ${(err as Error)?.message ?? err}`,
-            );
-          }
-        }
-
-        if (facUser?.email && facUser.email !== docUser?.email) {
-          try {
-            await this.mailerService.sendMail({
-              to: facUser.email,
-              ...buildDoctorLevel2RejectedFacilityNoticeEmail({
-                facilityName: doctor.facility.facilityName,
-                doctorName: doctor.doctorName,
-                rejectionReason: rejectionReason ?? '',
-                loginUrl,
-              }),
-            });
-          } catch (err) {
-            this.logger.warn(
-              `Gửi email từ chối Cấp 2 tới CSYT ${facUser.email} thất bại: ${(err as Error)?.message ?? err}`,
-            );
-          }
-        }
-      }
-    }
+    await this.sendPlatformCredentialReviewEmails(
+      doctor,
+      dto.approved,
+      rejectionReason,
+    );
 
     return this.formatDoctor(updated);
   }
@@ -1420,7 +1612,11 @@ export class DoctorsServiceImpl implements IDoctorsService {
     if (doctorId === 'me') {
       const doc = await this.prisma.doctor.findUnique({
         where: { userId: actor.id },
-        include: { facility: true, credentials: true, user: { select: { email: true, phone: true } } },
+        include: {
+          facility: true,
+          credentials: true,
+          user: { select: { email: true, phone: true } },
+        },
       });
       if (!doc) {
         throw new NotFoundException(
@@ -1432,7 +1628,11 @@ export class DoctorsServiceImpl implements IDoctorsService {
 
     const doctor = await this.prisma.doctor.findUnique({
       where: { id: doctorId },
-      include: { facility: true, credentials: true, user: { select: { email: true, phone: true } } },
+      include: {
+        facility: true,
+        credentials: true,
+        user: { select: { email: true, phone: true } },
+      },
     });
 
     if (!doctor) {
@@ -1557,7 +1757,10 @@ export class DoctorsServiceImpl implements IDoctorsService {
     const quota = computeQuotaMetrics(doctor.maxPanelCapacity, activeAndHeld);
     const clinicalTier: DoctorClinicalTier =
       doctor.clinicalTier ??
-      inferDoctorClinicalTier(doctor.experienceYears ?? 0, doctor.academicTitle);
+      inferDoctorClinicalTier(
+        doctor.experienceYears ?? 0,
+        doctor.academicTitle,
+      );
 
     return {
       id: doctor.id,
@@ -1629,6 +1832,73 @@ export class DoctorsServiceImpl implements IDoctorsService {
     return `Fd!${randomBytes(12).toString('base64url')}9`;
   }
 
+  private async createFacilityRecordsInTx(
+    tx: Prisma.TransactionClient,
+    params: {
+      actorId: string;
+      email: string;
+      phone: string;
+      facilityName: string;
+      representativeName: string;
+      address: string;
+      passwordHash: string;
+      randomSuffix: string;
+      ip: string;
+    },
+  ) {
+    const newUser = await tx.user.create({
+      data: {
+        email: params.email,
+        phone: params.phone,
+        fullName: params.representativeName,
+        passwordHash: params.passwordHash,
+        role: 'HEALTHCARE_FACILITY',
+        status: 'ACTIVE',
+        mustChangePassword: true,
+      },
+    });
+
+    const facility = await tx.healthcareFacility.create({
+      data: {
+        userId: newUser.id,
+        facilityName: params.facilityName,
+        address: params.address,
+        hotline: params.phone,
+        licenseNumber: `PENDING_LICENSE_${params.randomSuffix}`,
+        taxCode: `PENDING_TAX_${params.randomSuffix}`,
+        bankName: 'CHƯA_CẬP_NHẬT',
+        bankAccountNumber: 'CHƯA_CẬP_NHẬT',
+        bankAccountHolder: 'CHƯA_CẬP_NHẬT',
+        verificationStatus: 'PENDING',
+      },
+      include: { user: true },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: params.actorId,
+        action: 'FACILITY_ACCOUNT_CREATED_BY_ADMIN',
+        resourceName: 'HealthcareFacility',
+        resourceId: facility.id,
+        clientIp: params.ip || '127.0.0.1',
+        timestamp: new Date(),
+      },
+    });
+
+    await tx.notification.create({
+      data: {
+        userId: newUser.id,
+        title: 'Tài khoản Cơ sở Y tế đã được khởi tạo',
+        content:
+          'Quản trị viên đã tạo tài khoản cổng đối tác cho cơ sở y tế của bạn. Vui lòng hoàn thiện và nộp hồ sơ pháp lý để được thẩm định kích hoạt.',
+        type: 'FACILITY_ACCOUNT_CREATED',
+        referenceId: facility.id,
+      },
+    });
+
+    return facility;
+  }
+
   async createFacilityByAdmin(
     actor: AuthenticatedUser,
     dto: CreateFacilityDto,
@@ -1677,59 +1947,19 @@ export class DoctorsServiceImpl implements IDoctorsService {
     const passwordHash = hashSync(initialPassword, 10);
     const randomSuffix = randomUUID().substring(0, 8).toUpperCase();
 
-    const created = await this.prisma.$transaction(async (tx) => {
-      const newUser = await tx.user.create({
-        data: {
-          email,
-          phone,
-          fullName: representativeName,
-          passwordHash,
-          role: 'HEALTHCARE_FACILITY',
-          status: 'ACTIVE',
-          mustChangePassword: true,
-        },
-      });
-
-      const facility = await tx.healthcareFacility.create({
-        data: {
-          userId: newUser.id,
-          facilityName,
-          address,
-          hotline: phone,
-          licenseNumber: `PENDING_LICENSE_${randomSuffix}`,
-          taxCode: `PENDING_TAX_${randomSuffix}`,
-          bankName: 'CHƯA_CẬP_NHẬT',
-          bankAccountNumber: 'CHƯA_CẬP_NHẬT',
-          bankAccountHolder: 'CHƯA_CẬP_NHẬT',
-          verificationStatus: 'PENDING',
-        },
-        include: { user: true },
-      });
-
-      await tx.auditLog.create({
-        data: {
-          actorUserId: actor.id,
-          action: 'FACILITY_ACCOUNT_CREATED_BY_ADMIN',
-          resourceName: 'HealthcareFacility',
-          resourceId: facility.id,
-          clientIp: ip || '127.0.0.1',
-          timestamp: new Date(),
-        },
-      });
-
-      await tx.notification.create({
-        data: {
-          userId: newUser.id,
-          title: 'Tài khoản Cơ sở Y tế đã được khởi tạo',
-          content:
-            'Quản trị viên đã tạo tài khoản cổng đối tác cho cơ sở y tế của bạn. Vui lòng hoàn thiện và nộp hồ sơ pháp lý để được thẩm định kích hoạt.',
-          type: 'FACILITY_ACCOUNT_CREATED',
-          referenceId: facility.id,
-        },
-      });
-
-      return facility;
-    });
+    const created = await this.prisma.$transaction((tx) =>
+      this.createFacilityRecordsInTx(tx, {
+        actorId: actor.id,
+        email,
+        phone,
+        facilityName,
+        representativeName,
+        address,
+        passwordHash,
+        randomSuffix,
+        ip,
+      }),
+    );
 
     if (this.mailerService?.sendMail) {
       try {
@@ -1791,6 +2021,131 @@ export class DoctorsServiceImpl implements IDoctorsService {
     );
   }
 
+  private async uploadFacilityLegalDocuments(
+    facilityId: string,
+    operatingLicenseFile: Express.Multer.File | undefined,
+    validatedOperating: ReturnType<typeof validateUploadedDocumentFile> | null,
+    businessLicenseFile: Express.Multer.File | undefined,
+    validatedBusiness: ReturnType<typeof validateUploadedDocumentFile> | null,
+  ) {
+    let operatingDocumentKey: string | undefined;
+    let businessDocumentKey: string | undefined;
+
+    if (operatingLicenseFile && validatedOperating) {
+      if (!this.storage) {
+        throw new ServiceUnavailableException('Kho lưu trữ chưa sẵn sàng.');
+      }
+      try {
+        operatingDocumentKey = await this.storage.uploadFile(
+          {
+            ...operatingLicenseFile,
+            mimetype: validatedOperating.contentType,
+            originalname: `operating-license.${validatedOperating.extension}`,
+          },
+          `facility-legal/${facilityId}`,
+        );
+      } catch (err: any) {
+        this.logger.error(
+          `Upload GPHĐ CSYT (${facilityId}) thất bại: ${err?.message || err}`,
+        );
+        throw new ServiceUnavailableException(
+          'Không thể lưu bản scan Giấy phép hoạt động KBCB.',
+        );
+      }
+    }
+
+    if (businessLicenseFile && validatedBusiness) {
+      if (!this.storage) {
+        throw new ServiceUnavailableException('Kho lưu trữ chưa sẵn sàng.');
+      }
+      try {
+        businessDocumentKey = await this.storage.uploadFile(
+          {
+            ...businessLicenseFile,
+            mimetype: validatedBusiness.contentType,
+            originalname: `business-license.${validatedBusiness.extension}`,
+          },
+          `facility-legal/${facilityId}`,
+        );
+      } catch (err: any) {
+        this.logger.error(
+          `Upload Giấy phép kinh doanh CSYT (${facilityId}) thất bại: ${err?.message || err}`,
+        );
+        throw new ServiceUnavailableException(
+          'Không thể lưu bản scan Giấy phép kinh doanh.',
+        );
+      }
+    }
+
+    return { operatingDocumentKey, businessDocumentKey };
+  }
+
+  private async persistFacilityLegalProfileInTx(
+    tx: Prisma.TransactionClient,
+    actorId: string,
+    facility: any,
+    dto: SubmitFacilityLegalProfileDto,
+    parsedLicenseDate: Date,
+    operatingDocumentKey: string | undefined,
+    businessDocumentKey: string | undefined,
+    ip: string,
+  ) {
+    const fac = await tx.healthcareFacility.update({
+      where: { id: facility.id, verificationStatus: { not: 'ACTIVE' } },
+      data: {
+        licenseNumber: dto.licenseNumber.trim(),
+        taxCode: dto.taxCode.trim(),
+        hotline: dto.hotline.trim(),
+        bankName: dto.bankName.trim(),
+        bankBin: dto.bankBin?.trim() || null,
+        bankCode: dto.bankCode?.trim().toUpperCase() || null,
+        bankAccountNumber: dto.bankAccountNumber.trim(),
+        bankAccountHolder: dto.bankAccountHolder.trim(),
+        facilityName: dto.facilityName?.trim() || facility.facilityName,
+        address: dto.address.trim(),
+        legalDocumentsUrl: null,
+        legalDocumentKey: operatingDocumentKey ?? facility.legalDocumentKey,
+        businessLicenseKey:
+          businessDocumentKey ?? facility.businessLicenseKey,
+        licenseIssuer: dto.licenseIssuer.trim(),
+        licenseDate: parsedLicenseDate,
+        legalRejectionReason: null,
+        verificationStatus: 'PENDING',
+        updatedAt: new Date(),
+      },
+      include: { user: true },
+    });
+
+    await tx.auditLog.create({
+      data: {
+        actorUserId: actorId,
+        action: 'FACILITY_LEGAL_PROFILE_SUBMITTED',
+        resourceName: 'HealthcareFacility',
+        resourceId: facility.id,
+        clientIp: ip || '127.0.0.1',
+        timestamp: new Date(),
+      },
+    });
+
+    const admins = await tx.user.findMany({
+      where: { role: 'ADMIN', status: 'ACTIVE' },
+    });
+
+    for (const admin of admins) {
+      await tx.notification.create({
+        data: {
+          userId: admin.id,
+          title: 'Hồ sơ pháp lý cơ sở y tế chờ thẩm định',
+          content: `Cơ sở y tế ${fac.facilityName} (GPHĐ: ${dto.licenseNumber}) đã nộp hồ sơ pháp lý và tài khoản ngân hàng. Vui lòng thẩm định.`,
+          type: 'FACILITY_LEGAL_PROFILE_SUBMITTED',
+          referenceId: fac.id,
+        },
+      });
+    }
+
+    return fac;
+  }
+
   async submitFacilityLegalProfile(
     actor: AuthenticatedUser,
     dto: SubmitFacilityLegalProfileDto,
@@ -1828,7 +2183,9 @@ export class DoctorsServiceImpl implements IDoctorsService {
 
     const parsedLicenseDate = toVietnamCalendarDate(dto.licenseDate);
     if (!parsedLicenseDate) {
-      throw new BadRequestException('Ngày cấp giấy phép hoạt động không hợp lệ');
+      throw new BadRequestException(
+        'Ngày cấp giấy phép hoạt động không hợp lệ',
+      );
     }
     if (parsedLicenseDate > todayInVietnam()) {
       throw new BadRequestException(
@@ -1891,76 +2248,45 @@ export class DoctorsServiceImpl implements IDoctorsService {
       );
     }
 
-    let operatingDocumentKey: string | undefined;
-    let businessDocumentKey: string | undefined;
+    const { operatingDocumentKey, businessDocumentKey } =
+      await this.uploadFacilityLegalDocuments(
+        facility.id,
+        operatingLicenseFile,
+        validatedOperating,
+        businessLicenseFile,
+        validatedBusiness,
+      );
 
-    if (operatingLicenseFile && validatedOperating) {
-      if (!this.storage) {
-        throw new ServiceUnavailableException('Kho lưu trữ chưa sẵn sàng.');
-      }
-      try {
-        operatingDocumentKey = await this.storage.uploadFile(
-          {
-            ...operatingLicenseFile,
-            mimetype: validatedOperating.contentType,
-            originalname: `operating-license.${validatedOperating.extension}`,
-          },
-          `facility-legal/${facility.id}`,
-        );
-      } catch (err: any) {
-        this.logger.error(
-          `Upload GPHĐ CSYT (${facility.id}) thất bại: ${err?.message || err}`,
-        );
-        throw new ServiceUnavailableException(
-          'Không thể lưu bản scan Giấy phép hoạt động KBCB.',
-        );
-      }
-    }
+    const updated = await this.prisma.$transaction((tx) =>
+      this.persistFacilityLegalProfileInTx(
+        tx,
+        actor.id,
+        facility,
+        dto,
+        parsedLicenseDate,
+        operatingDocumentKey,
+        businessDocumentKey,
+        ip,
+      ),
+    );
 
-    if (businessLicenseFile && validatedBusiness) {
-      if (!this.storage) {
-        throw new ServiceUnavailableException('Kho lưu trữ chưa sẵn sàng.');
-      }
-      try {
-        businessDocumentKey = await this.storage.uploadFile(
-          {
-            ...businessLicenseFile,
-            mimetype: validatedBusiness.contentType,
-            originalname: `business-license.${validatedBusiness.extension}`,
-          },
-          `facility-legal/${facility.id}`,
-        );
-      } catch (err: any) {
-        this.logger.error(
-          `Upload Giấy phép kinh doanh CSYT (${facility.id}) thất bại: ${err?.message || err}`,
-        );
-        throw new ServiceUnavailableException(
-          'Không thể lưu bản scan Giấy phép kinh doanh.',
-        );
-      }
-    }
+    return this.formatFacility(updated);
+  }
 
-    const updated = await this.prisma.$transaction(async (tx) => {
+  private async applyFacilityLegalDecisionInTx(
+    tx: Prisma.TransactionClient,
+    actorId: string,
+    facilityId: string,
+    facility: any,
+    dto: VerifyFacilityLegalDto,
+    ip: string,
+  ) {
+    if (dto.approved) {
       const fac = await tx.healthcareFacility.update({
-        where: { id: facility.id, verificationStatus: { not: 'ACTIVE' } },
+        where: { id: facilityId, updatedAt: facility.updatedAt },
         data: {
-          licenseNumber: dto.licenseNumber.trim(),
-          taxCode: dto.taxCode.trim(),
-          hotline: dto.hotline.trim(),
-          bankName: dto.bankName.trim(),
-          bankBin: dto.bankBin?.trim() || null,
-          bankCode: dto.bankCode?.trim().toUpperCase() || null,
-          bankAccountNumber: dto.bankAccountNumber.trim(),
-          bankAccountHolder: dto.bankAccountHolder.trim(),
-          facilityName: dto.facilityName?.trim() || facility.facilityName,
-          address: dto.address.trim(),
-          legalDocumentsUrl: null,
-          legalDocumentKey: operatingDocumentKey ?? facility.legalDocumentKey,
-          businessLicenseKey: businessDocumentKey ?? facility.businessLicenseKey,
-          licenseIssuer: dto.licenseIssuer.trim(),
-          licenseDate: parsedLicenseDate,
+          verificationStatus: 'ACTIVE',
           legalRejectionReason: null,
-          verificationStatus: 'PENDING',
           updatedAt: new Date(),
         },
         include: { user: true },
@@ -1968,35 +2294,88 @@ export class DoctorsServiceImpl implements IDoctorsService {
 
       await tx.auditLog.create({
         data: {
-          actorUserId: actor.id,
-          action: 'FACILITY_LEGAL_PROFILE_SUBMITTED',
+          actorUserId: actorId,
+          action: 'FACILITY_LEGAL_VERIFIED',
           resourceName: 'HealthcareFacility',
-          resourceId: facility.id,
+          resourceId: facilityId,
           clientIp: ip || '127.0.0.1',
           timestamp: new Date(),
         },
       });
 
-      const admins = await tx.user.findMany({
-        where: { role: 'ADMIN', status: 'ACTIVE' },
+      await tx.notification.create({
+        data: {
+          userId: facility.userId,
+          title: 'Hồ sơ pháp lý cơ sở y tế đã được Quản trị viên phê duyệt',
+          content: `Chúc mừng! Cơ sở y tế ${fac.facilityName} đã hoàn tất thẩm định pháp lý (ACTIVE). Quý cơ sở hiện đã đủ điều kiện ký hợp đồng cung ứng nhân lực và tiếp nhận bác sĩ gia đình.`,
+          type: 'FACILITY_LEGAL_VERIFIED',
+          referenceId: fac.id,
+        },
       });
 
-      for (const admin of admins) {
-        await tx.notification.create({
-          data: {
-            userId: admin.id,
-            title: 'Hồ sơ pháp lý cơ sở y tế chờ thẩm định',
-            content: `Cơ sở y tế ${fac.facilityName} (GPHĐ: ${dto.licenseNumber}) đã nộp hồ sơ pháp lý và tài khoản ngân hàng. Vui lòng thẩm định.`,
-            type: 'FACILITY_LEGAL_PROFILE_SUBMITTED',
-            referenceId: fac.id,
-          },
-        });
+      if (this.mailerService?.sendMail && facility.user?.email) {
+        try {
+          await this.mailerService.sendMail({
+            to: facility.user.email,
+            ...buildFacilityLegalApprovedEmail({
+              recipientName: facility.user.fullName,
+              facilityName: facility.facilityName,
+              loginUrl: resolveAppPublicUrl('/login'),
+            }),
+          });
+        } catch {
+          // Silently ignore mail errors in dev
+        }
       }
 
       return fac;
+    }
+
+    const reason = dto.rejectionReason!.trim();
+    const fac = await tx.healthcareFacility.update({
+      where: { id: facilityId, updatedAt: facility.updatedAt },
+      data: { legalRejectionReason: reason, updatedAt: new Date() },
+      include: { user: true },
+    });
+    await tx.auditLog.create({
+      data: {
+        actorUserId: actorId,
+        action: 'FACILITY_LEGAL_REJECTED',
+        resourceName: 'HealthcareFacility',
+        resourceId: facilityId,
+        clientIp: ip || '127.0.0.1',
+        timestamp: new Date(),
+        details: { reason },
+      },
     });
 
-    return this.formatFacility(updated);
+    await tx.notification.create({
+      data: {
+        userId: facility.userId,
+        title: 'Hồ sơ pháp lý cơ sở y tế cần bổ sung / chỉnh sửa',
+        content: `Quản trị viên đã từ chối hồ sơ pháp lý của bạn. Lý do: ${reason}. Vui lòng cập nhật và nộp lại.`,
+        type: 'FACILITY_LEGAL_REJECTED',
+        referenceId: facility.id,
+      },
+    });
+
+    if (this.mailerService?.sendMail && facility.user?.email) {
+      try {
+        await this.mailerService.sendMail({
+          to: facility.user.email,
+          ...buildFacilityLegalRejectedEmail({
+            recipientName: facility.user.fullName,
+            facilityName: facility.facilityName,
+            reason,
+            loginUrl: resolveAppPublicUrl('/login'),
+          }),
+        });
+      } catch {
+        // Silently ignore mail errors in dev
+      }
+    }
+
+    return fac;
   }
 
   async verifyFacilityLegal(
@@ -2011,7 +2390,10 @@ export class DoctorsServiceImpl implements IDoctorsService {
       );
     }
 
-    if (!dto.approved && (!dto.rejectionReason || !dto.rejectionReason.trim())) {
+    if (
+      !dto.approved &&
+      (!dto.rejectionReason || !dto.rejectionReason.trim())
+    ) {
       throw new BadRequestException(
         'Vui lòng cung cấp lý do từ chối hồ sơ pháp lý (rejectionReason)',
       );
@@ -2056,103 +2438,16 @@ export class DoctorsServiceImpl implements IDoctorsService {
       );
     }
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      if (dto.approved) {
-        const fac = await tx.healthcareFacility.update({
-          where: { id: facilityId, updatedAt: facility.updatedAt },
-          data: {
-            verificationStatus: 'ACTIVE',
-            legalRejectionReason: null,
-            updatedAt: new Date(),
-          },
-          include: { user: true },
-        });
-
-        await tx.auditLog.create({
-          data: {
-            actorUserId: actor.id,
-            action: 'FACILITY_LEGAL_VERIFIED',
-            resourceName: 'HealthcareFacility',
-            resourceId: facilityId,
-            clientIp: ip || '127.0.0.1',
-            timestamp: new Date(),
-          },
-        });
-
-        await tx.notification.create({
-          data: {
-            userId: facility.userId,
-            title: 'Hồ sơ pháp lý cơ sở y tế đã được Quản trị viên phê duyệt',
-            content: `Chúc mừng! Cơ sở y tế ${fac.facilityName} đã hoàn tất thẩm định pháp lý (ACTIVE). Quý cơ sở hiện đã đủ điều kiện ký hợp đồng cung ứng nhân lực và tiếp nhận bác sĩ gia đình.`,
-            type: 'FACILITY_LEGAL_VERIFIED',
-            referenceId: fac.id,
-          },
-        });
-
-        if (this.mailerService?.sendMail && facility.user?.email) {
-          try {
-            await this.mailerService.sendMail({
-              to: facility.user.email,
-              ...buildFacilityLegalApprovedEmail({
-                recipientName: facility.user.fullName,
-                facilityName: facility.facilityName,
-                loginUrl: resolveAppPublicUrl('/login'),
-              }),
-            });
-          } catch {
-            // Silently ignore mail errors in dev
-          }
-        }
-
-        return fac;
-      } else {
-        const reason = dto.rejectionReason!.trim();
-        const fac = await tx.healthcareFacility.update({
-          where: { id: facilityId, updatedAt: facility.updatedAt },
-          data: { legalRejectionReason: reason, updatedAt: new Date() },
-          include: { user: true },
-        });
-        await tx.auditLog.create({
-          data: {
-            actorUserId: actor.id,
-            action: 'FACILITY_LEGAL_REJECTED',
-            resourceName: 'HealthcareFacility',
-            resourceId: facilityId,
-            clientIp: ip || '127.0.0.1',
-            timestamp: new Date(),
-            details: { reason },
-          },
-        });
-
-        await tx.notification.create({
-          data: {
-            userId: facility.userId,
-            title: 'Hồ sơ pháp lý cơ sở y tế cần bổ sung / chỉnh sửa',
-            content: `Quản trị viên đã từ chối hồ sơ pháp lý của bạn. Lý do: ${reason}. Vui lòng cập nhật và nộp lại.`,
-            type: 'FACILITY_LEGAL_REJECTED',
-            referenceId: facility.id,
-          },
-        });
-
-        if (this.mailerService?.sendMail && facility.user?.email) {
-          try {
-            await this.mailerService.sendMail({
-              to: facility.user.email,
-              ...buildFacilityLegalRejectedEmail({
-                recipientName: facility.user.fullName,
-                facilityName: facility.facilityName,
-                reason,
-                loginUrl: resolveAppPublicUrl('/login'),
-              }),
-            });
-          } catch {
-            // Silently ignore mail errors in dev
-          }
-        }
-
-        return fac;
-      }
-    });
+    const updated = await this.prisma.$transaction((tx) =>
+      this.applyFacilityLegalDecisionInTx(
+        tx,
+        actor.id,
+        facilityId,
+        facility,
+        dto,
+        ip,
+      ),
+    );
 
     return this.formatFacility(updated!);
   }
@@ -2197,8 +2492,132 @@ export class DoctorsServiceImpl implements IDoctorsService {
 
     return this.formatFacility(facility, {
       hasActiveStaffingContract: Boolean(activeStaffing),
-      hasHistoricalStaffingContract: Boolean(activeStaffing || historicalStaffing),
+      hasHistoricalStaffingContract: Boolean(
+        activeStaffing || historicalStaffing,
+      ),
     });
+  }
+
+  private aggregateFacilityDoctorStats(
+    doctors: Array<{
+      id: string;
+      onboardingStatus: string;
+      activePanelCount: number | null;
+      maxPanelCapacity: number | null;
+    }>,
+    activeHeldMap: Map<string, number> | null,
+  ) {
+    let activeDoctors = 0;
+    let pendingDoctors = 0;
+    let activePanelCount = 0;
+    let maxPanelCapacity = 0;
+
+    for (const doc of doctors) {
+      if (doc.onboardingStatus === 'ACTIVE') {
+        activeDoctors += 1;
+        maxPanelCapacity += Number(doc.maxPanelCapacity ?? 0);
+      } else if (
+        doc.onboardingStatus === 'PENDING_SUBMISSION' ||
+        doc.onboardingStatus === 'PENDING_FACILITY_REVIEW' ||
+        doc.onboardingStatus === 'FACILITY_VERIFIED'
+      ) {
+        pendingDoctors += 1;
+      }
+      activePanelCount += activeHeldMap
+        ? (activeHeldMap.get(doc.id) ?? 0)
+        : Number(doc.activePanelCount ?? 0);
+    }
+
+    const panelUtilizationPercent =
+      maxPanelCapacity > 0
+        ? Math.min(100, Math.round((activePanelCount / maxPanelCapacity) * 100))
+        : 0;
+
+    return {
+      total: doctors.length,
+      active: activeDoctors,
+      pending: pendingDoctors,
+      activePanelCount,
+      maxPanelCapacity,
+      panelUtilizationPercent,
+    };
+  }
+
+  private aggregateFacilityEncounterStats(
+    encounterGroups: Array<{
+      encounterType: string;
+      encounterStatus: string;
+      _count: { _all: number };
+    }>,
+    month: number,
+    year: number,
+  ) {
+    const byChannel = {
+      HOME_VISIT: 0,
+      TELEHEALTH: 0,
+      FACILITY_VISIT: 0,
+    };
+    let encTotal = 0;
+    let completed = 0;
+    let inProgress = 0;
+    let confirmed = 0;
+    let requested = 0;
+    let cancelled = 0;
+
+    for (const row of encounterGroups) {
+      const count = row._count._all;
+      encTotal += count;
+      if (row.encounterType in byChannel) {
+        byChannel[row.encounterType as keyof typeof byChannel] += count;
+      }
+      if (row.encounterStatus === 'COMPLETED') completed += count;
+      else if (
+        row.encounterStatus === 'IN_PROGRESS' ||
+        row.encounterStatus === 'PENDING_RECORD'
+      )
+        inProgress += count;
+      else if (row.encounterStatus === 'CONFIRMED') confirmed += count;
+      else if (row.encounterStatus === 'REQUESTED') requested += count;
+      else if (row.encounterStatus === 'CANCELLED') cancelled += count;
+    }
+
+    return {
+      month,
+      year,
+      total: encTotal,
+      completed,
+      inProgress,
+      confirmed,
+      requested,
+      cancelled,
+      completionRatePercent:
+        encTotal > 0 ? Math.round((completed / encTotal) * 100) : 0,
+      byChannel,
+    };
+  }
+
+  private formatRecentFacilityEncounters(recentEncountersRaw: any[]) {
+    return recentEncountersRaw.map((enc: any) => ({
+      id: enc.id,
+      encounterType: enc.encounterType,
+      encounterStatus: enc.encounterStatus,
+      scheduledDate:
+        enc.scheduledDate instanceof Date
+          ? enc.scheduledDate.toISOString().slice(0, 10)
+          : String(enc.scheduledDate ?? '').slice(0, 10),
+      scheduledTime:
+        enc.scheduledTime instanceof Date
+          ? enc.scheduledTime.toISOString().slice(11, 16)
+          : String(enc.scheduledTime ?? '').slice(0, 5),
+      doctorName: enc.doctor?.doctorName ?? 'Bác sĩ phụ trách',
+      specialty: enc.doctor?.specialty ?? '',
+      patientNames: Array.isArray(enc.participants)
+        ? enc.participants
+            .map((p: any) => p?.patient?.fullName)
+            .filter((name: unknown): name is string => Boolean(name))
+        : [],
+      contractNumber: enc.contract?.contractNumber ?? null,
+    }));
   }
 
   async getMyFacilityOverview(
@@ -2278,7 +2697,8 @@ export class DoctorsServiceImpl implements IDoctorsService {
         },
         _sum: { totalPayable: true },
         _count: { _all: true },
-      }) ?? Promise.resolve({ _sum: { totalPayable: null }, _count: { _all: 0 } }),
+      }) ??
+        Promise.resolve({ _sum: { totalPayable: null }, _count: { _all: 0 } }),
       this.prisma.encounter?.findMany({
         where: { doctor: { facilityId: facility.id } },
         orderBy: [
@@ -2306,67 +2726,10 @@ export class DoctorsServiceImpl implements IDoctorsService {
 
     const doctorIds = doctors.map((d) => d.id);
     const activeHeldMap =
-      doctorIds.length > 0 && typeof this.prisma.medicalContract?.findMany === 'function'
+      doctorIds.length > 0 &&
+      typeof this.prisma.medicalContract?.findMany === 'function'
         ? await countActiveAndHeldMap(this.prisma, doctorIds)
         : null;
-
-    let activeDoctors = 0;
-    let pendingDoctors = 0;
-    let activePanelCount = 0;
-    let maxPanelCapacity = 0;
-
-    for (const doc of doctors) {
-      if (doc.onboardingStatus === 'ACTIVE') {
-        activeDoctors += 1;
-        maxPanelCapacity += Number(doc.maxPanelCapacity ?? 0);
-      } else if (
-        doc.onboardingStatus === 'PENDING_SUBMISSION' ||
-        doc.onboardingStatus === 'PENDING_FACILITY_REVIEW' ||
-        doc.onboardingStatus === 'FACILITY_VERIFIED'
-      ) {
-        pendingDoctors += 1;
-      }
-      activePanelCount += activeHeldMap
-        ? (activeHeldMap.get(doc.id) ?? 0)
-        : Number(doc.activePanelCount ?? 0);
-    }
-
-    const panelUtilizationPercent =
-      maxPanelCapacity > 0
-        ? Math.min(100, Math.round((activePanelCount / maxPanelCapacity) * 100))
-        : 0;
-
-    const byChannel = {
-      HOME_VISIT: 0,
-      TELEHEALTH: 0,
-      FACILITY_VISIT: 0,
-    };
-    let encTotal = 0;
-    let completed = 0;
-    let inProgress = 0;
-    let confirmed = 0;
-    let requested = 0;
-    let cancelled = 0;
-
-    for (const row of encounterGroups) {
-      const count = row._count._all;
-      encTotal += count;
-      if (row.encounterType in byChannel) {
-        byChannel[row.encounterType as keyof typeof byChannel] += count;
-      }
-      if (row.encounterStatus === 'COMPLETED') completed += count;
-      else if (
-        row.encounterStatus === 'IN_PROGRESS' ||
-        row.encounterStatus === 'PENDING_RECORD'
-      )
-        inProgress += count;
-      else if (row.encounterStatus === 'CONFIRMED') confirmed += count;
-      else if (row.encounterStatus === 'REQUESTED') requested += count;
-      else if (row.encounterStatus === 'CANCELLED') cancelled += count;
-    }
-
-    const completionRatePercent =
-      encTotal > 0 ? Math.round((completed / encTotal) * 100) : 0;
 
     const facilitySharePercent = activeB2bContract
       ? Number(activeB2bContract.facilityRevenueRate)
@@ -2379,49 +2742,13 @@ export class DoctorsServiceImpl implements IDoctorsService {
     const facilityShareVnd = grossVnd - platformFeeVnd;
     const invoiceCount = Number(paidInvoices._count?._all ?? 0);
 
-    const recentEncounters = recentEncountersRaw.map((enc: any) => ({
-      id: enc.id,
-      encounterType: enc.encounterType,
-      encounterStatus: enc.encounterStatus,
-      scheduledDate:
-        enc.scheduledDate instanceof Date
-          ? enc.scheduledDate.toISOString().slice(0, 10)
-          : String(enc.scheduledDate ?? '').slice(0, 10),
-      scheduledTime:
-        enc.scheduledTime instanceof Date
-          ? enc.scheduledTime.toISOString().slice(11, 16)
-          : String(enc.scheduledTime ?? '').slice(0, 5),
-      doctorName: enc.doctor?.doctorName ?? 'Bác sĩ phụ trách',
-      specialty: enc.doctor?.specialty ?? '',
-      patientNames: Array.isArray(enc.participants)
-        ? enc.participants
-            .map((p: any) => p?.patient?.fullName)
-            .filter((name: unknown): name is string => Boolean(name))
-        : [],
-      contractNumber: enc.contract?.contractNumber ?? null,
-    }));
-
     return {
-      doctors: {
-        total: doctors.length,
-        active: activeDoctors,
-        pending: pendingDoctors,
-        activePanelCount,
-        maxPanelCapacity,
-        panelUtilizationPercent,
-      },
-      encounters: {
+      doctors: this.aggregateFacilityDoctorStats(doctors, activeHeldMap),
+      encounters: this.aggregateFacilityEncounterStats(
+        encounterGroups,
         month,
         year,
-        total: encTotal,
-        completed,
-        inProgress,
-        confirmed,
-        requested,
-        cancelled,
-        completionRatePercent,
-        byChannel,
-      },
+      ),
       revenue: {
         month,
         year,
@@ -2439,7 +2766,8 @@ export class DoctorsServiceImpl implements IDoctorsService {
               ? String(activeB2bContract.endDate).slice(0, 10)
               : null,
       },
-      recentEncounters,
+      recentEncounters:
+        this.formatRecentFacilityEncounters(recentEncountersRaw),
       pendingRescheduleCount: Number(pendingRescheduleCount ?? 0),
     };
   }
@@ -2507,7 +2835,9 @@ export class DoctorsServiceImpl implements IDoctorsService {
     query?: { status?: string; page?: number; limit?: number },
   ): Promise<{ items: FacilityResponseDto[]; total: number }> {
     if (actor.role !== 'ADMIN') {
-      throw new ForbiddenException('Chỉ Quản trị viên mới có quyền xem danh sách CSYT');
+      throw new ForbiddenException(
+        'Chỉ Quản trị viên mới có quyền xem danh sách CSYT',
+      );
     }
 
     const page = Math.max(1, query?.page || 1);
@@ -2541,7 +2871,9 @@ export class DoctorsServiceImpl implements IDoctorsService {
     facilityId: string,
   ): Promise<FacilityResponseDto> {
     if (actor.role !== 'ADMIN') {
-      throw new ForbiddenException('Chỉ Quản trị viên mới có quyền xem chi tiết CSYT');
+      throw new ForbiddenException(
+        'Chỉ Quản trị viên mới có quyền xem chi tiết CSYT',
+      );
     }
 
     const facility = await this.prisma.healthcareFacility.findUnique({

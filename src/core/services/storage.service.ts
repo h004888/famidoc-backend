@@ -42,10 +42,7 @@ function toNodeReadable(body: unknown): Readable {
   if (body instanceof Readable) {
     return body;
   }
-  if (
-    body &&
-    typeof (body as { pipe?: unknown }).pipe === 'function'
-  ) {
+  if (body && typeof (body as { pipe?: unknown }).pipe === 'function') {
     return body as Readable;
   }
   if (
@@ -101,7 +98,9 @@ export class StorageService {
     }
   }
 
-  async downloadFile(key: string): Promise<{ bytes: Buffer; contentType: string }> {
+  async downloadFile(
+    key: string,
+  ): Promise<{ bytes: Buffer; contentType: string }> {
     try {
       const response = await this.s3.send(
         new GetObjectCommand({ Bucket: this.bucket, Key: key }),
@@ -113,7 +112,9 @@ export class StorageService {
         contentType: response.ContentType ?? 'application/octet-stream',
       };
     } catch {
-      throw new ServiceUnavailableException('Không thể tải tệp từ kho lưu trữ.');
+      throw new ServiceUnavailableException(
+        'Không thể tải tệp từ kho lưu trữ.',
+      );
     }
   }
 

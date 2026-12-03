@@ -22,8 +22,16 @@ describe('DocumensoClientService', () => {
 
   const makeRecipients = () => [
     { role: 'FAMILY_REP' as const, email: 'a@famidoc.online', name: 'Bên A' },
-    { role: 'HEALTHCARE_FACILITY' as const, email: 'b@famidoc.online', name: 'Bên B' },
-    { role: 'ASSIGNED_DOCTOR' as const, email: 'c@famidoc.online', name: 'Bên C' },
+    {
+      role: 'HEALTHCARE_FACILITY' as const,
+      email: 'b@famidoc.online',
+      name: 'Bên B',
+    },
+    {
+      role: 'ASSIGNED_DOCTOR' as const,
+      email: 'c@famidoc.online',
+      name: 'Bên C',
+    },
     { role: 'ADMIN' as const, email: 'd@famidoc.online', name: 'Bên D' },
   ];
 
@@ -46,10 +54,38 @@ describe('DocumensoClientService', () => {
             status: 'DRAFT',
             envelopeItems: [{ id: 'item_1' }],
             recipients: [
-              { id: 101, email: 'a@famidoc.online', name: 'Bên A', role: 'SIGNER', token: 'tok_a', signingStatus: 'NOT_SIGNED' },
-              { id: 102, email: 'b@famidoc.online', name: 'Bên B', role: 'SIGNER', token: 'tok_b', signingStatus: 'NOT_SIGNED' },
-              { id: 103, email: 'c@famidoc.online', name: 'Bên C', role: 'SIGNER', token: 'tok_c', signingStatus: 'NOT_SIGNED' },
-              { id: 104, email: 'd@famidoc.online', name: 'Bên D', role: 'SIGNER', token: 'tok_d', signingStatus: 'NOT_SIGNED' },
+              {
+                id: 101,
+                email: 'a@famidoc.online',
+                name: 'Bên A',
+                role: 'SIGNER',
+                token: 'tok_a',
+                signingStatus: 'NOT_SIGNED',
+              },
+              {
+                id: 102,
+                email: 'b@famidoc.online',
+                name: 'Bên B',
+                role: 'SIGNER',
+                token: 'tok_b',
+                signingStatus: 'NOT_SIGNED',
+              },
+              {
+                id: 103,
+                email: 'c@famidoc.online',
+                name: 'Bên C',
+                role: 'SIGNER',
+                token: 'tok_c',
+                signingStatus: 'NOT_SIGNED',
+              },
+              {
+                id: 104,
+                email: 'd@famidoc.online',
+                name: 'Bên D',
+                role: 'SIGNER',
+                token: 'tok_d',
+                signingStatus: 'NOT_SIGNED',
+              },
             ],
           }),
       })
@@ -57,7 +93,10 @@ describe('DocumensoClientService', () => {
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        text: async () => JSON.stringify({ data: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }] }),
+        text: async () =>
+          JSON.stringify({
+            data: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }],
+          }),
       })
       // 4. POST /api/v2/envelope/distribute
       .mockResolvedValueOnce({
@@ -68,10 +107,38 @@ describe('DocumensoClientService', () => {
             success: true,
             id: 'envelope_abc123',
             recipients: [
-              { id: 101, email: 'a@famidoc.online', name: 'Bên A', role: 'SIGNER', token: 'tok_a', signingUrl: 'https://sign.famidoc.online/sign/tok_a' },
-              { id: 102, email: 'b@famidoc.online', name: 'Bên B', role: 'SIGNER', token: 'tok_b', signingUrl: 'https://sign.famidoc.online/sign/tok_b' },
-              { id: 103, email: 'c@famidoc.online', name: 'Bên C', role: 'SIGNER', token: 'tok_c', signingUrl: 'https://sign.famidoc.online/sign/tok_c' },
-              { id: 104, email: 'd@famidoc.online', name: 'Bên D', role: 'SIGNER', token: 'tok_d', signingUrl: 'https://sign.famidoc.online/sign/tok_d' },
+              {
+                id: 101,
+                email: 'a@famidoc.online',
+                name: 'Bên A',
+                role: 'SIGNER',
+                token: 'tok_a',
+                signingUrl: 'https://sign.famidoc.online/sign/tok_a',
+              },
+              {
+                id: 102,
+                email: 'b@famidoc.online',
+                name: 'Bên B',
+                role: 'SIGNER',
+                token: 'tok_b',
+                signingUrl: 'https://sign.famidoc.online/sign/tok_b',
+              },
+              {
+                id: 103,
+                email: 'c@famidoc.online',
+                name: 'Bên C',
+                role: 'SIGNER',
+                token: 'tok_c',
+                signingUrl: 'https://sign.famidoc.online/sign/tok_c',
+              },
+              {
+                id: 104,
+                email: 'd@famidoc.online',
+                name: 'Bên D',
+                role: 'SIGNER',
+                token: 'tok_d',
+                signingUrl: 'https://sign.famidoc.online/sign/tok_d',
+              },
             ],
           }),
       });
@@ -207,7 +274,9 @@ describe('DocumensoClientService', () => {
     expect(global.fetch).toHaveBeenCalledWith(
       'https://sign.famidoc.online/api/v2/envelope/item/item_signed_1/download?version=signed',
       expect.objectContaining({
-        headers: expect.objectContaining({ Authorization: 'api_test_token_123' }),
+        headers: expect.objectContaining({
+          Authorization: 'api_test_token_123',
+        }),
       }),
     );
   });
@@ -249,7 +318,9 @@ describe('DocumensoClientService', () => {
       .mockRejectedValueOnce(new Error('network timeout'));
     global.fetch = fetchMock;
 
-    await expect(service.deleteEnvelope('envelope_cleanup_1')).resolves.toBeUndefined();
+    await expect(
+      service.deleteEnvelope('envelope_cleanup_1'),
+    ).resolves.toBeUndefined();
     expect(fetchMock).toHaveBeenCalledWith(
       'https://sign.famidoc.online/api/v2/envelope/delete',
       expect.objectContaining({
@@ -258,7 +329,9 @@ describe('DocumensoClientService', () => {
       }),
     );
 
-    await expect(service.deleteEnvelope('envelope_cleanup_2')).resolves.toBeUndefined();
+    await expect(
+      service.deleteEnvelope('envelope_cleanup_2'),
+    ).resolves.toBeUndefined();
   });
 
   it('createFourPartyEnvelope(): giải nén distRes.data.recipients khi distribute trả về lồng trong data', async () => {
@@ -279,10 +352,34 @@ describe('DocumensoClientService', () => {
               status: 'DRAFT',
               envelopeItems: [{ id: 'item_nested_1' }],
               recipients: [
-                { id: 201, email: 'a@famidoc.online', name: 'Bên A', token: 'old_a', signingStatus: 'NOT_SIGNED' },
-                { id: 202, email: 'b@famidoc.online', name: 'Bên B', token: 'old_b', signingStatus: 'NOT_SIGNED' },
-                { id: 203, email: 'c@famidoc.online', name: 'Bên C', token: 'old_c', signingStatus: 'NOT_SIGNED' },
-                { id: 204, email: 'd@famidoc.online', name: 'Bên D', token: 'old_d', signingStatus: 'NOT_SIGNED' },
+                {
+                  id: 201,
+                  email: 'a@famidoc.online',
+                  name: 'Bên A',
+                  token: 'old_a',
+                  signingStatus: 'NOT_SIGNED',
+                },
+                {
+                  id: 202,
+                  email: 'b@famidoc.online',
+                  name: 'Bên B',
+                  token: 'old_b',
+                  signingStatus: 'NOT_SIGNED',
+                },
+                {
+                  id: 203,
+                  email: 'c@famidoc.online',
+                  name: 'Bên C',
+                  token: 'old_c',
+                  signingStatus: 'NOT_SIGNED',
+                },
+                {
+                  id: 204,
+                  email: 'd@famidoc.online',
+                  name: 'Bên D',
+                  token: 'old_d',
+                  signingStatus: 'NOT_SIGNED',
+                },
               ],
             },
           }),
@@ -290,7 +387,10 @@ describe('DocumensoClientService', () => {
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        text: async () => JSON.stringify({ data: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }] }),
+        text: async () =>
+          JSON.stringify({
+            data: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }],
+          }),
       })
       .mockResolvedValueOnce({
         ok: true,
@@ -299,10 +399,30 @@ describe('DocumensoClientService', () => {
           JSON.stringify({
             data: {
               recipients: [
-                { id: 201, email: 'a@famidoc.online', token: 'new_a', signingUrl: 'https://sign.famidoc.online/sign/new_a' },
-                { id: 202, email: 'b@famidoc.online', token: 'new_b', signingUrl: 'https://sign.famidoc.online/sign/new_b' },
-                { id: 203, email: 'c@famidoc.online', token: 'new_c', signingUrl: 'https://sign.famidoc.online/sign/new_c' },
-                { id: 204, email: 'd@famidoc.online', token: 'new_d', signingUrl: 'https://sign.famidoc.online/sign/new_d' },
+                {
+                  id: 201,
+                  email: 'a@famidoc.online',
+                  token: 'new_a',
+                  signingUrl: 'https://sign.famidoc.online/sign/new_a',
+                },
+                {
+                  id: 202,
+                  email: 'b@famidoc.online',
+                  token: 'new_b',
+                  signingUrl: 'https://sign.famidoc.online/sign/new_b',
+                },
+                {
+                  id: 203,
+                  email: 'c@famidoc.online',
+                  token: 'new_c',
+                  signingUrl: 'https://sign.famidoc.online/sign/new_c',
+                },
+                {
+                  id: 204,
+                  email: 'd@famidoc.online',
+                  token: 'new_d',
+                  signingUrl: 'https://sign.famidoc.online/sign/new_d',
+                },
               ],
             },
           }),
@@ -318,7 +438,9 @@ describe('DocumensoClientService', () => {
     });
 
     expect(result.signers).toHaveLength(4);
-    expect(result.signers.find((s) => s.role === 'FAMILY_REP')?.token).toBe('new_a');
+    expect(result.signers.find((s) => s.role === 'FAMILY_REP')?.token).toBe(
+      'new_a',
+    );
     expect(result.signers.find((s) => s.role === 'ADMIN')?.token).toBe('new_d');
   });
 
@@ -348,7 +470,10 @@ describe('DocumensoClientService', () => {
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        text: async () => JSON.stringify({ data: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }] }),
+        text: async () =>
+          JSON.stringify({
+            data: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }],
+          }),
       })
       // Distribute chỉ trả về 2/4 người ký
       .mockResolvedValueOnce({
@@ -415,7 +540,10 @@ describe('DocumensoClientService', () => {
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        text: async () => JSON.stringify({ data: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }] }),
+        text: async () =>
+          JSON.stringify({
+            data: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }],
+          }),
       })
       .mockResolvedValueOnce({
         ok: true,
@@ -468,7 +596,10 @@ describe('DocumensoClientService', () => {
       .mockResolvedValueOnce({
         ok: true,
         status: 200,
-        text: async () => JSON.stringify({ data: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }] }),
+        text: async () =>
+          JSON.stringify({
+            data: [{ id: 1 }, { id: 2 }, { id: 3 }, { id: 4 }],
+          }),
       })
       .mockResolvedValueOnce({
         ok: true,
@@ -516,7 +647,12 @@ describe('DocumensoClientService', () => {
       status: 200,
       text: async () =>
         JSON.stringify({
-          data: { id: 'env-wrapped', status: 'COMPLETED', recipients: [], envelopeItems: [] },
+          data: {
+            id: 'env-wrapped',
+            status: 'COMPLETED',
+            recipients: [],
+            envelopeItems: [],
+          },
         }),
     });
     const env = await service.getEnvelope('env-wrapped');

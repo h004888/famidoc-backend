@@ -175,7 +175,8 @@ describe('Medical Contracts Query - List & Detail by Role (Task 5)', () => {
         total: 1,
       }),
       findMedicalContractById: jest.fn().mockImplementation((id: string) => {
-        if (id === 'contract-uuid-1') return Promise.resolve(mockContractDetail);
+        if (id === 'contract-uuid-1')
+          return Promise.resolve(mockContractDetail);
         return Promise.resolve(null);
       }),
     };
@@ -190,7 +191,7 @@ describe('Medical Contracts Query - List & Detail by Role (Task 5)', () => {
       controllers: [ContractsController],
       providers: [
         { provide: SlotLedgerService, useValue: undefined },
-          {
+        {
           provide: CONTRACTS_SERVICE_TOKEN,
           useClass: ContractsServiceImpl,
         },
@@ -289,7 +290,10 @@ describe('Medical Contracts Query - List & Detail by Role (Task 5)', () => {
         familyUnitId: null,
       };
 
-      const result = await service.listMedicalContracts(unlinkedFacilityUser, {});
+      const result = await service.listMedicalContracts(
+        unlinkedFacilityUser,
+        {},
+      );
       expect(result.items).toEqual([]);
       expect(result.total).toBe(0);
       expect(sessionMock.listMedicalContracts).not.toHaveBeenCalled();
@@ -401,9 +405,9 @@ describe('Medical Contracts Query - List & Detail by Role (Task 5)', () => {
         findMedicalContractById: jest.fn().mockResolvedValue(contract),
       };
       const syncRepository = {
-        transaction: jest.fn().mockImplementation((cb: (s: any) => any) =>
-          cb(syncSession),
-        ),
+        transaction: jest
+          .fn()
+          .mockImplementation((cb: (s: any) => any) => cb(syncSession)),
       };
       const documensoSync = {
         syncContractIfNeeded: jest.fn().mockResolvedValue({
@@ -490,9 +494,9 @@ describe('Medical Contracts Query - List & Detail by Role (Task 5)', () => {
         findMedicalContractById: jest.fn().mockResolvedValue(contract),
       };
       const syncRepository = {
-        transaction: jest.fn().mockImplementation((cb: (s: any) => any) =>
-          cb(syncSession),
-        ),
+        transaction: jest
+          .fn()
+          .mockImplementation((cb: (s: any) => any) => cb(syncSession)),
       };
       const serviceWithoutSync = new ContractsServiceImpl(
         syncRepository as any,

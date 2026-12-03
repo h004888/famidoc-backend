@@ -70,7 +70,9 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
       $transaction: jest.fn((callback) => callback(prismaService)),
       user: {
         findFirst: jest.fn().mockResolvedValue(null),
-        findMany: jest.fn().mockResolvedValue([{ id: 'admin-1', role: 'ADMIN' }]),
+        findMany: jest
+          .fn()
+          .mockResolvedValue([{ id: 'admin-1', role: 'ADMIN' }]),
         create: jest.fn().mockResolvedValue({
           id: 'fac-user-uuid-1',
           email: 'contact@ansinhhospital.vn',
@@ -112,11 +114,17 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
     };
 
     storageService = {
-      uploadFile: jest.fn().mockResolvedValue('facility-legal/fac-uuid-1/license.pdf'),
+      uploadFile: jest
+        .fn()
+        .mockResolvedValue('facility-legal/fac-uuid-1/license.pdf'),
       downloadFile: jest.fn(),
     };
 
-    service = new DoctorsServiceImpl(prismaService, mailerService, storageService);
+    service = new DoctorsServiceImpl(
+      prismaService,
+      mailerService,
+      storageService,
+    );
   });
 
   describe('Step 1: createFacilityByAdmin', () => {
@@ -136,7 +144,9 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
       );
 
       expect(result).toBeDefined();
-      expect(result.verificationStatus).toBe(FacilityVerificationStatus.PENDING);
+      expect(result.verificationStatus).toBe(
+        FacilityVerificationStatus.PENDING,
+      );
       expect(prismaService.user.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -284,8 +294,12 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
 
     it('uploads both GPHĐ and ĐKKD scan files to S3, clears legalRejectionReason, and keeps verificationStatus PENDING', async () => {
       storageService.uploadFile
-        .mockResolvedValueOnce('facility-legal/fac-uuid-1/operating-license.pdf')
-        .mockResolvedValueOnce('facility-legal/fac-uuid-1/business-license.pdf');
+        .mockResolvedValueOnce(
+          'facility-legal/fac-uuid-1/operating-license.pdf',
+        )
+        .mockResolvedValueOnce(
+          'facility-legal/fac-uuid-1/business-license.pdf',
+        );
 
       const result = await service.submitFacilityLegalProfile(
         facilityUser,
@@ -314,12 +328,14 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
           data: expect.objectContaining({
             licenseNumber: '01293/BYT-GPHĐ',
             licenseIssuer: 'Bộ Y tế - Cục Quản lý Khám chữa bệnh',
-            address: '123 Giải Phóng, Phường Đồng Tâm, Quận Hai Bà Trưng, Hà Nội',
+            address:
+              '123 Giải Phóng, Phường Đồng Tâm, Quận Hai Bà Trưng, Hà Nội',
             bankName: 'Vietcombank',
             bankBin: null,
             bankCode: null,
             legalDocumentKey: 'facility-legal/fac-uuid-1/operating-license.pdf',
-            businessLicenseKey: 'facility-legal/fac-uuid-1/business-license.pdf',
+            businessLicenseKey:
+              'facility-legal/fac-uuid-1/business-license.pdf',
             legalDocumentsUrl: null,
             legalRejectionReason: null,
             verificationStatus: 'PENDING',
@@ -363,8 +379,12 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
       ).rejects.toMatchObject({ status: 400 });
 
       storageService.uploadFile
-        .mockResolvedValueOnce('facility-legal/fac-uuid-1/operating-license.pdf')
-        .mockResolvedValueOnce('facility-legal/fac-uuid-1/business-license.pdf');
+        .mockResolvedValueOnce(
+          'facility-legal/fac-uuid-1/operating-license.pdf',
+        )
+        .mockResolvedValueOnce(
+          'facility-legal/fac-uuid-1/business-license.pdf',
+        );
 
       prismaService.healthcareFacility.update.mockResolvedValueOnce({
         ...mockFacility,
@@ -427,9 +447,14 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
       ).rejects.toThrow(BadRequestException);
 
       await expect(
-        service.submitFacilityLegalProfile(facilityUser, legalDto, '127.0.0.1', {
-          operatingLicenseFile: [validPdfFile],
-        }),
+        service.submitFacilityLegalProfile(
+          facilityUser,
+          legalDto,
+          '127.0.0.1',
+          {
+            operatingLicenseFile: [validPdfFile],
+          },
+        ),
       ).rejects.toThrow(BadRequestException);
     });
 
@@ -580,9 +605,14 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
 
     it('uses "Giấy phép kinh doanh" wording in missing business license errors', async () => {
       await expect(
-        service.submitFacilityLegalProfile(facilityUser, legalDto, '127.0.0.1', {
-          operatingLicenseFile: [validPdfFile],
-        }),
+        service.submitFacilityLegalProfile(
+          facilityUser,
+          legalDto,
+          '127.0.0.1',
+          {
+            operatingLicenseFile: [validPdfFile],
+          },
+        ),
       ).rejects.toThrow(/Giấy phép kinh doanh/);
 
       prismaService.healthcareFacility.findUnique.mockResolvedValueOnce({
@@ -627,7 +657,9 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
     };
 
     it('activates facility (ACTIVE) on approval and notifies via notification + email', async () => {
-      prismaService.healthcareFacility.findUnique.mockResolvedValue(readyFacility);
+      prismaService.healthcareFacility.findUnique.mockResolvedValue(
+        readyFacility,
+      );
 
       const result = await service.verifyFacilityLegal(
         adminUser,
@@ -683,7 +715,9 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
     });
 
     it('stores legalRejectionReason and notifies facility when rejected', async () => {
-      prismaService.healthcareFacility.findUnique.mockResolvedValue(readyFacility);
+      prismaService.healthcareFacility.findUnique.mockResolvedValue(
+        readyFacility,
+      );
 
       await service.verifyFacilityLegal(
         adminUser,
@@ -710,7 +744,9 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
     });
 
     it('requires rejectionReason when approved is false', async () => {
-      prismaService.healthcareFacility.findUnique.mockResolvedValue(readyFacility);
+      prismaService.healthcareFacility.findUnique.mockResolvedValue(
+        readyFacility,
+      );
 
       await expect(
         service.verifyFacilityLegal(
@@ -747,13 +783,21 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
         contentType: 'application/pdf',
       });
 
-      const adminDoc = await service.getFacilityLegalDocument('fac-uuid-1', adminUser, 'operating');
+      const adminDoc = await service.getFacilityLegalDocument(
+        'fac-uuid-1',
+        adminUser,
+        'operating',
+      );
       expect(adminDoc.contentType).toBe('application/pdf');
       expect(storageService.downloadFile).toHaveBeenCalledWith(
         'facility-legal/fac-uuid-1/operating-license.pdf',
       );
 
-      const ownBizDoc = await service.getFacilityLegalDocument('fac-uuid-1', facilityUser, 'business');
+      const ownBizDoc = await service.getFacilityLegalDocument(
+        'fac-uuid-1',
+        facilityUser,
+        'business',
+      );
       expect(ownBizDoc.contentType).toBe('application/pdf');
       expect(storageService.downloadFile).toHaveBeenCalledWith(
         'facility-legal/fac-uuid-1/business-license.pdf',
@@ -808,20 +852,39 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
         // 2026-11-22T18:00:00Z = 2026-11-23 01:00:00 UTC+7 (November 2026 in Vietnam)
         jest.setSystemTime(new Date('2026-11-22T18:00:00.000Z'));
 
-        prismaService.healthcareFacility.findUnique.mockResolvedValue({ id: 'fac-uuid-1' });
+        prismaService.healthcareFacility.findUnique.mockResolvedValue({
+          id: 'fac-uuid-1',
+        });
         prismaService.doctor = {
           findMany: jest.fn().mockResolvedValue([
-            { id: 'doc-1', onboardingStatus: 'ACTIVE', activePanelCount: 2, maxPanelCapacity: 5 },
-            { id: 'doc-2', onboardingStatus: 'ACTIVE', activePanelCount: 1, maxPanelCapacity: 5 },
-            { id: 'doc-3', onboardingStatus: 'PENDING_SUBMISSION', activePanelCount: 0, maxPanelCapacity: 5 },
+            {
+              id: 'doc-1',
+              onboardingStatus: 'ACTIVE',
+              activePanelCount: 2,
+              maxPanelCapacity: 5,
+            },
+            {
+              id: 'doc-2',
+              onboardingStatus: 'ACTIVE',
+              activePanelCount: 1,
+              maxPanelCapacity: 5,
+            },
+            {
+              id: 'doc-3',
+              onboardingStatus: 'PENDING_SUBMISSION',
+              activePanelCount: 0,
+              maxPanelCapacity: 5,
+            },
           ]),
         };
         prismaService.medicalContract = {
-          findMany: jest.fn().mockResolvedValue([
-            { doctorId: 'doc-1' },
-            { doctorId: 'doc-1' },
-            { doctorId: 'doc-2' },
-          ]),
+          findMany: jest
+            .fn()
+            .mockResolvedValue([
+              { doctorId: 'doc-1' },
+              { doctorId: 'doc-1' },
+              { doctorId: 'doc-2' },
+            ]),
         };
         prismaService.b2bStaffingContract.findFirst.mockResolvedValue({
           contractCode: 'B2B-CAMAU-2026',
@@ -831,9 +894,21 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
         });
         prismaService.encounter = {
           groupBy: jest.fn().mockResolvedValue([
-            { encounterType: 'TELEHEALTH', encounterStatus: 'COMPLETED', _count: { _all: 2 } },
-            { encounterType: 'HOME_VISIT', encounterStatus: 'CONFIRMED', _count: { _all: 1 } },
-            { encounterType: 'FACILITY_VISIT', encounterStatus: 'CANCELLED', _count: { _all: 1 } },
+            {
+              encounterType: 'TELEHEALTH',
+              encounterStatus: 'COMPLETED',
+              _count: { _all: 2 },
+            },
+            {
+              encounterType: 'HOME_VISIT',
+              encounterStatus: 'CONFIRMED',
+              _count: { _all: 1 },
+            },
+            {
+              encounterType: 'FACILITY_VISIT',
+              encounterStatus: 'CANCELLED',
+              _count: { _all: 1 },
+            },
           ]),
           findMany: jest.fn().mockResolvedValue([
             {
@@ -842,7 +917,10 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
               encounterStatus: 'CONFIRMED',
               scheduledDate: new Date('2026-11-22T00:00:00.000Z'),
               scheduledTime: new Date('1970-01-01T09:30:00.000Z'),
-              doctor: { doctorName: 'BS. Nguyễn Văn An', specialty: 'Y học gia đình' },
+              doctor: {
+                doctorName: 'BS. Nguyễn Văn An',
+                specialty: 'Y học gia đình',
+              },
               contract: { contractNumber: 'HD-2026-0001' },
               participants: [{ patient: { fullName: 'Lê Văn Nam' } }],
             },

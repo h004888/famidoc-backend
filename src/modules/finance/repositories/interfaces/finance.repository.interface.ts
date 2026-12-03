@@ -6,7 +6,11 @@ export const FINANCE_INVOICE_INCLUDE = {
         include: {
           staffingContracts: {
             where: { status: { in: ['ACTIVE', 'EXPIRED', 'TERMINATED'] } },
-            select: { platformCommissionRate: true, startDate: true, endDate: true },
+            select: {
+              platformCommissionRate: true,
+              startDate: true,
+              endDate: true,
+            },
           },
         },
       },
@@ -80,9 +84,7 @@ export interface FacilityBusinessInputs {
 }
 export const FINANCE_REPOSITORY_TOKEN = Symbol('IFinanceRepository');
 export interface FinanceSession {
-  getSatisfactionSummary(
-    filter: RevenueFilter,
-  ): Promise<{
+  getSatisfactionSummary(filter: RevenueFilter): Promise<{
     reviewCount: number;
     averageStars: number | null;
     affectsPayout: false;
@@ -92,9 +94,7 @@ export interface FinanceSession {
       reviewCount: number;
     }[];
   }>;
-  getSatisfactionSummary(
-    filter: RevenueFilter,
-  ): Promise<{
+  getSatisfactionSummary(filter: RevenueFilter): Promise<{
     reviewCount: number;
     averageStars: number | null;
     affectsPayout: false;

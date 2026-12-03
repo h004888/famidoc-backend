@@ -56,7 +56,8 @@ export class ComplaintsController {
 
   @Get()
   @ApiOperation({
-    summary: 'Xem danh sách khiếu nại thuộc phạm vi phân quyền của tài khoản hiện tại',
+    summary:
+      'Xem danh sách khiếu nại thuộc phạm vi phân quyền của tài khoản hiện tại',
   })
   @ApiResponse({ status: 200, description: 'Danh sách khiếu nại phân trang' })
   listComplaints(
@@ -72,7 +73,10 @@ export class ComplaintsController {
       limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0 },
     }),
   )
-  @ApiOperation({ summary: 'Tải lên tệp bằng chứng cho khiếu nại (PDF, PNG, JPEG tối đa 5 MB)' })
+  @ApiOperation({
+    summary:
+      'Tải lên tệp bằng chứng cho khiếu nại (PDF, PNG, JPEG tối đa 5 MB)',
+  })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
@@ -90,7 +94,9 @@ export class ComplaintsController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Gửi khiếu nại sự cố liên quan đến dịch vụ hoặc bác sĩ' })
+  @ApiOperation({
+    summary: 'Gửi khiếu nại sự cố liên quan đến dịch vụ hoặc bác sĩ',
+  })
   @ApiBody({ type: SubmitIncidentComplaintDto })
   @ApiResponse({ status: 201, description: 'Gửi khiếu nại thành công' })
   @ApiResponse({ status: 400, description: 'Dữ liệu không hợp lệ' })
@@ -117,8 +123,14 @@ export class ComplaintsController {
   @ApiOperation({ summary: 'Giải quyết / cập nhật kết quả xử lý khiếu nại' })
   @ApiParam({ name: 'id', description: 'UUID của khiếu nại cần xử lý' })
   @ApiBody({ type: ResolveComplaintDto })
-  @ApiResponse({ status: 200, description: 'Cập nhật giải quyết khiếu nại thành công' })
-  @ApiResponse({ status: 400, description: 'Trạng thái khiếu nại không hợp lệ để xử lý' })
+  @ApiResponse({
+    status: 200,
+    description: 'Cập nhật giải quyết khiếu nại thành công',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Trạng thái khiếu nại không hợp lệ để xử lý',
+  })
   resolveComplaint(
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,

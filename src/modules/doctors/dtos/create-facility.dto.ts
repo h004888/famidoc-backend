@@ -44,7 +44,8 @@ export class CreateFacilityDto {
   email!: string;
 
   @ApiProperty({
-    description: 'Số điện thoại di động của người đại diện (định dạng Việt Nam)',
+    description:
+      'Số điện thoại di động của người đại diện (định dạng Việt Nam)',
     example: '0987654321',
   })
   @Transform(({ value }) =>

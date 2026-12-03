@@ -27,10 +27,18 @@ const REQUIRED_COLUMNS = [
 
 function cellText(cell: ExcelJS.CellValue): string {
   if (cell == null) return '';
-  if (typeof cell === 'string' || typeof cell === 'number' || typeof cell === 'boolean') {
+  if (
+    typeof cell === 'string' ||
+    typeof cell === 'number' ||
+    typeof cell === 'boolean'
+  ) {
     return String(cell).trim();
   }
-  if (typeof cell === 'object' && 'text' in cell && typeof cell.text === 'string') {
+  if (
+    typeof cell === 'object' &&
+    'text' in cell &&
+    typeof cell.text === 'string'
+  ) {
     return cell.text.trim();
   }
   return '';
@@ -88,9 +96,10 @@ export function inferUnit(dosageForm: string, packaging?: string): string {
   return dosageForm.slice(0, 50) || 'Đơn vị';
 }
 
-export async function parseDavExcel(
-  buffer: Buffer,
-): Promise<{ rows: DavDrugRow[]; errors: Array<{ row: number; message: string }> }> {
+export async function parseDavExcel(buffer: Buffer): Promise<{
+  rows: DavDrugRow[];
+  errors: Array<{ row: number; message: string }>;
+}> {
   const wb = new ExcelJS.Workbook();
   try {
     await wb.xlsx.load(buffer as unknown as ArrayBuffer);
@@ -127,7 +136,9 @@ export async function parseDavExcel(
     if (label) colIndexByName.set(label, colNumber);
   });
 
-  const missingCols = REQUIRED_COLUMNS.filter((col) => !colIndexByName.has(col));
+  const missingCols = REQUIRED_COLUMNS.filter(
+    (col) => !colIndexByName.has(col),
+  );
   if (missingCols.length > 0) {
     const msg = `File Excel thiếu cột bắt buộc: ${missingCols.join(', ')}.`;
     throw new BaseApiException({

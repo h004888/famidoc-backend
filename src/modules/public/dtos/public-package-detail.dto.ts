@@ -25,7 +25,9 @@ export class PackageBenefitDto {
   })
   clinicalServices!: string[];
 
-  @ApiProperty({ example: 'Đường dây nóng hỗ trợ điều phối y tế gia đình 24/7' })
+  @ApiProperty({
+    example: 'Đường dây nóng hỗ trợ điều phối y tế gia đình 24/7',
+  })
   emergencySupport!: string;
 }
 

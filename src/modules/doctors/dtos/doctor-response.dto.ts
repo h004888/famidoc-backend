@@ -156,12 +156,14 @@ export class DoctorResponseDto {
 
   @ApiPropertyOptional({
     example: true,
-    description: 'Trạng thái gửi email thông tin đăng nhập khi khởi tạo bác sĩ đơn lẻ',
+    description:
+      'Trạng thái gửi email thông tin đăng nhập khi khởi tạo bác sĩ đơn lẻ',
   })
   mailSent?: boolean;
 
   @ApiPropertyOptional({
-    example: 'Tài khoản đã được tạo nhưng gửi email thông tin đăng nhập thất bại',
+    example:
+      'Tài khoản đã được tạo nhưng gửi email thông tin đăng nhập thất bại',
     description: 'Cảnh báo nếu gửi email thông tin đăng nhập thất bại',
   })
   mailWarning?: string;

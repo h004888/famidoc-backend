@@ -14,15 +14,6 @@ export function clampRenewalGraceDays(raw: unknown): number {
   }
   return Math.max(DEFAULT_RENEWAL_GRACE_DAYS, Math.floor(parsed));
 }
-export function computeMonthlyHomeVisitDemand(
-  periodicVisitsQuota: number | null | undefined,
-  durationMonths: number | null | undefined,
-): number {
-  const visits = Math.max(0, Number(periodicVisitsQuota ?? 0));
-  if (visits === 0) return 0;
-  const months = Math.max(1, Number(durationMonths ?? 1));
-  return Math.ceil(visits / months);
-}
 
 export function resolveContractHoldTtlHours(): number {
   const raw = Number(process.env.CONTRACT_HOLD_TTL_HOURS);
@@ -114,12 +105,17 @@ export async function countActiveAndHeldLoadMap(
         where: Prisma.MedicalContractWhereInput;
         select: {
           doctorId: true;
-          servicePackage?: { select: { periodicVisitsQuota: true; durationMonths: true } };
+          servicePackage?: {
+            select: { periodicVisitsQuota: true; durationMonths: true };
+          };
         };
       }) => Promise<
         Array<{
           doctorId: string | null;
-          servicePackage?: { periodicVisitsQuota?: number | null; durationMonths?: number | null } | null;
+          servicePackage?: {
+            periodicVisitsQuota?: number | null;
+            durationMonths?: number | null;
+          } | null;
         }>
       >;
     };

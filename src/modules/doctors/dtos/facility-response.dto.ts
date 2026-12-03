@@ -93,12 +93,14 @@ export class FacilityResponseDto {
   legalRejectionReason?: string | null;
 
   @ApiPropertyOptional({
-    description: 'Cơ sở y tế có hợp đồng cung ứng nhân lực B2B đang hiệu lực hay không',
+    description:
+      'Cơ sở y tế có hợp đồng cung ứng nhân lực B2B đang hiệu lực hay không',
   })
   hasActiveStaffingContract?: boolean;
 
   @ApiPropertyOptional({
-    description: 'Cơ sở y tế đã từng có hợp đồng B2B đã kích hoạt/hết hạn/chấm dứt hay chưa',
+    description:
+      'Cơ sở y tế đã từng có hợp đồng B2B đã kích hoạt/hết hạn/chấm dứt hay chưa',
   })
   hasHistoricalStaffingContract?: boolean;
 

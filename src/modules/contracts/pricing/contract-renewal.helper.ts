@@ -1,4 +1,4 @@
-import { createTermsHash, todayInVietnam } from '../../../core/business/business-helpers';
+import { createTermsHash } from '../../../core/business/business-helpers';
 
 const DAY_MS = 86_400_000;
 const VN_OFFSET_MS = 7 * 3_600_000;
@@ -35,7 +35,9 @@ export function computeRenewalPaymentDeadline(
     return twentyFourHoursLater;
   }
   const endVnMidnight = toVnCalendarMidnight(oldEndDate);
-  const graceEndVnMidnight = new Date(endVnMidnight.getTime() + graceDays * DAY_MS);
+  const graceEndVnMidnight = new Date(
+    endVnMidnight.getTime() + graceDays * DAY_MS,
+  );
   // 23:59:59.999 giờ VN (UTC+7) của ngày graceEnd = +17h - 1ms so với 00:00:00Z cùng ngày.
   const graceEndTimestamp = new Date(
     graceEndVnMidnight.getTime() + DAY_MS - VN_OFFSET_MS - 1,
@@ -70,8 +72,4 @@ export function computeRenewalTermsHash(input: {
 export function computeGraceEndDate(oldEndDate: Date, graceDays: number): Date {
   const endVnMidnight = toVnCalendarMidnight(oldEndDate);
   return new Date(endVnMidnight.getTime() + graceDays * DAY_MS);
-}
-
-export function computeVietnamToday(now = new Date()): Date {
-  return todayInVietnam(now);
 }

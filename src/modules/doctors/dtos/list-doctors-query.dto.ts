@@ -27,7 +27,8 @@ export class ListDoctorsQueryDto {
   })
   @IsOptional()
   @IsEnum(DoctorOnboardingStatus, {
-    message: 'onboardingStatus phải là giá trị hợp lệ trong enum DoctorOnboardingStatus',
+    message:
+      'onboardingStatus phải là giá trị hợp lệ trong enum DoctorOnboardingStatus',
   })
   onboardingStatus?: DoctorOnboardingStatus;
 

@@ -41,99 +41,48 @@ export class AutoScheduleFirstVisitService {
    * Chuyển ca HELD khám tại nhà thành BOOKED, xếp bù phần còn thiếu, tạo encounter.
    * Không đủ ca trống → xếp được bao nhiêu chốt bấy nhiêu, phần còn lại báo xếp tay (R18).
    */
-  async scheduleOnContractActivated(
+  private async handleMissingAutoScheduleData(
     tx: Prisma.TransactionClient,
-    contractId: string,
-    now: Date = new Date(),
-  ) {
-    const contract = await tx.medicalContract.findUnique({
-      where: { id: contractId },
-      include: {
-        familyUnit: { include: { representativeUser: true } },
-        doctor: { include: { user: true } },
-        facility: { select: { userId: true } },
-        servicePackage: true,
-        members: true,
-      },
-    });
-    if (!contract) return [];
+    contract: any,
+    hasAddress: boolean,
+  ): Promise<void> {
+    const missingReasons: string[] = [];
+    if (!contract.doctorId) missingReasons.push('Bác sĩ phụ trách');
+    if (!hasAddress) missingReasons.push('Địa chỉ khám tại nhà');
 
-    // R2: chỉ tính quota khám tại nhà, không dùng quota video.
-    const packageQuota = contract.servicePackage?.periodicVisitsQuota ?? 0;
-    const homeQuota =
-      contract.remainingHomeVisits <= 0
-        ? 0
-        : packageQuota > 0
-          ? Math.min(packageQuota, contract.remainingHomeVisits)
-          : contract.remainingHomeVisits;
-    if (homeQuota <= 0) {
-      await this.slotLedger?.releaseContractHolds(tx, contractId);
-      return [];
+    const missingNotifications: Prisma.NotificationUncheckedCreateInput[] = [];
+    const contractCode = contract.contractNumber || contract.id.slice(0, 8);
+    if (contract.facility?.userId) {
+      missingNotifications.push({
+        userId: contract.facility.userId,
+        title: 'Hợp đồng chưa thể xếp lịch tự động (thiếu thông tin)',
+        content: `Hợp đồng ${contractCode} đã kích hoạt nhưng còn thiếu: ${missingReasons.join(', ')}. Vui lòng bổ sung và bấm "Xếp lịch lại".`,
+        type: 'ENCOUNTER_AUTO_SCHEDULE_MISSING_DATA',
+        referenceId: contract.id,
+      });
     }
-
-    // R4: idempotent — chỉ xếp phần còn thiếu so với các buổi khám tại nhà định kỳ đang hiệu lực.
-    const existingActive = await tx.encounter.count({
-      where: {
-        contractId,
-        category: EncounterCategory.PERIODIC_ROUTINE,
-        encounterType: EncounterType.HOME_VISIT,
-        encounterStatus: {
-          notIn: [EncounterStatus.CANCELLED, EncounterStatus.COMPLETED],
-        },
-      },
-    });
-    const needed = Math.max(0, homeQuota - existingActive);
-    if (needed <= 0) {
-      await this.slotLedger?.releaseContractHolds(tx, contractId);
-      return [];
+    if (contract.familyUnit?.representativeUserId) {
+      missingNotifications.push({
+        userId: contract.familyUnit.representativeUserId,
+        title: 'Cần bổ sung thông tin để xếp lịch khám tại nhà',
+        content: `Hợp đồng ${contractCode} đã kích hoạt nhưng còn thiếu: ${missingReasons.join(', ')}.`,
+        type: 'ENCOUNTER_AUTO_SCHEDULE_MISSING_DATA',
+        referenceId: contract.id,
+      });
     }
-
-    // R5: phải có bác sĩ phụ trách và địa chỉ khám tại nhà.
-    const hasAddress =
-      isValidHomeVisitAddress(contract.homeVisitAddress) ||
-      isValidHomeVisitAddress(contract.familyUnit?.homeAddress);
-    if (!contract.doctorId || !hasAddress) {
-      const missingReasons: string[] = [];
-      if (!contract.doctorId) missingReasons.push('Bác sĩ phụ trách');
-      if (!hasAddress) missingReasons.push('Địa chỉ khám tại nhà');
-
-      const missingNotifications: Prisma.NotificationUncheckedCreateInput[] = [];
-      const contractCode = contract.contractNumber || contract.id.slice(0, 8);
-      if (contract.facility?.userId) {
-        missingNotifications.push({
-          userId: contract.facility.userId,
-          title: 'Hợp đồng chưa thể xếp lịch tự động (thiếu thông tin)',
-          content: `Hợp đồng ${contractCode} đã kích hoạt nhưng còn thiếu: ${missingReasons.join(', ')}. Vui lòng bổ sung và bấm "Xếp lịch lại".`,
-          type: 'ENCOUNTER_AUTO_SCHEDULE_MISSING_DATA',
-          referenceId: contract.id,
-        });
-      }
-      if (contract.familyUnit?.representativeUserId) {
-        missingNotifications.push({
-          userId: contract.familyUnit.representativeUserId,
-          title: 'Cần bổ sung thông tin để xếp lịch khám tại nhà',
-          content: `Hợp đồng ${contractCode} đã kích hoạt nhưng còn thiếu: ${missingReasons.join(', ')}.`,
-          type: 'ENCOUNTER_AUTO_SCHEDULE_MISSING_DATA',
-          referenceId: contract.id,
-        });
-      }
-      if (missingNotifications.length > 0) {
-        await tx.notification.createMany({ data: missingNotifications });
-      }
-      // Không giữ ca vô thời hạn: trả ca ngay, lần xếp lại sẽ lập kế hoạch mới
-      await this.slotLedger?.releaseContractHolds(tx, contractId);
-      return [];
+    if (missingNotifications.length > 0) {
+      await tx.notification.createMany({ data: missingNotifications });
     }
+    // Không giữ ca vô thời hạn: trả ca ngay, lần xếp lại sẽ lập kế hoạch mới
+    await this.slotLedger?.releaseContractHolds(tx, contract.id);
+  }
 
-    if (!this.slotLedger) return [];
-
-    // R6: khóa theo bác sĩ trong transaction để hai hợp đồng không giành cùng ca
-    if (typeof (tx as { $executeRaw?: unknown }).$executeRaw === 'function') {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${contract.doctorId}))`;
-    }
-
+  private async resolveContractParticipantIds(
+    tx: Prisma.TransactionClient,
+    contract: any,
+  ): Promise<string[]> {
     let participantIds = Array.isArray(contract.members)
-      ? contract.members.map((m) => m.patientId)
+      ? contract.members.map((m: any) => m.patientId)
       : [];
     if (
       participantIds.length === 0 &&
@@ -162,7 +111,7 @@ export class AutoScheduleFirstVisitService {
           .contractMember?.createMany === 'function'
       ) {
         await tx.contractMember.createMany({
-          data: participantIds.map((patientId) => ({
+          data: participantIds.map((patientId: string) => ({
             contractId: contract.id,
             patientId,
           })),
@@ -170,32 +119,22 @@ export class AutoScheduleFirstVisitService {
         });
       }
     }
+    return participantIds;
+  }
 
-    // R7 + R8: chỉ chốt ca khám tại nhà còn hợp lệ — đúng bác sĩ, từ ngày mai (giờ VN).
-    const tomorrow = tomorrowInVietnamIso(now);
-    let bookings: BookingRow[] = (
-      await this.slotLedger.confirmContract(tx, contract.id, {
-        doctorId: contract.doctorId,
-        minDate: tomorrow,
-        onlyVisitType: 'HOME_VISIT',
-      })
-    ).filter((b) => b.visitType === 'HOME_VISIT');
-    if (bookings.length > needed) {
-      // Chỉ dùng đúng số buổi còn thiếu; ca dư được nhả lại.
-      const surplus = bookings.slice(needed);
-      bookings = bookings.slice(0, needed);
-      if (typeof (tx as { $executeRawUnsafe?: unknown }).$executeRawUnsafe === 'function') {
-        await tx.$executeRawUnsafe(
-          `DELETE FROM doctor_slot_bookings WHERE id = ANY($1::uuid[]) AND encounter_id IS NULL`,
-          surplus.map((b) => b.id),
-        );
-      }
-    }
-
+  private async planAndConfirmMissingBookings(
+    tx: Prisma.TransactionClient,
+    contract: any,
+    needed: number,
+    initialBookings: BookingRow[],
+    tomorrow: string,
+    now: Date,
+  ): Promise<{ bookings: BookingRow[]; manualRequired: boolean }> {
+    let bookings = initialBookings;
     let missing = needed - bookings.length;
     let manualRequired = false;
 
-    if (missing > 0) {
+    if (missing > 0 && this.slotLedger) {
       // R9: khoảng xếp lịch trong thời hạn hợp đồng
       const durationMonths = contract.servicePackage?.durationMonths ?? 12;
       const baseStart = contract.startDate ? new Date(contract.startDate) : now;
@@ -298,13 +237,17 @@ export class AutoScheduleFirstVisitService {
       if (missing > 0) manualRequired = true;
     }
 
-    const ordered = [...bookings].sort((a, b) =>
-      a.date === b.date
-        ? a.slotWindow.localeCompare(b.slotWindow)
-        : a.date.localeCompare(b.date),
-    );
+    return { bookings, manualRequired };
+  }
 
-    // R19: tạo encounter khám tại nhà; số thứ tự tính tiếp sau các buổi đã có.
+  private async createAutoScheduledEncounters(
+    tx: Prisma.TransactionClient,
+    contract: any,
+    ordered: BookingRow[],
+    participantIds: string[],
+    existingActive: number,
+    needed: number,
+  ) {
     const totalMilestones = existingActive + needed;
     const createdEncounters = [];
     for (let i = 0; i < ordered.length; i++) {
@@ -345,9 +288,130 @@ export class AutoScheduleFirstVisitService {
             : {}),
         },
       });
-      await this.slotLedger.attachEncounter(tx, booking.id, encounter.id);
+      await this.slotLedger!.attachEncounter(tx, booking.id, encounter.id);
       createdEncounters.push(encounter);
     }
+    return createdEncounters;
+  }
+
+  async scheduleOnContractActivated(
+    tx: Prisma.TransactionClient,
+    contractId: string,
+    now: Date = new Date(),
+  ) {
+    const contract = await tx.medicalContract.findUnique({
+      where: { id: contractId },
+      include: {
+        familyUnit: { include: { representativeUser: true } },
+        doctor: { include: { user: true } },
+        facility: { select: { userId: true } },
+        servicePackage: true,
+        members: true,
+      },
+    });
+    if (!contract) return [];
+
+    // R2: chỉ tính quota khám tại nhà, không dùng quota video.
+    const packageQuota = contract.servicePackage?.periodicVisitsQuota ?? 0;
+    const homeQuota =
+      contract.remainingHomeVisits <= 0
+        ? 0
+        : packageQuota > 0
+          ? Math.min(packageQuota, contract.remainingHomeVisits)
+          : contract.remainingHomeVisits;
+    if (homeQuota <= 0) {
+      await this.slotLedger?.releaseContractHolds(tx, contractId);
+      return [];
+    }
+
+    // R4: idempotent — chỉ xếp phần còn thiếu so với các buổi khám tại nhà định kỳ đang hiệu lực.
+    const existingActive = await tx.encounter.count({
+      where: {
+        contractId,
+        category: EncounterCategory.PERIODIC_ROUTINE,
+        encounterType: EncounterType.HOME_VISIT,
+        encounterStatus: {
+          notIn: [EncounterStatus.CANCELLED, EncounterStatus.COMPLETED],
+        },
+      },
+    });
+    const needed = Math.max(0, homeQuota - existingActive);
+    if (needed <= 0) {
+      await this.slotLedger?.releaseContractHolds(tx, contractId);
+      return [];
+    }
+
+    // R5: phải có bác sĩ phụ trách và địa chỉ khám tại nhà.
+    const hasAddress =
+      isValidHomeVisitAddress(contract.homeVisitAddress) ||
+      isValidHomeVisitAddress(contract.familyUnit?.homeAddress);
+    if (!contract.doctorId || !hasAddress) {
+      await this.handleMissingAutoScheduleData(tx, contract, hasAddress);
+      return [];
+    }
+
+    if (!this.slotLedger) return [];
+
+    // R6: khóa theo bác sĩ trong transaction để hai hợp đồng không giành cùng ca
+    if (typeof (tx as { $executeRaw?: unknown }).$executeRaw === 'function') {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${contract.doctorId}))`;
+    }
+
+    const participantIds = await this.resolveContractParticipantIds(
+      tx,
+      contract,
+    );
+
+    // R7 + R8: chỉ chốt ca khám tại nhà còn hợp lệ — đúng bác sĩ, từ ngày mai (giờ VN).
+    const tomorrow = tomorrowInVietnamIso(now);
+    let bookings: BookingRow[] = (
+      await this.slotLedger.confirmContract(tx, contract.id, {
+        doctorId: contract.doctorId,
+        minDate: tomorrow,
+        onlyVisitType: 'HOME_VISIT',
+      })
+    ).filter((b) => b.visitType === 'HOME_VISIT');
+    if (bookings.length > needed) {
+      // Chỉ dùng đúng số buổi còn thiếu; ca dư được nhả lại.
+      const surplus = bookings.slice(needed);
+      bookings = bookings.slice(0, needed);
+      if (
+        typeof (tx as { $executeRawUnsafe?: unknown }).$executeRawUnsafe ===
+        'function'
+      ) {
+        await tx.$executeRawUnsafe(
+          `DELETE FROM doctor_slot_bookings WHERE id = ANY($1::uuid[]) AND encounter_id IS NULL`,
+          surplus.map((b) => b.id),
+        );
+      }
+    }
+
+    const planned = await this.planAndConfirmMissingBookings(
+      tx,
+      contract,
+      needed,
+      bookings,
+      tomorrow,
+      now,
+    );
+    bookings = planned.bookings;
+    const manualRequired = planned.manualRequired;
+
+    const ordered = [...bookings].sort((a, b) =>
+      a.date === b.date
+        ? a.slotWindow.localeCompare(b.slotWindow)
+        : a.date.localeCompare(b.date),
+    );
+
+    // R19: tạo encounter khám tại nhà; số thứ tự tính tiếp sau các buổi đã có.
+    const createdEncounters = await this.createAutoScheduledEncounters(
+      tx,
+      contract,
+      ordered,
+      participantIds,
+      existingActive,
+      needed,
+    );
 
     // Chỉ gửi MỘT loại thông báo: đủ → đã xếp; thiếu → cần bác sĩ xếp tay.
     if (manualRequired) {

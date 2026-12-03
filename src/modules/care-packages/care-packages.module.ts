@@ -13,7 +13,10 @@ import { CarePackagesRepositoryImpl } from './repositories/impl/care-packages.re
   controllers: [CarePackagesController, AdminCarePackagesController],
   providers: [
     CarePackagesServiceImpl,
-    { provide: CARE_PACKAGES_SERVICE_TOKEN, useExisting: CarePackagesServiceImpl },
+    {
+      provide: CARE_PACKAGES_SERVICE_TOKEN,
+      useExisting: CarePackagesServiceImpl,
+    },
     {
       // Interface không tồn tại khi chạy; Symbol là khóa để Nest cấp đúng repository.
       provide: CARE_PACKAGES_REPOSITORY_TOKEN,

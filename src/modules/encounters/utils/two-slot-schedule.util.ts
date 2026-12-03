@@ -32,7 +32,8 @@ export const SLOT_WINDOWS: Record<
 };
 
 export const VIDEO_CONSULTATION_DURATION_MINUTES = 30;
-export const TELEHEALTH_DEFAULT_DURATION_MINUTES = VIDEO_CONSULTATION_DURATION_MINUTES;
+export const TELEHEALTH_DEFAULT_DURATION_MINUTES =
+  VIDEO_CONSULTATION_DURATION_MINUTES;
 export const MIN_CONTINUOUS_GAP_FOR_HOME_VISIT_MINUTES = 120;
 
 const FIXED_VN_HOLIDAYS = new Set(['01-01', '04-30', '05-01', '09-02']);
@@ -47,7 +48,9 @@ export function getTimeMinutes(time: Date | string | null | undefined): number {
   return time.getUTCHours() * 60 + time.getUTCMinutes();
 }
 
-export function mapTimeToSlotWindow(time: Date | string | null | undefined): SlotWindow {
+export function mapTimeToSlotWindow(
+  time: Date | string | null | undefined,
+): SlotWindow {
   const minutes = getTimeMinutes(time);
   return minutes < 12 * 60 ? 'MORNING' : 'AFTERNOON';
 }
@@ -57,7 +60,10 @@ export function slotWindowToScheduledTime(slot: SlotWindow): Date {
   return new Date(Date.UTC(1970, 0, 1, h, m, s || 0, 0));
 }
 
-export function isDayOffDate(date: Date): { isDayOff: boolean; reason?: string } {
+export function isDayOffDate(date: Date): {
+  isDayOff: boolean;
+  reason?: string;
+} {
   if (date.getUTCDay() === 0) {
     return { isDayOff: true, reason: 'Chủ nhật (ngày nghỉ)' };
   }
@@ -93,7 +99,8 @@ export function evaluateSlotWindowAvailability(
   );
 
   const homeVisit = inSlot.find(
-    (e) => e.encounterType !== 'TELEHEALTH' && e.encounterType !== 'TELEMEDICINE',
+    (e) =>
+      e.encounterType !== 'TELEHEALTH' && e.encounterType !== 'TELEMEDICINE',
   );
   if (homeVisit) {
     return {
@@ -106,10 +113,16 @@ export function evaluateSlotWindowAvailability(
   }
 
   const telehealthList = inSlot
-    .filter((e) => e.encounterType === 'TELEHEALTH' || e.encounterType === 'TELEMEDICINE')
+    .filter(
+      (e) =>
+        e.encounterType === 'TELEHEALTH' || e.encounterType === 'TELEMEDICINE',
+    )
     .map((e) => {
       const start = Math.max(win.startMinutes, getTimeMinutes(e.scheduledTime));
-      const end = Math.min(win.endMinutes, start + TELEHEALTH_DEFAULT_DURATION_MINUTES);
+      const end = Math.min(
+        win.endMinutes,
+        start + TELEHEALTH_DEFAULT_DURATION_MINUTES,
+      );
       return { start, end };
     })
     .sort((a, b) => a.start - b.start);
@@ -145,14 +158,6 @@ export function evaluateSlotWindowAvailability(
   };
 }
 
-export function buildDayShiftOffsets(maxDays: number): number[] {
-  const offsets: number[] = [0];
-  for (let d = 1; d <= maxDays; d++) {
-    offsets.push(d, -d);
-  }
-  return offsets;
-}
-
 export const HOME_VISIT_BUFFER_MINUTES = 30;
 export const VIDEO_SAME_DAY_CUTOFF_BEFORE_END_MINUTES = 120;
 export const VIDEO_LEAD_TIME_MINUTES = 120;
@@ -181,7 +186,8 @@ export function evaluateVideoSlotWindowAvailability(
   );
 
   const homeVisit = inSlot.find(
-    (e) => e.encounterType !== 'TELEHEALTH' && e.encounterType !== 'TELEMEDICINE',
+    (e) =>
+      e.encounterType !== 'TELEHEALTH' && e.encounterType !== 'TELEMEDICINE',
   );
   if (homeVisit) {
     return {
@@ -193,7 +199,10 @@ export function evaluateVideoSlotWindowAvailability(
 
   // Check adjacent HOME_VISIT buffer across the day (e.g. ±30m around home visit)
   const allHomeVisits = encountersInDay
-    .filter((e) => e.encounterType !== 'TELEHEALTH' && e.encounterType !== 'TELEMEDICINE')
+    .filter(
+      (e) =>
+        e.encounterType !== 'TELEHEALTH' && e.encounterType !== 'TELEMEDICINE',
+    )
     .map((e) => {
       const w = SLOT_WINDOWS[mapTimeToSlotWindow(e.scheduledTime)];
       return {
@@ -203,7 +212,10 @@ export function evaluateVideoSlotWindowAvailability(
     });
 
   const busyVideoIntervals = inSlot
-    .filter((e) => e.encounterType === 'TELEHEALTH' || e.encounterType === 'TELEMEDICINE')
+    .filter(
+      (e) =>
+        e.encounterType === 'TELEHEALTH' || e.encounterType === 'TELEMEDICINE',
+    )
     .map((e) => {
       const start = getTimeMinutes(e.scheduledTime);
       return { start, end: start + VIDEO_CONSULTATION_DURATION_MINUTES };
@@ -219,7 +231,8 @@ export function evaluateVideoSlotWindowAvailability(
   }
 
   if (dateIso === todayIso) {
-    const cutoffMinutes = win.endMinutes - VIDEO_SAME_DAY_CUTOFF_BEFORE_END_MINUTES;
+    const cutoffMinutes =
+      win.endMinutes - VIDEO_SAME_DAY_CUTOFF_BEFORE_END_MINUTES;
     if (nowMinutes > cutoffMinutes) {
       return {
         available: false,
@@ -239,9 +252,13 @@ export function evaluateVideoSlotWindowAvailability(
     if (dateIso === todayIso && t < nowMinutes + VIDEO_LEAD_TIME_MINUTES) {
       continue;
     }
-    const hitsHomeBuffer = allHomeVisits.some((hv) => t < hv.end && end > hv.start);
+    const hitsHomeBuffer = allHomeVisits.some(
+      (hv) => t < hv.end && end > hv.start,
+    );
     if (hitsHomeBuffer) continue;
-    const hitsVideo = busyVideoIntervals.some((v) => t < v.end && end > v.start);
+    const hitsVideo = busyVideoIntervals.some(
+      (v) => t < v.end && end > v.start,
+    );
     if (hitsVideo) continue;
     candidateTimes.push(formatMinutesToHHmm(t));
   }

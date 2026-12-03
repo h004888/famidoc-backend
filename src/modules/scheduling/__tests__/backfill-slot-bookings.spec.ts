@@ -19,7 +19,10 @@ describe('buildBackfillRows', () => {
   it('(a)(b) suy ra slotWindow từ scheduledTime khi slotWindow=null (09:00 -> MORNING, 14:00 -> AFTERNOON)', () => {
     const { rows, conflicts, slotWindowUpdates } = buildBackfillRows(
       [
-        makeEnc({ id: 'enc-am', scheduledTime: new Date('1970-01-01T09:00:00.000Z') }),
+        makeEnc({
+          id: 'enc-am',
+          scheduledTime: new Date('1970-01-01T09:00:00.000Z'),
+        }),
         makeEnc({
           id: 'enc-pm',
           contractId: 'con-2',
@@ -32,8 +35,16 @@ describe('buildBackfillRows', () => {
 
     expect(conflicts).toHaveLength(0);
     expect(rows).toEqual([
-      expect.objectContaining({ encounterId: 'enc-am', slotWindow: 'MORNING', status: 'BOOKED' }),
-      expect.objectContaining({ encounterId: 'enc-pm', slotWindow: 'AFTERNOON', status: 'BOOKED' }),
+      expect.objectContaining({
+        encounterId: 'enc-am',
+        slotWindow: 'MORNING',
+        status: 'BOOKED',
+      }),
+      expect.objectContaining({
+        encounterId: 'enc-pm',
+        slotWindow: 'AFTERNOON',
+        status: 'BOOKED',
+      }),
     ]);
     expect(slotWindowUpdates).toEqual([
       { id: 'enc-am', slotWindow: 'MORNING' },
@@ -61,7 +72,10 @@ describe('buildBackfillRows', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].encounterId).toBe('enc-earlier');
     expect(conflicts).toHaveLength(1);
-    expect(conflicts[0]).toMatchObject({ encounterId: 'enc-later', reason: 'SLOT_CONFLICT' });
+    expect(conflicts[0]).toMatchObject({
+      encounterId: 'enc-later',
+      reason: 'SLOT_CONFLICT',
+    });
   });
 
   it('(d) bỏ qua encounter CANCELLED/COMPLETED hoặc ngày quá khứ', () => {
@@ -69,7 +83,10 @@ describe('buildBackfillRows', () => {
       [
         makeEnc({ id: 'enc-cancelled', encounterStatus: 'CANCELLED' }),
         makeEnc({ id: 'enc-completed', encounterStatus: 'COMPLETED' }),
-        makeEnc({ id: 'enc-past', scheduledDate: new Date('2026-11-25T00:00:00.000Z') }),
+        makeEnc({
+          id: 'enc-past',
+          scheduledDate: new Date('2026-11-25T00:00:00.000Z'),
+        }),
       ],
       todayIso,
     );
@@ -99,6 +116,9 @@ describe('buildBackfillRows', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].encounterId).toBe('enc-1');
     expect(conflicts).toHaveLength(1);
-    expect(conflicts[0]).toMatchObject({ encounterId: 'enc-2', reason: 'CONTRACT_SAME_DAY' });
+    expect(conflicts[0]).toMatchObject({
+      encounterId: 'enc-2',
+      reason: 'CONTRACT_SAME_DAY',
+    });
   });
 });

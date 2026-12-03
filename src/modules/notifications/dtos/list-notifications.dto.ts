@@ -1,6 +1,15 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsBooleanString, IsInt, IsOptional, IsString, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import {
+  IsBooleanString,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 
 export class ListNotificationsDto {
   @ApiPropertyOptional({
@@ -36,7 +45,10 @@ export class ListNotificationsDto {
   @IsBooleanString()
   unreadOnly?: string;
 
-  @ApiPropertyOptional({ description: 'Mã loại thông báo', example: 'PRESCRIPTION_SHARED' })
+  @ApiPropertyOptional({
+    description: 'Mã loại thông báo',
+    example: 'PRESCRIPTION_SHARED',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(50)

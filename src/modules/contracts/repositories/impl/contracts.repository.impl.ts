@@ -72,7 +72,12 @@ export class PrismaContractsSession implements ContractsSession {
         familyId,
         ...(exceptId ? { id: { not: exceptId } } : {}),
         contractStatus: {
-          in: ['PENDING_APPROVAL', 'PENDING_PAYMENT', 'PENDING_ACTIVATION', 'ACTIVE'],
+          in: [
+            'PENDING_APPROVAL',
+            'PENDING_PAYMENT',
+            'PENDING_ACTIVATION',
+            'ACTIVE',
+          ],
         },
       },
       select: { id: true, contractStatus: true },
@@ -83,7 +88,12 @@ export class PrismaContractsSession implements ContractsSession {
       where: {
         upgradedFromId: sourceId,
         contractStatus: {
-          in: ['PENDING_APPROVAL', 'PENDING_PAYMENT', 'PENDING_ACTIVATION', 'ACTIVE'],
+          in: [
+            'PENDING_APPROVAL',
+            'PENDING_PAYMENT',
+            'PENDING_ACTIVATION',
+            'ACTIVE',
+          ],
         },
       },
       include: CONTRACT_CHANGE_INCLUDE,
@@ -153,10 +163,18 @@ export class PrismaContractsSession implements ContractsSession {
           : {}),
       },
     });
-    if (status === 'EXPIRED' || status === 'TERMINATED' || status === 'CANCELLED') {
+    if (
+      status === 'EXPIRED' ||
+      status === 'TERMINATED' ||
+      status === 'CANCELLED'
+    ) {
       const vnNow = new Date(Date.now() + 7 * 60 * 60 * 1000);
       const todayDate = new Date(
-        Date.UTC(vnNow.getUTCFullYear(), vnNow.getUTCMonth(), vnNow.getUTCDate()),
+        Date.UTC(
+          vnNow.getUTCFullYear(),
+          vnNow.getUTCMonth(),
+          vnNow.getUTCDate(),
+        ),
       );
       await this.tx.encounter?.updateMany?.({
         where: {
@@ -353,7 +371,10 @@ export class PrismaContractsSession implements ContractsSession {
   saveUpgradeSignature(data: Prisma.ContractSignatureUncheckedCreateInput) {
     return this.tx.contractSignature.create({ data });
   }
-  async saveSignature(data: Prisma.ContractSignatureUncheckedCreateInput, signingDeadlineAt?: Date | null) {
+  async saveSignature(
+    data: Prisma.ContractSignatureUncheckedCreateInput,
+    signingDeadlineAt?: Date | null,
+  ) {
     const signature = await this.tx.contractSignature.create({ data });
     if (signingDeadlineAt && data.signerRole === 'FAMILY_REP') {
       await queueSigningNotices(this.tx, data.contractId, signingDeadlineAt);
@@ -507,7 +528,10 @@ export class PrismaContractsSession implements ContractsSession {
       where: {
         role: 'ADMIN',
         status: 'ACTIVE',
-        NOT: [{ email: { endsWith: '.invalid' } }, { fullName: { startsWith: 'DEMO' } }],
+        NOT: [
+          { email: { endsWith: '.invalid' } },
+          { fullName: { startsWith: 'DEMO' } },
+        ],
       },
       select: { id: true, email: true, fullName: true },
       orderBy: { createdAt: 'asc' },
@@ -604,8 +628,47 @@ export class PrismaContractsSession implements ContractsSession {
     });
   }
 
+  private formatActiveContractForGate(activeContractRow: any) {
+    if (!activeContractRow) return null;
+    return {
+      id: activeContractRow.id,
+      contractNumber: activeContractRow.contractNumber,
+      memberCount: activeContractRow.memberCount,
+      endDate: activeContractRow.endDate,
+      packageName: activeContractRow.servicePackage?.packageName ?? null,
+      packageDescription: activeContractRow.servicePackage?.description ?? null,
+      doctor: activeContractRow.doctor
+        ? {
+            id: activeContractRow.doctor.id,
+            fullName: activeContractRow.doctor.doctorName,
+            title:
+              activeContractRow.doctor.academicTitle?.trim() ||
+              activeContractRow.doctor.specialty ||
+              'Bác sĩ Gia đình phụ trách hộ',
+            hospitalName:
+              activeContractRow.doctor.facility?.facilityName ||
+              activeContractRow.facility?.facilityName ||
+              'Cơ sở y tế liên kết FamiDoc',
+            avatarUrl: activeContractRow.doctor.user?.avatarUrl ?? null,
+            phone:
+              activeContractRow.doctor.user?.phone ||
+              activeContractRow.doctor.facility?.hotline ||
+              activeContractRow.facility?.hotline ||
+              null,
+            experienceYears: activeContractRow.doctor.experienceYears,
+          }
+        : null,
+    };
+  }
+
   async findFamilyGateStatus(familyId: string) {
-    const [activeContractRow, pendingContract, familyUnitRow, patientCount, historicalCount] = await Promise.all([
+    const [
+      activeContractRow,
+      pendingContract,
+      familyUnitRow,
+      patientCount,
+      historicalCount,
+    ] = await Promise.all([
       this.tx.medicalContract.findFirst({
         where: { familyId, contractStatus: 'ACTIVE' },
         select: {
@@ -680,37 +743,7 @@ export class PrismaContractsSession implements ContractsSession {
       }),
     ]);
 
-    const activeContract = activeContractRow
-      ? {
-          id: activeContractRow.id,
-          contractNumber: activeContractRow.contractNumber,
-          memberCount: activeContractRow.memberCount,
-          endDate: activeContractRow.endDate,
-          packageName: activeContractRow.servicePackage?.packageName ?? null,
-          packageDescription: activeContractRow.servicePackage?.description ?? null,
-          doctor: activeContractRow.doctor
-            ? {
-                id: activeContractRow.doctor.id,
-                fullName: activeContractRow.doctor.doctorName,
-                title:
-                  activeContractRow.doctor.academicTitle?.trim() ||
-                  activeContractRow.doctor.specialty ||
-                  'Bác sĩ Gia đình phụ trách hộ',
-                hospitalName:
-                  activeContractRow.doctor.facility?.facilityName ||
-                  activeContractRow.facility?.facilityName ||
-                  'Cơ sở y tế liên kết FamiDoc',
-                avatarUrl: activeContractRow.doctor.user?.avatarUrl ?? null,
-                phone:
-                  activeContractRow.doctor.user?.phone ||
-                  activeContractRow.doctor.facility?.hotline ||
-                  activeContractRow.facility?.hotline ||
-                  null,
-                experienceYears: activeContractRow.doctor.experienceYears,
-              }
-            : null,
-        }
-      : null;
+    const activeContract = this.formatActiveContractForGate(activeContractRow);
 
     const familyUnit = familyUnitRow
       ? {
@@ -718,7 +751,8 @@ export class PrismaContractsSession implements ContractsSession {
           homeAddress: familyUnitRow.homeAddress,
           emergencyPhone: familyUnitRow.emergencyPhone,
           representativeName:
-            familyUnitRow.representativeUser?.fullName ?? 'Đại diện hộ gia đình',
+            familyUnitRow.representativeUser?.fullName ??
+            'Đại diện hộ gia đình',
         }
       : null;
 
@@ -913,7 +947,13 @@ export class PrismaContractsSession implements ContractsSession {
         where: {
           contract: { facilityId },
           encounterStatus: {
-            in: ['REQUESTED', 'CONFIRMED', 'IN_PROGRESS', 'PENDING_RECORD', 'DISPUTED'],
+            in: [
+              'REQUESTED',
+              'CONFIRMED',
+              'IN_PROGRESS',
+              'PENDING_RECORD',
+              'DISPUTED',
+            ],
           },
         },
       }),

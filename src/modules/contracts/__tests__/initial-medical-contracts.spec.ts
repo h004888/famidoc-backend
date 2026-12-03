@@ -1,15 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import {
-  BadRequestException,
-  ConflictException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { ContractsServiceImpl } from '../services/impl/contracts.service.impl';
 import { SlotLedgerService } from '../../scheduling/slot-ledger.service';
 import {
   CONTRACTS_REPOSITORY_TOKEN,
   IContractsRepository,
-  ContractsSession,
 } from '../repositories/interfaces/contracts.repository.interface';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 import { calculateContractTermsHash } from '../pricing/contract-terms-hash';
@@ -116,13 +111,15 @@ describe('ContractsServiceImpl - Initial 4-Party Medical Contracts (UC-16)', () 
     sessionMock = {
       findPackage: jest.fn().mockResolvedValue(mockPackage),
       findFacilityById: jest.fn().mockResolvedValue(mockFacility),
-      findActiveStaffingContract: jest.fn().mockImplementation((facilityId: string) =>
-        Promise.resolve(
-          facilityId === mockFacility.id
-            ? { id: 'staffing-1', facilityId, status: 'ACTIVE' }
-            : null,
-        )
-      ),
+      findActiveStaffingContract: jest
+        .fn()
+        .mockImplementation((facilityId: string) =>
+          Promise.resolve(
+            facilityId === mockFacility.id
+              ? { id: 'staffing-1', facilityId, status: 'ACTIVE' }
+              : null,
+          ),
+        ),
       findDoctorById: jest.fn().mockResolvedValue(mockDoctor),
       findFamilyById: jest.fn().mockResolvedValue(mockFamily),
       findPatientsByIdsAndFamilyId: jest
@@ -146,9 +143,11 @@ describe('ContractsServiceImpl - Initial 4-Party Medical Contracts (UC-16)', () 
         createdAt: new Date(),
       })),
       updateContractStatus: jest.fn().mockResolvedValue(undefined),
-      updateContractDoctor: jest.fn().mockImplementation((id, doctorId) =>
-        Promise.resolve({ ...mockContract, id, doctorId }),
-      ),
+      updateContractDoctor: jest
+        .fn()
+        .mockImplementation((id, doctorId) =>
+          Promise.resolve({ ...mockContract, id, doctorId }),
+        ),
       refreshDoctorPanel: jest.fn().mockResolvedValue(undefined),
       recordChange: jest.fn().mockResolvedValue(undefined),
     };
@@ -250,7 +249,9 @@ describe('ContractsServiceImpl - Initial 4-Party Medical Contracts (UC-16)', () 
       const sevenPatients = Array.from({ length: 7 }, (_, i) => ({
         id: `patient-${i + 1}`,
       }));
-      sessionMock.findPatientsByIdsAndFamilyId.mockResolvedValueOnce(sevenPatients);
+      sessionMock.findPatientsByIdsAndFamilyId.mockResolvedValueOnce(
+        sevenPatients,
+      );
 
       await expect(
         service.createInitialMedicalContract(familyRepUser, {
@@ -312,7 +313,7 @@ describe('ContractsServiceImpl - Initial 4-Party Medical Contracts (UC-16)', () 
           patientIds: ['patient-1'],
         } as any),
       ).rejects.toThrow(
-        'Cơ sở y tế chưa có hợp đồng cung ứng nhân lực B2B còn hiệu lực'
+        'Cơ sở y tế chưa có hợp đồng cung ứng nhân lực B2B còn hiệu lực',
       );
 
       // Không được tạo hợp đồng hay gửi phong bì ký khi cơ sở chưa đủ điều kiện.
@@ -326,8 +327,8 @@ describe('ContractsServiceImpl - Initial 4-Party Medical Contracts (UC-16)', () 
           Promise.resolve(
             facilityId === mockFacility.id && atDate <= today
               ? null
-              : { id: 'staffing-expired', facilityId, status: 'ACTIVE' }
-          )
+              : { id: 'staffing-expired', facilityId, status: 'ACTIVE' },
+          ),
       );
 
       await expect(
@@ -356,7 +357,7 @@ describe('ContractsServiceImpl - Initial 4-Party Medical Contracts (UC-16)', () 
 
       expect(sessionMock.findActiveStaffingContract).toHaveBeenCalledWith(
         'fac-1',
-        todayInVietnam()
+        todayInVietnam(),
       );
     });
 
@@ -534,30 +535,24 @@ describe('ContractsServiceImpl - Initial 4-Party Medical Contracts (UC-16)', () 
       });
 
       await expect(
-        service.createInitialMedicalContract(
-          familyRepUser,
-          {
-            packageId: 'pkg-1',
-            facilityId: 'fac-1',
-            doctorId: 'doc-1',
-            memberCount: 3,
-          },
-        ),
+        service.createInitialMedicalContract(familyRepUser, {
+          packageId: 'pkg-1',
+          facilityId: 'fac-1',
+          doctorId: 'doc-1',
+          memberCount: 3,
+        }),
       ).rejects.toThrow(BadRequestException);
     });
 
     it('should reject contract initiation with 400 when homeVisitAddress is placeholder string', async () => {
       await expect(
-        service.createInitialMedicalContract(
-          familyRepUser,
-          {
-            packageId: 'pkg-1',
-            facilityId: 'fac-1',
-            doctorId: 'doc-1',
-            memberCount: 3,
-            homeVisitAddress: 'Chưa cập nhật địa chỉ',
-          },
-        ),
+        service.createInitialMedicalContract(familyRepUser, {
+          packageId: 'pkg-1',
+          facilityId: 'fac-1',
+          doctorId: 'doc-1',
+          memberCount: 3,
+          homeVisitAddress: 'Chưa cập nhật địa chỉ',
+        }),
       ).rejects.toThrow(BadRequestException);
     });
 
@@ -566,18 +561,18 @@ describe('ContractsServiceImpl - Initial 4-Party Medical Contracts (UC-16)', () 
         ...mockFamily,
         homeAddress: 'Chưa cập nhật địa chỉ',
       });
-      sessionMock.updateFamilyHomeAddress = jest.fn().mockResolvedValue(undefined);
+      sessionMock.updateFamilyHomeAddress = jest
+        .fn()
+        .mockResolvedValue(undefined);
 
-      await service.createInitialMedicalContract(
-        familyRepUser,
-        {
-          packageId: 'pkg-1',
-          facilityId: 'fac-1',
-          doctorId: 'doc-1',
-          memberCount: 3,
-          homeVisitAddress: 'Số 10 Nguyễn Trãi, Phường Thượng Đình, Thành phố Hà Nội',
-        },
-      );
+      await service.createInitialMedicalContract(familyRepUser, {
+        packageId: 'pkg-1',
+        facilityId: 'fac-1',
+        doctorId: 'doc-1',
+        memberCount: 3,
+        homeVisitAddress:
+          'Số 10 Nguyễn Trãi, Phường Thượng Đình, Thành phố Hà Nội',
+      });
 
       expect(sessionMock.createMedicalContract).toHaveBeenCalledWith(
         expect.objectContaining({

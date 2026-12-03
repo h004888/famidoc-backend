@@ -3,10 +3,13 @@ import {
   ConflictException,
   ForbiddenException,
   HttpStatus,
-  NotFoundException,
 } from '@nestjs/common';
 import { BaseApiException } from '../../../core/exceptions/api.exception';
-import { EncounterCategory, EncounterStatus, EncounterType } from '@prisma/client';
+import {
+  EncounterCategory,
+  EncounterStatus,
+  EncounterType,
+} from '@prisma/client';
 import {
   EncountersServiceImpl,
   calculateCadenceDates,
@@ -88,11 +91,16 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       id: 'contract-1',
       familyId: 'fam-unit-1',
       facilityId: 'facility-1',
-      familyUnit: { representativeUserId: 'user-family-1', representativeUser: { fullName: 'Gia dinh 1' } },
+      familyUnit: {
+        representativeUserId: 'user-family-1',
+        representativeUser: { fullName: 'Gia dinh 1' },
+      },
       facility: { user: { id: 'user-facility-1' } },
       doctor: { user: { id: 'user-doctor-1' } },
     },
-    participants: [{ patient: { id: 'patient-1', fullName: 'Nguyen Van Patient' } }],
+    participants: [
+      { patient: { id: 'patient-1', fullName: 'Nguyen Van Patient' } },
+    ],
     doctor: {
       id: 'doctor-1',
       doctorName: 'BS Nguyen Van A',
@@ -104,31 +112,51 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
     mockSession = {
       findContract: jest.fn().mockResolvedValue(sampleContract as any),
       isPatientInContract: jest.fn().mockResolvedValue(true),
-      findDoctorByUserId: jest.fn().mockResolvedValue({ id: 'doctor-1', facilityId: 'facility-1' } as any),
-      findDoctorById: jest.fn().mockResolvedValue({ id: 'doctor-1', facilityId: 'facility-1' } as any),
-      findFacilityByUserId: jest.fn().mockResolvedValue({ id: 'facility-1' } as any),
+      findDoctorByUserId: jest
+        .fn()
+        .mockResolvedValue({ id: 'doctor-1', facilityId: 'facility-1' } as any),
+      findDoctorById: jest
+        .fn()
+        .mockResolvedValue({ id: 'doctor-1', facilityId: 'facility-1' } as any),
+      findFacilityByUserId: jest
+        .fn()
+        .mockResolvedValue({ id: 'facility-1' } as any),
       createEncounter: jest.fn().mockResolvedValue(sampleEncounter as any),
       findEncounter: jest.fn().mockResolvedValue(sampleEncounter as any),
-      updateEncounter: jest.fn().mockImplementation((id, data) =>
-        Promise.resolve({ ...sampleEncounter, ...data }),
-      ),
+      updateEncounter: jest
+        .fn()
+        .mockImplementation((id, data) =>
+          Promise.resolve({ ...sampleEncounter, ...data }),
+        ),
       decrementContractQuota: jest.fn().mockResolvedValue(undefined),
       holdTelehealthQuota: jest.fn().mockResolvedValue(undefined),
       releaseTelehealthQuota: jest.fn().mockResolvedValue(undefined),
       findDoctorOverlappingEncounters: jest.fn().mockResolvedValue([]),
-      findPendingRescheduleRequestByEncounter: jest.fn().mockResolvedValue(null),
+      findPendingRescheduleRequestByEncounter: jest
+        .fn()
+        .mockResolvedValue(null),
       findRescheduleRequestById: jest.fn().mockResolvedValue(null),
-      createRescheduleRequest: jest.fn().mockImplementation((data) => Promise.resolve({ id: 'req-1', ...data })),
-      updateRescheduleRequest: jest.fn().mockImplementation((id, data) => Promise.resolve({ id, ...data })),
+      createRescheduleRequest: jest
+        .fn()
+        .mockImplementation((data) =>
+          Promise.resolve({ id: 'req-1', ...data }),
+        ),
+      updateRescheduleRequest: jest
+        .fn()
+        .mockImplementation((id, data) => Promise.resolve({ id, ...data })),
       findPendingRescheduleRequests: jest.fn().mockResolvedValue([]),
-      findEncounters: jest.fn().mockResolvedValue([[sampleEncounter as any], 1]),
+      findEncounters: jest
+        .fn()
+        .mockResolvedValue([[sampleEncounter as any], 1]),
       createNotification: jest.fn().mockResolvedValue(undefined),
       createNotifications: jest.fn().mockResolvedValue(undefined),
       createAuditLog: jest.fn().mockResolvedValue(undefined),
     };
 
     mockRepository = {
-      transaction: jest.fn().mockImplementation((work) => work(mockSession as any)),
+      transaction: jest
+        .fn()
+        .mockImplementation((work) => work(mockSession as any)),
     };
 
     service = new EncountersServiceImpl(mockRepository);
@@ -217,7 +245,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
     });
 
     it('TC-U07: Fails when patient is not a covered contract member', async () => {
-      (mockSession.isPatientInContract as jest.Mock).mockResolvedValueOnce(false);
+      (mockSession.isPatientInContract as jest.Mock).mockResolvedValueOnce(
+        false,
+      );
 
       await expect(
         service.createPeriodicEncounter(doctorActor, {
@@ -293,9 +323,14 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
 
   describe('5. Confirmation & Duty Shift Conflict Checking (TC-H01 & TC-U03 & TC-U04)', () => {
     it('TC-H01: Family confirms schedule without conflict -> Confirmed and quota decremented', async () => {
-      const res = await service.confirmEncounter(familyActor, 'encounter-1', { confirmed: true });
+      const res = await service.confirmEncounter(familyActor, 'encounter-1', {
+        confirmed: true,
+      });
 
-      expect(mockSession.decrementContractQuota).toHaveBeenCalledWith('contract-1', EncounterType.HOME_VISIT);
+      expect(mockSession.decrementContractQuota).toHaveBeenCalledWith(
+        'contract-1',
+        EncounterType.HOME_VISIT,
+      );
       expect(mockSession.updateEncounter).toHaveBeenCalledWith(
         'encounter-1',
         expect.objectContaining({
@@ -307,7 +342,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
     });
 
     it('TC-U04: Overlaps with another confirmed appointment (Double booking) -> throws ConflictException', async () => {
-      (mockSession.findDoctorOverlappingEncounters as jest.Mock).mockResolvedValueOnce([
+      (
+        mockSession.findDoctorOverlappingEncounters as jest.Mock
+      ).mockResolvedValueOnce([
         {
           id: 'other-encounter-2',
           scheduledTime: new Date('1970-01-01T09:15:00.000Z'),
@@ -315,7 +352,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       ]);
 
       await expect(
-        service.confirmEncounter(familyActor, 'encounter-1', { confirmed: true }),
+        service.confirmEncounter(familyActor, 'encounter-1', {
+          confirmed: true,
+        }),
       ).rejects.toThrow(ConflictException);
       expect(mockSession.decrementContractQuota).not.toHaveBeenCalled();
     });
@@ -331,7 +370,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       });
 
       await expect(
-        service.confirmEncounter(familyActor, 'encounter-1', { confirmed: true }),
+        service.confirmEncounter(familyActor, 'encounter-1', {
+          confirmed: true,
+        }),
       ).rejects.toThrow(BadRequestException);
       expect(mockSession.decrementContractQuota).not.toHaveBeenCalled();
     });
@@ -343,7 +384,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       });
 
       await expect(
-        service.confirmEncounter(familyActor, 'encounter-1', { confirmed: true }),
+        service.confirmEncounter(familyActor, 'encounter-1', {
+          confirmed: true,
+        }),
       ).rejects.toThrow(ConflictException);
     });
   });
@@ -382,11 +425,15 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         scheduledTime: twoDaysAhead,
       });
 
-      const res: any = await service.requestReschedule(familyActor, 'encounter-1', {
-        proposedDate: '2026-12-05',
-        proposedTime: '14:00:00',
-        rescheduleReason: 'Cần dời sang chiều',
-      });
+      const res: any = await service.requestReschedule(
+        familyActor,
+        'encounter-1',
+        {
+          proposedDate: '2026-12-05',
+          proposedTime: '14:00:00',
+          rescheduleReason: 'Cần dời sang chiều',
+        },
+      );
 
       expect(mockSession.createRescheduleRequest).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -410,11 +457,15 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         scheduledTime: twoDaysAhead,
       });
 
-      const res: any = await service.requestReschedule(doctorActor, 'encounter-1', {
-        proposedDate: '2026-12-07',
-        proposedTime: '10:30:00',
-        rescheduleReason: 'Bác sĩ kẹt lịch trực cấp cứu',
-      });
+      const res: any = await service.requestReschedule(
+        doctorActor,
+        'encounter-1',
+        {
+          proposedDate: '2026-12-07',
+          proposedTime: '10:30:00',
+          rescheduleReason: 'Bác sĩ kẹt lịch trực cấp cứu',
+        },
+      );
 
       expect(mockSession.createRescheduleRequest).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -436,11 +487,15 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         scheduledDate: new Date(Date.now() + 48 * 3600_000),
       });
 
-      const res: any = await service.requestReschedule(familyActor, 'encounter-1', {
-        proposedDate: '2026-12-05',
-        proposedTime: '10:00:00',
-        rescheduleReason: 'Đổi lần thứ 4',
-      });
+      const res: any = await service.requestReschedule(
+        familyActor,
+        'encounter-1',
+        {
+          proposedDate: '2026-12-05',
+          proposedTime: '10:00:00',
+          rescheduleReason: 'Đổi lần thứ 4',
+        },
+      );
       expect(res.status).toBe('PENDING');
     });
   });
@@ -451,7 +506,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         ...sampleEncounter,
         encounterStatus: EncounterStatus.CONFIRMED,
       });
-      (mockSession.findRescheduleRequestById as jest.Mock).mockResolvedValueOnce({
+      (
+        mockSession.findRescheduleRequestById as jest.Mock
+      ).mockResolvedValueOnce({
         id: 'req-1',
         encounterId: 'encounter-1',
         requestedByRole: 'FAMILY_REP',
@@ -463,9 +520,14 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         status: 'PENDING',
       });
 
-      const finalRes: any = await service.decideRescheduleRequest(doctorActor, 'encounter-1', 'req-1', {
-        decision: 'APPROVE',
-      });
+      const finalRes: any = await service.decideRescheduleRequest(
+        doctorActor,
+        'encounter-1',
+        'req-1',
+        {
+          decision: 'APPROVE',
+        },
+      );
 
       expect(finalRes.status).toBe('APPROVED');
       expect(mockSession.updateEncounter).toHaveBeenCalledWith(
@@ -480,9 +542,18 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       );
       expect(mockSession.createNotifications).toHaveBeenCalledWith(
         expect.arrayContaining([
-          expect.objectContaining({ userId: 'user-family-1', type: 'ENCOUNTER_RESCHEDULE_APPROVED' }),
-          expect.objectContaining({ userId: 'user-doctor-1', type: 'ENCOUNTER_RESCHEDULE_APPROVED' }),
-          expect.objectContaining({ userId: 'user-facility-1', type: 'ENCOUNTER_RESCHEDULE_APPROVED' }),
+          expect.objectContaining({
+            userId: 'user-family-1',
+            type: 'ENCOUNTER_RESCHEDULE_APPROVED',
+          }),
+          expect.objectContaining({
+            userId: 'user-doctor-1',
+            type: 'ENCOUNTER_RESCHEDULE_APPROVED',
+          }),
+          expect.objectContaining({
+            userId: 'user-facility-1',
+            type: 'ENCOUNTER_RESCHEDULE_APPROVED',
+          }),
         ]),
       );
     });
@@ -492,7 +563,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         ...sampleEncounter,
         encounterStatus: EncounterStatus.CONFIRMED,
       });
-      (mockSession.findRescheduleRequestById as jest.Mock).mockResolvedValueOnce({
+      (
+        mockSession.findRescheduleRequestById as jest.Mock
+      ).mockResolvedValueOnce({
         id: 'req-2',
         encounterId: 'encounter-1',
         requestedByRole: 'DOCTOR',
@@ -504,9 +577,14 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         status: 'PENDING',
       });
 
-      const finalRes: any = await service.decideRescheduleRequest(familyActor, 'encounter-1', 'req-2', {
-        decision: 'APPROVE',
-      });
+      const finalRes: any = await service.decideRescheduleRequest(
+        familyActor,
+        'encounter-1',
+        'req-2',
+        {
+          decision: 'APPROVE',
+        },
+      );
 
       expect(finalRes.status).toBe('APPROVED');
       expect(mockSession.updateEncounter).toHaveBeenCalledWith(
@@ -524,7 +602,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         ...sampleEncounter,
         encounterStatus: EncounterStatus.CONFIRMED,
       });
-      (mockSession.findRescheduleRequestById as jest.Mock).mockResolvedValueOnce({
+      (
+        mockSession.findRescheduleRequestById as jest.Mock
+      ).mockResolvedValueOnce({
         id: 'req-1',
         encounterId: 'encounter-1',
         requestedByRole: 'DOCTOR',
@@ -536,10 +616,15 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         status: 'PENDING',
       });
 
-      const res: any = await service.decideRescheduleRequest(familyActor, 'encounter-1', 'req-1', {
-        decision: 'REJECT',
-        note: 'Gia đình không rảnh giờ đó',
-      });
+      const res: any = await service.decideRescheduleRequest(
+        familyActor,
+        'encounter-1',
+        'req-1',
+        {
+          decision: 'REJECT',
+          note: 'Gia đình không rảnh giờ đó',
+        },
+      );
 
       expect(res.status).toBe('REJECTED');
       expect(mockSession.updateEncounter).not.toHaveBeenCalled();
@@ -557,13 +642,19 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
 
   describe('8. Timetable & Schedule Board Queries', () => {
     it('Doctor queries timetable successfully', async () => {
-      const res: any = await service.getDoctorTimetable(doctorActor, { page: 1, pageSize: 10 });
+      const res: any = await service.getDoctorTimetable(doctorActor, {
+        page: 1,
+        pageSize: 10,
+      });
       expect(res.data).toHaveLength(1);
       expect(res.pagination.totalItems).toBe(1);
     });
 
     it('Family queries timetable successfully', async () => {
-      const res: any = await service.getFamilyTimetable(familyActor, { page: 1, pageSize: 10 });
+      const res: any = await service.getFamilyTimetable(familyActor, {
+        page: 1,
+        pageSize: 10,
+      });
       expect(res.data).toHaveLength(1);
       expect(res.pagination.totalItems).toBe(1);
     });
@@ -596,14 +687,19 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         doctor: { user: { id: 'user-doctor-1' } },
         contractNumber: 'HD-2026-001',
       };
-      (mockSession.findContract as jest.Mock).mockResolvedValueOnce(activeContract);
+      (mockSession.findContract as jest.Mock).mockResolvedValueOnce(
+        activeContract,
+      );
       (mockSession.findEncounters as jest.Mock).mockResolvedValueOnce([[], 0]);
-      (mockSession.findDoctorOverlappingEncounters as jest.Mock).mockResolvedValue([]);
+      (
+        mockSession.findDoctorOverlappingEncounters as jest.Mock
+      ).mockResolvedValue([]);
       (mockSession.createEncounter as jest.Mock).mockImplementation((data) =>
         Promise.resolve({ id: `enc-${Math.random()}`, ...data }),
       );
 
-      const result = await service.generateContractPeriodicCadence('contract-1');
+      const result =
+        await service.generateContractPeriodicCadence('contract-1');
       expect(result.generatedCount).toBe(4);
       expect(mockSession.createEncounter).toHaveBeenCalledTimes(4);
       expect(mockSession.createNotification).toHaveBeenCalledWith(
@@ -619,9 +715,13 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         ...sampleContract,
         servicePackage: { durationMonths: 12, periodicVisitsQuota: 4 },
       });
-      (mockSession.findEncounters as jest.Mock).mockResolvedValueOnce([[sampleEncounter], 1]);
+      (mockSession.findEncounters as jest.Mock).mockResolvedValueOnce([
+        [sampleEncounter],
+        1,
+      ]);
 
-      const result = await service.generateContractPeriodicCadence('contract-1');
+      const result =
+        await service.generateContractPeriodicCadence('contract-1');
       expect(result.generatedCount).toBe(0);
       expect(result.encounters).toHaveLength(1);
       expect(mockSession.createEncounter).not.toHaveBeenCalled();
@@ -639,19 +739,28 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       };
       (mockSession.findContract as jest.Mock).mockResolvedValueOnce({
         ...sampleContract,
-        familyUnit: { representativeUserId: 'user-family-1', representativeUser: { id: 'user-family-1' } },
+        familyUnit: {
+          representativeUserId: 'user-family-1',
+          representativeUser: { id: 'user-family-1' },
+        },
         doctor: { user: { fullName: 'BS Nguyễn Văn A' } },
       });
       (mockSession.findDoctorByUserId as jest.Mock).mockResolvedValueOnce({
         id: 'doctor-1',
         userId: 'user-doctor-1',
       });
-      (mockSession.findEncounters as jest.Mock).mockResolvedValueOnce([[draftEnc], 1]);
-      (mockSession.updateEncounter as jest.Mock).mockImplementationOnce((_id, data) =>
-        Promise.resolve({ ...draftEnc, ...data }),
+      (mockSession.findEncounters as jest.Mock).mockResolvedValueOnce([
+        [draftEnc],
+        1,
+      ]);
+      (mockSession.updateEncounter as jest.Mock).mockImplementationOnce(
+        (_id, data) => Promise.resolve({ ...draftEnc, ...data }),
       );
 
-      const res: any = await service.finalizeCadenceSchedule(doctorActor, 'contract-1');
+      const res: any = await service.finalizeCadenceSchedule(
+        doctorActor,
+        'contract-1',
+      );
       expect(res.finalizedCount).toBe(1);
       expect(res.encounters[0].scheduleStage).toBe('AWAITING_FAMILY_CONFIRM');
       expect(res.encounters[0].milestoneIndex).toBe(1);
@@ -672,7 +781,11 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         scheduledTime: new Date('1970-01-01T08:30:00.000Z'),
         encounterStatus: EncounterStatus.REQUESTED,
         cancelReason: serializeEncounterScheduleMeta(
-          { stage: 'AWAITING_FAMILY_CONFIRM', milestoneIndex: idx, totalMilestones: 2 },
+          {
+            stage: 'AWAITING_FAMILY_CONFIRM',
+            milestoneIndex: idx,
+            totalMilestones: 2,
+          },
           'Bác sĩ đã chốt',
         ),
       }));
@@ -680,12 +793,22 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         ...sampleContract,
         remainingHomeVisits: 4,
       });
-      (mockSession.findEncounters as jest.Mock).mockResolvedValueOnce([finalizedEncs, 2]);
-      (mockSession.updateEncounter as jest.Mock).mockImplementation((id, data) =>
-        Promise.resolve({ ...finalizedEncs.find((e) => e.id === id), ...data }),
+      (mockSession.findEncounters as jest.Mock).mockResolvedValueOnce([
+        finalizedEncs,
+        2,
+      ]);
+      (mockSession.updateEncounter as jest.Mock).mockImplementation(
+        (id, data) =>
+          Promise.resolve({
+            ...finalizedEncs.find((e) => e.id === id),
+            ...data,
+          }),
       );
 
-      const res: any = await service.confirmCadenceSchedule(familyActor, 'contract-1');
+      const res: any = await service.confirmCadenceSchedule(
+        familyActor,
+        'contract-1',
+      );
       expect(res.confirmedCount).toBe(2);
       expect(mockSession.decrementContractQuota).toHaveBeenCalledTimes(2);
       expect(mockSession.createNotifications).toHaveBeenCalled();
@@ -705,15 +828,21 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         id: 'doctor-1',
         userId: 'user-doctor-1',
       });
-      (mockSession.findDoctorOverlappingEncounters as jest.Mock).mockResolvedValueOnce([]);
-      (mockSession.updateEncounter as jest.Mock).mockImplementationOnce((_id, data) =>
-        Promise.resolve({ ...draftEnc, ...data }),
+      (
+        mockSession.findDoctorOverlappingEncounters as jest.Mock
+      ).mockResolvedValueOnce([]);
+      (mockSession.updateEncounter as jest.Mock).mockImplementationOnce(
+        (_id, data) => Promise.resolve({ ...draftEnc, ...data }),
       );
 
-      const res: any = await service.adjustCadenceMilestone(doctorActor, 'encounter-1', {
-        scheduledDate: '2026-06-15',
-        scheduledTime: '10:30:00',
-      });
+      const res: any = await service.adjustCadenceMilestone(
+        doctorActor,
+        'encounter-1',
+        {
+          scheduledDate: '2026-06-15',
+          scheduledTime: '10:30:00',
+        },
+      );
 
       expect(res.scheduleStage).toBe('CADENCE_DRAFT');
       expect(mockSession.updateEncounter).toHaveBeenCalledWith(
@@ -730,8 +859,13 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         id: 'doctor-1',
         userId: 'user-doctor-1',
       });
-      (mockSession.findDoctorOverlappingEncounters as jest.Mock).mockResolvedValueOnce([
-        { id: 'other-enc', scheduledTime: new Date('1970-01-01T10:30:00.000Z') },
+      (
+        mockSession.findDoctorOverlappingEncounters as jest.Mock
+      ).mockResolvedValueOnce([
+        {
+          id: 'other-enc',
+          scheduledTime: new Date('1970-01-01T10:30:00.000Z'),
+        },
       ]);
 
       await expect(
@@ -787,8 +921,12 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
           endDate: new Date('2099-06-01T00:00:00.000Z'),
         },
       };
-      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce(futureEncounter);
-      (mockSession.findPendingRescheduleRequestByEncounter as jest.Mock).mockResolvedValueOnce(null);
+      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce(
+        futureEncounter,
+      );
+      (
+        mockSession.findPendingRescheduleRequestByEncounter as jest.Mock
+      ).mockResolvedValueOnce(null);
 
       await expect(
         service.requestReschedule(familyActor, 'encounter-1', {
@@ -823,7 +961,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         encounterType: EncounterType.TELEHEALTH,
       });
 
-      await expect(service.confirmArrival(familyActor, 'encounter-1')).rejects.toMatchObject({
+      await expect(
+        service.confirmArrival(familyActor, 'encounter-1'),
+      ).rejects.toMatchObject({
         errorCode: 'ENCOUNTER_TYPE_INVALID',
         status: HttpStatus.BAD_REQUEST,
       });
@@ -837,7 +977,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         slotWindow: 'MORNING',
       });
 
-      await expect(service.confirmArrival(familyActor, 'encounter-1')).rejects.toMatchObject({
+      await expect(
+        service.confirmArrival(familyActor, 'encounter-1'),
+      ).rejects.toMatchObject({
         errorCode: 'VISIT_NOT_STARTED',
         status: HttpStatus.BAD_REQUEST,
       });
@@ -853,7 +995,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
           slotWindow: 'MORNING',
         });
 
-        await expect(service.confirmArrival(familyActor, 'encounter-1')).rejects.toMatchObject({
+        await expect(
+          service.confirmArrival(familyActor, 'encounter-1'),
+        ).rejects.toMatchObject({
           errorCode: 'VISIT_NOT_STARTED',
           status: HttpStatus.BAD_REQUEST,
         });
@@ -867,7 +1011,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         });
 
         const res = await service.confirmArrival(familyActor, 'encounter-1');
-        expect(res.encounterStatus).toBe((EncounterStatus as any).PENDING_RECORD);
+        expect(res.encounterStatus).toBe(
+          (EncounterStatus as any).PENDING_RECORD,
+        );
       } finally {
         jest.useRealTimers();
       }
@@ -885,7 +1031,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
           encounterStatus: status,
         });
 
-        await expect(service.confirmArrival(familyActor, 'encounter-1')).rejects.toMatchObject({
+        await expect(
+          service.confirmArrival(familyActor, 'encounter-1'),
+        ).rejects.toMatchObject({
           errorCode: 'ENCOUNTER_INVALID_STATUS',
           status: HttpStatus.CONFLICT,
         });
@@ -896,7 +1044,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...pastConfirmedHomeVisit,
         doctorCompletedAt: null,
-        clinicalEmrs: [{ id: 'emr-1', patientId: 'patient-1', isFinalized: true }],
+        clinicalEmrs: [
+          { id: 'emr-1', patientId: 'patient-1', isFinalized: true },
+        ],
       });
 
       const result = await service.confirmArrival(familyActor, 'encounter-1');
@@ -908,14 +1058,18 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
           familyConfirmedArrivalAt: expect.any(Date),
         }),
       );
-      expect(result.encounterStatus).toBe((EncounterStatus as any).PENDING_RECORD);
+      expect(result.encounterStatus).toBe(
+        (EncounterStatus as any).PENDING_RECORD,
+      );
     });
 
     it('chuyển sang COMPLETED nếu đã đến giờ hẹn và bác sĩ đã bấm hoàn tất (doctorCompletedAt != null)', async () => {
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...pastConfirmedHomeVisit,
         doctorCompletedAt: new Date('2020-01-01T10:00:00.000Z'),
-        clinicalEmrs: [{ id: 'emr-1', patientId: 'patient-1', isFinalized: true }],
+        clinicalEmrs: [
+          { id: 'emr-1', patientId: 'patient-1', isFinalized: true },
+        ],
       });
 
       const result = await service.confirmArrival(familyActor, 'encounter-1');
@@ -968,8 +1122,16 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...baseHomeVisit,
         participants: [
-          { id: 'part-1', patientId: 'patient-1', attendanceStatus: 'EXAMINED' },
-          { id: 'part-2', patientId: 'patient-2', attendanceStatus: 'EXAMINED' },
+          {
+            id: 'part-1',
+            patientId: 'patient-1',
+            attendanceStatus: 'EXAMINED',
+          },
+          {
+            id: 'part-2',
+            patientId: 'patient-2',
+            attendanceStatus: 'EXAMINED',
+          },
         ],
         clinicalEmrs: [
           { id: 'emr-1', patientId: 'patient-1', isFinalized: true },
@@ -987,7 +1149,11 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...baseHomeVisit,
         participants: [
-          { id: 'part-1', patientId: 'patient-1', attendanceStatus: 'EXAMINED' },
+          {
+            id: 'part-1',
+            patientId: 'patient-1',
+            attendanceStatus: 'EXAMINED',
+          },
           { id: 'part-2', patientId: 'patient-2', attendanceStatus: 'PLANNED' },
         ],
         clinicalEmrs: [
@@ -997,7 +1163,11 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
 
       let plannedErr: unknown;
       try {
-        await (service as any).completeEncounter(doctorActor, 'encounter-1', {});
+        await (service as any).completeEncounter(
+          doctorActor,
+          'encounter-1',
+          {},
+        );
       } catch (e) {
         plannedErr = e;
       }
@@ -1017,7 +1187,11 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...baseHomeVisit,
         participants: [
-          { id: 'part-1', patientId: 'patient-1', attendanceStatus: 'EXAMINED' },
+          {
+            id: 'part-1',
+            patientId: 'patient-1',
+            attendanceStatus: 'EXAMINED',
+          },
           { id: 'part-2', patientId: 'patient-2', attendanceStatus: 'PRESENT' },
         ],
         clinicalEmrs: [
@@ -1027,7 +1201,11 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
 
       let presentErr: unknown;
       try {
-        await (service as any).completeEncounter(doctorActor, 'encounter-1', {});
+        await (service as any).completeEncounter(
+          doctorActor,
+          'encounter-1',
+          {},
+        );
       } catch (e) {
         presentErr = e;
       }
@@ -1038,30 +1216,48 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         conditions: [
           expect.objectContaining({
             code: 'VISIT_RECORD_NOT_FINALIZED',
-            message: expect.stringContaining('có mặt nhưng chưa khám và chốt hồ sơ'),
+            message: expect.stringContaining(
+              'có mặt nhưng chưa khám và chốt hồ sơ',
+            ),
           }),
         ],
       });
-      expect(String((presentErr as BaseApiException).detail)).not.toContain('chưa điểm danh');
+      expect(String((presentErr as BaseApiException).detail)).not.toContain(
+        'chưa điểm danh',
+      );
 
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...baseHomeVisit,
         participants: [
-          { id: 'part-1', patientId: 'patient-1', attendanceStatus: 'EXAMINED' },
+          {
+            id: 'part-1',
+            patientId: 'patient-1',
+            attendanceStatus: 'EXAMINED',
+          },
           { id: 'part-2', patientId: 'patient-2', attendanceStatus: 'ABSENT' },
         ],
         clinicalEmrs: [
           { id: 'emr-1', patientId: 'patient-1', isFinalized: true },
         ],
       });
-      const res = await (service as any).completeEncounter(doctorActor, 'encounter-1', {});
+      const res = await (service as any).completeEncounter(
+        doctorActor,
+        'encounter-1',
+        {},
+      );
       expect(res.encounterStatus).toBe(EncounterStatus.COMPLETED);
     });
 
     it('trong hạn + familyConfirmedArrivalAt != null -> đặt doctorCompletedAt, chuyển COMPLETED và gửi ENCOUNTER_COMPLETED', async () => {
-      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce(baseHomeVisit);
+      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce(
+        baseHomeVisit,
+      );
 
-      const res = await (service as any).completeEncounter(doctorActor, 'encounter-1', {});
+      const res = await (service as any).completeEncounter(
+        doctorActor,
+        'encounter-1',
+        {},
+      );
 
       expect(mockSession.updateEncounter).toHaveBeenCalledWith(
         'encounter-1',
@@ -1100,7 +1296,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         scheduledDate: new Date('2020-01-01T00:00:00.000Z'),
         recordOverdueAt: null,
       };
-      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce(overdueVisit);
+      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce(
+        overdueVisit,
+      );
 
       await expect(
         (service as any).completeEncounter(doctorActor, 'encounter-1', {
@@ -1112,7 +1310,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         message: 'Vui lòng nhập lý do nộp hồ sơ trễ.',
       });
 
-      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce(overdueVisit);
+      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce(
+        overdueVisit,
+      );
       await (service as any).completeEncounter(doctorActor, 'encounter-1', {
         lateCompletionReason: 'Mạng yếu khi đi khám vùng xa',
       });
@@ -1155,15 +1355,19 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       const reasonErrs = await validate(missingReasonDto);
       expect(reasonErrs.some((e) => e.property === 'absenceReason')).toBe(true);
 
-      (mockSession as any).upsertParticipantAttendance = jest.fn().mockResolvedValue({
-        encounterId: 'encounter-1',
-        patientId: 'patient-1',
-        attendanceStatus: 'ABSENT',
-        absenceReason: 'Đi công tác',
-      });
+      (mockSession as any).upsertParticipantAttendance = jest
+        .fn()
+        .mockResolvedValue({
+          encounterId: 'encounter-1',
+          patientId: 'patient-1',
+          attendanceStatus: 'ABSENT',
+          absenceReason: 'Đi công tác',
+        });
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...baseHomeVisit,
-        participants: [{ id: 'part-1', patientId: 'patient-1', attendanceStatus: 'PLANNED' }],
+        participants: [
+          { id: 'part-1', patientId: 'patient-1', attendanceStatus: 'PLANNED' },
+        ],
         clinicalEmrs: [],
       });
 
@@ -1174,7 +1378,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         { attendanceStatus: 'ABSENT', absenceReason: 'Đi công tác' },
       );
 
-      expect((mockSession as any).upsertParticipantAttendance).toHaveBeenCalledWith(
+      expect(
+        (mockSession as any).upsertParticipantAttendance,
+      ).toHaveBeenCalledWith(
         'encounter-1',
         'patient-1',
         'ABSENT',
@@ -1183,7 +1389,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
 
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...baseHomeVisit,
-        participants: [{ id: 'part-1', patientId: 'patient-1', attendanceStatus: 'ABSENT' }],
+        participants: [
+          { id: 'part-1', patientId: 'patient-1', attendanceStatus: 'ABSENT' },
+        ],
         clinicalEmrs: [],
       });
       await (service as any).updateParticipantAttendance(
@@ -1192,16 +1400,15 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         'patient-1',
         { attendanceStatus: 'PLANNED' },
       );
-      expect((mockSession as any).upsertParticipantAttendance).toHaveBeenLastCalledWith(
-        'encounter-1',
-        'patient-1',
-        'PLANNED',
-        null,
-      );
+      expect(
+        (mockSession as any).upsertParticipantAttendance,
+      ).toHaveBeenLastCalledWith('encounter-1', 'patient-1', 'PLANNED', null);
 
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...baseHomeVisit,
-        participants: [{ id: 'part-1', patientId: 'patient-1', attendanceStatus: 'PLANNED' }],
+        participants: [
+          { id: 'part-1', patientId: 'patient-1', attendanceStatus: 'PLANNED' },
+        ],
         clinicalEmrs: [],
       });
       await (service as any).updateParticipantAttendance(
@@ -1210,12 +1417,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         'patient-1',
         { attendanceStatus: 'PRESENT' },
       );
-      expect((mockSession as any).upsertParticipantAttendance).toHaveBeenLastCalledWith(
-        'encounter-1',
-        'patient-1',
-        'PRESENT',
-        null,
-      );
+      expect(
+        (mockSession as any).upsertParticipantAttendance,
+      ).toHaveBeenLastCalledWith('encounter-1', 'patient-1', 'PRESENT', null);
 
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...baseHomeVisit,
@@ -1236,7 +1440,9 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
 
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...baseHomeVisit,
-        clinicalEmrs: [{ id: 'emr-1', patientId: 'patient-1', isFinalized: true }],
+        clinicalEmrs: [
+          { id: 'emr-1', patientId: 'patient-1', isFinalized: true },
+        ],
       });
 
       await expect(
@@ -1253,7 +1459,13 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
 
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...baseHomeVisit,
-        participants: [{ id: 'part-1', patientId: 'patient-1', attendanceStatus: 'EXAMINED' }],
+        participants: [
+          {
+            id: 'part-1',
+            patientId: 'patient-1',
+            attendanceStatus: 'EXAMINED',
+          },
+        ],
         clinicalEmrs: [],
       });
 
@@ -1302,7 +1514,12 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         status: 'ACTIVE',
       };
       const expectedMembers = [
-        { id: 'cm-1', contractId: 'contract-1', patientId: 'patient-head-1', patient: existingPatient },
+        {
+          id: 'cm-1',
+          contractId: 'contract-1',
+          patientId: 'patient-head-1',
+          patient: existingPatient,
+        },
       ];
       const mockTx = {
         patient: {
@@ -1316,7 +1533,11 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       };
 
       const session = new PrismaEncountersSession(mockTx as any);
-      const result = await session.ensureContractDefaultMembers('contract-1', 'fam-unit-1', 'Nguyen Van Chu Ho');
+      const result = await session.ensureContractDefaultMembers(
+        'contract-1',
+        'fam-unit-1',
+        'Nguyen Van Chu Ho',
+      );
 
       expect(mockTx.patient.findMany).toHaveBeenCalledWith({
         where: { familyId: 'fam-unit-1', status: 'ACTIVE' },
@@ -1343,7 +1564,12 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         status: 'ACTIVE',
       };
       const expectedMembers = [
-        { id: 'cm-2', contractId: 'contract-1', patientId: 'patient-created-1', patient: createdPatient },
+        {
+          id: 'cm-2',
+          contractId: 'contract-1',
+          patientId: 'patient-created-1',
+          patient: createdPatient,
+        },
       ];
       const mockTx = {
         patient: {
@@ -1357,7 +1583,11 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       };
 
       const session = new PrismaEncountersSession(mockTx as any);
-      const result = await session.ensureContractDefaultMembers('contract-1', 'fam-unit-1', 'Dai Dien Ho');
+      const result = await session.ensureContractDefaultMembers(
+        'contract-1',
+        'fam-unit-1',
+        'Dai Dien Ho',
+      );
 
       expect(mockTx.patient.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
@@ -1397,8 +1627,18 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         status: 'ACTIVE',
       };
       const expectedMembers = [
-        { id: 'cm-1', contractId: 'contract-1', patientId: 'patient-head-1', patient: head },
-        { id: 'cm-2', contractId: 'contract-1', patientId: 'patient-child-1', patient: child1 },
+        {
+          id: 'cm-1',
+          contractId: 'contract-1',
+          patientId: 'patient-head-1',
+          patient: head,
+        },
+        {
+          id: 'cm-2',
+          contractId: 'contract-1',
+          patientId: 'patient-child-1',
+          patient: child1,
+        },
       ];
       const mockTx = {
         patient: {
@@ -1437,7 +1677,11 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
           id: 'cm-healed-1',
           contractId: 'contract-1',
           patientId: 'patient-healed-1',
-          patient: { id: 'patient-healed-1', fullName: 'Gia dinh 1', relationshipToHead: 'SELF' },
+          patient: {
+            id: 'patient-healed-1',
+            fullName: 'Gia dinh 1',
+            relationshipToHead: 'SELF',
+          },
         },
       ];
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
@@ -1448,9 +1692,14 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
           members: [],
         },
       });
-      mockSession.ensureContractDefaultMembers = jest.fn().mockResolvedValueOnce(recoveredMembers);
+      mockSession.ensureContractDefaultMembers = jest
+        .fn()
+        .mockResolvedValueOnce(recoveredMembers);
 
-      const result = await service.getEncounterDetail(doctorActor, 'encounter-1');
+      const result = await service.getEncounterDetail(
+        doctorActor,
+        'encounter-1',
+      );
 
       expect(mockSession.ensureContractDefaultMembers).toHaveBeenCalledWith(
         'contract-1',
@@ -1467,7 +1716,11 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
           id: 'cm-existing-1',
           contractId: 'contract-1',
           patientId: 'patient-1',
-          patient: { id: 'patient-1', fullName: 'Nguyen Van Patient', relationshipToHead: 'SELF' },
+          patient: {
+            id: 'patient-1',
+            fullName: 'Nguyen Van Patient',
+            relationshipToHead: 'SELF',
+          },
         },
       ];
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
@@ -1478,12 +1731,18 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
           members: existingMembers,
         },
         participants: [
-          { patientId: 'patient-1', patient: { id: 'patient-1', fullName: 'Nguyen Van Patient' } },
+          {
+            patientId: 'patient-1',
+            patient: { id: 'patient-1', fullName: 'Nguyen Van Patient' },
+          },
         ],
       });
       mockSession.ensureContractDefaultMembers = jest.fn();
 
-      const result = await service.getEncounterDetail(doctorActor, 'encounter-1');
+      const result = await service.getEncounterDetail(
+        doctorActor,
+        'encounter-1',
+      );
 
       expect(mockSession.ensureContractDefaultMembers).not.toHaveBeenCalled();
       expect(result.contract.members).toEqual(existingMembers);
@@ -1495,13 +1754,21 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
           id: 'cm-head',
           contractId: 'contract-1',
           patientId: 'patient-head',
-          patient: { id: 'patient-head', fullName: 'Nguyen Hoai Nam', relationshipToHead: 'SELF' },
+          patient: {
+            id: 'patient-head',
+            fullName: 'Nguyen Hoai Nam',
+            relationshipToHead: 'SELF',
+          },
         },
         {
           id: 'cm-child',
           contractId: 'contract-1',
           patientId: 'patient-child',
-          patient: { id: 'patient-child', fullName: 'Nguyen Minh Hieu', relationshipToHead: 'CHILD' },
+          patient: {
+            id: 'patient-child',
+            fullName: 'Nguyen Minh Hieu',
+            relationshipToHead: 'CHILD',
+          },
         },
       ];
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
@@ -1512,13 +1779,24 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
           members: [recoveredMembers[1]],
         },
         participants: [
-          { patientId: 'patient-head', patient: { id: 'patient-head', fullName: 'Nguyen Hoai Nam' } },
-          { patientId: 'patient-child', patient: { id: 'patient-child', fullName: 'Nguyen Minh Hieu' } },
+          {
+            patientId: 'patient-head',
+            patient: { id: 'patient-head', fullName: 'Nguyen Hoai Nam' },
+          },
+          {
+            patientId: 'patient-child',
+            patient: { id: 'patient-child', fullName: 'Nguyen Minh Hieu' },
+          },
         ],
       });
-      mockSession.ensureContractDefaultMembers = jest.fn().mockResolvedValueOnce(recoveredMembers);
+      mockSession.ensureContractDefaultMembers = jest
+        .fn()
+        .mockResolvedValueOnce(recoveredMembers);
 
-      const result = await service.getEncounterDetail(doctorActor, 'encounter-1');
+      const result = await service.getEncounterDetail(
+        doctorActor,
+        'encounter-1',
+      );
 
       expect(mockSession.ensureContractDefaultMembers).toHaveBeenCalledWith(
         'contract-1',
@@ -1535,13 +1813,21 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
           id: 'cm-head',
           contractId: 'contract-1',
           patientId: 'patient-head',
-          patient: { id: 'patient-head', fullName: 'Nguyen Hoai Nam', relationshipToHead: 'SELF' },
+          patient: {
+            id: 'patient-head',
+            fullName: 'Nguyen Hoai Nam',
+            relationshipToHead: 'SELF',
+          },
         },
         {
           id: 'cm-child',
           contractId: 'contract-1',
           patientId: 'patient-child',
-          patient: { id: 'patient-child', fullName: 'Nguyen Minh Hieu', relationshipToHead: 'CHILD' },
+          patient: {
+            id: 'patient-child',
+            fullName: 'Nguyen Minh Hieu',
+            relationshipToHead: 'CHILD',
+          },
         },
       ];
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
@@ -1552,13 +1838,24 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
           members: [recoveredMembers[0]],
         },
         participants: [
-          { patientId: 'patient-head', patient: { id: 'patient-head', fullName: 'Nguyen Hoai Nam' } },
-          { patientId: 'patient-child', patient: { id: 'patient-child', fullName: 'Nguyen Minh Hieu' } },
+          {
+            patientId: 'patient-head',
+            patient: { id: 'patient-head', fullName: 'Nguyen Hoai Nam' },
+          },
+          {
+            patientId: 'patient-child',
+            patient: { id: 'patient-child', fullName: 'Nguyen Minh Hieu' },
+          },
         ],
       });
-      mockSession.ensureContractDefaultMembers = jest.fn().mockResolvedValueOnce(recoveredMembers);
+      mockSession.ensureContractDefaultMembers = jest
+        .fn()
+        .mockResolvedValueOnce(recoveredMembers);
 
-      const result = await service.getEncounterDetail(doctorActor, 'encounter-1');
+      const result = await service.getEncounterDetail(
+        doctorActor,
+        'encounter-1',
+      );
 
       expect(mockSession.ensureContractDefaultMembers).toHaveBeenCalledTimes(1);
       expect(result.contract.members).toEqual(recoveredMembers);
@@ -1578,16 +1875,19 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       });
       mockSession.ensureContractDefaultMembers = jest.fn();
 
-      await expect(service.getEncounterDetail(doctorActor, 'encounter-1')).rejects.toThrow(
-        ForbiddenException,
-      );
+      await expect(
+        service.getEncounterDetail(doctorActor, 'encounter-1'),
+      ).rejects.toThrow(ForbiddenException);
       expect(mockSession.ensureContractDefaultMembers).not.toHaveBeenCalled();
     });
 
     it('không làm sập GET khi ensureContractDefaultMembers gặp lỗi xung đột đồng thời P2034', async () => {
-      const p2034Error = Object.assign(new Error('Transaction failed due to a write conflict or a deadlock'), {
-        code: 'P2034',
-      });
+      const p2034Error = Object.assign(
+        new Error('Transaction failed due to a write conflict or a deadlock'),
+        {
+          code: 'P2034',
+        },
+      );
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...sampleEncounter,
         contract: {
@@ -1595,9 +1895,14 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
           members: [],
         },
       });
-      mockSession.ensureContractDefaultMembers = jest.fn().mockRejectedValueOnce(p2034Error);
+      mockSession.ensureContractDefaultMembers = jest
+        .fn()
+        .mockRejectedValueOnce(p2034Error);
 
-      const result = await service.getEncounterDetail(doctorActor, 'encounter-1');
+      const result = await service.getEncounterDetail(
+        doctorActor,
+        'encounter-1',
+      );
 
       expect(mockSession.ensureContractDefaultMembers).toHaveBeenCalledTimes(1);
       expect(result.id).toBe('encounter-1');
@@ -1608,8 +1913,12 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
   describe('doctorReview isolation (X-case 6B)', () => {
     it('ENCOUNTER_INCLUDE KHÔNG chứa doctorReview; FAMILY_ENCOUNTER_INCLUDE chứa select doctorReview', () => {
       const repoModule = encountersRepoInterface as Record<string, unknown>;
-      const baseInclude = repoModule.ENCOUNTER_INCLUDE as Record<string, unknown>;
-      const familyInclude = repoModule.FAMILY_ENCOUNTER_INCLUDE as Record<string, unknown> | undefined;
+      const baseInclude = repoModule.ENCOUNTER_INCLUDE as Record<
+        string,
+        unknown
+      >;
+      const familyInclude = repoModule.FAMILY_ENCOUNTER_INCLUDE as
+        Record<string, unknown> | undefined;
 
       expect(baseInclude).toBeDefined();
       expect('doctorReview' in baseInclude).toBe(false);
@@ -1636,7 +1945,10 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         1,
       ]);
 
-      const res = await service.getFamilyTimetable(familyActor, { page: 1, pageSize: 20 });
+      const res = await service.getFamilyTimetable(familyActor, {
+        page: 1,
+        pageSize: 20,
+      });
 
       expect(mockSession.findEncounters).toHaveBeenCalledWith(
         expect.anything(),
@@ -1648,9 +1960,15 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
     });
 
     it('getDoctorTimetable KHÔNG bật includeDoctorReview và không trả doctorReview', async () => {
-      (mockSession.findEncounters as jest.Mock).mockResolvedValueOnce([[sampleEncounter], 1]);
+      (mockSession.findEncounters as jest.Mock).mockResolvedValueOnce([
+        [sampleEncounter],
+        1,
+      ]);
 
-      const res = await service.getDoctorTimetable(doctorActor, { page: 1, pageSize: 20 });
+      const res = await service.getDoctorTimetable(doctorActor, {
+        page: 1,
+        pageSize: 20,
+      });
 
       const calls = (mockSession.findEncounters as jest.Mock).mock.calls;
       const lastCallOptions = calls[calls.length - 1]?.[3];
@@ -1670,7 +1988,10 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         doctorReview: leakedReview,
       });
 
-      const docDetail = await service.getEncounterDetail(doctorActor, 'encounter-1');
+      const docDetail = await service.getEncounterDetail(
+        doctorActor,
+        'encounter-1',
+      );
       expect(mockSession.findEncounter).toHaveBeenCalledWith('encounter-1', {
         includeDoctorReview: false,
       });
@@ -1681,7 +2002,10 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         doctorReview: leakedReview,
       });
 
-      const famDetail = await service.getEncounterDetail(familyActor, 'encounter-1');
+      const famDetail = await service.getEncounterDetail(
+        familyActor,
+        'encounter-1',
+      );
       expect(mockSession.findEncounter).toHaveBeenCalledWith('encounter-1', {
         includeDoctorReview: true,
       });

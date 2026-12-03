@@ -6,7 +6,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { EncounterStatus, EncounterType, TelehealthMessage, TelehealthSession } from '@prisma/client';
+import {
+  EncounterStatus,
+  EncounterType,
+  TelehealthMessage,
+  TelehealthSession,
+} from '@prisma/client';
 import { StorageService } from '../../../core/services/storage.service';
 import { validateUploadedDocumentFile } from '../../../core/validation/document-file.validator';
 import {
@@ -45,7 +50,8 @@ export class TelehealthService {
     encounterId: string,
     actor: TelehealthActor,
   ): Promise<TelehealthEncounterRecord> {
-    const encounter = await this.telehealthRepository.findEncounterForTelehealth(encounterId);
+    const encounter =
+      await this.telehealthRepository.findEncounterForTelehealth(encounterId);
     if (!encounter) {
       throw new NotFoundException('Không tìm thấy buổi khám.');
     }
@@ -57,7 +63,9 @@ export class TelehealthService {
       actor.role === 'DOCTOR' && encounter.doctor?.userId === actor.id;
 
     if (!isFamilyRep && !isAssignedDoctor) {
-      throw new ForbiddenException('Bạn không có quyền truy cập phòng khám trực tuyến này.');
+      throw new ForbiddenException(
+        'Bạn không có quyền truy cập phòng khám trực tuyến này.',
+      );
     }
 
     return encounter;
@@ -65,7 +73,9 @@ export class TelehealthService {
 
   private assertTelehealthJoinable(encounter: TelehealthEncounterRecord): void {
     if (encounter.encounterType !== EncounterType.TELEHEALTH) {
-      throw new BadRequestException('Buổi khám này không phải hình thức Telehealth.');
+      throw new BadRequestException(
+        'Buổi khám này không phải hình thức Telehealth.',
+      );
     }
     if (!ALLOWED_ACTIVE_STATUSES.includes(encounter.encounterStatus)) {
       throw new ConflictException(
@@ -78,7 +88,8 @@ export class TelehealthService {
     const encounter = await this.authorizeEncounterAccess(encounterId, actor);
     this.assertTelehealthJoinable(encounter);
 
-    const roomSid = encounter.telehealthSession?.roomSid ?? this.buildRoomSid(encounterId);
+    const roomSid =
+      encounter.telehealthSession?.roomSid ?? this.buildRoomSid(encounterId);
     const now = new Date();
     if (
       encounter.encounterStatus === EncounterStatus.CONFIRMED &&
@@ -87,30 +98,39 @@ export class TelehealthService {
     ) {
       const dateStr = encounter.scheduledDate.toISOString().slice(0, 10);
       const timeStr = encounter.scheduledTime.toISOString().slice(11, 19);
-      const scheduledUtcMs = new Date(`${dateStr}T${timeStr}Z`).getTime() - 7 * 60 * 60 * 1000;
+      const scheduledUtcMs =
+        new Date(`${dateStr}T${timeStr}Z`).getTime() - 7 * 60 * 60 * 1000;
       const openAtMs = scheduledUtcMs - 15 * 60 * 1000;
       const closeAtMs = scheduledUtcMs + 15 * 60 * 1000;
       if (now.getTime() < openAtMs) {
-        throw new ConflictException('Phòng khám Video chỉ mở trước giờ hẹn 15 phút.');
+        throw new ConflictException(
+          'Phòng khám Video chỉ mở trước giờ hẹn 15 phút.',
+        );
       }
       if (now.getTime() > closeAtMs) {
-        throw new ConflictException('Đã quá cửa sổ 15 phút vào phòng khám Video.');
+        throw new ConflictException(
+          'Đã quá cửa sổ 15 phút vào phòng khám Video.',
+        );
       }
     }
 
-    const session = await this.telehealthRepository.upsertSessionAndStartEncounter({
-      encounterId,
-      roomSid,
-      startedAt: now,
-      shouldStartEncounter: encounter.encounterStatus === EncounterStatus.CONFIRMED,
-      actorRole: actor.role,
-      joinedAt: now,
-    });
+    const session =
+      await this.telehealthRepository.upsertSessionAndStartEncounter({
+        encounterId,
+        roomSid,
+        startedAt: now,
+        shouldStartEncounter:
+          encounter.encounterStatus === EncounterStatus.CONFIRMED,
+        actorRole: actor.role,
+        joinedAt: now,
+      });
 
     const participantIdentity = `${actor.role}:${actor.id}`;
     const displayName =
       actor.fullName?.trim() ||
-      (actor.role === 'DOCTOR' ? encounter.doctor?.user?.fullName : 'Đại diện gia đình') ||
+      (actor.role === 'DOCTOR'
+        ? encounter.doctor?.user?.fullName
+        : 'Đại diện gia đình') ||
       actor.role;
 
     const token = await this.livekitClient.createParticipantToken({
@@ -150,7 +170,10 @@ export class TelehealthService {
     });
   }
 
-  async endSession(encounterId: string, actor: TelehealthActor): Promise<TelehealthSession> {
+  async endSession(
+    encounterId: string,
+    actor: TelehealthActor,
+  ): Promise<TelehealthSession> {
     if (!['DOCTOR', 'ADMIN'].includes(actor.role)) {
       throw new ForbiddenException(
         'Chỉ Bác sĩ phụ trách mới có quyền kết thúc hẳn buổi Tư vấn Video.',
@@ -175,7 +198,10 @@ export class TelehealthService {
 
     const endedAt = new Date();
     const startedAt = session.startedAt ?? endedAt;
-    const durationSeconds = Math.max(0, Math.floor((endedAt.getTime() - startedAt.getTime()) / 1000));
+    const durationSeconds = Math.max(
+      0,
+      Math.floor((endedAt.getTime() - startedAt.getTime()) / 1000),
+    );
 
     return this.telehealthRepository.endSessionIdempotent({
       sessionId: session.id,
@@ -186,7 +212,10 @@ export class TelehealthService {
     });
   }
 
-  async handleWebhookEvent(rawBody: string, authHeader?: string): Promise<{ received: boolean }> {
+  async handleWebhookEvent(
+    rawBody: string,
+    authHeader?: string,
+  ): Promise<{ received: boolean }> {
     const event = await this.livekitClient.receiveWebhook(rawBody, authHeader);
     const roomName = event.room?.name;
     if (!roomName) {
@@ -194,9 +223,13 @@ export class TelehealthService {
     }
 
     if (event.event === 'room_started') {
-      await this.telehealthRepository.ensureSessionStartedByRoomSid(roomName, new Date());
+      await this.telehealthRepository.ensureSessionStartedByRoomSid(
+        roomName,
+        new Date(),
+      );
     } else if (event.event === 'room_finished') {
-      const session = await this.telehealthRepository.findSessionByRoomSid(roomName);
+      const session =
+        await this.telehealthRepository.findSessionByRoomSid(roomName);
       if (session && !session.endedAt) {
         const endedAt = new Date();
         const startedAt = session.startedAt ?? endedAt;
@@ -249,11 +282,15 @@ export class TelehealthService {
   ): Promise<TelehealthMessage> {
     const content = rawContent?.trim() ?? '';
     if (content.length < 1 || content.length > 2000) {
-      throw new BadRequestException('Nội dung tin nhắn phải từ 1 đến 2000 ký tự.');
+      throw new BadRequestException(
+        'Nội dung tin nhắn phải từ 1 đến 2000 ký tự.',
+      );
     }
 
     const session = await this.ensureSessionForChat(encounterId, actor);
-    const senderName = actor.fullName?.trim() || (actor.role === 'DOCTOR' ? 'Bác sĩ' : 'Gia đình');
+    const senderName =
+      actor.fullName?.trim() ||
+      (actor.role === 'DOCTOR' ? 'Bác sĩ' : 'Gia đình');
 
     const message = await this.telehealthRepository.createMessage({
       sessionId: session.id,
@@ -283,7 +320,9 @@ export class TelehealthService {
 
     const validated = validateUploadedDocumentFile(file);
     const session = await this.ensureSessionForChat(encounterId, actor);
-    const senderName = actor.fullName?.trim() || (actor.role === 'DOCTOR' ? 'Bác sĩ' : 'Gia đình');
+    const senderName =
+      actor.fullName?.trim() ||
+      (actor.role === 'DOCTOR' ? 'Bác sĩ' : 'Gia đình');
 
     const uploadedKey = await this.storageService.uploadFile(
       file,
@@ -322,14 +361,25 @@ export class TelehealthService {
     }
 
     const message = await this.telehealthRepository.findMessageById(messageId);
-    if (!message || message.sessionId !== session.id || !message.attachmentKey) {
-      throw new NotFoundException('Không tìm thấy tệp đính kèm trong phiên khám.');
+    if (
+      !message ||
+      message.sessionId !== session.id ||
+      !message.attachmentKey
+    ) {
+      throw new NotFoundException(
+        'Không tìm thấy tệp đính kèm trong phiên khám.',
+      );
     }
 
-    const downloaded = await this.storageService.downloadFile(message.attachmentKey);
+    const downloaded = await this.storageService.downloadFile(
+      message.attachmentKey,
+    );
     return {
       buffer: downloaded.bytes,
-      mimeType: message.attachmentMimeType || downloaded.contentType || 'application/octet-stream',
+      mimeType:
+        message.attachmentMimeType ||
+        downloaded.contentType ||
+        'application/octet-stream',
       fileName: message.attachmentName || 'attachment',
     };
   }

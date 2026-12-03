@@ -53,24 +53,36 @@ describe('BaseApiException & Domain Exceptions', () => {
   });
 
   it('ResourceNotFoundException nên có status 404', () => {
-    const ex = new ResourceNotFoundException('USER_NOT_FOUND', 'User does not exist');
+    const ex = new ResourceNotFoundException(
+      'USER_NOT_FOUND',
+      'User does not exist',
+    );
     expect(ex.getStatus()).toBe(HttpStatus.NOT_FOUND);
     expect(ex.errorCode).toBe('USER_NOT_FOUND');
     expect(ex.title).toBe('Resource Not Found');
   });
 
   it('BusinessConflictException nên có status 409', () => {
-    const ex = new BusinessConflictException('CONTRACT_INVALID_STATUS', 'Contract is expired');
+    const ex = new BusinessConflictException(
+      'CONTRACT_INVALID_STATUS',
+      'Contract is expired',
+    );
     expect(ex.getStatus()).toBe(HttpStatus.CONFLICT);
     expect(ex.errorCode).toBe('CONTRACT_INVALID_STATUS');
     expect(ex.title).toBe('Conflict');
   });
 
   it('UnauthorizedApiException và ForbiddenApiException nên có đúng status tương ứng', () => {
-    const unauth = new UnauthorizedApiException('AUTH_UNAUTHORIZED', 'Invalid token');
+    const unauth = new UnauthorizedApiException(
+      'AUTH_UNAUTHORIZED',
+      'Invalid token',
+    );
     expect(unauth.getStatus()).toBe(HttpStatus.UNAUTHORIZED);
 
-    const forbidden = new ForbiddenApiException('AUTH_FORBIDDEN', 'Access denied');
+    const forbidden = new ForbiddenApiException(
+      'AUTH_FORBIDDEN',
+      'Access denied',
+    );
     expect(forbidden.getStatus()).toBe(HttpStatus.FORBIDDEN);
   });
 });

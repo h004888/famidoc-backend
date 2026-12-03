@@ -104,12 +104,20 @@ describe('Prescription form fields', () => {
               },
             },
             clinicalEmrs: [
-              { id: 'emr-1', patientId: patient.id, patient, isFinalized, prescriptions: [] },
+              {
+                id: 'emr-1',
+                patientId: patient.id,
+                patient,
+                isFinalized,
+                prescriptions: [],
+              },
             ],
           }),
         },
         prescription: { create },
-        clinicalEmr: { findUniqueOrThrow: jest.fn().mockResolvedValue({ ...exam, patient }) },
+        clinicalEmr: {
+          findUniqueOrThrow: jest.fn().mockResolvedValue({ ...exam, patient }),
+        },
         notification: { create: jest.fn() },
         auditLog: { create: jest.fn() },
       };
@@ -146,7 +154,10 @@ describe('Prescription form fields', () => {
   );
 
   it('sends separate prescriptions for members in the same visit', async () => {
-    const patients = [patient, { ...patient, id: 'patient-2', fullName: 'Người bệnh thứ hai' }];
+    const patients = [
+      patient,
+      { ...patient, id: 'patient-2', fullName: 'Người bệnh thứ hai' },
+    ];
     const clinicalEmrs = patients.map((member) => ({
       id: 'emr-' + member.id,
       patientId: member.id,

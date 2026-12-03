@@ -2,7 +2,6 @@ import { of, lastValueFrom } from 'rxjs';
 import { ExecutionContext, CallHandler, StreamableFile } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { TransformResponseInterceptor } from '../transform-response.interceptor';
-import { BYPASS_TRANSFORM_KEY, BypassTransform } from '../../decorators/bypass-transform.decorator';
 
 describe('TransformResponseInterceptor', () => {
   let interceptor: TransformResponseInterceptor<any>;
@@ -49,7 +48,10 @@ describe('TransformResponseInterceptor', () => {
   }
 
   it('nên bọc single resource vào Unified Envelope chuẩn', async () => {
-    const context = createMockContext({ requestId: 'req_test_123', statusCode: 200 });
+    const context = createMockContext({
+      requestId: 'req_test_123',
+      statusCode: 200,
+    });
     const handler: CallHandler = {
       handle: () => of({ id: 'usr_1', name: 'Nguyen Van A' }),
     };
@@ -63,7 +65,9 @@ describe('TransformResponseInterceptor', () => {
     expect(result.data).toEqual({ id: 'usr_1', name: 'Nguyen Van A' });
     expect(result.requestId).toBe('req_test_123');
     expect(typeof result.timestamp).toBe('string');
-    expect(result.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    expect(result.timestamp).toMatch(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
+    );
   });
 
   it('nên bảo toàn pagination meta khi controller trả về data và meta', async () => {
@@ -167,7 +171,9 @@ describe('TransformResponseInterceptor', () => {
   it('nên tự động bypass khi route là webhook (url chứa /webhook/ hoặc /webhooks/) dù không có cờ BypassTransform', async () => {
     jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(false);
 
-    const context = createMockContext({ url: '/api/v1/payments/webhook/vietqr' });
+    const context = createMockContext({
+      url: '/api/v1/payments/webhook/vietqr',
+    });
     const rawPayload = { success: true };
     const handler: CallHandler = {
       handle: () => of(rawPayload),
@@ -183,7 +189,9 @@ describe('TransformResponseInterceptor', () => {
   it('không bọc StreamableFile vào JSON envelope kể cả khi không gắn @BypassTransform()', async () => {
     jest.spyOn(reflector, 'getAllAndOverride').mockReturnValue(false);
 
-    const context = createMockContext({ url: '/api/v1/patients/p-1/documents/d-1/file' });
+    const context = createMockContext({
+      url: '/api/v1/patients/p-1/documents/d-1/file',
+    });
     const file = new StreamableFile(Buffer.from('PDF_BINARY_DATA'));
     const handler: CallHandler = {
       handle: () => of(file),

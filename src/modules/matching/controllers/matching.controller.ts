@@ -83,9 +83,13 @@ export class MatchingController {
   @Get('matching/sessions/:id')
   @UseGuards(OptionalJwtAuthGuard)
   @ApiOperation({
-    summary: 'Lấy chi tiết phiên gợi ý bác sĩ (Track B) để preview trước khi tạo hợp đồng',
+    summary:
+      'Lấy chi tiết phiên gợi ý bác sĩ (Track B) để preview trước khi tạo hợp đồng',
   })
-  @ApiParam({ name: 'id', description: 'UUID của phiên gợi ý (MatchingSession)' })
+  @ApiParam({
+    name: 'id',
+    description: 'UUID của phiên gợi ý (MatchingSession)',
+  })
   getMatchingSession(
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -98,7 +102,8 @@ export class MatchingController {
   @Roles('FAMILY_REP')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({
-    summary: 'Đại diện hộ gia đình xem danh sách yêu cầu đang trong hàng chờ điều phối',
+    summary:
+      'Đại diện hộ gia đình xem danh sách yêu cầu đang trong hàng chờ điều phối',
   })
   listMyQueueRequests(@Req() req: AuthenticatedRequest) {
     return this.matchingService.listMyQueueRequests(req.user);
@@ -109,7 +114,8 @@ export class MatchingController {
   @Roles('FAMILY_REP', 'ADMIN')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({
-    summary: 'Xem chi tiết yêu cầu hàng chờ điều phối (bao gồm bác sĩ & CSYT đã được gán)',
+    summary:
+      'Xem chi tiết yêu cầu hàng chờ điều phối (bao gồm bác sĩ & CSYT đã được gán)',
   })
   @ApiParam({ name: 'id', description: 'UUID của yêu cầu hàng chờ' })
   getQueueRequestDetail(

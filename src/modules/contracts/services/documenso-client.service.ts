@@ -109,7 +109,11 @@ export class DocumensoClientService {
       Authorization: apiToken || '',
     };
 
-    const opts: RequestInit = { method, headers, signal: AbortSignal.timeout(20_000) };
+    const opts: RequestInit = {
+      method,
+      headers,
+      signal: AbortSignal.timeout(20_000),
+    };
 
     if (body instanceof FormData) {
       opts.body = body;
@@ -190,46 +194,26 @@ export class DocumensoClientService {
     });
   }
 
-  private async createEnvelopeWithOrder({
-    contractId,
-    contractNumber,
-    pdfBuffer,
-    recipients,
-    title,
-    signingOrder,
-  }: CreateDocumensoEnvelopeInput & {
+  private buildEnvelopeCreateFormData(params: {
+    contractId: string;
+    contractNumber: string;
+    pdfBuffer: Buffer;
+    recipients: CreateDocumensoEnvelopeInput['recipients'];
     title: string;
     signingOrder: 'PARALLEL' | 'SEQUENTIAL';
-  }): Promise<DocumensoEnvelopeCreatedResult> {
-    const baseUrl = this.getBaseUrl();
-    const apiToken = this.getApiToken();
-
-    if (!apiToken) {
-      throw new ServiceUnavailableException(
-        'Hệ thống ký điện tử Documenso chưa được cấu hình đầy đủ (DOCUMENSO_API_TOKEN)',
-      );
-    }
-
-    const normalizedEmails = recipients.map((r) => r.email.trim().toLowerCase());
-    if (new Set(normalizedEmails).size !== recipients.length) {
-      throw new BadRequestException(
-        `Email của ${recipients.length} bên ký hợp đồng phải khác nhau để tạo phiên ký trên Documenso.`,
-      );
-    }
-
-    // Bước 1: Tạo envelope kèm file PDF
+  }): FormData {
     const formData = new FormData();
     const payload = {
       type: 'DOCUMENT' as const,
-      title,
-      externalId: contractId,
+      title: params.title,
+      externalId: params.contractId,
       meta: {
         distributionMethod: 'NONE' as const,
-        signingOrder,
+        signingOrder: params.signingOrder,
         language: 'en' as const,
         timezone: 'Asia/Ho_Chi_Minh',
       },
-      recipients: recipients.map((r, i) => ({
+      recipients: params.recipients.map((r, i) => ({
         email: r.email.trim(),
         name: r.name.trim() || r.role,
         role: 'SIGNER' as const,
@@ -239,46 +223,22 @@ export class DocumensoClientService {
     formData.append('payload', JSON.stringify(payload));
     formData.append(
       'files',
-      new Blob([new Uint8Array(pdfBuffer)], { type: 'application/pdf' }),
-      `${contractNumber}.pdf`,
+      new Blob([new Uint8Array(params.pdfBuffer)], { type: 'application/pdf' }),
+      `${params.contractNumber}.pdf`,
     );
+    return formData;
+  }
 
-    const createRes = await this.jsonFetch<{ id?: string; data?: { id?: string } }>(
-      'POST',
-      `${baseUrl}/api/v2/envelope/create`,
-      formData,
-    );
-
-    const envelopeId = createRes?.id ?? createRes?.data?.id;
-    if (!envelopeId) {
-      throw new ServiceUnavailableException(
-        'Documenso không trả về envelopeId hợp lệ',
-      );
-    }
-
-    // Bước 2: Lấy chi tiết envelope để có envelopeItemId & recipients
-    let envelopeData: DocumensoRemoteEnvelope;
-    try {
-      envelopeData = await this.getEnvelope(envelopeId);
-    } catch (error) {
-      await this.rollbackEnvelope(baseUrl, envelopeId);
-      throw error;
-    }
-
-    const envelopeItemId = envelopeData.envelopeItems?.[0]?.id;
-    if (!envelopeItemId) {
-      await this.rollbackEnvelope(baseUrl, envelopeId);
-      throw new ServiceUnavailableException(
-        'Documenso không trả về envelopeItemId hợp lệ — đã hủy Envelope.',
-      );
-    }
-
+  private async prepareRecipientFieldPayloads(
+    baseUrl: string,
+    envelopeId: string,
+    envelopeItemId: string,
+    remoteRecipients: DocumensoRemoteRecipient[],
+    recipients: CreateDocumensoEnvelopeInput['recipients'],
+  ) {
     // Map recipient trả về từ Documenso theo email (do Documenso trả role='SIGNER')
     const remoteByEmail = new Map(
-      (envelopeData.recipients ?? []).map((r) => [
-        r.email.trim().toLowerCase(),
-        r,
-      ]),
+      remoteRecipients.map((r) => [r.email.trim().toLowerCase(), r]),
     );
     const roleByRecipientId = new Map<number, SignerRole>();
     const fieldPayloads: DocumensoFieldCreatePlaceholderPayload[] = [];
@@ -308,7 +268,15 @@ export class DocumensoClientService {
       );
     }
 
-    // Bước 3: Gắn 4 SIGNATURE field theo placeholder ASCII
+    return { roleByRecipientId, fieldPayloads };
+  }
+
+  private async createEnvelopeSignatureFieldsOrRollback(
+    baseUrl: string,
+    envelopeId: string,
+    fieldPayloads: DocumensoFieldCreatePlaceholderPayload[],
+    expectedCount: number,
+  ): Promise<void> {
     let createdFieldCount = 0;
     try {
       const fieldRes = await this.jsonFetch<{ data?: unknown[] } | unknown[]>(
@@ -332,15 +300,22 @@ export class DocumensoClientService {
       );
     }
 
-    if (createdFieldCount < recipients.length) {
+    if (createdFieldCount < expectedCount) {
       await this.rollbackEnvelope(baseUrl, envelopeId);
       throw new ServiceUnavailableException(
-        `Chỉ tạo được ${createdFieldCount}/${recipients.length} trường chữ ký — Envelope đã bị xóa.`,
+        `Chỉ tạo được ${createdFieldCount}/${expectedCount} trường chữ ký — Envelope đã bị xóa.`,
       );
     }
+  }
 
-    // Bước 4: Distribute Envelope với distributionMethod: "NONE"
-    let distributedRecipients = envelopeData.recipients ?? [];
+  private async distributeEnvelopeAndBuildSigners(
+    baseUrl: string,
+    envelopeId: string,
+    initialRecipients: DocumensoRemoteRecipient[],
+    roleByRecipientId: Map<number, SignerRole>,
+    expectedCount: number,
+  ): Promise<DocumensoSignerBinding[]> {
+    let distributedRecipients = initialRecipients;
     try {
       const distRes = await this.jsonFetch<{
         success?: boolean;
@@ -378,12 +353,108 @@ export class DocumensoClientService {
         };
       });
 
-    if (signers.length < recipients.length) {
+    if (signers.length < expectedCount) {
       await this.rollbackEnvelope(baseUrl, envelopeId);
       throw new ServiceUnavailableException(
-        `Documenso chỉ kích hoạt được ${signers.length}/${recipients.length} người ký — Envelope đã bị xóa.`,
+        `Documenso chỉ kích hoạt được ${signers.length}/${expectedCount} người ký — Envelope đã bị xóa.`,
       );
     }
+
+    return signers;
+  }
+
+  private async createEnvelopeWithOrder({
+    contractId,
+    contractNumber,
+    pdfBuffer,
+    recipients,
+    title,
+    signingOrder,
+  }: CreateDocumensoEnvelopeInput & {
+    title: string;
+    signingOrder: 'PARALLEL' | 'SEQUENTIAL';
+  }): Promise<DocumensoEnvelopeCreatedResult> {
+    const baseUrl = this.getBaseUrl();
+    const apiToken = this.getApiToken();
+
+    if (!apiToken) {
+      throw new ServiceUnavailableException(
+        'Hệ thống ký điện tử Documenso chưa được cấu hình đầy đủ (DOCUMENSO_API_TOKEN)',
+      );
+    }
+
+    const normalizedEmails = recipients.map((r) =>
+      r.email.trim().toLowerCase(),
+    );
+    if (new Set(normalizedEmails).size !== recipients.length) {
+      throw new BadRequestException(
+        `Email của ${recipients.length} bên ký hợp đồng phải khác nhau để tạo phiên ký trên Documenso.`,
+      );
+    }
+
+    // Bước 1: Tạo envelope kèm file PDF
+    const formData = this.buildEnvelopeCreateFormData({
+      contractId,
+      contractNumber,
+      pdfBuffer,
+      recipients,
+      title,
+      signingOrder,
+    });
+    const createRes = await this.jsonFetch<{
+      id?: string;
+      data?: { id?: string };
+    }>('POST', `${baseUrl}/api/v2/envelope/create`, formData);
+
+    const envelopeId = createRes?.id ?? createRes?.data?.id;
+    if (!envelopeId) {
+      throw new ServiceUnavailableException(
+        'Documenso không trả về envelopeId hợp lệ',
+      );
+    }
+
+    // Bước 2: Lấy chi tiết envelope để có envelopeItemId & recipients
+    let envelopeData: DocumensoRemoteEnvelope;
+    try {
+      envelopeData = await this.getEnvelope(envelopeId);
+    } catch (error) {
+      await this.rollbackEnvelope(baseUrl, envelopeId);
+      throw error;
+    }
+
+    const envelopeItemId = envelopeData.envelopeItems?.[0]?.id;
+    if (!envelopeItemId) {
+      await this.rollbackEnvelope(baseUrl, envelopeId);
+      throw new ServiceUnavailableException(
+        'Documenso không trả về envelopeItemId hợp lệ — đã hủy Envelope.',
+      );
+    }
+
+    const { roleByRecipientId, fieldPayloads } =
+      await this.prepareRecipientFieldPayloads(
+        baseUrl,
+        envelopeId,
+        envelopeItemId,
+        envelopeData.recipients ?? [],
+        recipients,
+      );
+
+    // Bước 3: Gắn 4 SIGNATURE field theo placeholder ASCII
+    await this.createEnvelopeSignatureFieldsOrRollback(
+      baseUrl,
+      envelopeId,
+      fieldPayloads,
+      recipients.length,
+    );
+
+    // Bước 4: Distribute Envelope với distributionMethod: "NONE"
+    const signers = await this.distributeEnvelopeAndBuildSigners(
+      baseUrl,
+      envelopeId,
+      envelopeData.recipients ?? [],
+      roleByRecipientId,
+      recipients.length,
+    );
 
     return {
       envelopeId,

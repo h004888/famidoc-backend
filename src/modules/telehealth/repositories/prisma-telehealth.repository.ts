@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { EncounterStatus, TelehealthMessage, TelehealthSession } from '@prisma/client';
+import {
+  EncounterStatus,
+  TelehealthMessage,
+  TelehealthSession,
+} from '@prisma/client';
 import { PrismaService } from '../../../core/database/prisma.service';
 import {
   ITelehealthRepository,
@@ -11,7 +15,9 @@ import {
 export class PrismaTelehealthRepository implements ITelehealthRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  findEncounterForTelehealth(encounterId: string): Promise<TelehealthEncounterRecord | null> {
+  findEncounterForTelehealth(
+    encounterId: string,
+  ): Promise<TelehealthEncounterRecord | null> {
     return this.prisma.encounter.findUnique({
       where: { id: encounterId },
       include: TELEHEALTH_ENCOUNTER_INCLUDE,
@@ -40,8 +46,12 @@ export class PrismaTelehealthRepository implements ITelehealthRepository {
             where: { id: existing.id },
             data: {
               ...(existing.startedAt ? {} : { startedAt: params.startedAt }),
-              ...(isDoctor && !existing.doctorJoinedAt ? { doctorJoinedAt: joinTimestamp } : {}),
-              ...(isFamily && !existing.familyJoinedAt ? { familyJoinedAt: joinTimestamp } : {}),
+              ...(isDoctor && !existing.doctorJoinedAt
+                ? { doctorJoinedAt: joinTimestamp }
+                : {}),
+              ...(isFamily && !existing.familyJoinedAt
+                ? { familyJoinedAt: joinTimestamp }
+                : {}),
             },
           })
         : await tx.telehealthSession.create({
@@ -81,7 +91,9 @@ export class PrismaTelehealthRepository implements ITelehealthRepository {
         ...(params.networkQualityScore !== undefined
           ? { networkQualityScore: params.networkQualityScore }
           : {}),
-        ...(params.isFallbackChat !== undefined ? { isFallbackChat: params.isFallbackChat } : {}),
+        ...(params.isFallbackChat !== undefined
+          ? { isFallbackChat: params.isFallbackChat }
+          : {}),
       },
     });
   }
@@ -150,7 +162,10 @@ export class PrismaTelehealthRepository implements ITelehealthRepository {
     return this.findSessionByRoomSid(roomSid);
   }
 
-  async listMessages(sessionId: string, afterMessageId?: string): Promise<TelehealthMessage[]> {
+  async listMessages(
+    sessionId: string,
+    afterMessageId?: string,
+  ): Promise<TelehealthMessage[]> {
     if (afterMessageId) {
       const anchor = await this.prisma.telehealthMessage.findFirst({
         where: { id: afterMessageId, sessionId },

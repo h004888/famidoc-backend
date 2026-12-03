@@ -125,8 +125,7 @@ export class PlatformInfoDto {
   legalBasis!: string;
 
   @ApiProperty({
-    example:
-      'ISO 27799:2016 (Bảo mật thông tin y tế), AES-256 GCM, TLS 1.3',
+    example: 'ISO 27799:2016 (Bảo mật thông tin y tế), AES-256 GCM, TLS 1.3',
   })
   securityStandards!: string;
 }

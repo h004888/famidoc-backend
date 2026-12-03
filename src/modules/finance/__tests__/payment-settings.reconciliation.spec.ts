@@ -158,7 +158,9 @@ function createHarness(
         return { count: 1 };
       }),
       findUniqueOrThrow: jest.fn(async ({ where }) => {
-        const s = states.get(where.environment_monitoredAccountId.monitoredAccountId);
+        const s = states.get(
+          where.environment_monitoredAccountId.monitoredAccountId,
+        );
         if (!s) throw new Error('State not found');
         return { ...s };
       }),
@@ -177,7 +179,11 @@ function createHarness(
       async (
         _env?: any,
         _query?: any,
-      ): Promise<{ transactions: any[]; currentPage: number; hasMore: boolean }> => ({
+      ): Promise<{
+        transactions: any[];
+        currentPage: number;
+        hasMore: boolean;
+      }> => ({
         transactions: [],
         currentPage: 1,
         hasMore: false,
@@ -246,7 +252,10 @@ describe('Payment settings per-account reconciliation', () => {
       bankAccountId: '22222222-2222-4222-8222-222222222222',
       apiToken: 'token-b',
     });
-    const h = createHarness([accA, accB], { 'acc-a': 'cursor-a-10', 'acc-b': null });
+    const h = createHarness([accA, accB], {
+      'acc-a': 'cursor-a-10',
+      'acc-b': null,
+    });
     try {
       h.api.listTransactions.mockImplementation(async (_env, query) => {
         if (query.bankAccountId === accB.bankAccountId) {
@@ -467,7 +476,10 @@ describe('Payment settings per-account reconciliation', () => {
     const h = createHarness([]);
     try {
       await expect(
-        h.service.runManual({ id: 'admin-1', role: 'ADMIN' }, { environment: 'TEST' }),
+        h.service.runManual(
+          { id: 'admin-1', role: 'ADMIN' },
+          { environment: 'TEST' },
+        ),
       ).rejects.toThrow(ConflictException);
     } finally {
       h.restoreEnv();

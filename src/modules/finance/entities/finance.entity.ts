@@ -49,11 +49,19 @@ export interface FacilityFamilyPackageItem {
 
 export interface FacilityBusinessSummary {
   activeHouseholds: number;
-  doctors: { id: string; doctorName: string; specialty: string; households: number }[];
+  doctors: {
+    id: string;
+    doctorName: string;
+    specialty: string;
+    households: number;
+  }[];
   familyPackages: FacilityFamilyPackageItem[];
   purchases: PackageSalesTotals & {
     purchasingHouseholds: number;
-    byPackage: (PackageSalesTotals & { packageCode: string; packageName: string })[];
+    byPackage: (PackageSalesTotals & {
+      packageCode: string;
+      packageName: string;
+    })[];
   };
 }
 

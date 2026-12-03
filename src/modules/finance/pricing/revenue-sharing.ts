@@ -13,7 +13,11 @@ export function calculateRevenueShares(
     vatVnd > grossVnd
   )
     throw new BadRequestException('Invalid invoice amounts');
-  if (!Number.isFinite(platformRatePercent) || platformRatePercent < 0 || platformRatePercent > 100)
+  if (
+    !Number.isFinite(platformRatePercent) ||
+    platformRatePercent < 0 ||
+    platformRatePercent > 100
+  )
     throw new BadRequestException('Invalid platform commission rate');
   // Tỷ lệ có tối đa 2 chữ số thập phân (Decimal(5,2)) nên quy ra phần vạn để tính số nguyên.
   const rateBasisPoints = BigInt(Math.round(platformRatePercent * 100));

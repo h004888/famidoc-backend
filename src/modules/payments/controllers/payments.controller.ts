@@ -22,7 +22,10 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { AdminPaymentRequestDto, CreatePaymentRequestDto } from '../dtos/create-payment-request.dto';
+import {
+  AdminPaymentRequestDto,
+  CreatePaymentRequestDto,
+} from '../dtos/create-payment-request.dto';
 import { ListTransactionsDto } from '../dtos/list-transactions.dto';
 import { paymentsValidationPipe } from '../payments-validation.pipe';
 import {
@@ -33,7 +36,10 @@ import { JwtAuthGuard } from '../../../core/auth/jwt-auth.guard';
 import { ResponseMessage } from '../../../core/decorators/response-message.decorator';
 import { Roles, RolesGuard } from '../../../core/auth/roles.guard';
 import type { AuthenticatedRequest } from '../../../core/auth/authenticated-request';
-import { SePayWebhookEvents, SePayWebhookEventsQuery } from '../sepay/sepay-webhook-events';
+import {
+  SePayWebhookEvents,
+  SePayWebhookEventsQuery,
+} from '../sepay/sepay-webhook-events';
 
 @ApiTags('Payments')
 @ApiBearerAuth('JWT-auth')
@@ -49,10 +55,20 @@ export class PaymentsController {
 
   // Giữ route cũ để không phá client; route vietqr khớp bảng phân công API của Nam.
   @Post(['vietqr', 'requests'])
-  @ApiOperation({ summary: 'Tạo mã QR thanh toán VietQR cho hợp đồng hoặc phụ lục' })
+  @ApiOperation({
+    summary: 'Tạo mã QR thanh toán VietQR cho hợp đồng hoặc phụ lục',
+  })
   @ApiBody({ type: CreatePaymentRequestDto })
-  @ApiResponse({ status: 201, description: 'Tạo yêu cầu thanh toán VietQR thành công, trả về qrUrl và transferContent' })
-  @ApiResponse({ status: 400, description: 'Dữ liệu không hợp lệ hoặc trạng thái hợp đồng không được phép thanh toán' })
+  @ApiResponse({
+    status: 201,
+    description:
+      'Tạo yêu cầu thanh toán VietQR thành công, trả về qrUrl và transferContent',
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Dữ liệu không hợp lệ hoặc trạng thái hợp đồng không được phép thanh toán',
+  })
   createVietQRPayment(
     @Body() dto: CreatePaymentRequestDto,
     @Req() req: AuthenticatedRequest,
@@ -66,17 +82,31 @@ export class PaymentsController {
 
   @Post('admin/requests')
   @Roles('ADMIN')
-  @ApiOperation({ summary: 'Cấp mã thu tiền với số tiền và mô tả do Admin điều chỉnh' })
-  createAdminPayment(@Body() dto: AdminPaymentRequestDto, @Req() req: AuthenticatedRequest) {
+  @ApiOperation({
+    summary: 'Cấp mã thu tiền với số tiền và mô tả do Admin điều chỉnh',
+  })
+  createAdminPayment(
+    @Body() dto: AdminPaymentRequestDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
     return this.service.createAdminPaymentRequest(dto, req.user, req.ip);
   }
 
   @Get('admin/eligibility')
   @Roles('ADMIN')
   @Header('Cache-Control', 'private, no-store')
-  @ApiOperation({ summary: 'Kiểm tra điều kiện tạo mã thu tiền cho hợp đồng hoặc phụ lục' })
-  getAdminPaymentEligibility(@Query() query: CreatePaymentRequestDto, @Req() req: AuthenticatedRequest) {
-    return this.service.getAdminPaymentEligibility(query.contractId, query.addendumId, req.user);
+  @ApiOperation({
+    summary: 'Kiểm tra điều kiện tạo mã thu tiền cho hợp đồng hoặc phụ lục',
+  })
+  getAdminPaymentEligibility(
+    @Query() query: CreatePaymentRequestDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.service.getAdminPaymentEligibility(
+      query.contractId,
+      query.addendumId,
+      req.user,
+    );
   }
 
   @Get('my-requests')
@@ -91,10 +121,22 @@ export class PaymentsController {
   }
 
   @Get([':paymentId/status', 'requests/:paymentId'])
-  @ApiOperation({ summary: 'Kiểm tra trạng thái thanh toán của hóa đơn/yêu cầu' })
-  @ApiParam({ name: 'paymentId', description: 'UUID của yêu cầu thanh toán (invoice id)' })
-  @ApiResponse({ status: 200, description: 'Trạng thái thanh toán (PENDING, PAID, EXPIRED, CANCELLED), kèm activation khi PAID chưa kích hoạt và latestTransaction khi đang soát xét' })
-  @ApiResponse({ status: 404, description: 'Không tìm thấy yêu cầu thanh toán' })
+  @ApiOperation({
+    summary: 'Kiểm tra trạng thái thanh toán của hóa đơn/yêu cầu',
+  })
+  @ApiParam({
+    name: 'paymentId',
+    description: 'UUID của yêu cầu thanh toán (invoice id)',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Trạng thái thanh toán (PENDING, PAID, EXPIRED, CANCELLED), kèm activation khi PAID chưa kích hoạt và latestTransaction khi đang soát xét',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Không tìm thấy yêu cầu thanh toán',
+  })
   getPaymentStatus(
     @Param('paymentId', new ParseUUIDPipe({ version: '4' })) paymentId: string,
     @Req() req: AuthenticatedRequest,
@@ -105,8 +147,14 @@ export class PaymentsController {
   @Post('requests/:id/cancel')
   @ApiOperation({ summary: 'Hủy yêu cầu thanh toán' })
   @ApiParam({ name: 'id', description: 'UUID của yêu cầu thanh toán' })
-  @ApiResponse({ status: 200, description: 'Hủy yêu cầu thanh toán thành công' })
-  @ApiResponse({ status: 400, description: 'Yêu cầu thanh toán không ở trạng thái cho phép hủy' })
+  @ApiResponse({
+    status: 200,
+    description: 'Hủy yêu cầu thanh toán thành công',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Yêu cầu thanh toán không ở trạng thái cho phép hủy',
+  })
   async cancel(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Req() req: AuthenticatedRequest,
@@ -117,12 +165,28 @@ export class PaymentsController {
   @Post('requests/:id/recheck-activation')
   @HttpCode(HttpStatus.OK)
   @Roles('FAMILY_REP', 'ADMIN')
-  @ResponseMessage('Đã kiểm tra lại thanh toán và kích hoạt hợp đồng thành công')
-  @ApiOperation({ summary: 'Kích hoạt bù hợp đồng/phụ lục nếu webhook bị sót; family chủ hộ tự kiểm tra được khi đã PAID' })
+  @ResponseMessage(
+    'Đã kiểm tra lại thanh toán và kích hoạt hợp đồng thành công',
+  )
+  @ApiOperation({
+    summary:
+      'Kích hoạt bù hợp đồng/phụ lục nếu webhook bị sót; family chủ hộ tự kiểm tra được khi đã PAID',
+  })
   @ApiParam({ name: 'id', description: 'UUID của yêu cầu thanh toán' })
-  @ApiResponse({ status: 200, description: 'Trả về kết quả kích hoạt: activated và blockingReasons (nếu chưa đủ điều kiện)' })
-  @ApiResponse({ status: 403, description: 'PAYMENT_RECHECK_FORBIDDEN — chỉ gia đình sở hữu thanh toán hoặc quản trị viên' })
-  @ApiResponse({ status: 400, description: 'PAYMENT_NOT_RECORDED — hệ thống chưa ghi nhận thanh toán' })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Trả về kết quả kích hoạt: activated và blockingReasons (nếu chưa đủ điều kiện)',
+  })
+  @ApiResponse({
+    status: 403,
+    description:
+      'PAYMENT_RECHECK_FORBIDDEN — chỉ gia đình sở hữu thanh toán hoặc quản trị viên',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'PAYMENT_NOT_RECORDED — hệ thống chưa ghi nhận thanh toán',
+  })
   async recheckPaymentActivation(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Req() req: AuthenticatedRequest,
@@ -141,7 +205,10 @@ export class PaymentsController {
 
   @Get('webhook-events')
   @Roles('ADMIN')
-  @ApiOperation({ summary: 'Nhật ký tiếp nhận webhook SePay, bao gồm lỗi từ chối và lỗi đối chiếu' })
+  @ApiOperation({
+    summary:
+      'Nhật ký tiếp nhận webhook SePay, bao gồm lỗi từ chối và lỗi đối chiếu',
+  })
   listWebhookEvents(@Query() query: SePayWebhookEventsQuery) {
     return this.webhookEvents.list(query);
   }

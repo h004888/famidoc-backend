@@ -175,15 +175,28 @@ describe('calculateCarePackageQuote', () => {
   });
 
   it('preserves exact VND amounts within the PostgreSQL DECIMAL limit', () => {
-    const source = makePackage({ durationMonths: 12, includedMembers: 1, maxMembers: 6,
-      priceVnd: 1_000_001, additionalMemberMonthlyPriceVnd: 100_000_000 });
+    const source = makePackage({
+      durationMonths: 12,
+      includedMembers: 1,
+      maxMembers: 6,
+      priceVnd: 1_000_001,
+      additionalMemberMonthlyPriceVnd: 100_000_000,
+    });
     const quote = calculateCarePackageQuote(source, 6);
-    expect(BigInt(quote.pricing.totalPriceVnd)).toBe(100_000_000n * 12n * 5n + 1_000_001n);
+    expect(BigInt(quote.pricing.totalPriceVnd)).toBe(
+      100_000_000n * 12n * 5n + 1_000_001n,
+    );
     expect(Number.isSafeInteger(quote.pricing.totalPriceVnd)).toBe(true);
   });
   it('rejects amounts representable by JavaScript but too large for the database', () => {
-    const source = makePackage({ priceVnd: 9_999_999_999, includedMembers: 1, maxMembers: 2,
-      additionalMemberMonthlyPriceVnd: 1 });
-    expect(() => calculateCarePackageQuote(source, 2)).toThrow(BadRequestException);
+    const source = makePackage({
+      priceVnd: 9_999_999_999,
+      includedMembers: 1,
+      maxMembers: 2,
+      additionalMemberMonthlyPriceVnd: 1,
+    });
+    expect(() => calculateCarePackageQuote(source, 2)).toThrow(
+      BadRequestException,
+    );
   });
 });

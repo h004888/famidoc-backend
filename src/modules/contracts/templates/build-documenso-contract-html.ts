@@ -100,7 +100,10 @@ export function buildDocumensoContractFieldValues(
   input: BuildDocumensoContractHtmlInput,
 ): DocumensoContractFieldValues {
   const now = input.createdAt ?? new Date();
-  const extraMembers = Math.max(0, input.memberCount - input.pkg.includedMembers);
+  const extraMembers = Math.max(
+    0,
+    input.memberCount - input.pkg.includedMembers,
+  );
   const extraUnitPrice =
     input.pricing.additionalMemberUnitPriceVnd ??
     (extraMembers > 0
@@ -114,7 +117,8 @@ export function buildDocumensoContractFieldValues(
   return {
     contract_number: input.contractNumber,
     created_date_vi: formatDateVi(now),
-    party_a_name: rep?.fullName || `Đại diện hộ ${input.family.familyCode || ''}`.trim(),
+    party_a_name:
+      rep?.fullName || `Đại diện hộ ${input.family.familyCode || ''}`.trim(),
     party_a_address:
       input.homeVisitAddress?.trim() ||
       input.family.address ||
@@ -122,10 +126,13 @@ export function buildDocumensoContractFieldValues(
     party_a_phone: rep?.phone || 'Theo tài khoản FamiDoc',
     party_a_email: rep?.email || 'Chưa cập nhật',
     party_b_facility_name: input.facility.facilityName,
-    party_b_license_number: input.facility.licenseNumber || 'Theo hồ sơ GPHĐ Bộ/Sở Y tế',
+    party_b_license_number:
+      input.facility.licenseNumber || 'Theo hồ sơ GPHĐ Bộ/Sở Y tế',
     party_b_address: input.facility.address || 'Theo hồ sơ cơ sở y tế',
     party_b_representative:
-      input.facility.representativeName || facUser?.fullName || input.facility.facilityName,
+      input.facility.representativeName ||
+      facUser?.fullName ||
+      input.facility.facilityName,
     party_b_contact:
       [
         input.facility.hotline || input.facility.phone || facUser?.phone,
@@ -134,7 +141,9 @@ export function buildDocumensoContractFieldValues(
         .filter(Boolean)
         .join(' | ') || 'Theo hồ sơ cơ sở y tế',
     party_c_doctor_name:
-      input.doctor?.doctorName || docUser?.fullName || 'Chờ cơ sở y tế phân công',
+      input.doctor?.doctorName ||
+      docUser?.fullName ||
+      'Chờ cơ sở y tế phân công',
     party_c_license_number:
       input.doctor?.licenseNumber ||
       input.doctor?.credentials?.[0]?.certificateNumber ||
@@ -177,7 +186,9 @@ export function buildDocumensoContractFieldValues(
  * 2. Nội suy đủ 35 biến placeholder vào template HTML
  * 3. Trả về HTML chuỗi đã sẵn sàng cho Puppeteer xuất PDF
  */
-export function buildDocumensoContractHtml(input: BuildDocumensoContractHtmlInput): string {
+export function buildDocumensoContractHtml(
+  input: BuildDocumensoContractHtmlInput,
+): string {
   const values = buildDocumensoContractFieldValues(input);
   let html = loadMasterContractTemplateHtml();
 
@@ -231,7 +242,9 @@ export function validateRealPartyContractData(
     const value = (raw ?? '').trim();
     if (!value) return;
     if (INVALID_EMAIL_PATTERN.test(value)) {
-      issues.push(`${label}: "${value}" chứa email tên miền thử nghiệm .invalid`);
+      issues.push(
+        `${label}: "${value}" chứa email tên miền thử nghiệm .invalid`,
+      );
       return;
     }
     if (DEMO_KEYWORD_PATTERN.test(value)) {

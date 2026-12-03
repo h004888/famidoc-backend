@@ -67,7 +67,8 @@ export class ProvisionDoctorDto {
   academicTitle?: string;
 
   @ApiPropertyOptional({
-    description: 'Số năm kinh nghiệm hành nghề lâm sàng (mặc định 0 nếu bác sĩ tự cập nhật sau)',
+    description:
+      'Số năm kinh nghiệm hành nghề lâm sàng (mặc định 0 nếu bác sĩ tự cập nhật sau)',
     example: 0,
     default: 0,
   })

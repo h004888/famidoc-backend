@@ -58,7 +58,8 @@ export function computeHomeVisitDeadlines(
 ): HomeVisitDeadlines {
   const dateYmd = extractDateYmd(input.scheduledDate);
   const sessionWindow = resolveHomeVisitSessionWindow(input);
-  const sessionStartTime = sessionWindow === 'MORNING' ? '08:00:00' : '13:30:00';
+  const sessionStartTime =
+    sessionWindow === 'MORNING' ? '08:00:00' : '13:30:00';
   const sessionEndTime = sessionWindow === 'MORNING' ? '11:30:00' : '17:30:00';
 
   const sessionStartAt = new Date(`${dateYmd}T${sessionStartTime}+07:00`);

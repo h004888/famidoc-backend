@@ -31,7 +31,11 @@ describe('encounter-schedule-meta.util', () => {
       'Ghi chú ban đầu',
     );
     const second = serializeEncounterScheduleMeta(
-      { stage: 'AWAITING_FAMILY_CONFIRM', milestoneIndex: 1, totalMilestones: 4 },
+      {
+        stage: 'AWAITING_FAMILY_CONFIRM',
+        milestoneIndex: 1,
+        totalMilestones: 4,
+      },
       first,
     );
 
@@ -41,7 +45,11 @@ describe('encounter-schedule-meta.util', () => {
 
   it('maps non-REQUESTED statuses directly to their status stage while keeping milestone metadata', () => {
     const encoded = serializeEncounterScheduleMeta(
-      { stage: 'AWAITING_FAMILY_CONFIRM', milestoneIndex: 3, totalMilestones: 4 },
+      {
+        stage: 'AWAITING_FAMILY_CONFIRM',
+        milestoneIndex: 3,
+        totalMilestones: 4,
+      },
       'Bác sĩ đã chốt',
     );
     const enriched = enrichEncounterWithScheduleMeta({

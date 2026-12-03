@@ -52,8 +52,10 @@ export function allocateServiceDays(
   if (!grossVnd) return null;
   // Tính phí gộp theo tỷ lệ hợp đồng trên phần dịch vụ, chưa gán thuế suất cho phí nền tảng.
   const platformFeeVnd =
-    calculateRevenueShares(Number(after), 0, platformRatePercent).platformFeeVnd -
-    calculateRevenueShares(Number(before), 0, platformRatePercent).platformFeeVnd;
+    calculateRevenueShares(Number(after), 0, platformRatePercent)
+      .platformFeeVnd -
+    calculateRevenueShares(Number(before), 0, platformRatePercent)
+      .platformFeeVnd;
   return {
     grossVnd,
     vatVnd: 0,

@@ -1,4 +1,3 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import {
@@ -167,9 +166,9 @@ describe('Task 2: saveVisitDraft vitals upsert & validation', () => {
     const errors = await validate(dto);
     const vitalsError = errors.find((e) => e.property === 'vitals');
     expect(vitalsError).toBeDefined();
-    expect(
-      vitalsError?.children?.some((c) => c.property === 'spo2'),
-    ).toBe(true);
+    expect(vitalsError?.children?.some((c) => c.property === 'spo2')).toBe(
+      true,
+    );
   });
 
   it('(e) tính isAbnormalAlert đúng khi systolicBp bất thường và bình thường', async () => {
@@ -308,13 +307,11 @@ describe('Task 4: Phân biệt VISIT_NOT_STARTED và VISIT_LOCKED', () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-11-29T00:00:00.000Z'));
     try {
       const { service, tx } = createHarness();
-      tx.encounter.findFirst
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce({
-          encounterStatus: 'CONFIRMED',
-          scheduledDate: new Date('2026-11-30T00:00:00.000Z'),
-          scheduledTime: new Date('1970-01-01T14:00:00.000Z'),
-        });
+      tx.encounter.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        encounterStatus: 'CONFIRMED',
+        scheduledDate: new Date('2026-11-30T00:00:00.000Z'),
+        scheduledTime: new Date('1970-01-01T14:00:00.000Z'),
+      });
 
       await expect(
         service.saveVisitDraft(doctorActor, 'enc-1', {
@@ -324,7 +321,8 @@ describe('Task 4: Phân biệt VISIT_NOT_STARTED và VISIT_LOCKED', () => {
       ).rejects.toMatchObject({
         errorCode: 'VISIT_NOT_STARTED',
         status: 409,
-        message: 'Chưa đến ngày khám (30/11/2026), chưa thể ghi thông tin buổi khám.',
+        message:
+          'Chưa đến ngày khám (30/11/2026), chưa thể ghi thông tin buổi khám.',
         conditions: [expect.objectContaining({ code: 'VISIT_NOT_STARTED' })],
       });
     } finally {
@@ -480,24 +478,32 @@ describe('Task 4: Phân biệt VISIT_NOT_STARTED và VISIT_LOCKED', () => {
 });
 
 describe('Task 8: Validate ICD-10 ở PrescriptionExamDto (cho phép nhóm U)', () => {
-  it.each(['U07.1', 'J06.9', 'Z00'])('chấp nhận mã hợp lệ %s', async (icd10Code) => {
-    const dto = plainToInstance(ConfirmVisitRecordDto, {
-      patientId: '9b44a2a0-2f8d-4bb4-8b2d-f7640e8d0c7e',
-      confirmed: true,
-      exam: { ...validExam, icd10Code },
-    });
-    const errors = await validate(dto);
-    expect(errors).toHaveLength(0);
-  });
+  it.each(['U07.1', 'J06.9', 'Z00'])(
+    'chấp nhận mã hợp lệ %s',
+    async (icd10Code) => {
+      const dto = plainToInstance(ConfirmVisitRecordDto, {
+        patientId: '9b44a2a0-2f8d-4bb4-8b2d-f7640e8d0c7e',
+        confirmed: true,
+        exam: { ...validExam, icd10Code },
+      });
+      const errors = await validate(dto);
+      expect(errors).toHaveLength(0);
+    },
+  );
 
-  it.each(['123', 'J6', 'J06.12345'])('từ chối mã sai định dạng %s', async (icd10Code) => {
-    const dto = plainToInstance(ConfirmVisitRecordDto, {
-      patientId: '9b44a2a0-2f8d-4bb4-8b2d-f7640e8d0c7e',
-      confirmed: true,
-      exam: { ...validExam, icd10Code },
-    });
-    const errors = await validate(dto);
-    const examError = errors.find((e) => e.property === 'exam');
-    expect(examError?.children?.some((c) => c.property === 'icd10Code')).toBe(true);
-  });
+  it.each(['123', 'J6', 'J06.12345'])(
+    'từ chối mã sai định dạng %s',
+    async (icd10Code) => {
+      const dto = plainToInstance(ConfirmVisitRecordDto, {
+        patientId: '9b44a2a0-2f8d-4bb4-8b2d-f7640e8d0c7e',
+        confirmed: true,
+        exam: { ...validExam, icd10Code },
+      });
+      const errors = await validate(dto);
+      const examError = errors.find((e) => e.property === 'exam');
+      expect(examError?.children?.some((c) => c.property === 'icd10Code')).toBe(
+        true,
+      );
+    },
+  );
 });

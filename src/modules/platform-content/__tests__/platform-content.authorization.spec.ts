@@ -1,7 +1,4 @@
-import {
-  ForbiddenException,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -120,7 +117,12 @@ describe('Platform content authorization', () => {
         'admin-1',
       );
 
-      await treated.reject(doctorId, caseId, { reason: 'Thiếu căn cứ.' }, request);
+      await treated.reject(
+        doctorId,
+        caseId,
+        { reason: 'Thiếu căn cứ.' },
+        request,
+      );
       expect(service.rejectTreatedCase).toHaveBeenCalledWith(
         doctorId,
         caseId,

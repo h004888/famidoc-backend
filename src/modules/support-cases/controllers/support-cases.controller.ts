@@ -59,7 +59,10 @@ export class SupportCasesController {
     summary:
       'Danh sách hồ sơ hỗ trợ (xem xét lại khiếu nại, câu hỏi khiếu nại và báo lỗi chuyển khoản)',
   })
-  @ApiResponse({ status: 200, description: 'Danh sách hồ sơ hỗ trợ phân trang' })
+  @ApiResponse({
+    status: 200,
+    description: 'Danh sách hồ sơ hỗ trợ phân trang',
+  })
   listCases(
     @Req() req: AuthenticatedRequest,
     @Query() query: ListSupportCasesQueryDto,
@@ -115,7 +118,10 @@ export class SupportCasesController {
       'Gia đình gửi báo lỗi chuyển khoản kèm tự động điền thông tin hóa đơn và giao dịch SePay',
   })
   @ApiBody({ type: CreatePaymentIssueCaseDto })
-  @ApiResponse({ status: 201, description: 'Tạo hồ sơ báo lỗi chuyển khoản thành công' })
+  @ApiResponse({
+    status: 201,
+    description: 'Tạo hồ sơ báo lỗi chuyển khoản thành công',
+  })
   createPaymentIssueCase(
     @Req() req: AuthenticatedRequest,
     @Body() dto: CreatePaymentIssueCaseDto,
@@ -125,7 +131,8 @@ export class SupportCasesController {
 
   @Get(':id')
   @ApiOperation({
-    summary: 'Xem chi tiết hồ sơ hỗ trợ cùng lịch sử trao đổi và ngữ cảnh đối chiếu',
+    summary:
+      'Xem chi tiết hồ sơ hỗ trợ cùng lịch sử trao đổi và ngữ cảnh đối chiếu',
   })
   @ApiParam({ name: 'id', description: 'UUID của hồ sơ hỗ trợ' })
   @ApiResponse({ status: 200, description: 'Chi tiết hồ sơ hỗ trợ' })
@@ -138,7 +145,8 @@ export class SupportCasesController {
 
   @Get(':id/attachments')
   @ApiOperation({
-    summary: 'Tải hoặc xem trước tệp biên lai / bằng chứng đính kèm trong hồ sơ hỗ trợ',
+    summary:
+      'Tải hoặc xem trước tệp biên lai / bằng chứng đính kèm trong hồ sơ hỗ trợ',
   })
   @ApiParam({ name: 'id', description: 'UUID của hồ sơ hỗ trợ' })
   async downloadAttachment(
@@ -180,7 +188,8 @@ export class SupportCasesController {
   @Patch(':id/status')
   @Roles('ADMIN')
   @ApiOperation({
-    summary: 'Admin cập nhật trạng thái xử lý và chốt kết luận cho hồ sơ hỗ trợ',
+    summary:
+      'Admin cập nhật trạng thái xử lý và chốt kết luận cho hồ sơ hỗ trợ',
   })
   @ApiParam({ name: 'id', description: 'UUID của hồ sơ hỗ trợ' })
   @ApiBody({ type: UpdateSupportCaseStatusDto })

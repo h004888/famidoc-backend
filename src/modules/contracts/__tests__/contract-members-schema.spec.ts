@@ -8,12 +8,12 @@ describe('Prisma Schema Contract Members and Nullable Doctor (Task 1)', () => {
       (m) => m.name === 'ContractMember',
     );
     expect(contractMemberModel).toBeDefined();
-    expect(contractMemberModel?.fields.some((f) => f.name === 'contractId')).toBe(
-      true,
-    );
-    expect(contractMemberModel?.fields.some((f) => f.name === 'patientId')).toBe(
-      true,
-    );
+    expect(
+      contractMemberModel?.fields.some((f) => f.name === 'contractId'),
+    ).toBe(true);
+    expect(
+      contractMemberModel?.fields.some((f) => f.name === 'patientId'),
+    ).toBe(true);
   });
 
   it('should allow doctorId in MedicalContract to be optional / nullable', () => {

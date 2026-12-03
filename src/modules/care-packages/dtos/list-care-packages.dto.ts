@@ -1,6 +1,13 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsEnum, IsInt, Max, Min, ValidateIf } from 'class-validator';
+import {
+  IsBoolean,
+  IsEnum,
+  IsInt,
+  Max,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 import { CarePackageStatus } from '../entities/care-package.entity';
 
 // Query HTTP là chuỗi: chỉ chuyển chuỗi toàn chữ số; giữ đầu vào khác để DTO báo lỗi.

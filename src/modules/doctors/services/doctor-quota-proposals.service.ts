@@ -5,6 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../core/database/prisma.service';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 import {
@@ -293,6 +294,68 @@ export class DoctorQuotaProposalsService {
     };
   }
 
+  private async recordProposalReviewEffects(
+    tx: Prisma.TransactionClient,
+    actorId: string,
+    ip: string,
+    now: Date,
+    proposal: {
+      id: string;
+      requestedByUserId: string | null;
+      currentMaxPanel: number;
+      requestedMaxPanel: number;
+      doctor: { doctorName: string };
+      facility: { userId: string } | null;
+    },
+    dto: ReviewDoctorQuotaProposalDto,
+  ): Promise<void> {
+    await tx.auditLog.create({
+      data: {
+        actorUserId: actorId,
+        action:
+          dto.action === 'APPROVE'
+            ? 'APPROVE_DOCTOR_QUOTA_PROPOSAL'
+            : 'REJECT_DOCTOR_QUOTA_PROPOSAL',
+        resourceName: 'DoctorQuotaProposal',
+        resourceId: proposal.id,
+        clientIp: ip || '127.0.0.1',
+        timestamp: now,
+      },
+    });
+
+    const recipientIds = Array.from(
+      new Set(
+        [proposal.requestedByUserId, proposal.facility?.userId].filter(
+          Boolean,
+        ),
+      ),
+    ) as string[];
+
+    if (recipientIds.length > 0) {
+      const title =
+        dto.action === 'APPROVE'
+          ? 'Đề xuất điều chỉnh Quota bác sĩ đã được duyệt'
+          : 'Đề xuất điều chỉnh Quota bác sĩ bị từ chối';
+      const content =
+        dto.action === 'APPROVE'
+          ? `Hạn mức hộ gia đình của ${proposal.doctor.doctorName} đã được cập nhật từ ${proposal.currentMaxPanel} lên ${proposal.requestedMaxPanel}.`
+          : `Đề xuất điều chỉnh hạn mức của ${proposal.doctor.doctorName} lên ${proposal.requestedMaxPanel} đã bị từ chối. Lý do: ${dto.reviewNote?.trim()}`;
+
+      await tx.notification.createMany({
+        data: recipientIds.map((userId) => ({
+          userId,
+          title,
+          content,
+          type:
+            dto.action === 'APPROVE'
+              ? 'DOCTOR_QUOTA_PROPOSAL_APPROVED'
+              : 'DOCTOR_QUOTA_PROPOSAL_REJECTED',
+          referenceId: proposal.id,
+        })),
+      });
+    }
+  }
+
   async reviewProposal(
     actor: AuthenticatedUser,
     proposalId: string,
@@ -391,51 +454,14 @@ export class DoctorQuotaProposalsService {
         },
       });
 
-      await tx.auditLog.create({
-        data: {
-          actorUserId: actor.id,
-          action:
-            dto.action === 'APPROVE'
-              ? 'APPROVE_DOCTOR_QUOTA_PROPOSAL'
-              : 'REJECT_DOCTOR_QUOTA_PROPOSAL',
-          resourceName: 'DoctorQuotaProposal',
-          resourceId: proposal.id,
-          clientIp: ip || '127.0.0.1',
-          timestamp: now,
-        },
-      });
-
-      const recipientIds = Array.from(
-        new Set(
-          [proposal.requestedByUserId, proposal.facility?.userId].filter(
-            Boolean,
-          ),
-        ),
-      ) as string[];
-
-      if (recipientIds.length > 0) {
-        const title =
-          dto.action === 'APPROVE'
-            ? 'Đề xuất điều chỉnh Quota bác sĩ đã được duyệt'
-            : 'Đề xuất điều chỉnh Quota bác sĩ bị từ chối';
-        const content =
-          dto.action === 'APPROVE'
-            ? `Hạn mức hộ gia đình của ${proposal.doctor.doctorName} đã được cập nhật từ ${proposal.currentMaxPanel} lên ${proposal.requestedMaxPanel}.`
-            : `Đề xuất điều chỉnh hạn mức của ${proposal.doctor.doctorName} lên ${proposal.requestedMaxPanel} đã bị từ chối. Lý do: ${dto.reviewNote?.trim()}`;
-
-        await tx.notification.createMany({
-          data: recipientIds.map((userId) => ({
-            userId,
-            title,
-            content,
-            type:
-              dto.action === 'APPROVE'
-                ? 'DOCTOR_QUOTA_PROPOSAL_APPROVED'
-                : 'DOCTOR_QUOTA_PROPOSAL_REJECTED',
-            referenceId: proposal.id,
-          })),
-        });
-      }
+      await this.recordProposalReviewEffects(
+        tx,
+        actor.id,
+        ip,
+        now,
+        proposal,
+        dto,
+      );
 
       return {
         ...updated,

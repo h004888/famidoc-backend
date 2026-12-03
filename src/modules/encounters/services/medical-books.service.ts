@@ -1,5 +1,4 @@
 import {
-  ConflictException,
   HttpStatus,
   Injectable,
   NotFoundException,
@@ -20,8 +19,10 @@ import { validateUploadedDocumentFile } from '../../../core/validation/document-
 import type { SaveHomeEnvironmentDto } from '../dtos/home-environment.dto';
 import type { UploadBookDocumentDto } from '../dtos/share-prescription.dto';
 import {
+  assertHomeVisitArrivalConfirmed,
   isVisitDayReached,
   throwVisitNotStarted,
+  throwVisitRecordLocked,
 } from '../utils/visit-day.util';
 import {
   activePrescribingDoctor,
@@ -176,7 +177,10 @@ function rosterScope(
       {
         encounterParticipants: {
           some: {
-            encounter: { ...doctorVisitScope(actor.id), contract: { familyId } },
+            encounter: {
+              ...doctorVisitScope(actor.id),
+              contract: { familyId },
+            },
           },
         },
       },
@@ -277,8 +281,9 @@ function storedDocumentExtension(patientId: string, key: string) {
   );
   if (!matchedPrefix) return null;
   const ext =
-    /^[-\w]+\.(pdf|png|jpe?g)$/i.exec(key.slice(matchedPrefix.length))?.[1]?.toLowerCase() ??
-    null;
+    /^[-\w]+\.(pdf|png|jpe?g)$/i
+      .exec(key.slice(matchedPrefix.length))?.[1]
+      ?.toLowerCase() ?? null;
   return ext === 'jpeg' ? 'jpg' : ext;
 }
 
@@ -473,9 +478,7 @@ export class MedicalBooksService {
       select: { id: true },
     });
     if (!patient) {
-      throw new NotFoundException(
-        'Không tìm thấy sổ khám của thành viên này.',
-      );
+      throw new NotFoundException('Không tìm thấy sổ khám của thành viên này.');
     }
 
     const visitScopeWhere = timelineVisitScope(actor, familyId, patientId);
@@ -641,9 +644,8 @@ export class MedicalBooksService {
     return { bytes, extension };
   }
 
-  async visitDetail(actor: AuthenticatedUser, id: string, patientId?: string) {
-    const isDoctor = actor.role === 'DOCTOR';
-    const prescriptionSelect = {
+  private buildVisitDetailPrescriptionSelect() {
+    return {
       id: true,
       prescriptionCode: true,
       status: true,
@@ -661,6 +663,215 @@ export class MedicalBooksService {
         orderBy: [{ lineNumber: 'asc' }, { id: 'asc' }],
       },
     } satisfies Prisma.PrescriptionSelect;
+  }
+
+  private mapVisitVitalRow(
+    row: {
+      systolicBp: number | null;
+      diastolicBp: number | null;
+      heartRate: number | null;
+      temperature: unknown;
+      spo2: number | null;
+      respiratoryRate: number | null;
+      weightKg: unknown;
+      heightCm?: unknown;
+      recordedAt: Date;
+    },
+    source: 'DRAFT' | 'PREVIOUS',
+  ) {
+    return {
+      systolicBp: row.systolicBp,
+      diastolicBp: row.diastolicBp,
+      heartRate: row.heartRate,
+      temperature:
+        row.temperature !== null && row.temperature !== undefined
+          ? Number(row.temperature)
+          : null,
+      spo2: row.spo2,
+      respiratoryRate: row.respiratoryRate,
+      weightKg:
+        row.weightKg !== null && row.weightKg !== undefined
+          ? Number(row.weightKg)
+          : null,
+      ...(row.heightCm !== undefined
+        ? {
+            heightCm: row.heightCm !== null ? Number(row.heightCm) : null,
+          }
+        : {}),
+      recordedAt: row.recordedAt,
+      source,
+    };
+  }
+
+  private async resolveVisitDetailVitals(
+    clinicalEmr: any,
+    resolvedPatientId: string,
+    isDoctor: boolean,
+  ) {
+    const emrVital = clinicalEmr?.vitalSigns?.[0];
+    if (emrVital && (isDoctor || clinicalEmr?.isFinalized)) {
+      return this.mapVisitVitalRow(emrVital, 'DRAFT');
+    }
+    if (isDoctor) {
+      const previousVital = await this.prisma.vitalSign.findFirst({
+        where: { patientId: resolvedPatientId },
+        orderBy: { recordedAt: 'desc' },
+        select: {
+          systolicBp: true,
+          diastolicBp: true,
+          heartRate: true,
+          temperature: true,
+          spo2: true,
+          respiratoryRate: true,
+          weightKg: true,
+          heightCm: true,
+          recordedAt: true,
+        },
+      });
+      if (previousVital) {
+        return this.mapVisitVitalRow(previousVital, 'PREVIOUS');
+      }
+    }
+    return null;
+  }
+
+  private async loadChainedPredecessorPrescriptions<T extends { id: string; replaces?: { id: string } | null }>(
+    prescription: T | undefined,
+    sameEmrHistory: T[],
+    resolvedPatientId: string,
+    isDoctor: boolean,
+    actorId: string,
+    prescriptionSelect: Prisma.PrescriptionSelect,
+  ): Promise<T[]> {
+    const seenIds = new Set<string>();
+    const sameEmrById = new Map<string, T>();
+    if (prescription) {
+      seenIds.add(prescription.id);
+    }
+    for (const item of sameEmrHistory) {
+      seenIds.add(item.id);
+      sameEmrById.set(item.id, item);
+    }
+    const chainedPredecessors: T[] = [];
+    let cursorReplacesId: string | null = prescription?.replaces?.id ?? null;
+    while (cursorReplacesId && chainedPredecessors.length < 10) {
+      if (seenIds.has(cursorReplacesId)) {
+        const inSameEmr = sameEmrById.get(cursorReplacesId);
+        if (!inSameEmr) break;
+        cursorReplacesId = inSameEmr.replaces?.id ?? null;
+        continue;
+      }
+      const prev = (await this.prisma.prescription.findFirst({
+        where: {
+          id: cursorReplacesId,
+          clinicalEmr: { patientId: resolvedPatientId },
+          ...(isDoctor ? {} : { recipientUserId: actorId }),
+        },
+        select: prescriptionSelect,
+      })) as unknown as T | null;
+      if (!prev) break;
+      seenIds.add(prev.id);
+      chainedPredecessors.push(prev);
+      cursorReplacesId = prev.replaces?.id ?? null;
+    }
+    return chainedPredecessors;
+  }
+
+  private formatVisitDetailResponse(params: {
+    entry: any;
+    participants: any[];
+    resolvedPatient: any;
+    doctor: any;
+    recipient: any;
+    isDoctor: boolean;
+    clinicalEmr: any;
+    homeEnvironment: any;
+    prescription: any;
+    sameEmrHistory: any[];
+    chainedPredecessors: any[];
+    activePrescriptionRecord: any;
+    vitals: any;
+  }) {
+    const {
+      entry,
+      participants,
+      resolvedPatient,
+      doctor,
+      recipient,
+      isDoctor,
+      clinicalEmr,
+      homeEnvironment,
+      prescription,
+      sameEmrHistory,
+      chainedPredecessors,
+      activePrescriptionRecord,
+      vitals,
+    } = params;
+    const prescriptionView = (record: any) => ({
+      ...record,
+      status:
+        record.status === 'ISSUED' &&
+        record.validUntil &&
+        record.validUntil.toISOString().slice(0, 10) <
+          new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10)
+          ? 'EXPIRED'
+          : record.status,
+    });
+    return {
+      ...entry,
+      participants: participants.map((p) => ({
+        id: p.patient.id,
+        fullName: p.patient.fullName,
+      })),
+      patient: {
+        id: resolvedPatient.id,
+        fullName: resolvedPatient.fullName,
+        dateOfBirth: resolvedPatient.dateOfBirth,
+        relationshipToHead: resolvedPatient.relationshipToHead,
+      },
+      doctorName: doctor.doctorName,
+      facility: { ...doctor.facility, phone: doctor.user.phone },
+      recipient:
+        isDoctor &&
+        recipient.role === 'FAMILY_REP' &&
+        recipient.status === 'ACTIVE'
+          ? { id: recipient.id, name: recipient.fullName }
+          : null,
+      isFinalized: clinicalEmr?.isFinalized ?? false,
+      finalizedAt: clinicalEmr?.finalizedAt ?? null,
+      exam: clinicalEmr
+        ? {
+            chiefComplaint: clinicalEmr.chiefComplaint,
+            anamnesis: clinicalEmr.anamnesis ?? null,
+            informantName: clinicalEmr.informantName ?? null,
+            informantRelation: clinicalEmr.informantRelation ?? null,
+            personalHistory: clinicalEmr.personalHistory ?? null,
+            familyHistory: clinicalEmr.familyHistory ?? null,
+            medicationAdherence: clinicalEmr.medicationAdherence ?? null,
+            generalExam: clinicalEmr.generalExam ?? null,
+            clinicalFindings: clinicalEmr.clinicalFindings,
+            icd10Code: clinicalEmr.icd10Code,
+            icd10Diagnosis: clinicalEmr.icd10Diagnosis,
+            treatmentPlan: clinicalEmr.treatmentPlan,
+            selfCareNotes: clinicalEmr.selfCareNotes ?? null,
+          }
+        : null,
+      diagnoses: clinicalEmr?.diagnoses ?? [],
+      homeMedications: clinicalEmr?.homeMedications ?? [],
+      homeEnvironment: homeEnvironment ?? null,
+      progression: clinicalEmr?.progression ?? null,
+      prescription: prescription ? prescriptionView(prescription) : null,
+      prescriptionHistory: [...sameEmrHistory, ...chainedPredecessors].map(
+        prescriptionView,
+      ),
+      activePrescription: activePrescriptionRecord,
+      vitals,
+    };
+  }
+
+  async visitDetail(actor: AuthenticatedUser, id: string, patientId?: string) {
+    const isDoctor = actor.role === 'DOCTOR';
+    const prescriptionSelect = this.buildVisitDetailPrescriptionSelect();
     const visit = await this.prisma.encounter.findFirst({
       where: { id, ...visitScope(actor) },
       select: {
@@ -681,7 +892,11 @@ export class MedicalBooksService {
           },
         },
         participants: {
-          select: { patient: { select: { ...patientSelect, familyId: true, gender: true } } },
+          select: {
+            patient: {
+              select: { ...patientSelect, familyId: true, gender: true },
+            },
+          },
         },
         doctor: {
           select: {
@@ -714,7 +929,9 @@ export class MedicalBooksService {
           select: {
             id: true,
             patientId: true,
-            patient: { select: { ...patientSelect, familyId: true, gender: true } },
+            patient: {
+              select: { ...patientSelect, familyId: true, gender: true },
+            },
             chiefComplaint: true,
             anamnesis: true,
             informantName: true,
@@ -783,74 +1000,29 @@ export class MedicalBooksService {
         ? visit?.participants.find((p) => p.patient.id === patientId)?.patient
         : visit?.participants[0]?.patient) ??
       null;
-    if (!visit || !resolvedPatient || resolvedPatient.familyId !== visit.contract.familyId) {
+    if (
+      !visit ||
+      !resolvedPatient ||
+      resolvedPatient.familyId !== visit.contract.familyId
+    ) {
       throw new NotFoundException(
         'Không tìm thấy trang khám trong phạm vi của bạn.',
       );
     }
-    const { clinicalEmrs: _emrs, participants, contract, doctor, ...entry } = visit;
+    const {
+      clinicalEmrs: _emrs,
+      participants,
+      contract,
+      doctor,
+      ...entry
+    } = visit;
     const recipient = contract.familyUnit.representativeUser;
     const prescription = clinicalEmr?.prescriptions[0];
-    const mapVitals = (
-      row: {
-        systolicBp: number | null;
-        diastolicBp: number | null;
-        heartRate: number | null;
-        temperature: unknown;
-        spo2: number | null;
-        respiratoryRate: number | null;
-        weightKg: unknown;
-        heightCm?: unknown;
-        recordedAt: Date;
-      },
-      source: 'DRAFT' | 'PREVIOUS',
-    ) => ({
-      systolicBp: row.systolicBp,
-      diastolicBp: row.diastolicBp,
-      heartRate: row.heartRate,
-      temperature:
-        row.temperature !== null && row.temperature !== undefined
-          ? Number(row.temperature)
-          : null,
-      spo2: row.spo2,
-      respiratoryRate: row.respiratoryRate,
-      weightKg:
-        row.weightKg !== null && row.weightKg !== undefined
-          ? Number(row.weightKg)
-          : null,
-      ...(row.heightCm !== undefined
-        ? {
-            heightCm:
-              row.heightCm !== null ? Number(row.heightCm) : null,
-          }
-        : {}),
-      recordedAt: row.recordedAt,
-      source,
-    });
-    const emrVital = clinicalEmr?.vitalSigns?.[0];
-    let vitals: ReturnType<typeof mapVitals> | null = null;
-    if (emrVital && (isDoctor || clinicalEmr?.isFinalized)) {
-      vitals = mapVitals(emrVital, 'DRAFT');
-    } else if (isDoctor) {
-      const previousVital = await this.prisma.vitalSign.findFirst({
-        where: { patientId: resolvedPatient.id },
-        orderBy: { recordedAt: 'desc' },
-        select: {
-          systolicBp: true,
-          diastolicBp: true,
-          heartRate: true,
-          temperature: true,
-          spo2: true,
-          respiratoryRate: true,
-          weightKg: true,
-          heightCm: true,
-          recordedAt: true,
-        },
-      });
-      if (previousVital) {
-        vitals = mapVitals(previousVital, 'PREVIOUS');
-      }
-    }
+    const vitals = await this.resolveVisitDetailVitals(
+      clinicalEmr,
+      resolvedPatient.id,
+      isDoctor,
+    );
     // Đơn đang dùng = đơn ISSUED gần nhất của người bệnh ở lần khám trước,
     // chưa bị đơn nào thay (replacedBy = null). Dùng để kê đơn nối tiếp.
     const activePrescriptionRecord = isDoctor
@@ -887,97 +1059,30 @@ export class MedicalBooksService {
       );
     }
     const sameEmrHistory = clinicalEmr?.prescriptions.slice(1) ?? [];
-    const seenIds = new Set<string>();
-    const sameEmrById = new Map<string, NonNullable<typeof prescription>>();
-    if (prescription) {
-      seenIds.add(prescription.id);
-    }
-    for (const item of sameEmrHistory) {
-      seenIds.add(item.id);
-      sameEmrById.set(item.id, item);
-    }
-    const chainedPredecessors: NonNullable<typeof prescription>[] = [];
-    let cursorReplacesId: string | null = prescription?.replaces?.id ?? null;
-    while (cursorReplacesId && chainedPredecessors.length < 10) {
-      if (seenIds.has(cursorReplacesId)) {
-        const inSameEmr = sameEmrById.get(cursorReplacesId);
-        if (!inSameEmr) break;
-        cursorReplacesId = inSameEmr.replaces?.id ?? null;
-        continue;
-      }
-      const prev = await this.prisma.prescription.findFirst({
-        where: {
-          id: cursorReplacesId,
-          clinicalEmr: { patientId: resolvedPatient.id },
-          ...(isDoctor ? {} : { recipientUserId: actor.id }),
-        },
-        select: prescriptionSelect,
-      });
-      if (!prev) break;
-      seenIds.add(prev.id);
-      chainedPredecessors.push(prev);
-      cursorReplacesId = prev.replaces?.id ?? null;
-    }
-    const prescriptionView = (record: NonNullable<typeof prescription>) => ({
-      ...record,
-      status:
-        record.status === 'ISSUED' &&
-        record.validUntil &&
-        record.validUntil.toISOString().slice(0, 10) <
-          new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10)
-          ? 'EXPIRED'
-          : record.status,
-    });
-    return {
-      ...entry,
-      participants: participants.map((p) => ({
-        id: p.patient.id,
-        fullName: p.patient.fullName,
-      })),
-      patient: {
-        id: resolvedPatient.id,
-        fullName: resolvedPatient.fullName,
-        dateOfBirth: resolvedPatient.dateOfBirth,
-        relationshipToHead: resolvedPatient.relationshipToHead,
-      },
-      doctorName: doctor.doctorName,
-      facility: { ...doctor.facility, phone: doctor.user.phone },
-      recipient:
-        isDoctor &&
-        recipient.role === 'FAMILY_REP' &&
-        recipient.status === 'ACTIVE'
-          ? { id: recipient.id, name: recipient.fullName }
-          : null,
-      isFinalized: clinicalEmr?.isFinalized ?? false,
-      finalizedAt: clinicalEmr?.finalizedAt ?? null,
-      exam: clinicalEmr
-        ? {
-            chiefComplaint: clinicalEmr.chiefComplaint,
-            anamnesis: clinicalEmr.anamnesis ?? null,
-            informantName: clinicalEmr.informantName ?? null,
-            informantRelation: clinicalEmr.informantRelation ?? null,
-            personalHistory: clinicalEmr.personalHistory ?? null,
-            familyHistory: clinicalEmr.familyHistory ?? null,
-            medicationAdherence: clinicalEmr.medicationAdherence ?? null,
-            generalExam: clinicalEmr.generalExam ?? null,
-            clinicalFindings: clinicalEmr.clinicalFindings,
-            icd10Code: clinicalEmr.icd10Code,
-            icd10Diagnosis: clinicalEmr.icd10Diagnosis,
-            treatmentPlan: clinicalEmr.treatmentPlan,
-            selfCareNotes: clinicalEmr.selfCareNotes ?? null,
-          }
-        : null,
-      diagnoses: clinicalEmr?.diagnoses ?? [],
-      homeMedications: clinicalEmr?.homeMedications ?? [],
-      homeEnvironment: visit.homeEnvironment ?? null,
-      progression: clinicalEmr?.progression ?? null,
-      prescription: prescription ? prescriptionView(prescription) : null,
-      prescriptionHistory: [...sameEmrHistory, ...chainedPredecessors].map(
-        prescriptionView,
-      ),
-      activePrescription: activePrescriptionRecord,
+    const chainedPredecessors =
+      await this.loadChainedPredecessorPrescriptions(
+        prescription,
+        sameEmrHistory,
+        resolvedPatient.id,
+        isDoctor,
+        actor.id,
+        prescriptionSelect,
+      );
+    return this.formatVisitDetailResponse({
+      entry,
+      participants,
+      resolvedPatient,
+      doctor,
+      recipient,
+      isDoctor,
+      clinicalEmr,
+      homeEnvironment: visit.homeEnvironment,
+      prescription,
+      sameEmrHistory,
+      chainedPredecessors,
+      activePrescriptionRecord,
       vitals,
-    };
+    });
   }
 
   private async resolveDoctorVisit(
@@ -1028,44 +1133,11 @@ export class MedicalBooksService {
       visit.encounterStatus === 'CANCELLED' ||
       visit.encounterStatus === 'COMPLETED'
     ) {
-      const msg =
-        'Ca khám đã hoàn tất hoặc đang bị khóa (khiếu nại/vắng mặt/đã hủy), không thể ghi thông tin buổi khám.';
-      throw new BaseApiException({
-        errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-        status: HttpStatus.CONFLICT,
-        message: msg,
-        detail: msg,
-        conditions: [
-          {
-            code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-            condition:
-              'Ca khám không ở trạng thái bị khóa (khiếu nại/vắng mặt/đã hủy/đã hoàn tất)',
-            message: msg,
-          },
-        ],
-      });
+      throwVisitRecordLocked(
+        'Ca khám đã hoàn tất hoặc đang bị khóa (khiếu nại/vắng mặt/đã hủy), không thể ghi thông tin buổi khám.',
+      );
     }
-    if (
-      visit.encounterType === 'HOME_VISIT' &&
-      !visit.familyConfirmedArrivalAt
-    ) {
-      const msg =
-        'Cần đại diện gia đình xác nhận bác sĩ đã có mặt tại nhà trước khi mở khóa Sổ khám.';
-      throw new BaseApiException({
-        errorCode: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
-        status: HttpStatus.CONFLICT,
-        message: msg,
-        detail: msg,
-        conditions: [
-          {
-            code: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
-            condition:
-              'Gia đình phải xác nhận bác sĩ đã đến thăm khám trước khi mở khóa Sổ khám',
-            message: msg,
-          },
-        ],
-      });
-    }
+    assertHomeVisitArrivalConfirmed(visit);
     return visit;
   }
 
@@ -1175,27 +1247,7 @@ export class MedicalBooksService {
         'Không tìm thấy buổi khám trong phạm vi của bạn.',
       );
     }
-    if (
-      visit.encounterType === 'HOME_VISIT' &&
-      !visit.familyConfirmedArrivalAt
-    ) {
-      const msg =
-        'Cần đại diện gia đình xác nhận bác sĩ đã có mặt tại nhà trước khi mở khóa Sổ khám.';
-      throw new BaseApiException({
-        errorCode: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
-        status: HttpStatus.CONFLICT,
-        message: msg,
-        detail: msg,
-        conditions: [
-          {
-            code: EncounterRecordErrorCode.ARRIVAL_CONFIRMATION_REQUIRED,
-            condition:
-              'Gia đình phải xác nhận bác sĩ đã đến thăm khám trước khi mở khóa Sổ khám',
-            message: msg,
-          },
-        ],
-      });
-    }
+    assertHomeVisitArrivalConfirmed(visit);
     return {
       encounterId: visit.id,
       homeEnvironment: visit.homeEnvironment ?? null,
@@ -1208,12 +1260,9 @@ export class MedicalBooksService {
     };
   }
 
-  async saveHomeEnvironment(
-    actor: AuthenticatedUser,
-    encounterId: string,
-    dto: SaveHomeEnvironmentDto,
-  ) {
-    const participantsInput = dto.participants ?? [];
+  private validateHomeEnvironmentParticipants(
+    participantsInput: NonNullable<SaveHomeEnvironmentDto['participants']>,
+  ): void {
     for (let i = 0; i < participantsInput.length; i += 1) {
       const p = participantsInput[i];
       if (p.attendanceStatus === 'ABSENT') {
@@ -1240,6 +1289,101 @@ export class MedicalBooksService {
         }
       }
     }
+  }
+
+  private async upsertHomeEnvironmentParticipants(
+    tx: Prisma.TransactionClient,
+    encounterId: string,
+    familyId: string,
+    participantsInput: NonNullable<SaveHomeEnvironmentDto['participants']>,
+  ) {
+    const savedParticipants: Awaited<
+      ReturnType<typeof tx.encounterParticipant.upsert>
+    >[] = [];
+    if (participantsInput.length === 0) return savedParticipants;
+
+    const patientIds = Array.from(
+      new Set(participantsInput.map((p) => p.patientId)),
+    );
+    const members = await tx.patient.findMany({
+      where: {
+        id: { in: patientIds },
+        familyId,
+      },
+      select: { id: true },
+    });
+    const memberSet = new Set(members.map((m) => m.id));
+    if (patientIds.some((pid) => !memberSet.has(pid))) {
+      throw new NotFoundException(
+        'Không tìm thấy thành viên trong gia đình của buổi khám này.',
+      );
+    }
+
+    const existingParticipants = await tx.encounterParticipant.findMany({
+      where: {
+        encounterId,
+        patientId: { in: patientIds },
+      },
+      select: { patientId: true, attendanceStatus: true },
+    });
+    const existingMap = new Map(
+      existingParticipants.map((e) => [e.patientId, e.attendanceStatus]),
+    );
+
+    for (const p of participantsInput) {
+      const existingStatus = existingMap.get(p.patientId);
+      if (existingStatus === 'EXAMINED') {
+        const msg =
+          p.attendanceStatus === 'ABSENT'
+            ? 'Thành viên đã được khám, không thể chuyển sang vắng mặt.'
+            : 'Thành viên đã được khám, không thể thay đổi trạng thái điểm danh.';
+        throw new BaseApiException({
+          errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+          status: HttpStatus.CONFLICT,
+          message: msg,
+          detail: msg,
+          conditions: [
+            {
+              code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+              condition: 'Thành viên chưa ở trạng thái đã khám (EXAMINED)',
+              message: msg,
+            },
+          ],
+        });
+      }
+      const absenceReason =
+        p.attendanceStatus === 'ABSENT' ? p.absenceReason!.trim() : null;
+      const saved = await tx.encounterParticipant.upsert({
+        where: {
+          encounterId_patientId: {
+            encounterId,
+            patientId: p.patientId,
+          },
+        },
+        create: {
+          encounterId,
+          patientId: p.patientId,
+          attendanceStatus: p.attendanceStatus,
+          absenceReason,
+        },
+        update: {
+          attendanceStatus: p.attendanceStatus,
+          absenceReason,
+        },
+      });
+      savedParticipants.push(saved);
+    }
+
+    return savedParticipants;
+  }
+
+  async saveHomeEnvironment(
+    actor: AuthenticatedUser,
+    encounterId: string,
+    dto: SaveHomeEnvironmentDto,
+  ) {
+    const participantsInput = dto.participants ?? [];
+    this.validateHomeEnvironmentParticipants(participantsInput);
 
     return this.prisma.$transaction(async (tx) => {
       const visit = await this.resolveDoctorVisit(tx, actor, encounterId);
@@ -1271,81 +1415,12 @@ export class MedicalBooksService {
         update: envPayload,
       });
 
-      const savedParticipants = [];
-      if (participantsInput.length > 0) {
-        const patientIds = Array.from(
-          new Set(participantsInput.map((p) => p.patientId)),
-        );
-        const members = await tx.patient.findMany({
-          where: {
-            id: { in: patientIds },
-            familyId: visit.contract.familyId,
-          },
-          select: { id: true },
-        });
-        const memberSet = new Set(members.map((m) => m.id));
-        if (patientIds.some((pid) => !memberSet.has(pid))) {
-          throw new NotFoundException(
-            'Không tìm thấy thành viên trong gia đình của buổi khám này.',
-          );
-        }
-
-        const existingParticipants = await tx.encounterParticipant.findMany({
-          where: {
-            encounterId,
-            patientId: { in: patientIds },
-          },
-          select: { patientId: true, attendanceStatus: true },
-        });
-        const existingMap = new Map(
-          existingParticipants.map((e) => [e.patientId, e.attendanceStatus]),
-        );
-
-        for (const p of participantsInput) {
-          const existingStatus = existingMap.get(p.patientId);
-          if (existingStatus === 'EXAMINED') {
-            const msg =
-              p.attendanceStatus === 'ABSENT'
-                ? 'Thành viên đã được khám, không thể chuyển sang vắng mặt.'
-                : 'Thành viên đã được khám, không thể thay đổi trạng thái điểm danh.';
-            throw new BaseApiException({
-              errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-              status: HttpStatus.CONFLICT,
-              message: msg,
-              detail: msg,
-              conditions: [
-                {
-                  code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-                  condition:
-                    'Thành viên chưa ở trạng thái đã khám (EXAMINED)',
-                  message: msg,
-                },
-              ],
-            });
-          }
-          const absenceReason =
-            p.attendanceStatus === 'ABSENT' ? p.absenceReason!.trim() : null;
-          const saved = await tx.encounterParticipant.upsert({
-            where: {
-              encounterId_patientId: {
-                encounterId,
-                patientId: p.patientId,
-              },
-            },
-            create: {
-              encounterId,
-              patientId: p.patientId,
-              attendanceStatus: p.attendanceStatus,
-              absenceReason,
-            },
-            update: {
-              attendanceStatus: p.attendanceStatus,
-              absenceReason,
-            },
-          });
-          savedParticipants.push(saved);
-        }
-      }
+      const savedParticipants = await this.upsertHomeEnvironmentParticipants(
+        tx,
+        encounterId,
+        visit.contract.familyId,
+        participantsInput,
+      );
 
       return { homeEnvironment, participants: savedParticipants };
     });

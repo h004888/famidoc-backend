@@ -49,7 +49,8 @@ export class DoctorQuotaProposalsController {
   @Roles('HEALTHCARE_FACILITY')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
-    summary: 'CSYT gửi đề xuất điều chỉnh hạn mức hộ gia đình (maxPanelCapacity) cho bác sĩ',
+    summary:
+      'CSYT gửi đề xuất điều chỉnh hạn mức hộ gia đình (maxPanelCapacity) cho bác sĩ',
   })
   @ApiParam({ name: 'id', description: 'UUID của bác sĩ trực thuộc CSYT' })
   @ApiBody({ type: CreateDoctorQuotaProposalDto })
@@ -69,7 +70,8 @@ export class DoctorQuotaProposalsController {
   @Get('facilities/doctors/:id/quota-proposals')
   @Roles('HEALTHCARE_FACILITY')
   @ApiOperation({
-    summary: 'CSYT xem lịch sử đề xuất điều chỉnh quota của một bác sĩ trực thuộc',
+    summary:
+      'CSYT xem lịch sử đề xuất điều chỉnh quota của một bác sĩ trực thuộc',
   })
   @ApiParam({ name: 'id', description: 'UUID của bác sĩ trực thuộc CSYT' })
   listDoctorQuotaProposals(
