@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
@@ -12,26 +13,83 @@ import {
   TelehealthMessage,
   TelehealthSession,
 } from '@prisma/client';
+import { TelehealthErrorCode } from '../../../core/constants/error-codes.constant';
+import { BaseApiException } from '../../../core/exceptions/api.exception';
 import { StorageService } from '../../../core/services/storage.service';
 import { validateUploadedDocumentFile } from '../../../core/validation/document-file.validator';
 import {
   TELEHEALTH_REPOSITORY_TOKEN,
+  type ConsultNoteContent,
+  type ConsultNoteRecord,
   type ITelehealthRepository,
   type TelehealthEncounterRecord,
 } from '../repositories/interfaces/telehealth.repository.interface';
 import { LivekitClientService } from './livekit-client.service';
-import { ReportTelemetryDto } from '../dto/telehealth.dto';
+import {
+  CompleteTelehealthEncounterDto,
+  ReportTelemetryDto,
+  UpsertConsultNoteDto,
+} from '../dto/telehealth.dto';
 
 export interface TelehealthActor {
   id: string;
   role: string;
   fullName?: string;
+  familyUnitId?: string | null;
 }
 
 const ALLOWED_ACTIVE_STATUSES: EncounterStatus[] = [
   EncounterStatus.CONFIRMED,
   EncounterStatus.IN_PROGRESS,
 ];
+
+/** Trạng thái ca khám cho phép bác sĩ soạn / sửa ghi chú tư vấn. */
+const NOTE_EDITABLE_STATUSES: EncounterStatus[] = [
+  EncounterStatus.CONFIRMED,
+  EncounterStatus.IN_PROGRESS,
+  EncounterStatus.WRAP_UP,
+];
+
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+const DEFAULT_JOIN_EARLY_MINUTES = 30;
+const DEFAULT_JOIN_LATE_MINUTES = 120;
+
+function readNonNegativeIntEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
+function formatVnDateTime(utcMs: number): string {
+  return new Intl.DateTimeFormat('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    hour: '2-digit',
+    minute: '2-digit',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(new Date(utcMs));
+}
+
+export interface ConsultNoteView {
+  id: string;
+  encounterId: string;
+  patientId: string;
+  patientName: string;
+  relationshipToHead: string | null;
+  doctorName: string | null;
+  encounterDate: string | null;
+  conditionSummary: string;
+  medicationAdvice: string | null;
+  dietAdvice: string | null;
+  exerciseAdvice: string | null;
+  warningSigns: string | null;
+  followUpAdvice: string | null;
+  sharedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
 
 @Injectable()
 export class TelehealthService {
@@ -61,8 +119,9 @@ export class TelehealthService {
       encounter.contract?.familyUnit?.representativeUserId === actor.id;
     const isAssignedDoctor =
       actor.role === 'DOCTOR' && encounter.doctor?.userId === actor.id;
+    const isAdmin = actor.role === 'ADMIN';
 
-    if (!isFamilyRep && !isAssignedDoctor) {
+    if (!isFamilyRep && !isAssignedDoctor && !isAdmin) {
       throw new ForbiddenException(
         'Bạn không có quyền truy cập phòng khám trực tuyến này.',
       );
@@ -77,6 +136,14 @@ export class TelehealthService {
         'Buổi khám này không phải hình thức Telehealth.',
       );
     }
+    if (
+      encounter.contract?.contractStatus &&
+      encounter.contract.contractStatus !== 'ACTIVE'
+    ) {
+      throw new ConflictException(
+        'Hợp đồng chăm sóc không còn ở trạng thái hiệu lực (ACTIVE) để tham gia phòng khám Video.',
+      );
+    }
     if (!ALLOWED_ACTIVE_STATUSES.includes(encounter.encounterStatus)) {
       throw new ConflictException(
         `Không thể tham gia phòng khám khi buổi khám đang ở trạng thái ${encounter.encounterStatus}.`,
@@ -84,35 +151,100 @@ export class TelehealthService {
     }
   }
 
+  /**
+   * Cửa sổ vào phòng tính theo giờ hẹn (giờ Việt Nam). Mặc định mở trước 30 phút
+   * và cho vào trễ tối đa 120 phút; cấu hình qua `TELEHEALTH_JOIN_EARLY_MINUTES`
+   * và `TELEHEALTH_JOIN_LATE_MINUTES` (đặt số lớn khi cần demo linh hoạt).
+   * Khi ca đã IN_PROGRESS (đã có người vào), luôn cho phép vào lại.
+   */
+  private assertWithinJoinWindow(
+    encounter: TelehealthEncounterRecord,
+    now: Date,
+  ): void {
+    if (
+      encounter.encounterStatus !== EncounterStatus.CONFIRMED ||
+      !encounter.scheduledDate ||
+      !encounter.scheduledTime
+    ) {
+      return;
+    }
+
+    const early = readNonNegativeIntEnv(
+      'TELEHEALTH_JOIN_EARLY_MINUTES',
+      DEFAULT_JOIN_EARLY_MINUTES,
+    );
+    const late = readNonNegativeIntEnv(
+      'TELEHEALTH_JOIN_LATE_MINUTES',
+      DEFAULT_JOIN_LATE_MINUTES,
+    );
+
+    const dateStr = encounter.scheduledDate.toISOString().slice(0, 10);
+    const timeStr = encounter.scheduledTime.toISOString().slice(11, 19);
+    const scheduledUtcMs =
+      new Date(`${dateStr}T${timeStr}Z`).getTime() - VN_OFFSET_MS;
+    const openAtMs = scheduledUtcMs - early * 60 * 1000;
+    const closeAtMs = scheduledUtcMs + late * 60 * 1000;
+
+    if (now.getTime() < openAtMs) {
+      const message = `Phòng khám Video chưa mở. Phòng sẽ mở lúc ${formatVnDateTime(openAtMs)} (trước giờ hẹn ${early} phút).`;
+      throw new BaseApiException({
+        errorCode: TelehealthErrorCode.TELEHEALTH_ROOM_NOT_OPEN_YET,
+        status: HttpStatus.CONFLICT,
+        message,
+        conditions: [
+          {
+            code: TelehealthErrorCode.TELEHEALTH_ROOM_NOT_OPEN_YET,
+            condition: `Chỉ được vào phòng từ ${early} phút trước giờ hẹn`,
+            message,
+          },
+        ],
+      });
+    }
+    if (now.getTime() > closeAtMs) {
+      const message = `Đã quá thời gian vào phòng (giờ hẹn ${formatVnDateTime(scheduledUtcMs)}, cho phép trễ tối đa ${late} phút). Vui lòng đặt lại lịch tư vấn.`;
+      throw new BaseApiException({
+        errorCode: TelehealthErrorCode.TELEHEALTH_ROOM_JOIN_WINDOW_CLOSED,
+        status: HttpStatus.CONFLICT,
+        message,
+        conditions: [
+          {
+            code: TelehealthErrorCode.TELEHEALTH_ROOM_JOIN_WINDOW_CLOSED,
+            condition: `Chỉ được vào phòng tối đa ${late} phút sau giờ hẹn`,
+            message,
+          },
+        ],
+      });
+    }
+  }
+
+  private resolveDisplayName(
+    encounter: TelehealthEncounterRecord,
+    actor: TelehealthActor,
+  ): string {
+    const fromActor = actor.fullName?.trim();
+    if (fromActor) return fromActor;
+    if (actor.role === 'DOCTOR') {
+      const name = encounter.doctor?.user?.fullName?.trim();
+      return name ? `BS. ${name}` : 'Bác sĩ';
+    }
+    if (actor.role === 'FAMILY_REP') {
+      return (
+        encounter.contract?.familyUnit?.representativeUser?.fullName?.trim() ||
+        'Đại diện gia đình'
+      );
+    }
+    return actor.role === 'ADMIN' ? 'Quản trị viên' : actor.role;
+  }
+
   async issueSessionToken(encounterId: string, actor: TelehealthActor) {
     const encounter = await this.authorizeEncounterAccess(encounterId, actor);
     this.assertTelehealthJoinable(encounter);
 
+    const now = new Date();
+    this.assertWithinJoinWindow(encounter, now);
+
     const roomSid =
       encounter.telehealthSession?.roomSid ?? this.buildRoomSid(encounterId);
-    const now = new Date();
-    if (
-      encounter.encounterStatus === EncounterStatus.CONFIRMED &&
-      encounter.scheduledDate &&
-      encounter.scheduledTime
-    ) {
-      const dateStr = encounter.scheduledDate.toISOString().slice(0, 10);
-      const timeStr = encounter.scheduledTime.toISOString().slice(11, 19);
-      const scheduledUtcMs =
-        new Date(`${dateStr}T${timeStr}Z`).getTime() - 7 * 60 * 60 * 1000;
-      const openAtMs = scheduledUtcMs - 15 * 60 * 1000;
-      const closeAtMs = scheduledUtcMs + 15 * 60 * 1000;
-      if (now.getTime() < openAtMs) {
-        throw new ConflictException(
-          'Phòng khám Video chỉ mở trước giờ hẹn 15 phút.',
-        );
-      }
-      if (now.getTime() > closeAtMs) {
-        throw new ConflictException(
-          'Đã quá cửa sổ 15 phút vào phòng khám Video.',
-        );
-      }
-    }
 
     const session =
       await this.telehealthRepository.upsertSessionAndStartEncounter({
@@ -126,12 +258,7 @@ export class TelehealthService {
       });
 
     const participantIdentity = `${actor.role}:${actor.id}`;
-    const displayName =
-      actor.fullName?.trim() ||
-      (actor.role === 'DOCTOR'
-        ? encounter.doctor?.user?.fullName
-        : 'Đại diện gia đình') ||
-      actor.role;
+    const displayName = this.resolveDisplayName(encounter, actor);
 
     const token = await this.livekitClient.createParticipantToken({
       roomName: roomSid,
@@ -184,17 +311,17 @@ export class TelehealthService {
       throw new NotFoundException('Phiên khám trực tuyến chưa được khởi tạo.');
     }
 
-    const session = encounter.telehealthSession;
+    return this.closeSession(encounter, actor.role);
+  }
+
+  private async closeSession(
+    encounter: TelehealthEncounterRecord,
+    closedByRole: string,
+  ): Promise<TelehealthSession> {
+    const session = encounter.telehealthSession!;
     if (session.endedAt) {
       return session;
     }
-
-    await this.livekitClient.sendRoomData(session.roomSid, {
-      type: 'SESSION_ENDED',
-      encounterId,
-      closedByRole: actor.role,
-    });
-    await this.livekitClient.deleteRoom(session.roomSid);
 
     const endedAt = new Date();
     const startedAt = session.startedAt ?? endedAt;
@@ -203,13 +330,40 @@ export class TelehealthService {
       Math.floor((endedAt.getTime() - startedAt.getTime()) / 1000),
     );
 
-    return this.telehealthRepository.endSessionIdempotent({
+    const ended = await this.telehealthRepository.endSessionIdempotent({
       sessionId: session.id,
       endedAt,
       durationSeconds,
-      closedByRole: actor.role,
+      closedByRole,
       transitionToWrapUp: true,
     });
+
+    // Ghi chú tư vấn được chia sẻ cho gia đình ngay khi buổi gọi kết thúc.
+    const sharedCount = await this.telehealthRepository.shareConsultNotes(
+      encounter.id,
+      endedAt,
+    );
+    const familyUserId = encounter.contract?.familyUnit?.representativeUserId;
+    if (sharedCount > 0 && familyUserId) {
+      await this.telehealthRepository.createNotification({
+        userId: familyUserId,
+        title: 'Bác sĩ đã gửi ghi chú sau buổi Tư vấn Video',
+        content:
+          'Xem lại tình trạng bác sĩ ghi nhận, thuốc nên dùng, chế độ ăn uống và vận động trong mục Lời dặn của bác sĩ.',
+        type: 'TELEHEALTH_CONSULT_NOTE_SHARED',
+        referenceId: encounter.id,
+      });
+    }
+
+    // Báo cho gia đình SAU khi ghi chú đã được chia sẻ, rồi mới đóng phòng.
+    await this.livekitClient.sendRoomData(session.roomSid, {
+      type: 'SESSION_ENDED',
+      encounterId: encounter.id,
+      closedByRole,
+    });
+    await this.livekitClient.deleteRoom(session.roomSid);
+
+    return ended;
   }
 
   async handleWebhookEvent(
@@ -266,13 +420,23 @@ export class TelehealthService {
     });
   }
 
+  /**
+   * Đọc tin nhắn KHÔNG tự tạo phiên: nếu chưa ai vào phòng thì trả danh sách rỗng.
+   * (Trước đây hàm này cũng tạo phiên song song với /token, gây lỗi P2002.)
+   */
   async listMessages(
     encounterId: string,
     actor: TelehealthActor,
     afterMessageId?: string,
   ): Promise<TelehealthMessage[]> {
-    const session = await this.ensureSessionForChat(encounterId, actor);
-    return this.telehealthRepository.listMessages(session.id, afterMessageId);
+    const encounter = await this.authorizeEncounterAccess(encounterId, actor);
+    if (!encounter.telehealthSession) {
+      return [];
+    }
+    return this.telehealthRepository.listMessages(
+      encounter.telehealthSession.id,
+      afterMessageId,
+    );
   }
 
   async sendMessage(
@@ -382,5 +546,349 @@ export class TelehealthService {
         'application/octet-stream',
       fileName: message.attachmentName || 'attachment',
     };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Thành viên trong ca khám (dùng cho ghi chú, snapshot, hoàn tất)
+  // ---------------------------------------------------------------------------
+
+  private async resolveEncounterMembers(encounter: TelehealthEncounterRecord) {
+    const familyId = encounter.contract?.familyUnit?.id;
+    const byId = new Map<
+      string,
+      {
+        id: string;
+        fullName: string;
+        dateOfBirth: Date | null;
+        gender: string | null;
+        relationshipToHead: string;
+        isParticipant: boolean;
+      }
+    >();
+
+    for (const p of encounter.participants ?? []) {
+      if (!p.patient || (familyId && p.patient.familyId !== familyId)) continue;
+      byId.set(p.patient.id, {
+        id: p.patient.id,
+        fullName: p.patient.fullName,
+        dateOfBirth: p.patient.dateOfBirth,
+        gender: p.patient.gender,
+        relationshipToHead: p.patient.relationshipToHead,
+        isParticipant: true,
+      });
+    }
+
+    const contractMembers =
+      await this.telehealthRepository.findContractMemberPatients(
+        encounter.contractId,
+      );
+    for (const m of contractMembers) {
+      if (byId.has(m.id) || (familyId && m.familyId !== familyId)) continue;
+      byId.set(m.id, {
+        id: m.id,
+        fullName: m.fullName,
+        dateOfBirth: m.dateOfBirth,
+        gender: m.gender,
+        relationshipToHead: m.relationshipToHead,
+        isParticipant: false,
+      });
+    }
+
+    return Array.from(byId.values());
+  }
+
+  async listEncounterMembers(encounterId: string, actor: TelehealthActor) {
+    const encounter = await this.authorizeEncounterAccess(encounterId, actor);
+    return this.resolveEncounterMembers(encounter);
+  }
+
+  async getFamilyClinicalSnapshot(encounterId: string, actor: TelehealthActor) {
+    const encounter = await this.authorizeEncounterAccess(encounterId, actor);
+    const members = await this.resolveEncounterMembers(encounter);
+    const ordered = [
+      ...members.filter((m) => m.isParticipant),
+      ...members.filter((m) => !m.isParticipant),
+    ];
+    const snapshots =
+      await this.telehealthRepository.getClinicalSnapshotForPatients(
+        ordered.map((m) => m.id),
+      );
+    const byId = new Map(snapshots.map((s) => [s.id, s]));
+
+    return {
+      encounterId,
+      members: ordered
+        .map((m) => {
+          const s = byId.get(m.id);
+          if (!s) return null;
+          return {
+            patientId: s.id,
+            fullName: s.fullName,
+            dateOfBirth: s.dateOfBirth,
+            gender: s.gender,
+            relationshipToHead: s.relationshipToHead,
+            bloodType: s.bloodType,
+            heightCm: s.heightCm !== null ? Number(s.heightCm) : null,
+            weightKg: s.weightKg !== null ? Number(s.weightKg) : null,
+            isParticipant: m.isParticipant,
+            allergies: s.allergies,
+            chronicConditions: s.chronicConditions,
+            latestVitals: s.vitalSigns[0]
+              ? {
+                  ...s.vitalSigns[0],
+                  temperature:
+                    s.vitalSigns[0].temperature !== null
+                      ? Number(s.vitalSigns[0].temperature)
+                      : null,
+                  bloodGlucose:
+                    s.vitalSigns[0].bloodGlucose !== null
+                      ? Number(s.vitalSigns[0].bloodGlucose)
+                      : null,
+                }
+              : null,
+          };
+        })
+        .filter((m): m is NonNullable<typeof m> => m !== null),
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Ghi chú tư vấn của bác sĩ
+  // ---------------------------------------------------------------------------
+
+  private toNoteView(note: ConsultNoteRecord): ConsultNoteView {
+    const doctorName = note.encounter?.doctor?.user?.fullName ?? null;
+    return {
+      id: note.id,
+      encounterId: note.encounterId,
+      patientId: note.patientId,
+      patientName: note.patient?.fullName ?? 'Thành viên gia đình',
+      relationshipToHead: note.patient?.relationshipToHead ?? null,
+      doctorName,
+      encounterDate: note.encounter?.scheduledDate
+        ? note.encounter.scheduledDate.toISOString().slice(0, 10)
+        : null,
+      conditionSummary: note.conditionSummary,
+      medicationAdvice: note.medicationAdvice,
+      dietAdvice: note.dietAdvice,
+      exerciseAdvice: note.exerciseAdvice,
+      warningSigns: note.warningSigns,
+      followUpAdvice: note.followUpAdvice,
+      sharedAt: note.sharedAt,
+      createdAt: note.createdAt,
+      updatedAt: note.updatedAt,
+    };
+  }
+
+  async listConsultNotes(
+    encounterId: string,
+    actor: TelehealthActor,
+  ): Promise<ConsultNoteView[]> {
+    await this.authorizeEncounterAccess(encounterId, actor);
+    const notes = await this.telehealthRepository.listConsultNotes(encounterId);
+    const visible =
+      actor.role === 'FAMILY_REP' ? notes.filter((n) => n.sharedAt) : notes;
+    return visible.map((n) => this.toNoteView(n));
+  }
+
+  async upsertConsultNote(
+    encounterId: string,
+    actor: TelehealthActor,
+    dto: UpsertConsultNoteDto,
+  ): Promise<ConsultNoteView> {
+    if (!['DOCTOR', 'ADMIN'].includes(actor.role)) {
+      throw new ForbiddenException(
+        'Chỉ bác sĩ phụ trách mới được ghi chú tư vấn cho bệnh nhân.',
+      );
+    }
+    const encounter = await this.authorizeEncounterAccess(encounterId, actor);
+    if (encounter.encounterType !== EncounterType.TELEHEALTH) {
+      throw new BadRequestException(
+        'Buổi khám này không phải hình thức Telehealth.',
+      );
+    }
+    if (!NOTE_EDITABLE_STATUSES.includes(encounter.encounterStatus)) {
+      const message =
+        'Không thể sửa ghi chú khi buổi Tư vấn Video đã hoàn tất hoặc bị hủy.';
+      throw new BaseApiException({
+        errorCode: TelehealthErrorCode.TELEHEALTH_NOTE_LOCKED,
+        status: HttpStatus.CONFLICT,
+        message,
+        conditions: [
+          {
+            code: TelehealthErrorCode.TELEHEALTH_NOTE_LOCKED,
+            condition:
+              'Ca khám phải ở trạng thái CONFIRMED, IN_PROGRESS hoặc WRAP_UP',
+            message: `Trạng thái hiện tại là ${encounter.encounterStatus}.`,
+          },
+        ],
+      });
+    }
+
+    const members = await this.resolveEncounterMembers(encounter);
+    if (!members.some((m) => m.id === dto.patientId)) {
+      const message =
+        'Thành viên được ghi chú không thuộc hợp đồng của buổi khám này.';
+      throw new BaseApiException({
+        errorCode: TelehealthErrorCode.TELEHEALTH_NOTE_PATIENT_INVALID,
+        status: HttpStatus.BAD_REQUEST,
+        message,
+        invalidParams: [
+          { field: 'patientId', issue: 'NOT_IN_CONTRACT', message },
+        ],
+      });
+    }
+
+    const content: ConsultNoteContent = {};
+    const keys = [
+      'conditionSummary',
+      'medicationAdvice',
+      'dietAdvice',
+      'exerciseAdvice',
+      'warningSigns',
+      'followUpAdvice',
+    ] as const;
+    for (const key of keys) {
+      const value = dto[key];
+      if (value === undefined) continue;
+      if (key === 'conditionSummary') {
+        content.conditionSummary = value;
+      } else {
+        content[key] = value.length > 0 ? value : null;
+      }
+    }
+
+    if (dto.share) {
+      const existing = (
+        await this.telehealthRepository.listConsultNotes(encounterId)
+      ).find((n) => n.patientId === dto.patientId);
+      const summary =
+        content.conditionSummary ?? existing?.conditionSummary ?? '';
+      if (!summary.trim()) {
+        const message =
+          'Vui lòng nhập tình trạng / bệnh ghi nhận trước khi gửi ghi chú cho gia đình.';
+        throw new BaseApiException({
+          errorCode: TelehealthErrorCode.TELEHEALTH_NOTE_EMPTY,
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          message,
+          invalidParams: [
+            { field: 'conditionSummary', issue: 'REQUIRED', message },
+          ],
+        });
+      }
+    }
+
+    const saved = await this.telehealthRepository.upsertConsultNote({
+      encounterId,
+      patientId: dto.patientId,
+      authorUserId: actor.id,
+      content,
+      share: Boolean(dto.share),
+    });
+
+    if (dto.share && encounter.telehealthSession) {
+      await this.livekitClient.sendRoomData(
+        encounter.telehealthSession.roomSid,
+        { type: 'CONSULT_NOTE_SHARED', encounterId, noteId: saved.id },
+      );
+    }
+
+    return this.toNoteView(saved);
+  }
+
+  async listFamilyConsultNotes(
+    actor: TelehealthActor,
+    params: { patientId?: string; encounterId?: string },
+  ): Promise<ConsultNoteView[]> {
+    if (actor.role !== 'FAMILY_REP' || !actor.familyUnitId) {
+      throw new ForbiddenException(
+        'Chỉ đại diện gia đình mới xem được lời dặn của bác sĩ.',
+      );
+    }
+    const notes =
+      await this.telehealthRepository.listSharedConsultNotesForFamily({
+        familyId: actor.familyUnitId,
+        patientId: params.patientId,
+        encounterId: params.encounterId,
+        take: 100,
+      });
+    return notes.map((n) => this.toNoteView(n));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Hoàn tất ca Video: WRAP_UP → COMPLETED
+  // ---------------------------------------------------------------------------
+
+  async completeEncounter(
+    encounterId: string,
+    actor: TelehealthActor,
+    dto: CompleteTelehealthEncounterDto,
+  ) {
+    if (!['DOCTOR', 'ADMIN'].includes(actor.role)) {
+      throw new ForbiddenException(
+        'Chỉ bác sĩ phụ trách mới có thể hoàn tất buổi Tư vấn Video.',
+      );
+    }
+    let encounter = await this.authorizeEncounterAccess(encounterId, actor);
+    if (encounter.encounterType !== EncounterType.TELEHEALTH) {
+      throw new BadRequestException(
+        'Buổi khám này không phải hình thức Telehealth.',
+      );
+    }
+    if (
+      encounter.encounterStatus !== EncounterStatus.IN_PROGRESS &&
+      encounter.encounterStatus !== EncounterStatus.WRAP_UP
+    ) {
+      const message = `Không thể hoàn tất buổi Tư vấn Video khi đang ở trạng thái ${encounter.encounterStatus}.`;
+      throw new BaseApiException({
+        errorCode: TelehealthErrorCode.TELEHEALTH_COMPLETE_INVALID_STATUS,
+        status: HttpStatus.CONFLICT,
+        message,
+        conditions: [
+          {
+            code: TelehealthErrorCode.TELEHEALTH_COMPLETE_INVALID_STATUS,
+            condition: 'Ca khám phải ở trạng thái IN_PROGRESS hoặc WRAP_UP',
+            message,
+          },
+        ],
+      });
+    }
+
+    const members = await this.resolveEncounterMembers(encounter);
+    const memberIds = new Set(members.map((m) => m.id));
+    const attended = Array.from(new Set(dto.attendedPatientIds));
+    const invalid = attended.filter((id) => !memberIds.has(id));
+    if (attended.length === 0 || invalid.length > 0) {
+      const message =
+        attended.length === 0
+          ? 'Vui lòng chọn ít nhất 1 thành viên đã được tư vấn.'
+          : 'Có thành viên không thuộc hợp đồng của buổi khám này.';
+      throw new BaseApiException({
+        errorCode: TelehealthErrorCode.TELEHEALTH_COMPLETE_MEMBERS_REQUIRED,
+        status: HttpStatus.BAD_REQUEST,
+        message,
+        invalidParams: [
+          { field: 'attendedPatientIds', issue: 'INVALID_MEMBER', message },
+        ],
+      });
+    }
+
+    // Nếu bác sĩ chưa bấm "Kết thúc" trong phòng, đóng phiên trước khi hoàn tất.
+    if (encounter.telehealthSession && !encounter.telehealthSession.endedAt) {
+      await this.closeSession(encounter, actor.role);
+      encounter = await this.authorizeEncounterAccess(encounterId, actor);
+    }
+
+    const result = await this.telehealthRepository.completeTelehealthEncounter({
+      encounterId,
+      completedAt: new Date(),
+      attendedPatientIds: attended,
+      notifyUserId: encounter.contract.familyUnit.representativeUserId,
+      notificationContent:
+        'Bác sĩ đã hoàn tất buổi Tư vấn Video. Bạn có thể xem lời dặn của bác sĩ (thuốc, ăn uống, vận động) và gửi đánh giá.',
+    });
+
+    const notes = await this.listConsultNotes(encounterId, actor);
+    return { ...result, notes };
   }
 }

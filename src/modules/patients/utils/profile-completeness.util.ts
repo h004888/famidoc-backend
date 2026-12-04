@@ -7,6 +7,38 @@ export interface ProfileCompleteness {
   missing: ProfileMissingField[];
 }
 
+export const VALID_BLOOD_TYPES = new Set([
+  'A',
+  'B',
+  'AB',
+  'O',
+  'A+',
+  'A-',
+  'B+',
+  'B-',
+  'AB+',
+  'AB-',
+  'O+',
+  'O-',
+]);
+
+const PATIENT_NAME_ALLOWED_REGEX = /^[\p{L}\s'.-]+$/u;
+const PATIENT_NAME_LETTER_REGEX = /\p{L}/gu;
+
+export function isValidPatientFullName(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (trimmed.length < 2 || trimmed.length > 100) return false;
+  if (!PATIENT_NAME_ALLOWED_REGEX.test(trimmed)) return false;
+  const letters = trimmed.match(PATIENT_NAME_LETTER_REGEX);
+  return Boolean(letters && letters.length >= 2);
+}
+
+export function isValidBloodType(raw: string): boolean {
+  const normalized = raw.trim().toUpperCase();
+  if (!normalized) return true;
+  return VALID_BLOOD_TYPES.has(normalized);
+}
+
 export function computeProfileCompleteness(patient: {
   dateOfBirth: Date | string | null;
   gender: Gender | null;
@@ -28,4 +60,16 @@ export function isFutureBirthDate(rawDate: string): boolean {
     timeZone: 'Asia/Ho_Chi_Minh',
   }).format(new Date());
   return dobIso > todayVn;
+}
+
+export function isBirthDateTooOld(rawDate: string, maxAgeYears = 120): boolean {
+  const parsed = new Date(rawDate);
+  if (Number.isNaN(parsed.getTime())) return false;
+  const dobIso = parsed.toISOString().slice(0, 10);
+  const todayVn = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+  }).format(new Date());
+  const minYear = Number(todayVn.slice(0, 4)) - maxAgeYears;
+  const minDobIso = `${String(minYear).padStart(4, '0')}${todayVn.slice(4)}`;
+  return dobIso < minDobIso;
 }

@@ -27,6 +27,10 @@ import type {
 import { PrismaEncountersSession } from '../repositories/impl/encounters.repository.impl';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 
+/** Ngày VN (YYYY-MM-DD) cách hôm nay `days` ngày — tránh test hỏng khi ngày cứng trôi về quá khứ. */
+const vnDateInDays = (days: number): string =>
+  new Date(Date.now() + (7 + 24 * days) * 60 * 60 * 1000).toISOString().slice(0, 10);
+
 describe('EncountersService (Main Business Flow 2.3)', () => {
   let service: EncountersServiceImpl;
   let mockSession: Partial<jest.Mocked<EncountersSession>>;
@@ -274,12 +278,16 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
   });
 
   describe('3. Ad-hoc Encounter Request (TC-H02)', () => {
+    const tomorrowVnIso = new Date(Date.now() + (7 + 24) * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+
     it('TC-H02: Family submits ad-hoc request successfully', async () => {
       const res = await service.createAdHocEncounter(familyActor, {
         contractId: 'contract-1',
         patientId: 'patient-1',
         encounterType: EncounterType.TELEHEALTH,
-        desiredDate: '2026-11-20',
+        desiredDate: tomorrowVnIso,
         desiredTime: '14:00:00',
         reason: 'Sốt cao cần tư vấn gấp',
       });
@@ -291,6 +299,19 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         }),
       );
       expect(res).toBeDefined();
+    });
+
+    it('Từ chối yêu cầu Tư vấn Video có giờ gọi đã qua', async () => {
+      await expect(
+        service.createAdHocEncounter(familyActor, {
+          contractId: 'contract-1',
+          patientId: 'patient-1',
+          encounterType: EncounterType.TELEHEALTH,
+          desiredDate: '2026-11-20',
+          desiredTime: '14:00:00',
+          reason: 'Sốt cao cần tư vấn gấp',
+        }),
+      ).rejects.toThrow('Giờ Tư vấn Video đã chọn đã qua');
     });
 
     it('Fails if actor is not the family representative', async () => {
@@ -429,7 +450,7 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         familyActor,
         'encounter-1',
         {
-          proposedDate: '2026-12-05',
+          proposedDate: vnDateInDays(3),
           proposedTime: '14:00:00',
           rescheduleReason: 'Cần dời sang chiều',
         },
@@ -461,7 +482,7 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         doctorActor,
         'encounter-1',
         {
-          proposedDate: '2026-12-07',
+          proposedDate: vnDateInDays(3),
           proposedTime: '10:30:00',
           rescheduleReason: 'Bác sĩ kẹt lịch trực cấp cứu',
         },
@@ -491,7 +512,7 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         familyActor,
         'encounter-1',
         {
-          proposedDate: '2026-12-05',
+          proposedDate: vnDateInDays(3),
           proposedTime: '10:00:00',
           rescheduleReason: 'Đổi lần thứ 4',
         },
@@ -1549,7 +1570,7 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         skipDuplicates: true,
       });
       expect(mockTx.contractMember.findMany).toHaveBeenCalledWith({
-        where: { contractId: 'contract-1' },
+        where: { contractId: 'contract-1', patient: { status: 'ACTIVE' } },
         include: { patient: true },
       });
       expect(result).toEqual(expectedMembers);

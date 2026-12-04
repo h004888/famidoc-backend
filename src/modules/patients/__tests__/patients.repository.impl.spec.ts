@@ -184,7 +184,13 @@ describe('PatientsRepositoryImpl - atomic memberCount lock & metadata', () => {
         .mockResolvedValue([{ id: 'contract-1', member_count: 3 }]),
       patient: {
         count: jest.fn().mockResolvedValue(1),
-        findFirst: jest.fn().mockResolvedValue({ id: 'pt-head' }),
+        findFirst: jest
+          .fn()
+          .mockImplementation((args: { where?: { relationshipToHead?: unknown } }) =>
+            Promise.resolve(
+              args?.where?.relationshipToHead ? { id: 'pt-head' } : null,
+            ),
+          ),
         create: jest
           .fn()
           .mockResolvedValue({ id: 'pt-new', fullName: dto.fullName }),
@@ -226,7 +232,13 @@ describe('PatientsRepositoryImpl - atomic memberCount lock & metadata', () => {
   it('createAndAttachToContract gắn cả chủ hộ SELF hiện có lẫn thành viên mới vào contract_members với skipDuplicates', async () => {
     const tx = {
       patient: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'pt-head' }),
+        findFirst: jest
+          .fn()
+          .mockImplementation((args: { where?: { relationshipToHead?: unknown } }) =>
+            Promise.resolve(
+              args?.where?.relationshipToHead ? { id: 'pt-head' } : null,
+            ),
+          ),
         create: jest
           .fn()
           .mockResolvedValue({ id: 'pt-new', fullName: dto.fullName }),
@@ -288,7 +300,7 @@ describe('PatientsRepositoryImpl - atomic memberCount lock & metadata', () => {
       await repo.create(familyId, {
         fullName: 'Nguyễn Văn B',
         relationshipToHead: 'CHILD',
-      });
+      } as CreatePatientDto);
 
       expect(create).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -309,7 +321,7 @@ describe('PatientsRepositoryImpl - atomic memberCount lock & metadata', () => {
         fullName: 'Nguyễn Văn C',
         relationshipToHead: 'CHILD',
         dateOfBirth: '2022-05-01',
-      });
+      } as CreatePatientDto);
 
       expect(create).toHaveBeenCalledWith(
         expect.objectContaining({

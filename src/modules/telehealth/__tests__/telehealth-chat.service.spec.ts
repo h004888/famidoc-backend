@@ -34,6 +34,14 @@ describe('TelehealthService - Persistent Chat', () => {
       listMessages: jest.fn(),
       createMessage: jest.fn(),
       findMessageById: jest.fn(),
+      listConsultNotes: jest.fn().mockResolvedValue([]),
+      upsertConsultNote: jest.fn(),
+      shareConsultNotes: jest.fn().mockResolvedValue(0),
+      listSharedConsultNotesForFamily: jest.fn().mockResolvedValue([]),
+      findContractMemberPatients: jest.fn().mockResolvedValue([]),
+      completeTelehealthEncounter: jest.fn(),
+      getClinicalSnapshotForPatients: jest.fn().mockResolvedValue([]),
+      createNotification: jest.fn().mockResolvedValue(undefined),
     };
     livekit = {
       sendRoomData: jest.fn().mockResolvedValue(undefined),

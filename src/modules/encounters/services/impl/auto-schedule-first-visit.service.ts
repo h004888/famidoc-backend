@@ -82,7 +82,11 @@ export class AutoScheduleFirstVisitService {
     contract: any,
   ): Promise<string[]> {
     let participantIds = Array.isArray(contract.members)
-      ? contract.members.map((m: any) => m.patientId)
+      ? contract.members
+          .filter(
+            (m: any) => !m.patient || m.patient.status !== 'INACTIVE',
+          )
+          .map((m: any) => m.patientId)
       : [];
     if (
       participantIds.length === 0 &&
