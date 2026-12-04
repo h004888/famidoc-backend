@@ -61,6 +61,7 @@ describe('PatientsController', () => {
   const mockDocument = {
     id: 'doc-uuid-1',
     patientId: 'patient-uuid-1',
+    referralOrderId: null,
     documentName: 'Xét nghiệm máu',
     documentType: PatientDocumentType.LAB_RESULT,
     fileUrl: 'https://storage.famidoc.vn/docs/blood_test.pdf',
