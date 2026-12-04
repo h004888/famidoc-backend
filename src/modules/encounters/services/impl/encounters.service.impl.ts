@@ -89,6 +89,8 @@ export function buildShiftStatus(
     isOutOfContract: boolean;
     contractId?: string;
     familyBusyDays: Set<string>;
+    /** Các khung trong HÔM NAY vẫn còn đặt được (chỉ dùng cho Tư vấn Video). */
+    openTodayWindows?: ReadonlySet<SlotWindowName>;
   },
 ): {
   available: boolean;
@@ -104,7 +106,10 @@ export function buildShiftStatus(
       reason: 'Ngoài hạn hợp đồng',
     };
   }
-  if (dayIso <= ctx.todayIso) {
+  const isOpenToday =
+    dayIso === ctx.todayIso &&
+    Boolean(ctx.openTodayWindows?.has(slotWindow));
+  if (dayIso <= ctx.todayIso && !isOpenToday) {
     return {
       available: false,
       reasonCode: 'PAST',
@@ -666,15 +671,27 @@ export class EncountersServiceImpl implements IEncountersService {
         'Tư vấn sức khỏe gia đình theo nhu cầu';
 
       const now = new Date();
-      const slotStartMs = combineDateAndTime(
-        scheduledDate,
-        scheduledTime,
-      ).getTime();
+      // combineDateAndTime coi giờ VN như UTC → trừ 7h để ra mốc UTC thật.
+      const slotStartMs =
+        combineDateAndTime(scheduledDate, scheduledTime).getTime() -
+        7 * 60 * 60 * 1000;
+      if (
+        dto.encounterType === EncounterType.TELEHEALTH &&
+        slotStartMs < now.getTime()
+      ) {
+        throw new BadRequestException(
+          'Giờ Tư vấn Video đã chọn đã qua. Vui lòng chọn khung giờ khác.',
+        );
+      }
+      const slaDeadlineMs = Math.min(
+        now.getTime() + 12 * 60 * 60 * 1000,
+        slotStartMs - 2 * 60 * 60 * 1000,
+      );
+      // Ca đặt trong ngày: bác sĩ có thể duyệt đến sát giờ gọi.
       const expiresAt = new Date(
-        Math.min(
-          now.getTime() + 12 * 60 * 60 * 1000,
-          slotStartMs - 2 * 60 * 60 * 1000,
-        ),
+        slaDeadlineMs > now.getTime() + 15 * 60 * 1000
+          ? slaDeadlineMs
+          : slotStartMs,
       );
 
       if (
@@ -1440,6 +1457,16 @@ export class EncountersServiceImpl implements IEncountersService {
         );
       }
       assertHomeVisitArrivalConfirmed(encounter);
+      // Kiểm tra thành viên phải là thành viên ACTIVE thuộc đúng hợp đồng của ca khám
+      const inContract = await session.isPatientInContract(
+        patientId,
+        encounter.contractId,
+      );
+      if (!inContract) {
+        throw new BadRequestException(
+          'Thành viên không thuộc danh sách đang theo dõi trong hợp đồng của ca khám này.',
+        );
+      }
       const existingEmr = (encounter.clinicalEmrs ?? []).find(
         (emr: any) => emr.patientId === patientId,
       );
@@ -3218,6 +3245,7 @@ export class EncountersServiceImpl implements IEncountersService {
     occupiedMap: Map<string, OccupiedSlot>;
     contractId?: string;
     familyBusyDays: Set<string>;
+    nowVnMinutes?: number;
   }) {
     const days = [];
     let nearestAvailableSlot: {
@@ -3225,6 +3253,27 @@ export class EncountersServiceImpl implements IEncountersService {
       slotWindow: 'MORNING' | 'AFTERNOON';
       suggestedTime: string;
     } | null = null;
+
+    // Tư vấn Video cho phép đặt ngay trong ngày nếu khung chưa kết thúc:
+    // giờ gọi gợi ý = mốc 15 phút gần nhất sau "bây giờ + 15 phút".
+    const todayCandidate: Partial<Record<SlotWindowName, string>> = {};
+    if (params.nowVnMinutes !== undefined) {
+      const earliest = Math.ceil((params.nowVnMinutes + 15) / 15) * 15;
+      const windows: Array<[SlotWindowName, number, number]> = [
+        ['MORNING', 8 * 60, 11 * 60 + 30],
+        ['AFTERNOON', 13 * 60 + 30, 17 * 60],
+      ];
+      for (const [name, start, lastStart] of windows) {
+        const minute = Math.max(start, earliest);
+        if (minute <= lastStart) {
+          todayCandidate[name] =
+            `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+        }
+      }
+    }
+    const openTodayWindows = new Set(
+      Object.keys(todayCandidate) as SlotWindowName[],
+    );
 
     for (let d = 1; d <= params.daysInMonth; d++) {
       const dateObj = new Date(
@@ -3243,7 +3292,9 @@ export class EncountersServiceImpl implements IEncountersService {
         isOutOfContract,
         contractId: params.contractId,
         familyBusyDays: params.familyBusyDays,
+        openTodayWindows,
       };
+      const isToday = iso === params.todayIso;
       const mStatus = buildShiftStatus(iso, 'MORNING', params.occupiedMap, ctx);
       const aStatus = buildShiftStatus(
         iso,
@@ -3251,13 +3302,15 @@ export class EncountersServiceImpl implements IEncountersService {
         params.occupiedMap,
         ctx,
       );
+      const morningTime = (isToday && todayCandidate.MORNING) || '08:00';
+      const afternoonTime = (isToday && todayCandidate.AFTERNOON) || '13:30';
       const morning = {
         ...mStatus,
-        candidateTimes: mStatus.available ? ['08:00'] : [],
+        candidateTimes: mStatus.available ? [morningTime] : [],
       };
       const afternoon = {
         ...aStatus,
-        candidateTimes: aStatus.available ? ['13:30'] : [],
+        candidateTimes: aStatus.available ? [afternoonTime] : [],
       };
 
       if (!nearestAvailableSlot) {
@@ -3265,13 +3318,13 @@ export class EncountersServiceImpl implements IEncountersService {
           nearestAvailableSlot = {
             date: iso,
             slotWindow: 'MORNING',
-            suggestedTime: '08:00',
+            suggestedTime: morningTime,
           };
         } else if (afternoon.available) {
           nearestAvailableSlot = {
             date: iso,
             slotWindow: 'AFTERNOON',
-            suggestedTime: '13:30',
+            suggestedTime: afternoonTime,
           };
         }
       }
@@ -3279,7 +3332,10 @@ export class EncountersServiceImpl implements IEncountersService {
       days.push({
         date: iso,
         isDayOff: dayOff.isDayOff,
-        outOfRange: iso <= params.todayIso || isOutOfContract,
+        outOfRange:
+          (iso < params.todayIso ||
+            (isToday && !morning.available && !afternoon.available)) ||
+          isOutOfContract,
         morning,
         afternoon,
       });
@@ -3366,6 +3422,7 @@ export class EncountersServiceImpl implements IEncountersService {
         occupiedMap,
         contractId,
         familyBusyDays,
+        nowVnMinutes: vnNow.getUTCHours() * 60 + vnNow.getUTCMinutes(),
       });
 
       return { month, doctorId, maxDateIso, nearestAvailableSlot, days };

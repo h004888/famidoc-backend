@@ -33,16 +33,21 @@ export class PrismaEncountersSession implements EncountersSession {
         familyUnit: { include: { representativeUser: true } },
         facility: { include: { user: true } },
         doctor: { include: { user: true } },
-        members: { include: { patient: true } },
+        members: {
+          where: { patient: { status: 'ACTIVE' } },
+          include: { patient: true },
+        },
         servicePackage: true,
       },
     });
   }
 
   async isPatientInContract(patientId: string, contractId: string) {
-    const member = await this.tx.contractMember.findUnique({
+    const member = await this.tx.contractMember.findFirst({
       where: {
-        contractId_patientId: { contractId, patientId },
+        contractId,
+        patientId,
+        patient: { status: 'ACTIVE' },
       },
       select: { id: true },
     });
@@ -115,7 +120,7 @@ export class PrismaEncountersSession implements EncountersSession {
     }
 
     return this.tx.contractMember.findMany({
-      where: { contractId },
+      where: { contractId, patient: { status: 'ACTIVE' } },
       include: { patient: true },
     });
   }

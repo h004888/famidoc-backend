@@ -144,19 +144,47 @@ describe('CreatePatientDto Validation', () => {
     ).rejects.toThrow();
   });
 
-  it('cho phép thiếu dateOfBirth và gender khi tạo thành viên', async () => {
+  it('từ chối khi thiếu dateOfBirth hoặc gender khi tạo thành viên mới', async () => {
     const dto = plainToInstance(CreatePatientDto, {
       fullName: 'Nguyễn Văn A',
       relationshipToHead: 'CHILD',
     });
     const errors = await validate(dto);
-    expect(errors).toHaveLength(0);
+    const errorProps = errors.map((e) => e.property);
+    expect(errorProps).toContain('dateOfBirth');
+    expect(errorProps).toContain('gender');
+  });
+
+  it('từ chối họ tên toàn khoảng trắng hoặc chứa số/ký tự đặc biệt', async () => {
+    const blankDto = plainToInstance(CreatePatientDto, {
+      ...basePayload,
+      fullName: '   ',
+      relationshipToHead: 'CHILD',
+    });
+    expect((await validate(blankDto)).map((e) => e.property)).toContain('fullName');
+
+    const numericDto = plainToInstance(CreatePatientDto, {
+      ...basePayload,
+      fullName: '123456',
+      relationshipToHead: 'CHILD',
+    });
+    expect((await validate(numericDto)).map((e) => e.property)).toContain('fullName');
+  });
+
+  it('từ chối nhóm máu không nằm trong danh sách hợp lệ', async () => {
+    const dto = plainToInstance(CreatePatientDto, {
+      ...basePayload,
+      relationshipToHead: 'CHILD',
+      bloodType: 'XYZ',
+    });
+    expect((await validate(dto)).map((e) => e.property)).toContain('bloodType');
   });
 
   it('từ chối dateOfBirth ở tương lai với thông báo tiếng Việt', async () => {
     const dto = plainToInstance(CreatePatientDto, {
       fullName: 'Nguyễn Văn A',
       relationshipToHead: 'CHILD',
+      gender: Gender.MALE,
       dateOfBirth: '2099-01-01',
     });
     const errors = await validate(dto);
@@ -166,10 +194,25 @@ describe('CreatePatientDto Validation', () => {
     );
   });
 
+  it('từ chối dateOfBirth quá 120 tuổi với thông báo tiếng Việt', async () => {
+    const dto = plainToInstance(CreatePatientDto, {
+      fullName: 'Nguyễn Văn A',
+      relationshipToHead: 'CHILD',
+      gender: Gender.MALE,
+      dateOfBirth: '1850-01-01',
+    });
+    const errors = await validate(dto);
+    expect(errors).toHaveLength(1);
+    expect(Object.values(errors[0].constraints ?? {})).toContain(
+      'Ngày sinh không hợp lệ (tuổi vượt quá 120 năm).',
+    );
+  });
+
   it('từ chối dateOfBirth sai định dạng với thông báo tiếng Việt', async () => {
     const dto = plainToInstance(CreatePatientDto, {
       fullName: 'Nguyễn Văn A',
       relationshipToHead: 'CHILD',
+      gender: Gender.MALE,
       dateOfBirth: 'abc',
     });
     const errors = await validate(dto);

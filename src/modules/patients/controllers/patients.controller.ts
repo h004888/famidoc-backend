@@ -5,6 +5,7 @@ import {
   Get,
   Inject,
   Param,
+  Patch,
   Post,
   Put,
   Query,
@@ -39,6 +40,7 @@ import {
 } from '../services/interfaces/patients.service.interface';
 import { CreatePatientDto } from '../dtos/create-patient.dto';
 import { UpdatePatientDto } from '../dtos/update-patient.dto';
+import { VerifyPatientDto } from '../dtos/verify-patient.dto';
 import { CreateAllergyDto } from '../dtos/create-allergy.dto';
 import { CreateChronicConditionDto } from '../dtos/create-chronic-condition.dto';
 import { UpdateChronicConditionDto } from '../dtos/update-chronic-condition.dto';
@@ -140,6 +142,24 @@ export class PatientsController {
   @ApiResponse({ status: 404, description: 'Không tìm thấy hồ sơ bệnh nhân' })
   detachPatient(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     return this.service.detachPatient(req.user, id);
+  }
+
+  @Patch(':id/verify')
+  @Roles('DOCTOR', 'ADMIN')
+  @ApiOperation({
+    summary: 'Bác sĩ phụ trách hoặc Admin xác minh thông tin thành viên trong hợp đồng',
+  })
+  @ApiParam({ name: 'id', description: 'UUID của bệnh nhân' })
+  @ApiResponse({ status: 200, description: 'Cập nhật trạng thái xác minh thành viên thành công' })
+  @ApiResponse({ status: 400, description: 'Hồ sơ thành viên chưa đầy đủ hoặc thiếu ghi chú chỉnh sửa' })
+  @ApiResponse({ status: 403, description: 'Chỉ bác sĩ phụ trách hợp đồng hoặc quản trị viên mới có quyền xác minh' })
+  @ApiResponse({ status: 404, description: 'Không tìm thấy hồ sơ bệnh nhân' })
+  verifyPatient(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() dto: VerifyPatientDto,
+  ) {
+    return this.service.verifyPatient(req.user, id, dto);
   }
 
   @Post(':id/allergies')
