@@ -720,20 +720,23 @@ model PatientChronicCondition {
 }
 
 model PatientDocument {
-  id           String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  patientId    String              @map("patient_id") @db.Uuid
-  documentName String              @map("document_name") @db.VarChar(200)
-  documentType PatientDocumentType @map("document_type")
-  fileUrl      String              @map("file_url") @db.VarChar(255)
-  mimeType     String?             @map("mime_type") @db.VarChar(100)
-  notes        String?             @db.Text
-  fileSizeKb   Int                 @map("file_size_kb")
-  recordedDate DateTime            @map("recorded_date") @db.Date
-  uploadedAt   DateTime            @default(now()) @map("uploaded_at") @db.Timestamptz()
+  id              String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  patientId       String              @map("patient_id") @db.Uuid
+  referralOrderId String?             @map("referral_order_id") @db.Uuid
+  documentName    String              @map("document_name") @db.VarChar(200)
+  documentType    PatientDocumentType @map("document_type")
+  fileUrl         String              @map("file_url") @db.VarChar(255)
+  mimeType        String?             @map("mime_type") @db.VarChar(100)
+  notes           String?             @db.Text
+  fileSizeKb      Int                 @map("file_size_kb")
+  recordedDate    DateTime            @map("recorded_date") @db.Date
+  uploadedAt      DateTime            @default(now()) @map("uploaded_at") @db.Timestamptz()
 
   // Relations
-  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  patient       Patient        @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  referralOrder ReferralOrder? @relation(fields: [referralOrderId], references: [id], onDelete: SetNull)
 
+  @@index([referralOrderId])
   @@map("patient_documents")
 }
 
@@ -1079,7 +1082,10 @@ model ClinicalEmr {
   informantRelation   String?             @map("informant_relation") @db.VarChar(50)
   personalHistory     String?             @map("personal_history") @db.Text
   familyHistory       String?             @map("family_history") @db.Text
-  medicationAdherence String?             @map("medication_adherence") @db.Text
+  medicationAdherence       String?                 @map("medication_adherence") @db.Text
+  patientAdherenceStatus    PatientAdherenceStatus? @map("patient_adherence_status")
+  patientAdherenceNote      String?                 @map("patient_adherence_note") @db.Text
+  patientAdherenceUpdatedAt DateTime?               @map("patient_adherence_updated_at") @db.Timestamptz()
   generalExam         String?             @map("general_exam") @db.Text
   clinicalFindings    String              @map("clinical_findings") @db.Text
   icd10Code           String              @map("icd10_code") @db.VarChar(10)
@@ -1283,18 +1289,44 @@ model DrugCatalogItem {
   @@map("drug_catalog_items")
 }
 
+enum ReferralOrderStatus {
+  ISSUED
+  RESULT_SUBMITTED
+  REVIEWED
+}
+
+enum ReferralPatientProgress {
+  PENDING
+  COMPLETED
+  UNABLE_TO_ATTEND
+}
+
+enum PatientAdherenceStatus {
+  FULL
+  PARTIAL
+  NOT_FOLLOWED
+  SIDE_EFFECTS
+}
+
 model ReferralOrder {
-  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  emrId                String   @unique @map("emr_id") @db.Uuid
-  referralCode         String   @unique @map("referral_code") @db.VarChar(50)
-  targetFacilityName   String   @map("target_facility_name") @db.VarChar(255)
-  reasonForReferral    String   @map("reason_for_referral") @db.Text
-  clinicalSummary      String   @map("clinical_summary") @db.Text
-  transportationMethod String?  @map("transportation_method") @db.VarChar(100)
-  issuedAt             DateTime @default(now()) @map("issued_at") @db.Timestamptz()
+  id                   String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  emrId                String                  @unique @map("emr_id") @db.Uuid
+  referralCode         String                  @unique @map("referral_code") @db.VarChar(50)
+  targetFacilityName   String                  @map("target_facility_name") @db.VarChar(255)
+  reasonForReferral    String                  @map("reason_for_referral") @db.Text
+  clinicalSummary      String                  @map("clinical_summary") @db.Text
+  transportationMethod String?                 @map("transportation_method") @db.VarChar(100)
+  status               ReferralOrderStatus     @default(ISSUED)
+  patientProgress      ReferralPatientProgress @default(PENDING) @map("patient_progress")
+  patientNote          String?                 @map("patient_note") @db.Text
+  issuedAt             DateTime                @default(now()) @map("issued_at") @db.Timestamptz()
+  submittedAt          DateTime?               @map("submitted_at") @db.Timestamptz()
+  reviewedAt           DateTime?               @map("reviewed_at") @db.Timestamptz()
+  reviewedByDoctorId   String?                 @map("reviewed_by_doctor_id") @db.Uuid
 
   // Relations
-  clinicalEmr ClinicalEmr @relation(fields: [emrId], references: [id], onDelete: Restrict)
+  clinicalEmr ClinicalEmr       @relation(fields: [emrId], references: [id], onDelete: Restrict)
+  documents   PatientDocument[]
 
   @@map("referral_orders")
 }
