@@ -158,6 +158,8 @@ export interface ContractsSession {
       | 'EXPIRED'
       | 'TERMINATED'
       | 'CANCELLED'
+      | 'PENDING_APPROVAL'
+      | 'APPROVAL_REJECTED'
       | 'PENDING_PAYMENT'
       | 'PENDING_ACTIVATION'
       | 'ACTIVE',
@@ -329,6 +331,21 @@ export interface ContractsSession {
     documensoEnvelopeId: string,
     documensoItemId: string,
   ): Promise<boolean | void>;
+  acceptClinicalReviewUpdate?(
+    contractId: string,
+    data: {
+      doctorReviewedAt: Date;
+      doctorReviewNote: string | null;
+      signingDeadlineAt: Date;
+      holdExpiresAt: Date;
+      documensoEnvelopeId: string | null;
+      documensoItemId: string | null;
+    },
+  ): Promise<ChangeContract>;
+  rejectClinicalReviewUpdate?(
+    contractId: string,
+    reason: string,
+  ): Promise<ChangeContract>;
   clearLegacyNonDocumensoSignatures?(contractId: string): Promise<void>;
   clearDocumensoState?(contractId: string): Promise<void>;
   findFamilyGateStatus?(familyId: string): Promise<{

@@ -21,6 +21,7 @@ import type { CreateVitalSignDto } from '../../dtos/create-vital-sign.dto';
 import type { UpdateVitalSignDto } from '../../dtos/update-vital-sign.dto';
 import type {
   FamilyUnit,
+  MedicalContractStatus,
   Patient,
   PatientAllergy,
   PatientChronicCondition,
@@ -28,6 +29,18 @@ import type {
   Prisma,
   VitalSign,
 } from '@prisma/client';
+
+export const PRE_ACTIVATION_MAX_PATIENTS = 10;
+
+const DOCTOR_DOCUMENT_READ_CONTRACT_STATUSES: MedicalContractStatus[] = [
+  'PENDING_DOCTOR_REVIEW',
+  'PENDING_APPROVAL',
+  'PAID_PENDING_APPROVAL',
+  'PENDING_PAYMENT',
+  'PENDING_ACTIVATION',
+  'ACTIVE',
+  'EXPIRED',
+];
 
 const DUPLICATE_CONFLICT_MESSAGES: Record<DuplicatePatientConflict, string> = {
   SELF: 'Hộ gia đình đã có hồ sơ chủ hộ (SELF) đang hoạt động',
@@ -133,6 +146,9 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
       chronicDiseases: resolvedConditions
         ? this.buildChronicDiseasesSummary(resolvedConditions)
         : data.chronicDiseases?.trim() || null,
+      currentMedications: data.currentMedications?.trim() || null,
+      surgicalAndHospitalHistory:
+        data.surgicalAndHospitalHistory?.trim() || null,
       status: 'ACTIVE' as const,
     };
   }
@@ -189,9 +205,58 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
 
       const activeContract = lockedContracts[0];
       if (!activeContract) {
-        throw new ForbiddenException(
-          'Hộ gia đình cần đăng ký và kích hoạt gói dịch vụ (ACTIVE) trước khi thêm thành viên',
-        );
+        // Cho phép gia đình tạo hồ sơ thành viên tiền-hợp-đồng (phục vụ khai báo sức khỏe ban đầu)
+        // với khóa dòng family_units và giới hạn trần an toàn trước khi kích hoạt.
+        await tx.$queryRaw`
+          SELECT id
+          FROM family_units
+          WHERE id = ${familyId}::uuid
+          FOR UPDATE
+        `;
+
+        const currentCount = await tx.patient.count({
+          where: { familyId, status: 'ACTIVE' },
+        });
+        if (currentCount >= PRE_ACTIVATION_MAX_PATIENTS) {
+          throw new BadRequestException(
+            `Hộ gia đình đã đạt giới hạn tối đa ${PRE_ACTIVATION_MAX_PATIENTS} hồ sơ thành viên trước khi kích hoạt gói.`,
+          );
+        }
+
+        const normalized = this.normalizeCreateFields(data);
+        const conflict = await this.findConflictInClient(tx, familyId, {
+          checkSelf: normalized.relationship.toUpperCase() === 'SELF',
+        });
+        if (conflict) {
+          throw new ConflictException(DUPLICATE_CONFLICT_MESSAGES[conflict]);
+        }
+
+        const resolvedConditions = this.resolveChronicConditionInputs(data);
+        return tx.patient.create({
+          data: {
+            ...this.buildPatientCreateData(familyId, data),
+            ...(resolvedConditions && resolvedConditions.length > 0
+              ? {
+                  chronicConditions: {
+                    create: resolvedConditions.map((c) => ({
+                      conditionName: c.conditionName,
+                      icd10Code: c.icd10Code ?? null,
+                      clinicalStatus: c.clinicalStatus ?? 'ACTIVE',
+                      diagnosedAt: c.diagnosedAt
+                        ? new Date(c.diagnosedAt)
+                        : null,
+                      notes: c.notes ?? null,
+                    })),
+                  },
+                }
+              : {}),
+          },
+          include: {
+            allergies: { orderBy: { createdAt: 'desc' } },
+            chronicConditions: { orderBy: { createdAt: 'desc' } },
+            documents: { orderBy: { recordedDate: 'desc' } },
+          },
+        });
       }
 
       const currentCount = await tx.patient.count({
@@ -409,6 +474,9 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
         chronicConditions: {
           orderBy: { createdAt: 'desc' },
         },
+        documents: {
+          orderBy: { recordedDate: 'desc' },
+        },
       },
       orderBy: { createdAt: 'asc' },
     });
@@ -463,11 +531,20 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
             resolvedConditions !== undefined
               ? this.buildChronicDiseasesSummary(resolvedConditions)
               : undefined,
+          currentMedications:
+            data.currentMedications !== undefined
+              ? data.currentMedications?.trim() || null
+              : undefined,
+          surgicalAndHospitalHistory:
+            data.surgicalAndHospitalHistory !== undefined
+              ? data.surgicalAndHospitalHistory?.trim() || null
+              : undefined,
           status: data.status,
         },
         include: {
           allergies: { orderBy: { createdAt: 'desc' } },
           chronicConditions: { orderBy: { createdAt: 'desc' } },
+          documents: { orderBy: { recordedDate: 'desc' } },
         },
       });
     });
@@ -492,6 +569,23 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
     return this.prisma.familyUnit.findUnique({
       where: { id },
     });
+  }
+
+  async hasContractAccessToFamily(
+    familyId: string,
+    actor: { id: string; role: 'DOCTOR' | 'HEALTHCARE_FACILITY' },
+  ): Promise<boolean> {
+    const match = await this.prisma.medicalContract.findFirst({
+      where: {
+        familyId,
+        contractStatus: { in: DOCTOR_DOCUMENT_READ_CONTRACT_STATUSES },
+        ...(actor.role === 'DOCTOR'
+          ? { doctor: { userId: actor.id } }
+          : { facility: { userId: actor.id } }),
+      },
+      select: { id: true },
+    });
+    return Boolean(match);
   }
 
   addAllergy(

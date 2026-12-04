@@ -80,6 +80,10 @@ export interface IPatientsRepository {
     representativeUserId: string,
   ): Promise<FamilyUnit | null>;
   findFamilyUnitById(id: string): Promise<FamilyUnit | null>;
+  hasContractAccessToFamily?(
+    familyId: string,
+    actor: { id: string; role: 'DOCTOR' | 'HEALTHCARE_FACILITY' },
+  ): Promise<boolean>;
   addAllergy(
     patientId: string,
     data: CreateAllergyDto,

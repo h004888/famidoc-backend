@@ -57,7 +57,9 @@ export function buildActiveAndHeldWhere(
       },
       { contractStatus: 'PENDING_APPROVAL', signingDeadlineAt: { not: null } },
       {
-        contractStatus: { in: ['PENDING_APPROVAL', 'PENDING_PAYMENT'] },
+        contractStatus: {
+          in: ['PENDING_DOCTOR_REVIEW', 'PENDING_APPROVAL', 'PENDING_PAYMENT'],
+        },
         AND: [
           { OR: [{ holdExpiresAt: null }, { holdExpiresAt: { gt: now } }] },
           notSequentialRenewalOfActiveSource,

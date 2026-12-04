@@ -144,6 +144,24 @@ export class CreatePatientDto {
   chronicDiseases?: string;
 
   @ApiPropertyOptional({
+    description: 'Thuốc đang sử dụng thường xuyên (nếu có)',
+    example: 'Amlodipine 5mg sáng 1 viên, Metformin 500mg tối 1 viên',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  currentMedications?: string;
+
+  @ApiPropertyOptional({
+    description: 'Tiền sử phẫu thuật / nhập viện gần đây (nếu có)',
+    example: 'Phẫu thuật ruột thừa năm 2021, nhập viện theo dõi huyết áp tháng 3/2025',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  surgicalAndHospitalHistory?: string;
+
+  @ApiPropertyOptional({
     type: [CreateChronicConditionDto],
     description: 'Danh sách bệnh nền có cấu trúc',
   })

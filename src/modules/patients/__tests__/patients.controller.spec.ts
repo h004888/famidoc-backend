@@ -43,6 +43,8 @@ describe('PatientsController', () => {
     heightCm: null,
     weightKg: null,
     chronicDiseases: null,
+    currentMedications: null,
+    surgicalAndHospitalHistory: null,
     status: 'ACTIVE' as const,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -120,6 +122,19 @@ describe('PatientsController', () => {
 
     const roles = Reflect.getMetadata('allowedRoles', PatientsController);
     expect(roles).toEqual(expect.arrayContaining(['FAMILY_REP', 'ADMIN']));
+
+    const fileRoles = Reflect.getMetadata(
+      'allowedRoles',
+      PatientsController.prototype.getDocumentFile,
+    );
+    expect(fileRoles).toEqual(
+      expect.arrayContaining([
+        'FAMILY_REP',
+        'ADMIN',
+        'DOCTOR',
+        'HEALTHCARE_FACILITY',
+      ]),
+    );
   });
 
   describe('POST /api/v1/patients', () => {

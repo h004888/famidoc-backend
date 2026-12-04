@@ -45,6 +45,8 @@ const DUPLICATE_CONFLICT_MESSAGES: Record<DuplicatePatientConflict, string> = {
   SELF: 'Hộ gia đình đã có hồ sơ chủ hộ (SELF) đang hoạt động',
 };
 
+const PRE_ACTIVATION_MAX_PATIENTS = 10;
+
 @Injectable()
 export class PatientsServiceImpl implements IPatientsService {
   constructor(
@@ -142,6 +144,36 @@ export class PatientsServiceImpl implements IPatientsService {
     throw new ForbiddenException('Access denied');
   }
 
+  private async assertPatientDocumentReadAccess(
+    user: AuthenticatedUser,
+    patientId: string,
+  ): Promise<PatientDetail> {
+    if (user.role === 'ADMIN' || user.role === 'FAMILY_REP') {
+      return this.assertPatientAccess(user, patientId);
+    }
+
+    if (user.role === 'DOCTOR' || user.role === 'HEALTHCARE_FACILITY') {
+      const patient = await this.repository.findById(patientId);
+      if (!patient) {
+        throw new NotFoundException(`Patient with ID ${patientId} not found`);
+      }
+      const allowed = this.repository.hasContractAccessToFamily
+        ? await this.repository.hasContractAccessToFamily(patient.familyId, {
+            id: user.id,
+            role: user.role,
+          })
+        : false;
+      if (!allowed) {
+        throw new ForbiddenException(
+          'Không có quyền truy cập tài liệu y tế của bệnh nhân ngoài phạm vi hợp đồng phụ trách',
+        );
+      }
+      return patient;
+    }
+
+    throw new ForbiddenException('Access denied');
+  }
+
   private async assertNoFallbackDuplicate(
     familyId: string,
     dto: CreatePatientDto,
@@ -185,30 +217,34 @@ export class PatientsServiceImpl implements IPatientsService {
     if (this.repository.findActiveContractByFamilyId) {
       const activeContract =
         await this.repository.findActiveContractByFamilyId(familyId);
-      if (!activeContract) {
-        throw new ForbiddenException(
-          'Hộ gia đình cần đăng ký và kích hoạt gói dịch vụ (ACTIVE) trước khi thêm thành viên',
-        );
-      }
+      if (activeContract) {
+        if (this.repository.countPatientsByFamilyId) {
+          const currentCount =
+            await this.repository.countPatientsByFamilyId(familyId);
+          if (currentCount >= activeContract.memberCount) {
+            throw new BadRequestException(
+              `Hộ gia đình đã đạt giới hạn tối đa ${activeContract.memberCount} thành viên của gói hiện tại. Vui lòng nâng cấp gói hoặc mua phụ lục bổ sung.`,
+            );
+          }
+        }
 
-      if (this.repository.countPatientsByFamilyId) {
-        const currentCount =
-          await this.repository.countPatientsByFamilyId(familyId);
-        if (currentCount >= activeContract.memberCount) {
-          throw new BadRequestException(
-            `Hộ gia đình đã đạt giới hạn tối đa ${activeContract.memberCount} thành viên của gói hiện tại. Vui lòng nâng cấp gói hoặc mua phụ lục bổ sung.`,
+        await this.assertNoFallbackDuplicate(familyId, dto);
+
+        if (this.repository.createAndAttachToContract) {
+          return this.repository.createAndAttachToContract(
+            familyId,
+            activeContract.id,
+            dto,
           );
         }
-      }
-
-      await this.assertNoFallbackDuplicate(familyId, dto);
-
-      if (this.repository.createAndAttachToContract) {
-        return this.repository.createAndAttachToContract(
-          familyId,
-          activeContract.id,
-          dto,
-        );
+      } else if (this.repository.countPatientsByFamilyId) {
+        const currentCount =
+          await this.repository.countPatientsByFamilyId(familyId);
+        if (currentCount >= PRE_ACTIVATION_MAX_PATIENTS) {
+          throw new BadRequestException(
+            `Hộ gia đình đã đạt giới hạn tối đa ${PRE_ACTIVATION_MAX_PATIENTS} hồ sơ thành viên trước khi kích hoạt gói.`,
+          );
+        }
       }
     }
 
@@ -238,16 +274,25 @@ export class PatientsServiceImpl implements IPatientsService {
     };
   }
 
+  private serializePatientWithDocuments<T extends PatientDetail>(patient: T) {
+    const serialized = this.withCompleteness(this.serializePatient(patient));
+    if (!serialized.documents) return serialized;
+    return {
+      ...serialized,
+      documents: serialized.documents.map((doc) => this.serializeDocument(doc)),
+    };
+  }
+
   async listFamilyMembers(user: AuthenticatedUser): Promise<Patient[]> {
     if (user.role === 'ADMIN') {
       const rows = await this.repository.findAll();
-      return rows.map((p) => this.withCompleteness(this.serializePatient(p)));
+      return rows.map((p) => this.serializePatientWithDocuments(p));
     }
 
     if (user.role === 'FAMILY_REP') {
       const familyId = await this.resolveFamilyId(user);
       const rows = await this.repository.findByFamilyId(familyId);
-      return rows.map((p) => this.withCompleteness(this.serializePatient(p)));
+      return rows.map((p) => this.serializePatientWithDocuments(p));
     }
 
     throw new ForbiddenException('Access denied');
@@ -421,7 +466,7 @@ export class PatientsServiceImpl implements IPatientsService {
     patientId: string,
     documentId: string,
   ): Promise<{ storage: StorageService; document: PatientDocument }> {
-    await this.assertPatientAccess(user, patientId);
+    await this.assertPatientDocumentReadAccess(user, patientId);
     if (!this.repository.findDocumentById || !this.storage) {
       throw new NotFoundException('Chức năng tải tệp tài liệu chưa khả dụng');
     }

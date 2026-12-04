@@ -78,6 +78,11 @@ export interface IContractsService {
     actor: AuthenticatedUser,
     dto: CreateMedicalContractDto,
   ): Promise<Buffer>;
+  acceptClinicalReview(
+    actor: AuthenticatedUser,
+    contractId: string,
+    reviewNote?: string,
+  ): Promise<ContractSummary>;
   rejectEscrowContract(
     actor: AuthenticatedUser,
     contractId: string,

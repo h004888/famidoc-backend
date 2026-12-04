@@ -62,10 +62,59 @@ describe('PatientsRepositoryImpl - atomic memberCount lock & metadata', () => {
     expect(created.id).toBe('pt-new');
   });
 
-  it('ném ForbiddenException (403) nếu không có hợp đồng ACTIVE khi khóa dòng', async () => {
+  it('cho phép tạo bệnh nhân tiền-hợp-đồng (khóa family_units) khi chưa có hợp đồng ACTIVE và lưu tiền sử nền', async () => {
     const tx = {
-      $queryRaw: jest.fn().mockResolvedValue([]),
-      patient: { count: jest.fn(), findFirst: jest.fn(), create: jest.fn() },
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: familyId }]),
+      patient: {
+        count: jest.fn().mockResolvedValue(1),
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({
+          id: 'pt-pre-1',
+          fullName: dto.fullName,
+          currentMedications: 'Amlodipine 5mg',
+          surgicalAndHospitalHistory: 'Mổ ruột thừa 2020',
+        }),
+      },
+      contractMember: { create: jest.fn() },
+    };
+    const prisma = {
+      $transaction: jest.fn((cb: (t: typeof tx) => Promise<unknown>) => cb(tx)),
+    } as any;
+
+    const repo = new PatientsRepositoryImpl(prisma);
+    const created = await repo.createWithActiveContractLock(familyId, {
+      ...dto,
+      currentMedications: 'Amlodipine 5mg',
+      surgicalAndHospitalHistory: 'Mổ ruột thừa 2020',
+    });
+
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(tx.patient.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          currentMedications: 'Amlodipine 5mg',
+          surgicalAndHospitalHistory: 'Mổ ruột thừa 2020',
+        }),
+      }),
+    );
+    expect(tx.contractMember.create).not.toHaveBeenCalled();
+    expect(created.id).toBe('pt-pre-1');
+  });
+
+  it('ném BadRequestException (400) khi tạo bệnh nhân tiền-hợp-đồng vượt trần 10 người', async () => {
+    const tx = {
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: familyId }]),
+      patient: {
+        count: jest.fn().mockResolvedValue(10),
+        findFirst: jest.fn(),
+        create: jest.fn(),
+      },
       contractMember: { create: jest.fn() },
     };
     const prisma = {
@@ -75,7 +124,7 @@ describe('PatientsRepositoryImpl - atomic memberCount lock & metadata', () => {
     const repo = new PatientsRepositoryImpl(prisma);
     await expect(
       repo.createWithActiveContractLock(familyId, dto),
-    ).rejects.toThrow(ForbiddenException);
+    ).rejects.toThrow(BadRequestException);
     expect(tx.patient.create).not.toHaveBeenCalled();
   });
 

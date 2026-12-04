@@ -1,9 +1,19 @@
 import { Injectable } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { MedicalContractStatus, Prisma } from '@prisma/client';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 import { ContractErrorCode } from '../../../core/constants/error-codes.constant';
 import { PrismaService } from '../../../core/database/prisma.service';
 import { ResourceNotFoundException } from '../../../core/exceptions/api.exception';
+
+export const DOCTOR_ACCESSIBLE_CONTRACT_STATUSES: MedicalContractStatus[] = [
+  'PENDING_DOCTOR_REVIEW',
+  'PENDING_APPROVAL',
+  'PAID_PENDING_APPROVAL',
+  'PENDING_PAYMENT',
+  'PENDING_ACTIVATION',
+  'ACTIVE',
+  'EXPIRED',
+];
 
 const latestContractSelect = {
   orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -49,13 +59,23 @@ export class DoctorFamiliesService {
   constructor(private readonly prisma: PrismaService) {}
 
   private familyWhere(actor: AuthenticatedUser): Prisma.FamilyUnitWhereInput {
-    return { medicalContracts: { some: { doctor: { userId: actor.id } } } };
+    return {
+      medicalContracts: {
+        some: {
+          doctor: { userId: actor.id },
+          contractStatus: { in: DOCTOR_ACCESSIBLE_CONTRACT_STATUSES },
+        },
+      },
+    };
   }
 
   private contractArgs(actor: AuthenticatedUser) {
     return {
       ...latestContractSelect,
-      where: { doctor: { userId: actor.id } },
+      where: {
+        doctor: { userId: actor.id },
+        contractStatus: { in: DOCTOR_ACCESSIBLE_CONTRACT_STATUSES },
+      },
     } satisfies Prisma.FamilyUnit$medicalContractsArgs;
   }
 
@@ -103,8 +123,46 @@ export class DoctorFamiliesService {
             gender: true,
             relationshipToHead: true,
             bloodType: true,
+            heightCm: true,
+            weightKg: true,
             chronicDiseases: true,
+            currentMedications: true,
+            surgicalAndHospitalHistory: true,
             status: true,
+            allergies: {
+              orderBy: { createdAt: 'desc' },
+              select: {
+                id: true,
+                allergenType: true,
+                allergenName: true,
+                severity: true,
+                clinicalManifestation: true,
+              },
+            },
+            chronicConditions: {
+              orderBy: { createdAt: 'desc' },
+              select: {
+                id: true,
+                conditionName: true,
+                icd10Code: true,
+                clinicalStatus: true,
+                diagnosedAt: true,
+                notes: true,
+              },
+            },
+            documents: {
+              orderBy: { recordedDate: 'desc' },
+              select: {
+                id: true,
+                documentName: true,
+                documentType: true,
+                fileUrl: true,
+                mimeType: true,
+                notes: true,
+                fileSizeKb: true,
+                recordedDate: true,
+              },
+            },
           },
         },
       },
@@ -126,7 +184,17 @@ export class DoctorFamiliesService {
       emergencyPhone: row.emergencyPhone,
       familyStatus: row.status,
       contract: toContract(row.medicalContracts[0]),
-      members: row.patients,
+      members: row.patients.map((member) => ({
+        ...member,
+        heightCm: member.heightCm != null ? Number(member.heightCm) : null,
+        weightKg: member.weightKg != null ? Number(member.weightKg) : null,
+        documents: (member.documents ?? []).map((doc) => ({
+          ...doc,
+          downloadPath: /^https?:\/\//i.test(doc.fileUrl)
+            ? doc.fileUrl
+            : `/api/v1/patients/${member.id}/documents/${doc.id}/file`,
+        })),
+      })),
     };
   }
 }

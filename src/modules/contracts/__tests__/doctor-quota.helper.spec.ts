@@ -33,7 +33,9 @@ describe('doctor-quota.helper — chỉ giới hạn theo số gia đình', () =
           ],
         },
         expect.objectContaining({
-          contractStatus: { in: ['PENDING_APPROVAL', 'PENDING_PAYMENT'] },
+          contractStatus: {
+            in: ['PENDING_DOCTOR_REVIEW', 'PENDING_APPROVAL', 'PENDING_PAYMENT'],
+          },
           AND: expect.arrayContaining([
             { OR: [{ holdExpiresAt: null }, { holdExpiresAt: { gt: now } }] },
             {

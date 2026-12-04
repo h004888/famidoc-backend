@@ -1,6 +1,8 @@
 import {
+  ArrayMaxSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -8,8 +10,86 @@ import {
   IsUUID,
   MaxLength,
   Min,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+
+export class MemberHealthDeclarationDto {
+  @ApiProperty({
+    description: 'UUID của thành viên gia đình',
+    example: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
+  })
+  @IsUUID('4')
+  @IsNotEmpty()
+  patientId!: string;
+
+  @ApiPropertyOptional({
+    description: 'Xác nhận thành viên hiện không có bệnh mạn tính / bệnh nền',
+  })
+  @IsOptional()
+  @IsBoolean()
+  noKnownChronicConditions?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Xác nhận thành viên hiện chưa ghi nhận tiền sử dị ứng',
+  })
+  @IsOptional()
+  @IsBoolean()
+  noKnownAllergies?: boolean;
+}
+
+export class HouseholdHealthScreeningDto {
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      'Cờ tình trạng đặc biệt cấp hộ (ví dụ: BEDRIDDEN, PALLIATIVE_CARE, ACTIVE_CANCER_DIALYSIS, HIGH_RISK_PREGNANCY, MEDICAL_DEVICE_SUPPORT, ROUTINE_PREVENTIVE)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(15)
+  @IsString({ each: true })
+  @MaxLength(120, { each: true })
+  specialConditions?: string[];
+
+  @ApiPropertyOptional({
+    description: 'Mục tiêu chăm sóc chính của gia đình',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1500)
+  careGoals?: string;
+
+  @ApiPropertyOptional({
+    description: 'Ghi chú lâm sàng bổ sung cho bác sĩ trước khi tiếp nhận',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1500)
+  additionalNotes?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Nhóm đối tượng tuổi trong hộ gia đình',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(80, { each: true })
+  ageGroups?: string[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Nhóm nhu cầu chăm sóc / bệnh nền chính của hộ',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(12)
+  @IsString({ each: true })
+  @MaxLength(100, { each: true })
+  careCategories?: string[];
+}
 
 export class CreateMedicalContractDto {
   @ApiProperty({
@@ -40,13 +120,34 @@ export class CreateMedicalContractDto {
   @ApiPropertyOptional({
     type: [String],
     description:
-      'Danh sách ID thành viên gia đình (tùy chọn; luồng mới chốt theo memberCount và bổ sung hồ sơ thành viên sau khi hợp đồng ACTIVE)',
+      'Danh sách ID thành viên gia đình tham gia gói (bắt buộc đúng bằng memberCount cho hợp đồng mới)',
   })
   @IsOptional()
   @IsArray()
   @ArrayUnique()
   @IsUUID('4', { each: true })
   patientIds?: string[];
+
+  @ApiPropertyOptional({
+    type: [MemberHealthDeclarationDto],
+    description:
+      'Xác nhận trạng thái bệnh nền và dị ứng cho từng thành viên trong patientIds',
+  })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => MemberHealthDeclarationDto)
+  memberHealthDeclarations?: MemberHealthDeclarationDto[];
+
+  @ApiPropertyOptional({
+    type: HouseholdHealthScreeningDto,
+    description:
+      'Phiếu sàng lọc lâm sàng cấp hộ gia đình gửi bác sĩ đánh giá trước khi tiếp nhận',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => HouseholdHealthScreeningDto)
+  householdHealthScreening?: HouseholdHealthScreeningDto;
 
   @ApiPropertyOptional({
     description:
@@ -124,4 +225,15 @@ export class CancelDraftContractDto {
   @IsString()
   @MaxLength(500)
   reason?: string;
+}
+
+export class AcceptClinicalReviewDto {
+  @ApiPropertyOptional({
+    description: 'Ghi chú chuyên môn ban đầu của bác sĩ khi chấp nhận tiếp nhận (tùy chọn)',
+    example: 'Hồ sơ sức khỏe phù hợp phạm vi Y học gia đình, tiếp nhận theo dõi định kỳ.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  reviewNote?: string;
 }

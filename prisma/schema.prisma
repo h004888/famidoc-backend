@@ -115,6 +115,7 @@ enum PatientDocumentType {
 }
 
 enum MedicalContractStatus {
+  PENDING_DOCTOR_REVIEW
   PENDING_APPROVAL
   PENDING_PAYMENT
   PAID_PENDING_APPROVAL
@@ -668,7 +669,9 @@ model Patient {
   bloodType          String?       @map("blood_type") @db.VarChar(10)
   heightCm           Decimal?      @map("height_cm") @db.Decimal(5, 1)
   weightKg           Decimal?      @map("weight_kg") @db.Decimal(5, 1)
-  chronicDiseases    String?       @map("chronic_diseases") @db.Text
+  chronicDiseases            String?       @map("chronic_diseases") @db.Text
+  currentMedications         String?       @map("current_medications") @db.Text
+  surgicalAndHospitalHistory String?       @map("surgical_and_hospital_history") @db.Text
   status                PatientStatus @default(ACTIVE)
   createdAt             DateTime      @default(now()) @map("created_at") @db.Timestamptz()
   updatedAt             DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
@@ -782,6 +785,9 @@ model MedicalContract {
   homeVisitAddress     String?  @map("home_visit_address") @db.VarChar(500)
   approvalDeadlineAt   DateTime? @map("approval_deadline_at") @db.Timestamptz()
   rejectionReason      String?  @map("rejection_reason") @db.Text
+  initialHealthSnapshot Json?   @map("initial_health_snapshot") @db.JsonB
+  doctorReviewedAt     DateTime? @map("doctor_reviewed_at") @db.Timestamptz()
+  doctorReviewNote     String?  @map("doctor_review_note") @db.Text
   creditSourceContractId String? @unique @map("credit_source_contract_id") @db.Uuid
   creditSourceContract MedicalContract? @relation("ContractCreditTransfer", fields: [creditSourceContractId], references: [id], onDelete: Restrict)
   creditTransferTarget MedicalContract? @relation("ContractCreditTransfer")

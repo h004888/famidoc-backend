@@ -73,6 +73,7 @@ export class PrismaContractsSession implements ContractsSession {
         ...(exceptId ? { id: { not: exceptId } } : {}),
         contractStatus: {
           in: [
+            'PENDING_DOCTOR_REVIEW',
             'PENDING_APPROVAL',
             'PENDING_PAYMENT',
             'PENDING_ACTIVATION',
@@ -89,6 +90,7 @@ export class PrismaContractsSession implements ContractsSession {
         upgradedFromId: sourceId,
         contractStatus: {
           in: [
+            'PENDING_DOCTOR_REVIEW',
             'PENDING_APPROVAL',
             'PENDING_PAYMENT',
             'PENDING_ACTIVATION',
@@ -139,6 +141,8 @@ export class PrismaContractsSession implements ContractsSession {
       | 'EXPIRED'
       | 'TERMINATED'
       | 'CANCELLED'
+      | 'PENDING_APPROVAL'
+      | 'APPROVAL_REJECTED'
       | 'PENDING_PAYMENT'
       | 'PENDING_ACTIVATION'
       | 'ACTIVE',
@@ -715,12 +719,16 @@ export class PrismaContractsSession implements ContractsSession {
       this.tx.medicalContract.findFirst({
         where: {
           familyId,
-          contractStatus: { in: ['PENDING_APPROVAL', 'PENDING_PAYMENT'] },
+          contractStatus: {
+            in: ['PENDING_DOCTOR_REVIEW', 'PENDING_APPROVAL', 'PENDING_PAYMENT'],
+          },
         },
         select: {
           id: true,
           contractNumber: true,
           contractStatus: true,
+          memberCount: true,
+          approvalDeadlineAt: true,
         },
         orderBy: { createdAt: 'desc' },
       }),
@@ -767,8 +775,52 @@ export class PrismaContractsSession implements ContractsSession {
 
   findPatientsByIdsAndFamilyId(patientIds: string[], familyId: string) {
     return this.tx.patient.findMany({
-      where: { id: { in: patientIds }, familyId },
+      where: { id: { in: patientIds }, familyId, status: 'ACTIVE' },
       select: { id: true },
+    });
+  }
+
+  acceptClinicalReviewUpdate(
+    contractId: string,
+    data: {
+      doctorReviewedAt: Date;
+      doctorReviewNote: string | null;
+      signingDeadlineAt: Date;
+      holdExpiresAt: Date;
+      documensoEnvelopeId: string | null;
+      documensoItemId: string | null;
+    },
+  ) {
+    return this.tx.medicalContract.update({
+      where: { id: contractId },
+      data: {
+        contractStatus: 'PENDING_APPROVAL',
+        doctorReviewedAt: data.doctorReviewedAt,
+        doctorReviewNote: data.doctorReviewNote,
+        signingDeadlineAt: data.signingDeadlineAt,
+        holdExpiresAt: data.holdExpiresAt,
+        ...(data.documensoEnvelopeId
+          ? { documensoEnvelopeId: data.documensoEnvelopeId }
+          : {}),
+        ...(data.documensoItemId
+          ? { documensoItemId: data.documensoItemId }
+          : {}),
+      },
+      include: CONTRACT_CHANGE_INCLUDE,
+    });
+  }
+
+  rejectClinicalReviewUpdate(contractId: string, reason: string) {
+    return this.tx.medicalContract.update({
+      where: { id: contractId },
+      data: {
+        contractStatus: 'APPROVAL_REJECTED',
+        rejectionReason: reason,
+        holdExpiresAt: null,
+        documensoEnvelopeId: null,
+        documensoItemId: null,
+      },
+      include: CONTRACT_CHANGE_INCLUDE,
     });
   }
 
@@ -935,6 +987,7 @@ export class PrismaContractsSession implements ContractsSession {
           facilityId,
           contractStatus: {
             in: [
+              'PENDING_DOCTOR_REVIEW',
               'PENDING_APPROVAL',
               'PENDING_PAYMENT',
               'PAID_PENDING_APPROVAL',

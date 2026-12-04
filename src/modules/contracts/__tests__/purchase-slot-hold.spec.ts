@@ -89,6 +89,12 @@ function buildService(opts: {
       .fn()
       .mockResolvedValue({ id: 'staff-1', status: 'ACTIVE' }),
     findFamilyById: jest.fn().mockResolvedValue(mockFamily),
+    findPatientsByIdsAndFamilyId: jest
+      .fn()
+      .mockImplementation((ids: string[]) =>
+        Promise.resolve(ids.map((id) => ({ id }))),
+      ),
+    createContractMembers: jest.fn().mockResolvedValue(undefined),
     createMedicalContract,
     findOpenContractForFamily: jest
       .fn()
@@ -125,6 +131,7 @@ describe('mua gói → lập kế hoạch và giữ chỗ ca', () => {
         packageId: 'pkg-1',
         doctorId: 'doc-1',
         memberCount: 4,
+        patientIds: ['p-1', 'p-2', 'p-3', 'p-4'],
       } as any,
     );
 
@@ -163,6 +170,7 @@ describe('mua gói → lập kế hoạch và giữ chỗ ca', () => {
           packageId: 'pkg-1',
           doctorId: 'doc-1',
           memberCount: 4,
+          patientIds: ['p-1', 'p-2', 'p-3', 'p-4'],
         } as any,
       ),
     ).rejects.toMatchObject({
@@ -183,6 +191,7 @@ describe('mua gói → lập kế hoạch và giữ chỗ ca', () => {
           packageId: 'pkg-1',
           doctorId: 'doc-1',
           memberCount: 4,
+          patientIds: ['p-1', 'p-2', 'p-3', 'p-4'],
         } as any,
       ),
     ).rejects.toBe(taken);
@@ -199,6 +208,7 @@ describe('mua gói → lập kế hoạch và giữ chỗ ca', () => {
           packageId: 'pkg-1',
           doctorId: 'doc-1',
           memberCount: 4,
+          patientIds: ['p-1', 'p-2', 'p-3', 'p-4'],
         } as any,
       ),
     ).rejects.toMatchObject({

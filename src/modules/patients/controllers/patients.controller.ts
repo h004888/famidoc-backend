@@ -222,6 +222,7 @@ export class PatientsController {
   }
 
   @Get(':id/documents/:documentId/file')
+  @Roles('FAMILY_REP', 'ADMIN', 'DOCTOR', 'HEALTHCARE_FACILITY')
   @BypassTransform()
   @ApiOperation({
     summary:

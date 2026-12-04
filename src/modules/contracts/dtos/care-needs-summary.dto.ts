@@ -30,6 +30,17 @@ export class PatientDocumentSummaryDto {
   @ApiProperty({ example: 'https://cdn.famidoc.vn/docs/tiemchung-001.pdf' })
   fileUrl!: string;
 
+  @ApiPropertyOptional({ example: 'application/pdf' })
+  mimeType?: string | null;
+
+  @ApiPropertyOptional({ example: 'Kết quả khám gần nhất' })
+  notes?: string | null;
+
+  @ApiPropertyOptional({
+    example: '/api/v1/patients/3fa85f64-5717-4562-b3fc-2c963f66afa6/documents/doc-1/file',
+  })
+  downloadPath?: string;
+
   @ApiProperty({ example: 1200 })
   fileSizeKb!: number;
 
@@ -80,6 +91,9 @@ export class PatientCareSummaryDto {
   @ApiProperty({ example: 'CON' })
   relationshipToHead!: string;
 
+  @ApiPropertyOptional({ example: 'O+' })
+  bloodType?: string | null;
+
   @ApiPropertyOptional({ example: 168.5 })
   heightCm?: number | null;
 
@@ -89,6 +103,18 @@ export class PatientCareSummaryDto {
   @ApiPropertyOptional({ example: 'Tăng huyết áp, Tiểu đường' })
   chronicDiseases?: string | null;
 
+  @ApiPropertyOptional({ example: 'Amlodipine 5mg sáng 1 viên' })
+  currentMedications?: string | null;
+
+  @ApiPropertyOptional({ example: 'Phẫu thuật ruột thừa năm 2020' })
+  surgicalAndHospitalHistory?: string | null;
+
+  @ApiPropertyOptional({ example: false })
+  noKnownChronicConditions?: boolean;
+
+  @ApiPropertyOptional({ example: false })
+  noKnownAllergies?: boolean;
+
   @ApiProperty({ type: [PatientAllergySummaryDto] })
   allergies!: PatientAllergySummaryDto[];
 
@@ -97,6 +123,23 @@ export class PatientCareSummaryDto {
 
   @ApiProperty({ type: [PatientDocumentSummaryDto] })
   documents!: PatientDocumentSummaryDto[];
+}
+
+export class HouseholdHealthScreeningSummaryDto {
+  @ApiProperty({ type: [String] })
+  specialConditions!: string[];
+
+  @ApiPropertyOptional({ nullable: true })
+  careGoals?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  additionalNotes?: string | null;
+
+  @ApiProperty({ type: [String] })
+  ageGroups!: string[];
+
+  @ApiProperty({ type: [String] })
+  careCategories!: string[];
 }
 
 export class CareNeedsSummaryDto {
@@ -111,6 +154,36 @@ export class CareNeedsSummaryDto {
 
   @ApiProperty({ example: 'Gói Chăm Sóc Toàn Diện' })
   packageName!: string;
+
+  @ApiPropertyOptional({
+    example: 'Số 12 Đường Nguyễn Trãi, Phường Thanh Xuân Trung, Hà Nội',
+    nullable: true,
+  })
+  familyAddress?: string | null;
+
+  @ApiPropertyOptional({ example: 'PENDING_DOCTOR_REVIEW' })
+  contractStatus?: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  approvalDeadlineAt?: Date | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  doctorReviewedAt?: Date | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  doctorReviewNote?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  rejectionReason?: string | null;
+
+  @ApiPropertyOptional({ type: HouseholdHealthScreeningSummaryDto, nullable: true })
+  householdScreening?: HouseholdHealthScreeningSummaryDto | null;
+
+  @ApiPropertyOptional({ type: [String] })
+  clinicalAlerts?: string[];
+
+  @ApiPropertyOptional({ nullable: true })
+  initialHealthSnapshot?: Record<string, unknown> | null;
 
   @ApiProperty({ example: 2 })
   totalMembers!: number;

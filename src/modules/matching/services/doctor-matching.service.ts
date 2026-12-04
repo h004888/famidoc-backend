@@ -1093,6 +1093,11 @@ export class DoctorMatchingService
       id: session.id,
       status: session.status,
       memberCount: session.memberCount,
+      ageGroups: Array.isArray(session.ageGroups) ? session.ageGroups : [],
+      careCategories: Array.isArray(session.careCategories)
+        ? session.careCategories
+        : [],
+      sanitizedDescription: session.sanitizedDescription ?? null,
       rationale: session.rationale,
       jevModelVersion: session.jevModelVersion,
       jevFitScore: session.jevFitScore ? Number(session.jevFitScore) : null,

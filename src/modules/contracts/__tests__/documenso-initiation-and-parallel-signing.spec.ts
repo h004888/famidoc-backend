@@ -178,8 +178,8 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
     });
   });
 
-  describe('createInitialMedicalContract with Documenso (no patientIds)', () => {
-    it('render PDF động, tạo Envelope trên Documenso và trả signingToken/signingUrl cho Bên A', async () => {
+  describe('createInitialMedicalContract + acceptClinicalReview with Documenso', () => {
+    it('khởi tạo PENDING_DOCTOR_REVIEW rồi khi bác sĩ chấp nhận thẩm định mới render PDF, tạo Envelope Documenso và trả signingToken/signingUrl cho Bên A', async () => {
       const savedSigners: any[] = [];
       const createdContracts: any[] = [];
       const sessionMock: any = {
@@ -196,6 +196,11 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           ),
         findDoctorById: jest.fn().mockResolvedValue(mockDoctor),
         findFamilyById: jest.fn().mockResolvedValue(mockFamily),
+        findPatientsByIdsAndFamilyId: jest
+          .fn()
+          .mockImplementation((ids: string[]) =>
+            Promise.resolve(ids.map((id) => ({ id }))),
+          ),
         findFirstActiveAdminUser: jest.fn().mockResolvedValue({
           id: 'user-admin-1',
           email: 'admin@famidoc.online',
@@ -206,6 +211,16 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           createdContracts.push(rec);
           return rec;
         }),
+        findContractForUpdate: jest
+          .fn()
+          .mockImplementation(async () => createdContracts[0]),
+        acceptClinicalReviewUpdate: jest
+          .fn()
+          .mockImplementation(async (_id: string, data: any) => ({
+            ...createdContracts[0],
+            contractStatus: 'PENDING_APPROVAL',
+            ...data,
+          })),
         saveDocumensoSigners: jest.fn().mockImplementation(async (rows) => {
           savedSigners.push(...rows);
         }),
@@ -221,6 +236,7 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         renderPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-1.4 mock')),
       };
       const documensoMock = {
+        isConfigured: () => true,
         createFourPartyEnvelope: jest.fn().mockResolvedValue({
           envelopeId: 'envelope_999',
           envelopeItemId: 'item_999',
@@ -270,43 +286,50 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         pdfRendererMock as any,
       );
 
-      const summary = await service.createInitialMedicalContract(familyUser, {
+      const created = await service.createInitialMedicalContract(familyUser, {
         packageId: mockPkg.id,
         facilityId: mockFacility.id,
         doctorId: mockDoctor.id,
         memberCount: 4,
+        patientIds: ['p-1', 'p-2', 'p-3', 'p-4'],
         additionalTerms: 'Miễn phụ thu tái khám tuần đầu',
       });
 
+      expect(created.contractStatus).toBe('PENDING_DOCTOR_REVIEW');
+      expect(documensoMock.createFourPartyEnvelope).not.toHaveBeenCalled();
+      expect(sessionMock.createContractMembers).toHaveBeenCalledWith(
+        created.id,
+        ['p-1', 'p-2', 'p-3', 'p-4'],
+      );
+
+      const summary = await service.acceptClinicalReview(
+        { id: mockDoctor.userId, role: 'DOCTOR', familyUnitId: null },
+        created.id,
+      );
+
       expect(pdfRendererMock.renderPdf).toHaveBeenCalledTimes(1);
       expect(documensoMock.createFourPartyEnvelope).toHaveBeenCalledTimes(1);
-      expect(sessionMock.createContractMembers).not.toHaveBeenCalled();
       expect(savedSigners).toHaveLength(4);
       expect(summary.memberCount).toBe(4);
       expect(summary.documensoEnvelopeId).toBe('envelope_999');
       expect(summary.documensoItemId).toBe('item_999');
       expect(summary.signingToken).toBe('tok-a');
       expect(summary.signingUrl).toBe('https://sign.famidoc.online/sign/tok-a');
-      expect(summary.additionalTerms).toBe('Miễn phụ thu tái khám tuần đầu');
     });
 
-    it('không tạo hợp đồng mồ côi khi Documenso bị lỗi', async () => {
+    it('giữ nguyên PENDING_DOCTOR_REVIEW khi Documenso bị lỗi trong lúc bác sĩ chấp nhận thẩm định', async () => {
+      const pending = makeContractRecord({
+        contractStatus: 'PENDING_DOCTOR_REVIEW',
+        approvalDeadlineAt: new Date(Date.now() + 3600_000),
+      });
       const sessionMock: any = {
         findPackage: jest.fn().mockResolvedValue(mockPkg),
         findFacilityById: jest.fn().mockResolvedValue(mockFacility),
-        findActiveStaffingContract: jest
-          .fn()
-          .mockImplementation((facilityId: string) =>
-            Promise.resolve(
-              facilityId === mockFacility.id
-                ? { id: 'staffing-1', facilityId, status: 'ACTIVE' }
-                : null,
-            ),
-          ),
         findDoctorById: jest.fn().mockResolvedValue(mockDoctor),
         findFamilyById: jest.fn().mockResolvedValue(mockFamily),
         findFirstActiveAdminUser: jest.fn().mockResolvedValue(null),
-        createMedicalContract: jest.fn(),
+        findContractForUpdate: jest.fn().mockResolvedValue(pending),
+        acceptClinicalReviewUpdate: jest.fn(),
       };
       const repoMock = {
         transaction: jest
@@ -317,6 +340,7 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         renderPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-1.4 mock')),
       };
       const documensoMock = {
+        isConfigured: () => true,
         createFourPartyEnvelope: jest
           .fn()
           .mockRejectedValue(new ServiceUnavailableException('Documenso down')),
@@ -332,30 +356,23 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       );
 
       await expect(
-        service.createInitialMedicalContract(familyUser, {
-          packageId: mockPkg.id,
-          facilityId: mockFacility.id,
-          doctorId: mockDoctor.id,
-          memberCount: 2,
-        }),
+        service.acceptClinicalReview(
+          { id: mockDoctor.userId, role: 'DOCTOR', familyUnitId: null },
+          pending.id,
+        ),
       ).rejects.toThrow(ServiceUnavailableException);
 
-      expect(sessionMock.createMedicalContract).not.toHaveBeenCalled();
+      expect(sessionMock.acceptClinicalReviewUpdate).not.toHaveBeenCalled();
     });
 
-    it('tự động gọi deleteEnvelope để rollback Envelope Documenso khi lưu DB thất bại', async () => {
+    it('tự động gọi deleteEnvelope để rollback Envelope Documenso khi lưu DB thất bại lúc chấp nhận thẩm định', async () => {
+      const pending = makeContractRecord({
+        contractStatus: 'PENDING_DOCTOR_REVIEW',
+        approvalDeadlineAt: new Date(Date.now() + 3600_000),
+      });
       const sessionMock: any = {
         findPackage: jest.fn().mockResolvedValue(mockPkg),
         findFacilityById: jest.fn().mockResolvedValue(mockFacility),
-        findActiveStaffingContract: jest
-          .fn()
-          .mockImplementation((facilityId: string) =>
-            Promise.resolve(
-              facilityId === mockFacility.id
-                ? { id: 'staffing-1', facilityId, status: 'ACTIVE' }
-                : null,
-            ),
-          ),
         findDoctorById: jest.fn().mockResolvedValue(mockDoctor),
         findFamilyById: jest.fn().mockResolvedValue(mockFamily),
         findFirstActiveAdminUser: jest.fn().mockResolvedValue({
@@ -363,7 +380,8 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           email: 'admin@famidoc.online',
           fullName: 'Admin',
         }),
-        createMedicalContract: jest
+        findContractForUpdate: jest.fn().mockResolvedValue(pending),
+        acceptClinicalReviewUpdate: jest
           .fn()
           .mockRejectedValue(new Error('DB unique constraint error')),
       };
@@ -376,6 +394,7 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         renderPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-1.4 mock')),
       };
       const documensoMock = {
+        isConfigured: () => true,
         createFourPartyEnvelope: jest.fn().mockResolvedValue({
           envelopeId: 'envelope_rollback_db_fail',
           envelopeItemId: 'item_rollback_db_fail',
@@ -427,12 +446,10 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       );
 
       await expect(
-        service.createInitialMedicalContract(familyUser, {
-          packageId: mockPkg.id,
-          facilityId: mockFacility.id,
-          doctorId: mockDoctor.id,
-          memberCount: 2,
-        }),
+        service.acceptClinicalReview(
+          { id: mockDoctor.userId, role: 'DOCTOR', familyUnitId: null },
+          pending.id,
+        ),
       ).rejects.toThrow('DB unique constraint error');
 
       expect(documensoMock.deleteEnvelope).toHaveBeenCalledTimes(1);
@@ -464,6 +481,11 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           ),
         findDoctorById: jest.fn().mockResolvedValue(mockDoctor),
         findFamilyById: jest.fn().mockResolvedValue(mockFamily),
+        findPatientsByIdsAndFamilyId: jest
+          .fn()
+          .mockImplementation((ids: string[]) =>
+            Promise.resolve(ids.map((id) => ({ id }))),
+          ),
         findFirstActiveAdminUser: jest.fn().mockResolvedValue(demoAdmin),
         createMedicalContract: jest
           .fn()
@@ -536,6 +558,7 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       facilityId: mockFacility.id,
       doctorId: mockDoctor.id,
       memberCount: 2,
+      patientIds: ['p-1', 'p-2'],
     };
 
     it('bật strict mode: chặn HTTP 400 khi thông tin các bên chứa DEMO/.invalid, không render PDF hay gọi Documenso', async () => {
@@ -583,9 +606,9 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
           createContractPayload,
         );
 
-        expect(pdfRendererMock.renderPdf).toHaveBeenCalledTimes(1);
-        expect(documensoMock.createFourPartyEnvelope).toHaveBeenCalledTimes(1);
-        expect(summary.documensoEnvelopeId).toBe('envelope_demo');
+        expect(summary.contractStatus).toBe('PENDING_DOCTOR_REVIEW');
+        expect(pdfRendererMock.renderPdf).not.toHaveBeenCalled();
+        expect(documensoMock.createFourPartyEnvelope).not.toHaveBeenCalled();
       } finally {
         if (prevFlag !== undefined) {
           process.env.CONTRACT_STRICT_REAL_PARTIES = prevFlag;

@@ -202,6 +202,7 @@ describe('PrismaContractsSession Documenso & legacy signature helpers', () => {
           upgradedFromId: 'src-1',
           contractStatus: {
             in: [
+              'PENDING_DOCTOR_REVIEW',
               'PENDING_APPROVAL',
               'PENDING_PAYMENT',
               'PENDING_ACTIVATION',
@@ -275,6 +276,7 @@ describe('PrismaContractsSession Documenso & legacy signature helpers', () => {
         facilityId: 'fac-1',
         contractStatus: {
           in: [
+            'PENDING_DOCTOR_REVIEW',
             'PENDING_APPROVAL',
             'PENDING_PAYMENT',
             'PAID_PENDING_APPROVAL',

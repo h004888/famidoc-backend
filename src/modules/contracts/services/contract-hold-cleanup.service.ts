@@ -49,20 +49,34 @@ export class ContractHoldCleanupService
   async releaseExpiredHolds(now = new Date()): Promise<{ released: number }> {
     const expiredDrafts = await this.prisma.medicalContract.findMany({
       where: {
-        contractStatus: { in: ['PENDING_APPROVAL', 'PENDING_PAYMENT'] },
-        holdExpiresAt: { lte: now },
         OR: [
-          { signingDeadlineAt: null },
-          { contractStatus: 'PENDING_PAYMENT' },
+          {
+            contractStatus: 'PENDING_DOCTOR_REVIEW',
+            OR: [
+              { approvalDeadlineAt: { lte: now } },
+              { approvalDeadlineAt: null, holdExpiresAt: { lte: now } },
+            ],
+          },
+          {
+            contractStatus: { in: ['PENDING_APPROVAL', 'PENDING_PAYMENT'] },
+            holdExpiresAt: { lte: now },
+            OR: [
+              { signingDeadlineAt: null },
+              { contractStatus: 'PENDING_PAYMENT' },
+            ],
+            invoices: {
+              none: { paymentStatus: 'PAID' },
+            },
+          },
         ],
-        invoices: {
-          none: { paymentStatus: 'PAID' },
-        },
       },
       select: {
         id: true,
+        contractNumber: true,
+        contractStatus: true,
         upgradedFromId: true,
         documensoEnvelopeId: true,
+        familyUnit: { select: { representativeUserId: true } },
       },
       take: 100,
     });
@@ -73,8 +87,38 @@ export class ContractHoldCleanupService
 
     const releasedIds: Array<{ id: string; envelopeId: string | null }> = [];
     for (const draft of expiredDrafts) {
+      const isPendingDoctorReview =
+        draft.contractStatus === 'PENDING_DOCTOR_REVIEW';
       const isRenewal = Boolean(draft.upgradedFromId);
       const updated = await this.prisma.$transaction(async (tx) => {
+        if (isPendingDoctorReview) {
+          const res = await tx.medicalContract.updateMany({
+            where: {
+              id: draft.id,
+              contractStatus: 'PENDING_DOCTOR_REVIEW',
+            },
+            data: {
+              contractStatus: 'APPROVAL_EXPIRED',
+              holdExpiresAt: null,
+            },
+          });
+          if (res.count === 0) return false;
+          await this.slotLedger?.releaseContractHolds(tx, draft.id);
+          const repUserId = draft.familyUnit?.representativeUserId;
+          if (repUserId && tx.notification?.create) {
+            await tx.notification.create({
+              data: {
+                userId: repUserId,
+                title: 'Yêu cầu thẩm định bác sĩ đã quá hạn 24 giờ',
+                content: `Hồ sơ yêu cầu tiếp nhận ${draft.contractNumber || draft.id} đã quá thời hạn phản hồi 24 giờ của bác sĩ. Hồ sơ sức khỏe của gia đình bạn vẫn được giữ nguyên, bạn có thể chọn bác sĩ khác phù hợp hơn.`,
+                type: 'CONTRACT_CLINICAL_REVIEW_EXPIRED',
+                referenceId: draft.id,
+              },
+            });
+          }
+          return true;
+        }
+
         const res = await tx.medicalContract.updateMany({
           where: {
             id: draft.id,

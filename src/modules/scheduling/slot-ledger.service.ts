@@ -286,6 +286,19 @@ export class SlotLedgerService {
     );
   }
 
+  async extendContractHolds(
+    tx: Tx,
+    contractId: string,
+    expiresAt: Date,
+  ): Promise<void> {
+    await tx.$executeRawUnsafe(
+      `UPDATE doctor_slot_bookings SET hold_expires_at = $2::timestamptz
+       WHERE contract_id = $1::uuid AND status = 'HELD'`,
+      contractId,
+      expiresAt,
+    );
+  }
+
   private async insertRow(
     tx: Tx,
     row: {

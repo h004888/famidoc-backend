@@ -112,23 +112,36 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
     }).compile();
 
     const service = module.get(ContractsServiceImpl);
+    (sessionMock as any).findPatientsByIdsAndFamilyId = jest
+      .fn()
+      .mockResolvedValue([
+        { id: 'p-1' },
+        { id: 'p-2' },
+        { id: 'p-3' },
+        { id: 'p-4' },
+      ]);
+    (sessionMock as any).createContractMembers = jest
+      .fn()
+      .mockResolvedValue(undefined);
     const result = await service.createInitialMedicalContract(familyRepUser, {
       packageId: 'pkg-1',
       doctorId: 'doc-1',
       memberCount: 4,
+      patientIds: ['p-1', 'p-2', 'p-3', 'p-4'],
     });
 
     expect(result.facilityId).toBe('fac-inferred-1');
     const [draft] = createMedicalContract.mock.calls[0];
-    expect(draft.signingDeadlineAt.getTime() - draft.createdAt.getTime()).toBe(
+    expect(draft.approvalDeadlineAt.getTime() - draft.createdAt.getTime()).toBe(
       86_400_000,
     );
-    expect(draft.holdExpiresAt).toEqual(draft.signingDeadlineAt);
+    expect(draft.holdExpiresAt).toEqual(draft.approvalDeadlineAt);
     expect(sessionMock.findFacilityById).toHaveBeenCalledWith('fac-inferred-1');
     expect(createMedicalContract).toHaveBeenCalledWith(
       expect.objectContaining({
         facilityId: 'fac-inferred-1',
         doctorId: 'doc-1',
+        contractStatus: 'PENDING_DOCTOR_REVIEW',
         holdExpiresAt: expect.any(Date),
       }),
     );
@@ -221,6 +234,12 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
               .fn()
               .mockResolvedValue({ id: 'staff-1', status: 'ACTIVE' }),
             findFamilyById: jest.fn().mockResolvedValue(mockFamily),
+            findPatientsByIdsAndFamilyId: jest
+              .fn()
+              .mockImplementation((ids: string[]) =>
+                Promise.resolve(ids.map((id) => ({ id }))),
+              ),
+            createContractMembers: jest.fn().mockResolvedValue(undefined),
             findFirstActiveAdminUser: jest.fn().mockResolvedValue({
               id: 'admin-1',
               email: 'admin@famidoc.vn',
@@ -267,11 +286,13 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
         packageId: 'pkg-1',
         doctorId: 'doc-1',
         memberCount: 4,
+        patientIds: ['p-1', 'p-2', 'p-3', 'p-4'],
       }),
       service.createInitialMedicalContract(familyRepUser, {
         packageId: 'pkg-1',
         doctorId: 'doc-1',
         memberCount: 4,
+        patientIds: ['p-1', 'p-2', 'p-3', 'p-4'],
       }),
     ]);
 
@@ -283,7 +304,7 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
     expect((rejected[0] as PromiseRejectedResult).reason).toBeInstanceOf(
       ConflictException,
     );
-    expect(deleteEnvelope).toHaveBeenCalledTimes(1);
+    expect(createFourPartyEnvelope).not.toHaveBeenCalled();
   });
 
   it('releases slot when draft contract is cancelled and when hold TTL expires', async () => {
@@ -398,6 +419,12 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
         servicePackage: mockPackage,
       })),
       recordChange: jest.fn().mockResolvedValue(undefined),
+      findPatientsByIdsAndFamilyId: jest
+        .fn()
+        .mockImplementation((ids: string[]) =>
+          Promise.resolve(ids.map((id) => ({ id }))),
+        ),
+      createContractMembers: jest.fn().mockResolvedValue(undefined),
     };
 
     const service = new ContractsServiceImpl({
@@ -409,6 +436,7 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
     await service.createInitialMedicalContract(familyRepUser, {
       packageId: 'pkg-1',
       memberCount: 4,
+      patientIds: ['p-1', 'p-2', 'p-3', 'p-4'],
       matchingSessionId: 'match-sess-1',
     });
     expect(markMatchingSessionConfirmed).toHaveBeenCalledWith(
@@ -419,6 +447,7 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
     await service.createInitialMedicalContract(familyRepUser, {
       packageId: 'pkg-1',
       memberCount: 4,
+      patientIds: ['p-1', 'p-2', 'p-3', 'p-4'],
       queueRequestId: 'queue-req-1',
     });
     expect(markMatchingQueueConfirmed).toHaveBeenCalledWith(
@@ -483,6 +512,12 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
         .fn()
         .mockResolvedValue({ id: 'staff-1', status: 'ACTIVE' }),
       findFamilyById: jest.fn().mockResolvedValue(mockFamily),
+      findPatientsByIdsAndFamilyId: jest
+        .fn()
+        .mockImplementation((ids: string[]) =>
+          Promise.resolve(ids.map((id) => ({ id }))),
+        ),
+      createContractMembers: jest.fn().mockResolvedValue(undefined),
       createMedicalContract,
       recordChange: jest.fn().mockResolvedValue(undefined),
     };
@@ -497,6 +532,7 @@ describe('Doctor Quota Holds, TTL Cleanup, Facility Inference & Dual-Track Linki
       packageId: 'pkg-1',
       doctorId: 'doc-1',
       memberCount: 4,
+      patientIds: ['p-1', 'p-2', 'p-3', 'p-4'],
     });
     expect(created.id).toBe('contract-fam3');
   });
