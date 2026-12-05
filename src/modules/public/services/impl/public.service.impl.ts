@@ -622,6 +622,7 @@ export class PublicServiceImpl implements IPublicService {
   ): Record<string, any> {
     const where: Record<string, any> = {
       onboardingStatus: 'ACTIVE',
+      acceptingNewContracts: true,
     };
 
     if (dto.search?.trim()) {
@@ -758,7 +759,10 @@ export class PublicServiceImpl implements IPublicService {
       bio: doctor.bio,
       isVerified:
         doctor.onboardingStatus === 'ACTIVE' && doctor.credentials.length > 0,
-      isAvailable: !quota.isQuotaFull && hasActiveFacility,
+      isAvailable:
+        !quota.isQuotaFull &&
+        hasActiveFacility &&
+        (doctor as any).acceptingNewContracts !== false,
       clinicalTier,
       remainingSlots: quota.remainingSlots,
       isQuotaFull: quota.isQuotaFull,
@@ -823,6 +827,7 @@ export class PublicServiceImpl implements IPublicService {
           activePanelCount: true,
           maxPanelCapacity: true,
           onboardingStatus: true,
+          acceptingNewContracts: true,
           user: { select: { avatarUrl: true } },
           facility: {
             select: {
@@ -961,6 +966,7 @@ export class PublicServiceImpl implements IPublicService {
       where: {
         id: { not: doctor.id },
         onboardingStatus: 'ACTIVE',
+        acceptingNewContracts: true,
         clinicalTier: 'JUNIOR',
         facility: { verificationStatus: 'ACTIVE' },
       },

@@ -284,6 +284,12 @@ export class ContractsServiceImpl
       );
     }
 
+    if (doctor.acceptingNewContracts === false) {
+      throw new ConflictException(
+        'Bác sĩ hiện đang tạm ngừng tiếp nhận hợp đồng mới do sự cố bất khả kháng. Vui lòng chọn bác sĩ khác',
+      );
+    }
+
     const maxCap =
       typeof doctor.maxPanelCapacity === 'number' && doctor.maxPanelCapacity > 0
         ? doctor.maxPanelCapacity
@@ -1934,6 +1940,14 @@ export class ContractsServiceImpl
         return this.toContractSummary(contract);
       }
 
+      if (contract.contractStatus === 'ACTIVE' && prevDoctorId) {
+        throw new ConflictException({
+          code: 'ACTIVE_CONTRACT_REQUIRES_REPLACEMENT_CONSENT',
+          message:
+            'Hợp đồng đang hiệu lực (ACTIVE) không thể đổi trực tiếp bác sĩ phụ trách. Vui lòng sử dụng quy trình báo sự cố bất khả kháng và đề xuất thay thế bác sĩ có đồng thuận của Gia đình (Điều 5.2.a).',
+        });
+      }
+
       const { doctor: newDoctor } = await this.lockAndVerifyDoctorQuota(
         session,
         dto.doctorId,
@@ -3449,7 +3463,25 @@ export class ContractsServiceImpl
         throw new NotFoundException('Không tìm thấy hợp đồng y tế');
       }
 
-      this.assertCareNeedsSummaryAccess(actor, contract);
+      const isProposedReplacementDoctor =
+        actor.role === 'DOCTOR' &&
+        contract.doctor?.userId !== actor.id &&
+        contract.doctorId !== actor.id &&
+        typeof session.getTx === 'function' &&
+        Boolean(
+          await session.getTx()?.doctorContinuityIncident?.findFirst({
+            where: {
+              contractId: contract.id,
+              status: 'PENDING_DOCTOR_ACCEPT',
+              proposedDoctor: { userId: actor.id },
+            },
+            select: { id: true },
+          }),
+        );
+
+      if (!isProposedReplacementDoctor) {
+        this.assertCareNeedsSummaryAccess(actor, contract);
+      }
 
       const snapshot = (contract as any).initialHealthSnapshot as
         | {

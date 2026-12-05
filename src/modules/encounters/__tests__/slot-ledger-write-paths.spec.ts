@@ -394,4 +394,130 @@ describe('Task 7: Encounter write paths through SlotLedgerService', () => {
 
     expect(ledger.releaseEncounter).toHaveBeenCalledWith(tx, 'enc-video-1');
   });
+
+  it('(h) decideRescheduleRequest khi 2 bên APPROVE → xóa cờ needsReschedule và rescheduleNotice', async () => {
+    const ledger = createLedgerMock();
+    const tx = {
+      encounterRescheduleRequest: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+    };
+    const session = {
+      tx,
+      findDoctorByUserId: jest.fn().mockResolvedValue({ id: 'doc-1' }),
+      findRescheduleRequestById: jest.fn().mockResolvedValue({
+        id: 'req-resched-1',
+        encounterId: 'enc-resched-1',
+        status: 'PENDING',
+        requestedByRole: 'FAMILY_REP',
+        familyDecision: RescheduleDecision.APPROVED,
+        doctorDecision: RescheduleDecision.PENDING,
+        facilityDecision: RescheduleDecision.PENDING,
+        proposedDate: new Date('2099-06-15T00:00:00.000Z'),
+        proposedTime: new Date('1970-01-01T08:00:00.000Z'),
+        reason: 'Dời ca do trùng lịch bác sĩ thay thế',
+      }),
+      findEncounter: jest.fn().mockResolvedValue({
+        id: 'enc-resched-1',
+        doctorId: 'doc-1',
+        contractId: 'con-1',
+        encounterType: EncounterType.HOME_VISIT,
+        encounterStatus: EncounterStatus.CONFIRMED,
+        needsReschedule: true,
+        rescheduleNotice: 'Trùng lịch BS thay thế',
+        scheduledDate: new Date('2099-06-10T00:00:00.000Z'),
+        scheduledTime: new Date('1970-01-01T14:00:00.000Z'),
+        doctor: { user: { id: 'user-doc-1' } },
+        contract: {
+          familyUnit: { representativeUserId: 'user-fam-1' },
+          facility: { user: { id: 'user-fac-1' } },
+        },
+      }),
+      updateEncounter: jest.fn().mockResolvedValue({ id: 'enc-resched-1' }),
+      updateRescheduleRequest: jest
+        .fn()
+        .mockResolvedValue({ id: 'req-resched-1', status: 'APPROVED' }),
+      createAuditLog: jest.fn(),
+      createNotifications: jest.fn(),
+    };
+
+    const service = createServiceWithMockSession(session, ledger);
+    await service.decideRescheduleRequest(
+      doctorActor,
+      'enc-resched-1',
+      'req-resched-1',
+      { decision: 'APPROVE' } as any,
+    );
+
+    expect(ledger.move).toHaveBeenCalledWith(tx, 'enc-resched-1', {
+      date: '2099-06-15',
+      slotWindow: 'MORNING',
+    });
+    expect(session.updateEncounter).toHaveBeenCalledWith(
+      'enc-resched-1',
+      expect.objectContaining({
+        needsReschedule: false,
+        rescheduleNotice: null,
+      }),
+    );
+  });
+
+  it('(i) doctorManualSchedule thành công → xóa cờ needsReschedule và rescheduleNotice', async () => {
+    const ledger = createLedgerMock();
+    const tx = {
+      doctor: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'doc-1',
+          userId: 'user-doc-1',
+          facilityId: 'fac-1',
+        }),
+      },
+      doctorDayOff: { findFirst: jest.fn().mockResolvedValue(null) },
+    };
+    const session = {
+      tx,
+      findEncounter: jest.fn().mockResolvedValue({
+        id: 'enc-manual-1',
+        doctorId: 'doc-1',
+        contractId: 'con-1',
+        category: EncounterCategory.PERIODIC_ROUTINE,
+        encounterType: EncounterType.HOME_VISIT,
+        encounterStatus: EncounterStatus.REQUESTED,
+        needsReschedule: true,
+        rescheduleNotice: 'Trùng lịch BS thay thế',
+        scheduledDate: new Date('2099-06-10T00:00:00.000Z'),
+        scheduledTime: new Date('1970-01-01T14:00:00.000Z'),
+        cancelReason: '[SCHEDULE_META:{"stage":"MANUAL_SLOT_REQUIRED"}]',
+        doctor: { user: { id: 'user-doc-1' } },
+        contract: {
+          startDate: new Date('2099-01-01T00:00:00.000Z'),
+          endDate: new Date('2099-12-31T00:00:00.000Z'),
+          familyUnit: { representativeUserId: 'user-fam-1' },
+        },
+      }),
+      updateEncounter: jest.fn().mockResolvedValue({
+        id: 'enc-manual-1',
+        category: EncounterCategory.PERIODIC_ROUTINE,
+        encounterType: EncounterType.HOME_VISIT,
+        encounterStatus: EncounterStatus.CONFIRMED,
+        needsReschedule: false,
+        rescheduleNotice: null,
+      }),
+      createAuditLog: jest.fn(),
+    };
+
+    const service = createServiceWithMockSession(session, ledger);
+    await service.doctorManualSchedule(doctorActor, 'enc-manual-1', {
+      proposedDate: '2099-06-18',
+      slotWindow: 'MORNING',
+    });
+
+    expect(session.updateEncounter).toHaveBeenCalledWith(
+      'enc-manual-1',
+      expect.objectContaining({
+        needsReschedule: false,
+        rescheduleNotice: null,
+      }),
+    );
+  });
 });

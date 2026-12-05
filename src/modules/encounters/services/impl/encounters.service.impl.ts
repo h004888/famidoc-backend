@@ -2140,6 +2140,8 @@ export class EncountersServiceImpl implements IEncountersService {
         scheduledTime: request.proposedTime,
         slotWindow: targetSlotWindow,
         rescheduleCount: { increment: 1 },
+        needsReschedule: false,
+        rescheduleNotice: null,
         reminder24hSentAt: null,
         reminder2hSentAt: null,
       });
@@ -3437,6 +3439,8 @@ export class EncountersServiceImpl implements IEncountersService {
         scheduledTime,
         slotWindow: dto.slotWindow,
         encounterStatus: EncounterStatus.CONFIRMED,
+        needsReschedule: false,
+        rescheduleNotice: null,
         cancelReason: serializeEncounterScheduleMeta(
           {
             stage: 'DOCTOR_MANUAL_CONFIRMED',

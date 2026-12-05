@@ -461,6 +461,7 @@ export class DoctorMatchingService
     const activeDoctors = await this.prisma.doctor.findMany({
       where: {
         onboardingStatus: 'ACTIVE',
+        acceptingNewContracts: true,
         facility: { verificationStatus: 'ACTIVE' },
       },
       select: {
@@ -587,6 +588,7 @@ export class DoctorMatchingService
     const tier1Rows = await this.prisma.doctor.findMany({
       where: {
         onboardingStatus: 'ACTIVE',
+        acceptingNewContracts: true,
         facility: { verificationStatus: 'ACTIVE' },
         ...(dto.requestedTier ? { clinicalTier: dto.requestedTier } : {}),
         ...(requestedAcademicTitle
@@ -612,6 +614,7 @@ export class DoctorMatchingService
       const tier2Rows = await this.prisma.doctor.findMany({
         where: {
           onboardingStatus: 'ACTIVE',
+          acceptingNewContracts: true,
           facility: { verificationStatus: 'ACTIVE' },
           ...(tier1Ids.size > 0 ? { id: { notIn: Array.from(tier1Ids) } } : {}),
         },
@@ -1537,6 +1540,12 @@ export class DoctorMatchingService
     ) {
       throw new BadRequestException(
         'Bác sĩ hoặc cơ sở y tế chưa ở trạng thái ACTIVE',
+      );
+    }
+
+    if ((doctor as any).acceptingNewContracts === false) {
+      throw new ConflictException(
+        `Bác sĩ ${doctor.doctorName} hiện đang tạm ngừng tiếp nhận hợp đồng mới. Vui lòng chọn bác sĩ khác.`,
       );
     }
 

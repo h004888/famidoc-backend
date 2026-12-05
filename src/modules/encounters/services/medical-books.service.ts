@@ -44,8 +44,14 @@ const VISIT_TITLE: Record<string, string> = {
   FACILITY_VISIT: 'Khám tại cơ sở',
 };
 
-function canOpenEncounter(actor: AuthenticatedUser, doctorUserId: string) {
-  return actor.role !== 'DOCTOR' || doctorUserId === actor.id;
+function canOpenEncounter(
+  actor: AuthenticatedUser,
+  doctorUserId: string,
+  allowHandoverRead = false,
+) {
+  return (
+    actor.role !== 'DOCTOR' || doctorUserId === actor.id || allowHandoverRead
+  );
 }
 
 function combineEncounterDateTime(scheduledDate: Date, scheduledTime: Date) {
@@ -62,10 +68,19 @@ function visitEvent(
     scheduledDate: Date;
     scheduledTime: Date;
     doctor: { doctorName: string; userId: string };
+    contract?: {
+      contractStatus: string;
+      doctor?: { userId: string } | null;
+    } | null;
     clinicalEmrs: { isFinalized: boolean; icd10Diagnosis: string | null }[];
   },
 ): TimelineEvent {
   const emr = row.clinicalEmrs[0];
+  const allowHandoverRead = Boolean(
+    emr?.isFinalized &&
+      row.contract?.contractStatus === 'ACTIVE' &&
+      row.contract?.doctor?.userId === actor.id,
+  );
   return {
     id: row.id,
     type: 'VISIT',
@@ -75,7 +90,11 @@ function visitEvent(
     actorName: row.doctor.doctorName,
     source: 'CLINICAL',
     link: { encounterId: row.id },
-    canOpenDetail: canOpenEncounter(actor, row.doctor.userId),
+    canOpenDetail: canOpenEncounter(
+      actor,
+      row.doctor.userId,
+      allowHandoverRead,
+    ),
     attachments: [],
   };
 }
@@ -88,11 +107,22 @@ function prescriptionEvent(
     createdAt: Date;
     clinicalEmr: {
       encounterId: string;
-      encounter: { doctor: { doctorName: string; userId: string } };
+      encounter: {
+        doctor: { doctorName: string; userId: string };
+        contract?: {
+          contractStatus: string;
+          doctor?: { userId: string } | null;
+        } | null;
+      };
     };
   },
 ): TimelineEvent {
   const doctor = row.clinicalEmr.encounter.doctor;
+  const contract = row.clinicalEmr.encounter.contract;
+  const allowHandoverRead = Boolean(
+    contract?.contractStatus === 'ACTIVE' &&
+      contract?.doctor?.userId === actor.id,
+  );
   return {
     id: row.id,
     type: 'PRESCRIPTION',
@@ -102,7 +132,7 @@ function prescriptionEvent(
     actorName: doctor.doctorName,
     source: 'CLINICAL',
     link: { encounterId: row.clinicalEmr.encounterId },
-    canOpenDetail: canOpenEncounter(actor, doctor.userId),
+    canOpenDetail: canOpenEncounter(actor, doctor.userId, allowHandoverRead),
     attachments: [],
   };
 }
@@ -218,6 +248,26 @@ function visitScope(actor: AuthenticatedUser): Prisma.EncounterWhereInput {
           },
         },
       };
+}
+
+/**
+ * Phạm vi ĐỌC lịch sử bệnh án đã chốt: ngoài các lượt khám do chính bác sĩ thực hiện,
+ * bác sĩ hiện đang phụ trách hợp đồng ACTIVE của hộ gia đình (sau thay thế bác sĩ)
+ * được quyền đọc chi tiết các lượt khám đã chốt (isFinalized = true) của bác sĩ cũ.
+ */
+function readableVisitScope(
+  actor: AuthenticatedUser,
+): Prisma.EncounterWhereInput {
+  if (actor.role !== 'DOCTOR') return visitScope(actor);
+  return {
+    OR: [
+      doctorVisitScope(actor.id),
+      {
+        contract: assignedContract(actor),
+        clinicalEmrs: { some: { isFinalized: true } },
+      },
+    ],
+  };
 }
 
 function patientEncounterFilter(
@@ -400,7 +450,7 @@ export class MedicalBooksService {
     if (!patient)
       throw new NotFoundException('Không tìm thấy sổ khám của thành viên này.');
 
-    const scope = visitScope(actor);
+    const scope = readableVisitScope(actor);
     const rows = await this.prisma.encounter.findMany({
       where: {
         AND: [scope, patientEncounterFilter(familyId, patientId)],
@@ -493,6 +543,12 @@ export class MedicalBooksService {
           scheduledDate: true,
           scheduledTime: true,
           doctor: { select: { doctorName: true, userId: true } },
+          contract: {
+            select: {
+              contractStatus: true,
+              doctor: { select: { userId: true } },
+            },
+          },
           clinicalEmrs: {
             where: { patientId },
             select: { isFinalized: true, icd10Diagnosis: true },
@@ -526,6 +582,12 @@ export class MedicalBooksService {
               encounter: {
                 select: {
                   doctor: { select: { doctorName: true, userId: true } },
+                  contract: {
+                    select: {
+                      contractStatus: true,
+                      doctor: { select: { userId: true } },
+                    },
+                  },
                 },
               },
             },
@@ -873,7 +935,7 @@ export class MedicalBooksService {
     const isDoctor = actor.role === 'DOCTOR';
     const prescriptionSelect = this.buildVisitDetailPrescriptionSelect();
     const visit = await this.prisma.encounter.findFirst({
-      where: { id, ...visitScope(actor) },
+      where: { id, ...readableVisitScope(actor) },
       select: {
         ...visitSelect,
         visitScope: true,
@@ -900,6 +962,7 @@ export class MedicalBooksService {
         },
         doctor: {
           select: {
+            userId: true,
             doctorName: true,
             facility: { select: { facilityName: true, address: true } },
             user: { select: { phone: true } },
@@ -1000,8 +1063,15 @@ export class MedicalBooksService {
         ? visit?.participants.find((p) => p.patient.id === patientId)?.patient
         : visit?.participants[0]?.patient) ??
       null;
+    const isOtherDoctorUnfinalized =
+      isDoctor &&
+      visit &&
+      visit.doctor.userId &&
+      visit.doctor.userId !== actor.id &&
+      !clinicalEmr?.isFinalized;
     if (
       !visit ||
+      isOtherDoctorUnfinalized ||
       !resolvedPatient ||
       resolvedPatient.familyId !== visit.contract.familyId
     ) {

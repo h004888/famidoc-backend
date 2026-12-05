@@ -25,6 +25,18 @@ export type BookingRow = SlotRequest & {
   status: 'HELD' | 'BOOKED';
 };
 
+export type EncounterSlotTransferItem = {
+  encounterId: string;
+  date: string;
+  slotWindow: SlotWindowName;
+  visitType: SlotVisitType;
+};
+
+export type TransferContractBookingsResult = {
+  transferredEncounterIds: string[];
+  conflictEncounterIds: string[];
+};
+
 type Tx = Prisma.TransactionClient;
 
 /**
@@ -297,6 +309,90 @@ export class SlotLedgerService {
       contractId,
       expiresAt,
     );
+  }
+
+  /**
+   * Chuyển các slot tương lai của hợp đồng từ bác sĩ cũ sang bác sĩ thay thế.
+   * Xóa toàn bộ booking tương lai của bác sĩ cũ, sau đó đặt lại từng encounter cho bác sĩ mới:
+   * - Nếu bác sĩ mới trống ca -> BOOKED thành công.
+   * - Nếu trùng ca (SLOT_TAKEN) -> ghi nhận vào conflictEncounterIds mà không làm hủy transaction.
+   */
+  async transferContractFutureBookings(
+    tx: Tx,
+    input: {
+      contractId: string;
+      fromDoctorId: string;
+      toDoctorId: string;
+      fromDate: string;
+      encounters: EncounterSlotTransferItem[];
+    },
+  ): Promise<TransferContractBookingsResult> {
+    const encounterIds = input.encounters.map((item) => item.encounterId);
+    if (encounterIds.length > 0) {
+      await tx.$executeRawUnsafe(
+        `DELETE FROM doctor_slot_bookings
+         WHERE contract_id = $1::uuid
+           AND doctor_id = $2::uuid
+           AND (
+             encounter_id = ANY($3::uuid[])
+             OR (encounter_id IS NULL AND status = 'HELD' AND slot_date >= $4::date)
+           )`,
+        input.contractId,
+        input.fromDoctorId,
+        encounterIds,
+        input.fromDate,
+      );
+    } else {
+      await tx.$executeRawUnsafe(
+        `DELETE FROM doctor_slot_bookings
+         WHERE contract_id = $1::uuid
+           AND doctor_id = $2::uuid
+           AND encounter_id IS NULL
+           AND status = 'HELD'
+           AND slot_date >= $3::date`,
+        input.contractId,
+        input.fromDoctorId,
+        input.fromDate,
+      );
+    }
+
+    const transferredEncounterIds: string[] = [];
+    const conflictEncounterIds: string[] = [];
+
+    for (const item of input.encounters) {
+      await tx.$executeRawUnsafe(
+        `DELETE FROM doctor_slot_bookings
+         WHERE doctor_id = $1::uuid AND slot_date = $2::date AND slot_window = $3
+           AND status = 'HELD' AND hold_expires_at <= now()`,
+        input.toDoctorId,
+        item.date,
+        item.slotWindow,
+      );
+
+      try {
+        await this.insertRow(tx, {
+          doctorId: input.toDoctorId,
+          contractId: input.contractId,
+          slot: {
+            date: item.date,
+            slotWindow: item.slotWindow,
+            visitType: item.visitType,
+          },
+          status: 'BOOKED',
+          expiresAt: null,
+          encounterId: item.encounterId,
+        });
+        transferredEncounterIds.push(item.encounterId);
+      } catch (error) {
+        if (error instanceof ConflictException) {
+          conflictEncounterIds.push(item.encounterId);
+          continue;
+        }
+        throw error;
+      }
+    }
+
+    return { transferredEncounterIds, conflictEncounterIds };
   }
 
   private async insertRow(
