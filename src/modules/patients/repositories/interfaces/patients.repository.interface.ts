@@ -83,6 +83,7 @@ export interface IPatientsRepository {
   hasContractAccessToFamily?(
     familyId: string,
     actor: { id: string; role: 'DOCTOR' | 'HEALTHCARE_FACILITY' },
+    patientId?: string,
   ): Promise<boolean>;
   addAllergy(
     patientId: string,

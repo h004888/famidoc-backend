@@ -52,6 +52,9 @@ import {
   CreateFourPartyContractDto,
   CancelDraftContractDto,
   AcceptClinicalReviewDto,
+  RejectEscrowContractDto,
+  ReplaceDoctorWithCreditDto,
+  CreateRefundRequestDto,
 } from '../dtos/create-medical-contract.dto';
 import { AssignDoctorToPackageDto } from '../dtos/assign-doctor.dto';
 import { ListMedicalContractsQueryDto } from '../dtos/list-medical-contracts-query.dto';
@@ -284,10 +287,11 @@ export class ContractsController {
     summary:
       'Từ chối tiếp nhận hợp đồng đang chờ thẩm định (PENDING_DOCTOR_REVIEW hoặc PAID_PENDING_APPROVAL)',
   })
+  @ApiBody({ type: RejectEscrowContractDto })
   rejectEscrowContract(
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Body() body: { reason?: string },
+    @Body() body: RejectEscrowContractDto,
   ) {
     return this.service.rejectEscrowContract(req.user, id, body?.reason ?? '');
   }
@@ -299,10 +303,11 @@ export class ContractsController {
     summary:
       'Đổi bác sĩ thay thế & bảo lưu 100% tiền tạm giữ (credit transfer)',
   })
+  @ApiBody({ type: ReplaceDoctorWithCreditDto })
   replaceDoctorWithCredit(
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Body() body: { doctorId: string },
+    @Body() body: ReplaceDoctorWithCreditDto,
   ) {
     return this.service.replaceDoctorWithCredit(req.user, id, body.doctorId);
   }
@@ -314,11 +319,11 @@ export class ContractsController {
     summary:
       'Gửi yêu cầu hoàn tiền 100% cho hợp đồng bị từ chối hoặc quá hạn 24h',
   })
+  @ApiBody({ type: CreateRefundRequestDto })
   createRefundRequest(
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Body()
-    body: { bankName: string; accountNumber: string; accountHolder: string },
+    @Body() body: CreateRefundRequestDto,
   ) {
     return this.service.createRefundRequest(req.user, id, body);
   }

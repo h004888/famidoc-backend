@@ -179,7 +179,7 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
   });
 
   describe('createInitialMedicalContract + acceptClinicalReview with Documenso', () => {
-    it('khởi tạo PENDING_DOCTOR_REVIEW rồi khi bác sĩ chấp nhận thẩm định mới render PDF, tạo Envelope Documenso và trả signingToken/signingUrl cho Bên A', async () => {
+    it('khởi tạo PENDING_DOCTOR_REVIEW rồi khi bác sĩ chấp nhận thẩm định mới render PDF (giữ nguyên homeVisitAddress), tạo Envelope Documenso và KHÔNG lộ signingToken/signingUrl của Bên A', async () => {
       const savedSigners: any[] = [];
       const createdContracts: any[] = [];
       const sessionMock: any = {
@@ -293,6 +293,7 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         memberCount: 4,
         patientIds: ['p-1', 'p-2', 'p-3', 'p-4'],
         additionalTerms: 'Miễn phụ thu tái khám tuần đầu',
+        homeVisitAddress: '99 Trần Hưng Đạo, Hoàn Kiếm, Hà Nội',
       });
 
       expect(created.contractStatus).toBe('PENDING_DOCTOR_REVIEW');
@@ -308,13 +309,16 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       );
 
       expect(pdfRendererMock.renderPdf).toHaveBeenCalledTimes(1);
+      expect(pdfRendererMock.renderPdf.mock.calls[0][0]).toContain(
+        '99 Trần Hưng Đạo, Hoàn Kiếm, Hà Nội',
+      );
       expect(documensoMock.createFourPartyEnvelope).toHaveBeenCalledTimes(1);
       expect(savedSigners).toHaveLength(4);
       expect(summary.memberCount).toBe(4);
       expect(summary.documensoEnvelopeId).toBe('envelope_999');
       expect(summary.documensoItemId).toBe('item_999');
-      expect(summary.signingToken).toBe('tok-a');
-      expect(summary.signingUrl).toBe('https://sign.famidoc.online/sign/tok-a');
+      expect(summary.signingToken).toBeNull();
+      expect(summary.signingUrl).toBeNull();
     });
 
     it('giữ nguyên PENDING_DOCTOR_REVIEW khi Documenso bị lỗi trong lúc bác sĩ chấp nhận thẩm định', async () => {

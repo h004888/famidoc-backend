@@ -1,4 +1,8 @@
-import { ConflictException, BadRequestException } from '@nestjs/common';
+import {
+  ConflictException,
+  BadRequestException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { ContractsServiceImpl } from '../services/impl/contracts.service.impl';
 
 describe('Escrow Four-Step Booking Flow (Preview PDF, Credit Transfer, Refund, SLA 24h)', () => {
@@ -77,7 +81,11 @@ describe('Escrow Four-Step Booking Flow (Preview PDF, Credit Transfer, Refund, S
       medicalContract: {
         findUnique: jest.fn().mockResolvedValue({
           id: 'src-1',
+          familyId: 'fam-1',
+          doctorId: 'doc-1',
           contractStatus: 'APPROVAL_REJECTED',
+          familyUnit: { representativeUserId: 'u-1' },
+          invoices: [{ id: 'inv-paid-1' }],
           creditTransferTarget: { id: 'target-already-exists' },
           refundRequest: null,
         }),
@@ -94,7 +102,71 @@ describe('Escrow Four-Step Booking Flow (Preview PDF, Credit Transfer, Refund, S
     ).rejects.toThrow(ConflictException);
   });
 
-  it('createRefundRequest() tạo yêu cầu hoàn 100% và chặn nếu thiếu thông tin hoặc đã bảo lưu đổi BS', async () => {
+  it('replaceDoctorWithCredit() chặn IDOR (403), chặn hợp đồng chưa thanh toán (409) và chặn chọn lại đúng BS cũ (400)', async () => {
+    const prismaMock = {
+      medicalContract: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValueOnce({
+            id: 'src-1',
+            familyId: 'fam-other',
+            doctorId: 'doc-1',
+            contractStatus: 'APPROVAL_REJECTED',
+            familyUnit: { representativeUserId: 'u-victim' },
+            invoices: [{ id: 'inv-paid-1' }],
+            creditTransferTarget: null,
+            refundRequest: null,
+          })
+          .mockResolvedValueOnce({
+            id: 'src-unpaid',
+            familyId: 'fam-1',
+            doctorId: 'doc-1',
+            contractStatus: 'APPROVAL_REJECTED',
+            familyUnit: { representativeUserId: 'u-1' },
+            invoices: [],
+            creditTransferTarget: null,
+            refundRequest: null,
+          })
+          .mockResolvedValueOnce({
+            id: 'src-same-doc',
+            familyId: 'fam-1',
+            doctorId: 'doc-1',
+            contractStatus: 'APPROVAL_REJECTED',
+            familyUnit: { representativeUserId: 'u-1' },
+            invoices: [{ id: 'inv-paid-1' }],
+            creditTransferTarget: null,
+            refundRequest: null,
+          }),
+      },
+    };
+    const service = new ContractsServiceImpl({ prisma: prismaMock } as any);
+
+    await expect(
+      service.replaceDoctorWithCredit(
+        { id: 'u-attacker', role: 'FAMILY_REP' } as any,
+        'src-1',
+        'doc-2',
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      service.replaceDoctorWithCredit(
+        { id: 'u-1', role: 'FAMILY_REP' } as any,
+        'src-unpaid',
+        'doc-2',
+      ),
+    ).rejects.toThrow(ConflictException);
+
+    await expect(
+      service.replaceDoctorWithCredit(
+        { id: 'u-1', role: 'FAMILY_REP' } as any,
+        'src-same-doc',
+        'doc-1',
+      ),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('createRefundRequest() tạo yêu cầu hoàn 100% khi có hóa đơn PAID, chặn thiếu thông tin, IDOR và hợp đồng chưa thanh toán', async () => {
     const createdRefund = {
       id: 'rf-1',
       refundCode: 'RF-12345678',
@@ -103,14 +175,40 @@ describe('Escrow Four-Step Booking Flow (Preview PDF, Credit Transfer, Refund, S
       status: 'PENDING',
     };
     const txMock = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'src-1' }]),
       medicalContract: {
-        findUnique: jest.fn().mockResolvedValue({
-          id: 'src-1',
-          contractStatus: 'APPROVAL_EXPIRED',
-          totalAmount: 150000,
-          creditTransferTarget: null,
-          refundRequest: null,
-        }),
+        findUnique: jest
+          .fn()
+          .mockResolvedValueOnce({
+            id: 'src-1',
+            familyId: 'fam-1',
+            contractStatus: 'APPROVAL_EXPIRED',
+            totalAmount: 150000,
+            familyUnit: { representativeUserId: 'u-1' },
+            invoices: [{ id: 'inv-paid-1' }],
+            creditTransferTarget: null,
+            refundRequest: null,
+          })
+          .mockResolvedValueOnce({
+            id: 'src-unpaid',
+            familyId: 'fam-1',
+            contractStatus: 'APPROVAL_REJECTED',
+            totalAmount: 150000,
+            familyUnit: { representativeUserId: 'u-1' },
+            invoices: [],
+            creditTransferTarget: null,
+            refundRequest: null,
+          })
+          .mockResolvedValueOnce({
+            id: 'src-other',
+            familyId: 'fam-other',
+            contractStatus: 'APPROVAL_EXPIRED',
+            totalAmount: 150000,
+            familyUnit: { representativeUserId: 'u-victim' },
+            invoices: [{ id: 'inv-paid-1' }],
+            creditTransferTarget: null,
+            refundRequest: null,
+          }),
       },
       contractRefundRequest: {
         create: jest.fn().mockResolvedValue(createdRefund),
@@ -118,6 +216,17 @@ describe('Escrow Four-Step Booking Flow (Preview PDF, Credit Transfer, Refund, S
     };
     const prismaMock = {
       $transaction: jest.fn((cb: (tx: any) => any) => cb(txMock)),
+      contractRefundRequest: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'rf-1',
+          contractId: 'src-other',
+          accountNumber: '999999',
+          contract: {
+            familyId: 'fam-other',
+            familyUnit: { representativeUserId: 'u-victim' },
+          },
+        }),
+      },
     };
     const service = new ContractsServiceImpl({ prisma: prismaMock } as any);
 
@@ -139,6 +248,7 @@ describe('Escrow Four-Step Booking Flow (Preview PDF, Credit Transfer, Refund, S
       },
     );
     expect(result.status).toBe('PENDING');
+    expect(txMock.$queryRaw).toHaveBeenCalledTimes(1);
     expect(txMock.contractRefundRequest.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -147,6 +257,47 @@ describe('Escrow Four-Step Booking Flow (Preview PDF, Credit Transfer, Refund, S
         }),
       }),
     );
+
+    await expect(
+      service.createRefundRequest(
+        { id: 'u-1', role: 'FAMILY_REP' } as any,
+        'src-unpaid',
+        {
+          bankName: 'Vietcombank',
+          accountNumber: '0011001234567',
+          accountHolder: 'bui hoai anh',
+        },
+      ),
+    ).rejects.toThrow(ConflictException);
+
+    await expect(
+      service.createRefundRequest(
+        { id: 'u-attacker', role: 'FAMILY_REP' } as any,
+        'src-other',
+        {
+          bankName: 'Vietcombank',
+          accountNumber: '0011001234567',
+          accountHolder: 'attacker',
+        },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(
+      service.getRefundRequest(
+        { id: 'u-attacker', role: 'FAMILY_REP' } as any,
+        'src-other',
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    const adminRead = await service.getRefundRequest(
+      { id: 'u-admin', role: 'ADMIN' } as any,
+      'src-other',
+    );
+    expect(adminRead).toEqual({
+      id: 'rf-1',
+      contractId: 'src-other',
+      accountNumber: '999999',
+    });
   });
 
   it('expireOverdueEscrowApprovals() tự động chuyển các hợp đồng quá hạn 24h sang APPROVAL_EXPIRED', async () => {

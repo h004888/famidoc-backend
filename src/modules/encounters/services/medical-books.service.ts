@@ -257,6 +257,7 @@ function visitScope(actor: AuthenticatedUser): Prisma.EncounterWhereInput {
  */
 function readableVisitScope(
   actor: AuthenticatedUser,
+  patientId?: string,
 ): Prisma.EncounterWhereInput {
   if (actor.role !== 'DOCTOR') return visitScope(actor);
   return {
@@ -264,7 +265,11 @@ function readableVisitScope(
       doctorVisitScope(actor.id),
       {
         contract: assignedContract(actor),
-        clinicalEmrs: { some: { isFinalized: true } },
+        clinicalEmrs: {
+          some: patientId
+            ? { patientId, isFinalized: true }
+            : { isFinalized: true },
+        },
       },
     ],
   };
@@ -450,7 +455,7 @@ export class MedicalBooksService {
     if (!patient)
       throw new NotFoundException('Không tìm thấy sổ khám của thành viên này.');
 
-    const scope = readableVisitScope(actor);
+    const scope = readableVisitScope(actor, patientId);
     const rows = await this.prisma.encounter.findMany({
       where: {
         AND: [scope, patientEncounterFilter(familyId, patientId)],
@@ -987,7 +992,7 @@ export class MedicalBooksService {
         },
         clinicalEmrs: {
           where: patientId ? { patientId } : undefined,
-          orderBy: [{ createdAt: 'asc' }],
+          orderBy: [{ isFinalized: 'desc' }, { createdAt: 'asc' }],
           take: 1,
           select: {
             id: true,

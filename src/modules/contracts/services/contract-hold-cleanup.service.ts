@@ -90,66 +90,76 @@ export class ContractHoldCleanupService
       const isPendingDoctorReview =
         draft.contractStatus === 'PENDING_DOCTOR_REVIEW';
       const isRenewal = Boolean(draft.upgradedFromId);
-      const updated = await this.prisma.$transaction(async (tx) => {
-        if (isPendingDoctorReview) {
+      let updated = false;
+      try {
+        updated = await this.prisma.$transaction(async (tx) => {
+          if (isPendingDoctorReview) {
+            const res = await tx.medicalContract.updateMany({
+              where: {
+                id: draft.id,
+                contractStatus: 'PENDING_DOCTOR_REVIEW',
+              },
+              data: {
+                contractStatus: 'APPROVAL_EXPIRED',
+                rejectionReason:
+                  'Hồ sơ đã quá thời hạn phản hồi 24 giờ từ Bác sĩ.',
+                holdExpiresAt: null,
+              },
+            });
+            if (res.count === 0) return false;
+            await this.slotLedger?.releaseContractHolds(tx, draft.id);
+            const repUserId = draft.familyUnit?.representativeUserId;
+            if (repUserId && tx.notification?.create) {
+              await tx.notification.create({
+                data: {
+                  userId: repUserId,
+                  title: 'Yêu cầu thẩm định bác sĩ đã quá hạn 24 giờ',
+                  content: `Hồ sơ yêu cầu tiếp nhận ${draft.contractNumber || draft.id} đã quá thời hạn phản hồi 24 giờ của bác sĩ. Hồ sơ sức khỏe của gia đình bạn vẫn được giữ nguyên, bạn có thể chọn bác sĩ khác phù hợp hơn.`,
+                  type: 'CONTRACT_CLINICAL_REVIEW_EXPIRED',
+                  referenceId: draft.id,
+                },
+              });
+            }
+            return true;
+          }
+
           const res = await tx.medicalContract.updateMany({
             where: {
               id: draft.id,
-              contractStatus: 'PENDING_DOCTOR_REVIEW',
+              contractStatus: { in: ['PENDING_APPROVAL', 'PENDING_PAYMENT'] },
+              holdExpiresAt: { lte: now },
+              OR: [
+                { signingDeadlineAt: null },
+                { contractStatus: 'PENDING_PAYMENT' },
+              ],
             },
             data: {
-              contractStatus: 'APPROVAL_EXPIRED',
-              holdExpiresAt: null,
+              contractStatus: isRenewal ? 'CANCELLED' : 'TERMINATED',
+              terminationReason: isRenewal
+                ? 'Quá thời hạn thanh toán gia hạn hợp đồng'
+                : 'Hết thời hạn giữ chỗ hợp đồng nháp (TTL)',
+              terminatedAt: now,
+              documensoEnvelopeId: null,
+              documensoItemId: null,
             },
           });
           if (res.count === 0) return false;
+          await tx.contractDocumensoSigner?.deleteMany?.({
+            where: { contractId: draft.id },
+          });
+          await tx.invoice.updateMany({
+            where: { contractId: draft.id, paymentStatus: 'PENDING' },
+            data: { paymentStatus: 'CANCELLED' },
+          });
           await this.slotLedger?.releaseContractHolds(tx, draft.id);
-          const repUserId = draft.familyUnit?.representativeUserId;
-          if (repUserId && tx.notification?.create) {
-            await tx.notification.create({
-              data: {
-                userId: repUserId,
-                title: 'Yêu cầu thẩm định bác sĩ đã quá hạn 24 giờ',
-                content: `Hồ sơ yêu cầu tiếp nhận ${draft.contractNumber || draft.id} đã quá thời hạn phản hồi 24 giờ của bác sĩ. Hồ sơ sức khỏe của gia đình bạn vẫn được giữ nguyên, bạn có thể chọn bác sĩ khác phù hợp hơn.`,
-                type: 'CONTRACT_CLINICAL_REVIEW_EXPIRED',
-                referenceId: draft.id,
-              },
-            });
-          }
           return true;
-        }
-
-        const res = await tx.medicalContract.updateMany({
-          where: {
-            id: draft.id,
-            contractStatus: { in: ['PENDING_APPROVAL', 'PENDING_PAYMENT'] },
-            holdExpiresAt: { lte: now },
-            OR: [
-              { signingDeadlineAt: null },
-              { contractStatus: 'PENDING_PAYMENT' },
-            ],
-          },
-          data: {
-            contractStatus: isRenewal ? 'CANCELLED' : 'TERMINATED',
-            terminationReason: isRenewal
-              ? 'Quá thời hạn thanh toán gia hạn hợp đồng'
-              : 'Hết thời hạn giữ chỗ hợp đồng nháp (TTL)',
-            terminatedAt: now,
-            documensoEnvelopeId: null,
-            documensoItemId: null,
-          },
         });
-        if (res.count === 0) return false;
-        await tx.contractDocumensoSigner?.deleteMany?.({
-          where: { contractId: draft.id },
-        });
-        await tx.invoice.updateMany({
-          where: { contractId: draft.id, paymentStatus: 'PENDING' },
-          data: { paymentStatus: 'CANCELLED' },
-        });
-        await this.slotLedger?.releaseContractHolds(tx, draft.id);
-        return true;
-      });
+      } catch (err) {
+        this.logger.error(
+          `Không thể xử lý hết hạn giữ chỗ cho hợp đồng ${draft.id}: ${(err as Error)?.message ?? err}`,
+        );
+        continue;
+      }
 
       if (updated) {
         releasedIds.push({

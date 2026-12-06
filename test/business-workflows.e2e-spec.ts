@@ -1560,6 +1560,7 @@ import {
       const live = await db.medicalContract.create({
         data: {
           ...data,
+          initialHealthSnapshot: source.initialHealthSnapshot ?? undefined,
           legacyMemberIds: source.legacyMemberIds ?? undefined,
           terminationRequests:
             source.terminationRequests as Prisma.InputJsonValue,

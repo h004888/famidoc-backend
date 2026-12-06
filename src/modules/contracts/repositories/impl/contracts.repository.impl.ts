@@ -147,17 +147,23 @@ export class PrismaContractsSession implements ContractsSession {
       | 'PENDING_ACTIVATION'
       | 'ACTIVE',
     reason?: string,
-    renewHold = false,
+    renewHold: boolean | Date = false,
   ) {
     const isEnded = status === 'TERMINATED' || status === 'CANCELLED';
     const clearHold =
       isEnded || status === 'PENDING_ACTIVATION' || status === 'ACTIVE';
+    const nextHoldExpiresAt =
+      renewHold instanceof Date
+        ? renewHold
+        : renewHold
+          ? computeContractHoldExpiresAt()
+          : null;
     await this.tx.medicalContract.update({
       where: { id },
       data: {
         contractStatus: status,
-        ...(renewHold ? { holdExpiresAt: computeContractHoldExpiresAt() } : {}),
-        ...(clearHold && !renewHold ? { holdExpiresAt: null } : {}),
+        ...(nextHoldExpiresAt ? { holdExpiresAt: nextHoldExpiresAt } : {}),
+        ...(clearHold && !nextHoldExpiresAt ? { holdExpiresAt: null } : {}),
         ...(isEnded
           ? {
               terminationReason: reason,

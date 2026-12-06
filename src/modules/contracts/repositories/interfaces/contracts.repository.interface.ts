@@ -164,7 +164,7 @@ export interface ContractsSession {
       | 'PENDING_ACTIVATION'
       | 'ACTIVE',
     reason?: string,
-    renewHold?: boolean,
+    renewHold?: boolean | Date,
   ): Promise<void>;
   getRenewalGraceDays?(): Promise<number>;
   findActivePackageByLineage?(

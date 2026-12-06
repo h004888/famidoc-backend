@@ -195,29 +195,14 @@ describe('ContractsServiceImpl - Initial 4-Party Medical Contracts (UC-16)', () 
       expect(sessionMock.findPackage).toHaveBeenCalledWith('pkg-1');
     });
 
-    it('should create a pending contract without a doctor using exactly the selected family members', async () => {
-      sessionMock.createMedicalContract.mockResolvedValue({
-        ...mockContract,
-        doctorId: null,
-        doctor: null,
-        memberCount: 2,
-      });
-
-      const result = await service.createInitialMedicalContract(familyRepUser, {
-        packageId: 'pkg-1',
-        facilityId: 'fac-1',
-        patientIds: ['patient-1', 'patient-2'],
-      } as any);
-
-      expect(result.doctorId).toBeNull();
-      expect(sessionMock.findDoctorById).not.toHaveBeenCalled();
-      expect(sessionMock.createMedicalContract).toHaveBeenCalledWith(
-        expect.objectContaining({ doctorId: null, memberCount: 2 }),
-      );
-      expect(sessionMock.createContractMembers).toHaveBeenCalledWith(
-        'contract-uuid-1',
-        ['patient-1', 'patient-2'],
-      );
+    it('should reject creating a PENDING_DOCTOR_REVIEW contract without doctorId to prevent orphaned reviews', async () => {
+      await expect(
+        service.createInitialMedicalContract(familyRepUser, {
+          packageId: 'pkg-1',
+          facilityId: 'fac-1',
+          patientIds: ['patient-1', 'patient-2'],
+        } as any),
+      ).rejects.toThrow(BadRequestException);
     });
 
     it('should reject selected patients outside the target family', async () => {
@@ -257,6 +242,7 @@ describe('ContractsServiceImpl - Initial 4-Party Medical Contracts (UC-16)', () 
         service.createInitialMedicalContract(familyRepUser, {
           packageId: 'pkg-1',
           facilityId: 'fac-1',
+          doctorId: 'doc-1',
           patientIds: sevenPatients.map((p) => p.id),
           memberCount: 7,
         } as any),

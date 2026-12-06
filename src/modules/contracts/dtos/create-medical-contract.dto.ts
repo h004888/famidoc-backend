@@ -3,17 +3,34 @@ import {
   ArrayUnique,
   IsArray,
   IsBoolean,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
+  Length,
+  Matches,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+
+export const ALLOWED_SPECIAL_CONDITIONS = [
+  'BEDRIDDEN',
+  'PALLIATIVE_CARE',
+  'ACTIVE_CANCER_DIALYSIS',
+  'HIGH_RISK_PREGNANCY',
+  'MEDICAL_DEVICE_SUPPORT',
+  'RECENT_SURGERY_RECOVERY',
+  'ROUTINE_PREVENTIVE',
+] as const;
+
+const trimString = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
 
 export class MemberHealthDeclarationDto {
   @ApiProperty({
@@ -48,7 +65,12 @@ export class HouseholdHealthScreeningDto {
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(15)
+  @ArrayUnique()
   @IsString({ each: true })
+  @IsIn(ALLOWED_SPECIAL_CONDITIONS, {
+    each: true,
+    message: 'Cờ tình trạng đặc biệt không hợp lệ',
+  })
   @MaxLength(120, { each: true })
   specialConditions?: string[];
 
@@ -56,6 +78,7 @@ export class HouseholdHealthScreeningDto {
     description: 'Mục tiêu chăm sóc chính của gia đình',
   })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(1500)
   careGoals?: string;
@@ -64,6 +87,7 @@ export class HouseholdHealthScreeningDto {
     description: 'Ghi chú lâm sàng bổ sung cho bác sĩ trước khi tiếp nhận',
   })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(1500)
   additionalNotes?: string;
@@ -75,6 +99,7 @@ export class HouseholdHealthScreeningDto {
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(10)
+  @ArrayUnique()
   @IsString({ each: true })
   @MaxLength(80, { each: true })
   ageGroups?: string[];
@@ -86,6 +111,7 @@ export class HouseholdHealthScreeningDto {
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(12)
+  @ArrayUnique()
   @IsString({ each: true })
   @MaxLength(100, { each: true })
   careCategories?: string[];
@@ -124,6 +150,7 @@ export class CreateMedicalContractDto {
   })
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(20)
   @ArrayUnique()
   @IsUUID('4', { each: true })
   patientIds?: string[];
@@ -135,6 +162,7 @@ export class CreateMedicalContractDto {
   })
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(20)
   @ValidateNested({ each: true })
   @Type(() => MemberHealthDeclarationDto)
   memberHealthDeclarations?: MemberHealthDeclarationDto[];
@@ -164,6 +192,7 @@ export class CreateMedicalContractDto {
   })
   @IsInt()
   @Min(1)
+  @Max(20)
   @IsOptional()
   memberCount?: number;
 
@@ -172,6 +201,7 @@ export class CreateMedicalContractDto {
       'Điều khoản bổ sung hoặc thỏa thuận đặc thù cho hợp đồng (nếu có)',
   })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(2000)
   additionalTerms?: string;
@@ -209,6 +239,7 @@ export class CreateMedicalContractDto {
     example: 'Số 12, Phố ABC, Quận XYZ, Hà Nội',
   })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(500)
   homeVisitAddress?: string;
@@ -222,6 +253,7 @@ export class CancelDraftContractDto {
     example: 'Đổi gói chăm sóc khác',
   })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(500)
   reason?: string;
@@ -233,7 +265,66 @@ export class AcceptClinicalReviewDto {
     example: 'Hồ sơ sức khỏe phù hợp phạm vi Y học gia đình, tiếp nhận theo dõi định kỳ.',
   })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(1000)
   reviewNote?: string;
+}
+
+export class RejectEscrowContractDto {
+  @ApiProperty({
+    description: 'Lý do từ chối tiếp nhận hợp đồng (tối thiểu 5, tối đa 1000 ký tự)',
+    example: 'Ca bệnh vượt quá phạm vi theo dõi Y học gia đình tại nhà.',
+  })
+  @Transform(trimString)
+  @IsString({ message: 'Vui lòng nhập lý do từ chối hợp lệ' })
+  @Length(5, 1000, {
+    message: 'Lý do từ chối hợp đồng phải có độ dài từ 5 đến 1000 ký tự',
+  })
+  reason!: string;
+}
+
+export class ReplaceDoctorWithCreditDto {
+  @ApiProperty({
+    description: 'UUID của bác sĩ thay thế',
+    example: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
+  })
+  @IsUUID('4', { message: 'doctorId phải là UUID v4 hợp lệ' })
+  @IsNotEmpty({ message: 'Vui lòng chọn bác sĩ thay thế' })
+  doctorId!: string;
+}
+
+export class CreateRefundRequestDto {
+  @ApiProperty({
+    description: 'Tên ngân hàng nhận hoàn tiền',
+    example: 'Vietcombank',
+  })
+  @Transform(trimString)
+  @IsString({ message: 'Vui lòng nhập tên ngân hàng hợp lệ' })
+  @Length(2, 120, {
+    message: 'Tên ngân hàng phải có độ dài từ 2 đến 120 ký tự',
+  })
+  bankName!: string;
+
+  @ApiProperty({
+    description: 'Số tài khoản ngân hàng nhận hoàn tiền',
+    example: '0011001234567',
+  })
+  @Transform(trimString)
+  @IsString({ message: 'Vui lòng nhập số tài khoản hợp lệ' })
+  @Matches(/^[0-9A-Za-z-]{6,50}$/, {
+    message: 'Số tài khoản ngân hàng phải gồm 6 đến 50 ký tự chữ/số hợp lệ',
+  })
+  accountNumber!: string;
+
+  @ApiProperty({
+    description: 'Tên chủ tài khoản ngân hàng',
+    example: 'NGUYEN VAN A',
+  })
+  @Transform(trimString)
+  @IsString({ message: 'Vui lòng nhập tên chủ tài khoản hợp lệ' })
+  @Length(2, 150, {
+    message: 'Tên chủ tài khoản phải có độ dài từ 2 đến 150 ký tự',
+  })
+  accountHolder!: string;
 }

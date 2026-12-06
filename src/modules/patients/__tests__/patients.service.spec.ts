@@ -231,7 +231,7 @@ describe('PatientsServiceImpl', () => {
         familyUnitId: null,
       };
       repository.findById.mockResolvedValue(mockPatient);
-      repository.findDocumentById!.mockResolvedValue({
+      (repository.findDocumentById as jest.Mock).mockResolvedValue({
         id: 'doc-1',
         patientId: mockPatient.id,
         documentName: 'Xét nghiệm',
@@ -259,6 +259,7 @@ describe('PatientsServiceImpl', () => {
       expect(repository.hasContractAccessToFamily).toHaveBeenCalledWith(
         'family-uuid-1',
         { id: 'doc-user-1', role: 'DOCTOR' },
+        'patient-uuid-1',
       );
 
       repository.hasContractAccessToFamily = jest.fn().mockResolvedValue(false);
@@ -1023,6 +1024,22 @@ describe('PatientsServiceImpl', () => {
           dateOfBirth: '2099-01-01',
         }),
       ).rejects.toThrow('Ngày sinh không thể là ngày trong tương lai');
+    });
+
+    it('updatePatient validate ngày sinh tương lai/quá 120 tuổi', async () => {
+      repository.findById.mockResolvedValue(mockPatient);
+
+      await expect(
+        service.updatePatient(mockFamilyRep, 'patient-uuid-1', {
+          dateOfBirth: '2099-01-01',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.updatePatient(mockFamilyRep, 'patient-uuid-1', {
+          dateOfBirth: '1850-01-01',
+        }),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 });

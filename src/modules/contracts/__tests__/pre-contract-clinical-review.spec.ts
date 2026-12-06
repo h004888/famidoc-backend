@@ -385,7 +385,7 @@ describe('Pre-contract Health Intake & Doctor Clinical Review (3.1 - 3.4)', () =
     expect(accepted.contractStatus).toBe('PENDING_APPROVAL');
     expect(documensoClient.createFourPartyEnvelope).toHaveBeenCalledTimes(1);
     expect(slotLedger.extendContractHolds).toHaveBeenCalledTimes(1);
-    expect(session.acceptClinicalReviewUpdate).toHaveBeenCalledWith(
+    expect((session as any).acceptClinicalReviewUpdate).toHaveBeenCalledWith(
       'ctr-rev-1',
       expect.objectContaining({
         doctorReviewNote: 'Đủ điều kiện theo dõi Y học gia đình',
@@ -636,5 +636,110 @@ describe('Pre-contract Health Intake & Doctor Clinical Review (3.1 - 3.4)', () =
     expect(summary.members[0].allergies).toHaveLength(1);
     expect(summary.members[0].allergies[0].allergenName).toBe('Penicillin');
     expect(summary.members[0].chronicConditions).toHaveLength(2);
+  });
+
+  it('3.7 acceptClinicalReview chặn bác sĩ tạm ngừng nhận hợp đồng (acceptingNewContracts=false), user SUSPENDED, hoặc quá hạn approvalDeadlineAt; rejectEscrowContract cũng chặn khi quá hạn', async () => {
+    const baseContract: any = {
+      id: 'ctr-guard-1',
+      contractNumber: 'MC-GUARD-001',
+      familyId: 'fam-1',
+      facilityId: 'fac-1',
+      doctorId: 'doc-1',
+      packageId: 'pkg-1',
+      totalAmount: '12000000',
+      memberCount: 2,
+      contractStatus: 'PENDING_DOCTOR_REVIEW',
+      approvalDeadlineAt: new Date(Date.now() + 3600_000),
+      billingSnapshot: {
+        pricing: {
+          basePriceVnd: 12000000,
+          additionalMembersTotalVnd: 0,
+          totalPriceVnd: 12000000,
+        },
+      },
+      familyUnit: familyRecord,
+      facility: facilityRecord,
+      doctor: { ...doctorRecord, user: { status: 'ACTIVE' } },
+      servicePackage: pkg,
+    };
+
+    const pausedSession = makeSession({
+      findContractForUpdate: jest.fn().mockResolvedValue({
+        ...baseContract,
+        doctor: { ...doctorRecord, acceptingNewContracts: false, user: { status: 'ACTIVE' } },
+      }),
+    });
+    const svcPaused = new ContractsServiceImpl({
+      transaction: (cb: any) => cb(pausedSession),
+    } as any);
+    await expect(
+      svcPaused.acceptClinicalReview(assignedDoctor, 'ctr-guard-1'),
+    ).rejects.toThrow(ConflictException);
+
+    const suspendedSession = makeSession({
+      findContractForUpdate: jest.fn().mockResolvedValue({
+        ...baseContract,
+        doctor: { ...doctorRecord, user: { status: 'SUSPENDED' } },
+      }),
+    });
+    const svcSuspended = new ContractsServiceImpl({
+      transaction: (cb: any) => cb(suspendedSession),
+    } as any);
+    await expect(
+      svcSuspended.acceptClinicalReview(assignedDoctor, 'ctr-guard-1'),
+    ).rejects.toThrow(ConflictException);
+
+    // Quá hạn approvalDeadlineAt khi TX2 chạy sau khi tạo Documenso -> ném 409 và xóa envelope
+    const expiredAtTx2Session = makeSession({
+      findContractForUpdate: jest
+        .fn()
+        .mockResolvedValueOnce(baseContract)
+        .mockResolvedValueOnce({
+          ...baseContract,
+          approvalDeadlineAt: new Date(Date.now() - 1000),
+        }),
+    });
+    const documensoClient = {
+      isConfigured: jest.fn(() => true),
+      createFourPartyEnvelope: jest.fn().mockResolvedValue({
+        envelopeId: 'env-rollback-1',
+        envelopeItemId: 'item-1',
+        signers: [],
+      }),
+      deleteEnvelope: jest.fn().mockResolvedValue(undefined),
+    };
+    const pdfRenderer = {
+      renderPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF-1.4')),
+    };
+    const svcTx2Expired = new ContractsServiceImpl(
+      { transaction: (cb: any) => cb(expiredAtTx2Session) } as any,
+      undefined,
+      undefined,
+      documensoClient as any,
+      undefined,
+      pdfRenderer as any,
+    );
+    await expect(
+      svcTx2Expired.acceptClinicalReview(assignedDoctor, 'ctr-guard-1'),
+    ).rejects.toThrow(ConflictException);
+    expect(documensoClient.deleteEnvelope).toHaveBeenCalledWith('env-rollback-1');
+
+    // rejectEscrowContract trên PENDING_DOCTOR_REVIEW đã quá hạn -> 409
+    const expiredRejectSession = makeSession({
+      findContractForUpdate: jest.fn().mockResolvedValue({
+        ...baseContract,
+        approvalDeadlineAt: new Date(Date.now() - 1000),
+      }),
+    });
+    const svcExpiredReject = new ContractsServiceImpl({
+      transaction: (cb: any) => cb(expiredRejectSession),
+    } as any);
+    await expect(
+      svcExpiredReject.rejectEscrowContract(
+        assignedDoctor,
+        'ctr-guard-1',
+        'Không đủ điều kiện tiếp nhận',
+      ),
+    ).rejects.toThrow(ConflictException);
   });
 });

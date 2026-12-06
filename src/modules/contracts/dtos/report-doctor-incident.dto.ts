@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
   ArrayUnique,
   IsArray,
   IsBoolean,
@@ -43,6 +45,12 @@ export class ReportDoctorIncidentDto {
   })
   @IsOptional()
   @IsArray()
+  @ArrayMinSize(1, {
+    message: 'contractIds khi được chỉ định phải có ít nhất 1 hợp đồng',
+  })
+  @ArrayMaxSize(50, {
+    message: 'Tối đa 50 hợp đồng trong một lần báo sự cố',
+  })
   @ArrayUnique()
   @IsUUID('4', { each: true, message: 'Mỗi contractId phải là UUID v4 hợp lệ' })
   contractIds?: string[];

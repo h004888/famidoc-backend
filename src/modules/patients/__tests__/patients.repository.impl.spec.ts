@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
 } from '@nestjs/common';
 import { Gender } from '@prisma/client';
 import { PatientsRepositoryImpl } from '../repositories/impl/patients.repository.impl';
@@ -366,6 +365,68 @@ describe('PatientsRepositoryImpl - atomic memberCount lock & metadata', () => {
             dateOfBirth: new Date('2022-05-01'),
             gender: null,
           }),
+        }),
+      );
+    });
+  });
+
+  describe('hasContractAccessToFamily (continuity handover & member scope)', () => {
+    it('cho phép bác sĩ ứng viên ở trạng thái PENDING_DOCTOR_ACCEPT đọc hồ sơ bệnh nhân thuộc hợp đồng, và chặn bệnh nhân INACTIVE hoặc ngoài hợp đồng', async () => {
+      const prisma: any = {
+        medicalContract: {
+          findFirst: jest.fn().mockResolvedValue(null),
+        },
+        doctorContinuityIncident: {
+          findFirst: jest
+            .fn()
+            .mockResolvedValueOnce({ id: 'inc-1' })
+            .mockResolvedValueOnce(null),
+        },
+      };
+      const repo = new PatientsRepositoryImpl(prisma);
+
+      const allowed = await repo.hasContractAccessToFamily(
+        familyId,
+        { id: 'doc-candidate-user', role: 'DOCTOR' },
+        'pat-enrolled',
+      );
+      expect(allowed).toBe(true);
+      expect(prisma.doctorContinuityIncident.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            status: 'PENDING_DOCTOR_ACCEPT',
+            proposedDoctor: { userId: 'doc-candidate-user' },
+          }),
+        }),
+      );
+
+      const denied = await repo.hasContractAccessToFamily(
+        familyId,
+        { id: 'doc-candidate-user', role: 'DOCTOR' },
+        'pat-unenrolled-or-inactive',
+      );
+      expect(denied).toBe(false);
+    });
+
+    it('update() chuyển bloodType rỗng về null trong DB để xóa nhóm máu đã lưu', async () => {
+      const tx = {
+        patient: {
+          update: jest.fn().mockResolvedValue({ id: 'pt-1', bloodType: null }),
+        },
+      };
+      const prisma: any = {
+        $transaction: jest.fn((cb: (t: typeof tx) => Promise<unknown>) =>
+          cb(tx),
+        ),
+      };
+      const repo = new PatientsRepositoryImpl(prisma);
+
+      await repo.update('pt-1', { bloodType: '' });
+
+      expect(tx.patient.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'pt-1' },
+          data: expect.objectContaining({ bloodType: null }),
         }),
       );
     });

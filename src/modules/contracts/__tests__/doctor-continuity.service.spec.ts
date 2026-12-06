@@ -824,5 +824,579 @@ describe('DoctorContinuityService', () => {
         ),
       ).rejects.toThrow(ForbiddenException);
     });
+
+    it('listIncidents trả rỗng khi overdueOnly=true kết hợp status đã đóng (RESOLVED_REPLACED)', async () => {
+      const findMany = jest.fn();
+      const count = jest.fn();
+      const service = new DoctorContinuityService(
+        { doctorContinuityIncident: { findMany, count } } as any,
+        {} as any,
+      );
+
+      const res = await service.listIncidents(
+        { id: ADMIN_USER_ID, role: 'ADMIN' } as any,
+        { status: 'RESOLVED_REPLACED', overdueOnly: true },
+      );
+
+      expect(res.items).toEqual([]);
+      expect(res.total).toBe(0);
+      expect(findMany).not.toHaveBeenCalled();
+    });
+
+    it('decideDoctorHandover chặn 409 khi hợp đồng không còn ở trạng thái ACTIVE', async () => {
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: INCIDENT_ID }]),
+        doctorContinuityIncident: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: INCIDENT_ID,
+            contractId: CONTRACT_ID,
+            facilityId: FACILITY_ID,
+            originalDoctorId: DOCTOR_ID,
+            status: 'PENDING_DOCTOR_ACCEPT',
+            proposedDoctor: {
+              id: CANDIDATE_DOCTOR_ID,
+              userId: CANDIDATE_USER_ID,
+              doctorName: 'BS Thay Thế',
+              specialty: 'Y học gia đình',
+              clinicalTier: 'STANDARD',
+            },
+            facility: {
+              id: FACILITY_ID,
+              userId: FACILITY_USER_ID,
+              facilityName: 'CSYT',
+            },
+            contract: {
+              id: CONTRACT_ID,
+              contractNumber: 'MC-01',
+              contractStatus: 'TERMINATED',
+              familyUnit: { representativeUserId: FAMILY_USER_ID },
+            },
+          }),
+        },
+      };
+      const prisma = { $transaction: jest.fn((cb: any) => cb(tx)) };
+      const service = new DoctorContinuityService(prisma as any, {} as any);
+
+      await expect(
+        service.decideDoctorHandover(
+          { id: CANDIDATE_USER_ID, role: 'DOCTOR' } as any,
+          INCIDENT_ID,
+          { decision: 'ACCEPT' },
+        ),
+      ).rejects.toThrow(ConflictException);
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    });
+
+    it('updateDoctorAvailability chặn 409 khi mở lại acceptingNewContracts=true lúc vẫn còn sự cố mở', async () => {
+      const tx = {
+        doctor: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: DOCTOR_ID,
+            onboardingStatus: 'ACTIVE',
+            facility: { id: FACILITY_ID, userId: FACILITY_USER_ID },
+          }),
+          update: jest.fn(),
+        },
+        doctorContinuityIncident: {
+          count: jest.fn().mockResolvedValue(2),
+        },
+      };
+      const prisma = { $transaction: jest.fn((cb: any) => cb(tx)) };
+      const service = new DoctorContinuityService(prisma as any, {} as any);
+
+      await expect(
+        service.updateDoctorAvailability(
+          { id: FACILITY_USER_ID, role: 'HEALTHCARE_FACILITY' } as any,
+          DOCTOR_ID,
+          { acceptingNewContracts: true },
+        ),
+      ).rejects.toThrow(ConflictException);
+      expect(tx.doctor.update).not.toHaveBeenCalled();
+    });
+
+    it('decideFamilyReplacement (APPROVE) không ghi BOOKED vào slotLedger cho CADENCE_DRAFT và hủy PENDING reschedule cũ', async () => {
+      const validHash = 'a'.repeat(64);
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([]),
+        doctorContinuityIncident: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: INCIDENT_ID,
+            incidentCode: 'INC-20261205-TEST1',
+            contractId: CONTRACT_ID,
+            facilityId: FACILITY_ID,
+            originalDoctorId: DOCTOR_ID,
+            proposedDoctorId: CANDIDATE_DOCTOR_ID,
+            status: 'PENDING_FAMILY_CONSENT',
+            familyTermsHash: validHash,
+            reasonCategory: 'ILLNESS',
+            reasonDetail: 'Nghỉ điều trị',
+            proposalHistory: [],
+            contract: {
+              id: CONTRACT_ID,
+              contractNumber: 'MC-01',
+              contractStatus: 'ACTIVE',
+              familyUnit: { id: 'fam-1', representativeUserId: FAMILY_USER_ID },
+            },
+            facility: {
+              id: FACILITY_ID,
+              userId: FACILITY_USER_ID,
+              facilityName: 'CSYT',
+            },
+            originalDoctor: {
+              id: DOCTOR_ID,
+              userId: DOCTOR_USER_ID,
+              doctorName: 'BS Cũ',
+              specialty: 'Nội',
+            },
+            proposedDoctor: {
+              id: CANDIDATE_DOCTOR_ID,
+              userId: CANDIDATE_USER_ID,
+              doctorName: 'BS Mới',
+              specialty: 'Nội',
+            },
+          }),
+          update: jest.fn().mockResolvedValue({
+            id: INCIDENT_ID,
+            status: 'RESOLVED_REPLACED',
+          }),
+        },
+        doctor: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: CANDIDATE_DOCTOR_ID,
+            userId: CANDIDATE_USER_ID,
+            facilityId: FACILITY_ID,
+            doctorName: 'BS Mới',
+            specialty: 'Nội',
+            clinicalTier: 'STANDARD',
+            onboardingStatus: 'ACTIVE',
+            acceptingNewContracts: true,
+            activePanelCount: 1,
+            maxPanelCapacity: 5,
+            user: { status: 'ACTIVE' },
+          }),
+          update: jest.fn().mockResolvedValue({}),
+        },
+        medicalContract: {
+          count: jest.fn().mockResolvedValue(1),
+          update: jest.fn().mockResolvedValue({}),
+        },
+        contractAddendum: {
+          create: jest.fn().mockResolvedValue({
+            id: 'add-1',
+            addendumNumber: 'PL-BS-TEST',
+          }),
+        },
+        encounter: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: 'enc-confirmed-1',
+              encounterType: 'HOME_VISIT',
+              encounterStatus: 'CONFIRMED',
+              cancelReason: null,
+              scheduledDate: new Date('2099-06-10T00:00:00.000Z'),
+              scheduledTime: new Date('1970-01-01T08:00:00.000Z'),
+              slotWindow: 'MORNING',
+            },
+            {
+              id: 'enc-draft-1',
+              encounterType: 'HOME_VISIT',
+              encounterStatus: 'REQUESTED',
+              cancelReason: '[SCHEDULE_META:{"stage":"CADENCE_DRAFT"}]',
+              scheduledDate: new Date('2099-07-10T00:00:00.000Z'),
+              scheduledTime: new Date('1970-01-01T08:00:00.000Z'),
+              slotWindow: 'MORNING',
+            },
+          ]),
+          updateMany: jest.fn().mockResolvedValue({ count: 2 }),
+        },
+        encounterRescheduleRequest: {
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
+        user: { findMany: jest.fn().mockResolvedValue([]) },
+        notification: { createMany: jest.fn().mockResolvedValue({ count: 4 }) },
+        auditLog: { create: jest.fn().mockResolvedValue({}) },
+      };
+      const slotLedger = {
+        transferContractFutureBookings: jest.fn().mockResolvedValue({
+          transferredEncounterIds: ['enc-confirmed-1'],
+          conflictEncounterIds: [],
+        }),
+      };
+      const prisma = { $transaction: jest.fn((cb: any) => cb(tx)) };
+      const service = new DoctorContinuityService(
+        prisma as any,
+        slotLedger as any,
+      );
+
+      await service.decideFamilyReplacement(
+        { id: FAMILY_USER_ID, role: 'FAMILY_REP' } as any,
+        INCIDENT_ID,
+        { decision: 'APPROVE', termsHash: validHash.toUpperCase() },
+      );
+
+      expect(tx.encounterRescheduleRequest.updateMany).toHaveBeenCalledWith({
+        where: {
+          encounterId: { in: ['enc-confirmed-1', 'enc-draft-1'] },
+          status: 'PENDING',
+        },
+        data: expect.objectContaining({
+          status: 'CANCELLED',
+          resolvedAt: expect.any(Date),
+        }),
+      });
+      expect(slotLedger.transferContractFutureBookings).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({
+          encounters: [
+            expect.objectContaining({ encounterId: 'enc-confirmed-1' }),
+          ],
+        }),
+      );
+    });
+
+    it('reportIncident bắt lỗi Prisma P2002 trùng sự cố mở -> 409 Conflict và retry khi trùng incidentCode', async () => {
+      const tx = {
+        ...buildMockTx(),
+        $executeRawUnsafe: jest.fn().mockResolvedValue(0),
+      };
+      tx.doctor.findUnique.mockResolvedValue({
+        id: DOCTOR_ID,
+        userId: DOCTOR_USER_ID,
+        doctorName: 'BS A',
+        onboardingStatus: 'ACTIVE',
+        facility: {
+          id: FACILITY_ID,
+          userId: FACILITY_USER_ID,
+          facilityName: 'PK A',
+        },
+      });
+      tx.doctor.update.mockResolvedValue({});
+      tx.medicalContract.findMany.mockResolvedValue([
+        {
+          id: CONTRACT_ID,
+          contractNumber: 'HD-2026-001',
+          facilityId: FACILITY_ID,
+          familyUnit: {
+            id: 'fam-1',
+            representativeUserId: FAMILY_USER_ID,
+            representativeUser: { fullName: 'Anh Nam' },
+          },
+          facility: {
+            id: FACILITY_ID,
+            userId: FACILITY_USER_ID,
+            facilityName: 'PK A',
+          },
+        },
+      ]);
+      tx.encounter.findMany.mockResolvedValue([]);
+      tx.doctorContinuityIncident.findMany.mockResolvedValue([]);
+      const p2002Contract = Object.assign(
+        new Error('Unique constraint failed on idx_unique_open_incident_per_contract'),
+        { code: 'P2002', meta: { target: ['contract_id'] } },
+      );
+      tx.doctorContinuityIncident.create.mockRejectedValueOnce(p2002Contract);
+
+      const prisma = { $transaction: jest.fn((fn: any) => fn(tx)) } as any;
+      const service = new DoctorContinuityService(prisma, {} as any);
+
+      await expect(
+        service.reportIncident(
+          { id: DOCTOR_USER_ID, role: 'DOCTOR' } as any,
+          {
+            reasonCategory: 'ILLNESS',
+            reasonDetail: 'Bác sĩ bị ốm đột xuất không thể tiếp tục khám',
+          },
+        ),
+      ).rejects.toThrow(ConflictException);
+
+      // Case 2: P2002 trên incident_code -> tự retry thành công
+      const p2002Code = Object.assign(
+        new Error('Unique constraint failed on incident_code'),
+        { code: 'P2002', meta: { target: ['incident_code'] } },
+      );
+      tx.doctorContinuityIncident.create
+        .mockRejectedValueOnce(p2002Code)
+        .mockResolvedValueOnce({
+          id: INCIDENT_ID,
+          incidentCode: 'INC-RETRY-1',
+          contractId: CONTRACT_ID,
+          status: 'OPEN',
+        });
+
+      const retried = await service.reportIncident(
+        { id: DOCTOR_USER_ID, role: 'DOCTOR' } as any,
+        {
+          reasonCategory: 'ILLNESS',
+          reasonDetail: 'Bác sĩ bị ốm đột xuất không thể tiếp tục khám',
+        },
+      );
+      expect(retried.createdCount).toBe(1);
+    });
+
+    it('reportIncident từ chối 400 nếu contractIds rỗng hoặc chứa hợp đồng không hợp lệ', async () => {
+      const tx = buildMockTx();
+      tx.doctor.findUnique.mockResolvedValue({
+        id: DOCTOR_ID,
+        userId: DOCTOR_USER_ID,
+        doctorName: 'BS A',
+        onboardingStatus: 'ACTIVE',
+        facility: {
+          id: FACILITY_ID,
+          userId: FACILITY_USER_ID,
+          facilityName: 'PK A',
+        },
+      });
+      tx.medicalContract.findMany.mockResolvedValue([]);
+      const prisma = { $transaction: jest.fn((fn: any) => fn(tx)) } as any;
+      const service = new DoctorContinuityService(prisma, {} as any);
+
+      await expect(
+        service.reportIncident(
+          { id: DOCTOR_USER_ID, role: 'DOCTOR' } as any,
+          {
+            reasonCategory: 'ILLNESS',
+            reasonDetail: 'Bác sĩ gặp sự cố bất khả kháng cần bàn giao',
+            contractIds: [],
+          },
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.reportIncident(
+          { id: DOCTOR_USER_ID, role: 'DOCTOR' } as any,
+          {
+            reasonCategory: 'ILLNESS',
+            reasonDetail: 'Bác sĩ gặp sự cố bất khả kháng cần bàn giao',
+            contractIds: [CONTRACT_ID],
+          },
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('listCandidateDoctors & proposeReplacementDoctor chặn khi CSYT không có B2bStaffingContract ACTIVE hoặc ứng viên bị SUSPENDED', async () => {
+      const prismaNoStaffing: any = {
+        doctorContinuityIncident: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: INCIDENT_ID,
+            contractId: CONTRACT_ID,
+            facilityId: FACILITY_ID,
+            originalDoctorId: DOCTOR_ID,
+            facility: { id: FACILITY_ID, userId: FACILITY_USER_ID },
+            originalDoctor: {
+              id: DOCTOR_ID,
+              clinicalTier: 'STANDARD',
+              specialty: 'Nội',
+            },
+          }),
+        },
+        b2bStaffingContract: {
+          findFirst: jest.fn().mockResolvedValue(null),
+        },
+        doctor: { findMany: jest.fn() },
+      };
+      const serviceNoStaffing = new DoctorContinuityService(
+        prismaNoStaffing,
+        {} as any,
+      );
+      const listRes = await serviceNoStaffing.listCandidateDoctors(
+        { id: FACILITY_USER_ID, role: 'HEALTHCARE_FACILITY' } as any,
+        INCIDENT_ID,
+      );
+      expect(listRes.candidates).toEqual([]);
+      expect(prismaNoStaffing.doctor.findMany).not.toHaveBeenCalled();
+
+      // proposeReplacementDoctor khi không có B2B staffing active -> ConflictException
+      const txNoStaffing = {
+        ...buildMockTx(),
+        b2bStaffingContract: {
+          findFirst: jest.fn().mockResolvedValue(null),
+        },
+      };
+      txNoStaffing.doctorContinuityIncident.findUnique.mockResolvedValue({
+        id: INCIDENT_ID,
+        contractId: CONTRACT_ID,
+        facilityId: FACILITY_ID,
+        originalDoctorId: DOCTOR_ID,
+        status: 'OPEN',
+        proposalHistory: [],
+        facility: { id: FACILITY_ID, userId: FACILITY_USER_ID, facilityName: 'PK A' },
+        contract: { id: CONTRACT_ID, contractNumber: 'HD-001', contractStatus: 'ACTIVE' },
+      });
+      const svcTx = new DoctorContinuityService(
+        { $transaction: (fn: any) => fn(txNoStaffing) } as any,
+        {} as any,
+      );
+      await expect(
+        svcTx.proposeReplacementDoctor(
+          { id: FACILITY_USER_ID, role: 'HEALTHCARE_FACILITY' } as any,
+          INCIDENT_ID,
+          { doctorId: CANDIDATE_DOCTOR_ID },
+        ),
+      ).rejects.toThrow(ConflictException);
+
+      // Ứng viên có user.status = SUSPENDED -> BadRequestException
+      txNoStaffing.b2bStaffingContract.findFirst.mockResolvedValue({ id: 'b2b-1' });
+      txNoStaffing.doctor.findUnique.mockResolvedValue({
+        id: CANDIDATE_DOCTOR_ID,
+        userId: CANDIDATE_USER_ID,
+        facilityId: FACILITY_ID,
+        doctorName: 'BS Bị Khóa',
+        onboardingStatus: 'ACTIVE',
+        acceptingNewContracts: true,
+        maxPanelCapacity: 10,
+        user: { status: 'SUSPENDED' },
+      });
+      await expect(
+        svcTx.proposeReplacementDoctor(
+          { id: FACILITY_USER_ID, role: 'HEALTHCARE_FACILITY' } as any,
+          INCIDENT_ID,
+          { doctorId: CANDIDATE_DOCTOR_ID },
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('decideFamilyReplacement (APPROVE) dùng bảng doctorSlotBooking loại bỏ lịch REQUESTED chưa đặt slot kể cả text cũ Khung dự thảo / MANUAL_SLOT_REQUIRED, và REJECT lưu reason đã trim', async () => {
+      const validHash = 'a'.repeat(64);
+      const txReject = buildMockTx();
+      txReject.doctorContinuityIncident.findUnique.mockResolvedValue({
+        id: INCIDENT_ID,
+        contractId: CONTRACT_ID,
+        facilityId: FACILITY_ID,
+        originalDoctorId: DOCTOR_ID,
+        proposedDoctorId: CANDIDATE_DOCTOR_ID,
+        status: 'PENDING_FAMILY_CONSENT',
+        proposalHistory: [],
+        contract: {
+          id: CONTRACT_ID,
+          contractNumber: 'MC-01',
+          contractStatus: 'ACTIVE',
+          familyUnit: { id: 'fam-1', representativeUserId: FAMILY_USER_ID },
+        },
+        facility: { id: FACILITY_ID, userId: FACILITY_USER_ID, facilityName: 'CSYT' },
+        originalDoctor: { id: DOCTOR_ID, userId: DOCTOR_USER_ID, doctorName: 'BS Cũ' },
+        proposedDoctor: { id: CANDIDATE_DOCTOR_ID, userId: CANDIDATE_USER_ID, doctorName: 'BS Mới' },
+      });
+      txReject.doctorContinuityIncident.update.mockResolvedValue({
+        id: INCIDENT_ID,
+        status: 'OPEN',
+        familyDecisionNote: 'Muốn đổi bác sĩ khác',
+      });
+      const svcReject = new DoctorContinuityService(
+        { $transaction: (cb: any) => cb(txReject) } as any,
+        {} as any,
+      );
+      await svcReject.decideFamilyReplacement(
+        { id: FAMILY_USER_ID, role: 'FAMILY_REP' } as any,
+        INCIDENT_ID,
+        { decision: 'REJECT', reason: '   Muốn đổi bác sĩ khác   ' },
+      );
+      expect(txReject.doctorContinuityIncident.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            familyDecisionNote: 'Muốn đổi bác sĩ khác',
+          }),
+        }),
+      );
+
+      // APPROVE với doctorSlotBooking: chỉ chuyển encounter CONFIRMED hoặc có dòng booking
+      const txApprove = {
+        ...buildMockTx(),
+        b2bStaffingContract: { findFirst: jest.fn().mockResolvedValue({ id: 'b2b-1' }) },
+        doctorSlotBooking: {
+          findMany: jest.fn().mockResolvedValue([{ encounterId: 'enc-req-booked' }]),
+        },
+        encounterRescheduleRequest: {
+          updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        },
+      };
+      txApprove.doctorContinuityIncident.findUnique.mockResolvedValue({
+        id: INCIDENT_ID,
+        incidentCode: 'INC-2',
+        contractId: CONTRACT_ID,
+        facilityId: FACILITY_ID,
+        originalDoctorId: DOCTOR_ID,
+        proposedDoctorId: CANDIDATE_DOCTOR_ID,
+        status: 'PENDING_FAMILY_CONSENT',
+        familyTermsHash: validHash,
+        reasonCategory: 'ILLNESS',
+        reasonDetail: 'Nghỉ điều trị',
+        proposalHistory: [],
+        contract: {
+          id: CONTRACT_ID,
+          contractNumber: 'MC-01',
+          contractStatus: 'ACTIVE',
+          familyUnit: { id: 'fam-1', representativeUserId: FAMILY_USER_ID },
+        },
+        facility: { id: FACILITY_ID, userId: FACILITY_USER_ID, facilityName: 'CSYT' },
+        originalDoctor: { id: DOCTOR_ID, userId: DOCTOR_USER_ID, doctorName: 'BS Cũ', specialty: 'Nội' },
+        proposedDoctor: { id: CANDIDATE_DOCTOR_ID, userId: CANDIDATE_USER_ID, doctorName: 'BS Mới', specialty: 'Nội' },
+      });
+      txApprove.doctorContinuityIncident.update.mockResolvedValue({
+        id: INCIDENT_ID,
+        status: 'RESOLVED_REPLACED',
+      });
+      txApprove.doctor.findUnique.mockResolvedValue({
+        id: CANDIDATE_DOCTOR_ID,
+        userId: CANDIDATE_USER_ID,
+        facilityId: FACILITY_ID,
+        doctorName: 'BS Mới',
+        specialty: 'Nội',
+        clinicalTier: 'STANDARD',
+        onboardingStatus: 'ACTIVE',
+        acceptingNewContracts: true,
+        activePanelCount: 1,
+        maxPanelCapacity: 5,
+        user: { status: 'ACTIVE' },
+      });
+      txApprove.medicalContract.count.mockResolvedValue(1);
+      txApprove.contractAddendum.create.mockResolvedValue({
+        id: 'add-2',
+        addendumNumber: 'PL-BS-2',
+      });
+      txApprove.encounter.findMany.mockResolvedValue([
+        {
+          id: 'enc-req-booked',
+          encounterType: 'HOME_VISIT',
+          encounterStatus: 'REQUESTED',
+          cancelReason: null,
+          scheduledDate: new Date('2099-06-10T00:00:00.000Z'),
+          scheduledTime: new Date('1970-01-01T08:00:00.000Z'),
+          slotWindow: 'MORNING',
+        },
+        {
+          id: 'enc-legacy-draft',
+          encounterType: 'HOME_VISIT',
+          encounterStatus: 'REQUESTED',
+          cancelReason: 'Khung dự thảo định kỳ tháng 7',
+          scheduledDate: new Date('2099-07-10T00:00:00.000Z'),
+          scheduledTime: new Date('1970-01-01T08:00:00.000Z'),
+          slotWindow: 'MORNING',
+        },
+      ]);
+      const slotLedger = {
+        transferContractFutureBookings: jest.fn().mockResolvedValue({
+          transferredEncounterIds: ['enc-req-booked'],
+          conflictEncounterIds: [],
+        }),
+      };
+      const svcApprove = new DoctorContinuityService(
+        { $transaction: (cb: any) => cb(txApprove) } as any,
+        slotLedger as any,
+      );
+      await svcApprove.decideFamilyReplacement(
+        { id: FAMILY_USER_ID, role: 'FAMILY_REP' } as any,
+        INCIDENT_ID,
+        { decision: 'APPROVE', termsHash: validHash },
+      );
+      expect(txApprove.doctorSlotBooking.findMany).toHaveBeenCalled();
+      expect(slotLedger.transferContractFutureBookings).toHaveBeenCalledWith(
+        txApprove,
+        expect.objectContaining({
+          encounters: [
+            expect.objectContaining({ encounterId: 'enc-req-booked' }),
+          ],
+        }),
+      );
+    });
   });
 });

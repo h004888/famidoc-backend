@@ -458,6 +458,7 @@ import { demoIds, seedDemo } from '../prisma/seed';
         const c = await db.medicalContract.create({
           data: {
             ...terms,
+            initialHealthSnapshot: source.initialHealthSnapshot ?? undefined,
             legacyMemberIds: source.legacyMemberIds ?? undefined,
             terminationRequests:
               source.terminationRequests as Prisma.InputJsonValue,

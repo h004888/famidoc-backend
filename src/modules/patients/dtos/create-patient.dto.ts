@@ -1,10 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Gender } from '@prisma/client';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsDateString,
   IsEnum,
+  IsIn,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -20,6 +22,45 @@ import {
 } from 'class-validator';
 import { isFutureBirthDate } from '../utils/profile-completeness.util';
 import { CreateChronicConditionDto } from './create-chronic-condition.dto';
+
+const trimString = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
+export const ALLOWED_BLOOD_TYPES = [
+  '',
+  'A+',
+  'A-',
+  'B+',
+  'B-',
+  'AB+',
+  'AB-',
+  'O+',
+  'O-',
+] as const;
+
+function EachChronicDiseaseMaxLength(
+  maxLen: number,
+  validationOptions?: ValidationOptions,
+) {
+  return function (object: object, propertyName: string) {
+    registerDecorator({
+      name: 'eachChronicDiseaseMaxLength',
+      target: object.constructor,
+      propertyName,
+      options: validationOptions,
+      validator: {
+        validate(value: unknown) {
+          if (typeof value !== 'string' || !value.trim()) return true;
+          return value
+            .split(/[,;]+/)
+            .map((part) => part.trim())
+            .filter(Boolean)
+            .every((part) => part.length <= maxLen);
+        },
+      },
+    });
+  };
+}
 
 function IsNotFutureDate(validationOptions?: ValidationOptions) {
   return function (object: object, propertyName: string) {
@@ -43,7 +84,8 @@ export class CreatePatientDto {
     description: 'Họ và tên bệnh nhân',
     example: 'Nguyễn Văn Con',
   })
-  @IsNotEmpty()
+  @Transform(trimString)
+  @IsNotEmpty({ message: 'Vui lòng nhập họ và tên bệnh nhân' })
   @IsString()
   @MaxLength(100)
   fullName!: string;
@@ -76,6 +118,7 @@ export class CreatePatientDto {
       o.relationshipToRepresentative !== undefined ||
       !o.relationshipToHead?.trim(),
   )
+  @Transform(trimString)
   @IsNotEmpty({
     message: 'Vui lòng cung cấp quan hệ với chủ hộ / đại diện gia đình',
   })
@@ -92,6 +135,7 @@ export class CreatePatientDto {
       o.relationshipToHead !== undefined ||
       !o.relationshipToRepresentative?.trim(),
   )
+  @Transform(trimString)
   @IsNotEmpty({
     message: 'Vui lòng cung cấp quan hệ với chủ hộ / đại diện gia đình',
   })
@@ -100,11 +144,15 @@ export class CreatePatientDto {
   relationshipToHead?: string;
 
   @ApiPropertyOptional({
-    description: 'Nhóm máu (A, B, AB, O...)',
+    description: 'Nhóm máu (A+, A-, B+, B-, AB+, AB-, O+, O- hoặc rỗng)',
     example: 'O+',
   })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
+  @IsIn(ALLOWED_BLOOD_TYPES, {
+    message: 'Nhóm máu không hợp lệ (chấp nhận A+, A-, B+, B-, AB+, AB-, O+, O-)',
+  })
   @MaxLength(10)
   bloodType?: string;
 
@@ -139,8 +187,13 @@ export class CreatePatientDto {
     example: 'Tăng huyết áp, Dạ dày',
   })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(1000)
+  @EachChronicDiseaseMaxLength(150, {
+    message:
+      'Mỗi mục bệnh nền (phân tách bằng dấu phẩy hoặc chấm phẩy) không được vượt quá 150 ký tự',
+  })
   chronicDiseases?: string;
 
   @ApiPropertyOptional({
@@ -148,6 +201,7 @@ export class CreatePatientDto {
     example: 'Amlodipine 5mg sáng 1 viên, Metformin 500mg tối 1 viên',
   })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(2000)
   currentMedications?: string;
@@ -157,6 +211,7 @@ export class CreatePatientDto {
     example: 'Phẫu thuật ruột thừa năm 2021, nhập viện theo dõi huyết áp tháng 3/2025',
   })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
   @MaxLength(2000)
   surgicalAndHospitalHistory?: string;
@@ -167,6 +222,7 @@ export class CreatePatientDto {
   })
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(30)
   @ValidateNested({ each: true })
   @Type(() => CreateChronicConditionDto)
   chronicConditions?: CreateChronicConditionDto[];

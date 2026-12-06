@@ -11,6 +11,12 @@ import {
   ProposeReplacementDoctorDto,
 } from '../dtos/doctor-continuity-decision.dto';
 import { ListDoctorIncidentsQueryDto } from '../dtos/list-doctor-incidents-query.dto';
+import {
+  CreateRefundRequestDto,
+  RejectEscrowContractDto,
+  ReplaceDoctorWithCreditDto,
+} from '../dtos/create-medical-contract.dto';
+import { CreatePatientDto } from '../../patients/dtos/create-patient.dto';
 
 const VALID_UUID = '3fa85f64-5717-4562-b3fc-2c963f66afa6';
 const VALID_HASH =
@@ -103,5 +109,80 @@ describe('Doctor continuity DTO validations', () => {
     expect(await validate(query)).toHaveLength(0);
     expect(query.overdueOnly).toBe(true);
     expect(query.page).toBe(2);
+  });
+
+  it('chặn các lỗ hổng validation: non-string reason khi APPROVE, contractIds rỗng, page quá lớn, và cho phép note ngắn khi ACCEPT', async () => {
+    const acceptShortNote = plainToInstance(DoctorHandoverDecisionDto, {
+      decision: 'ACCEPT',
+      note: 'OK',
+    });
+    expect(await validate(acceptShortNote)).toHaveLength(0);
+
+    const approveNonStringReason = plainToInstance(
+      FamilyReplacementDecisionDto,
+      {
+        decision: 'APPROVE',
+        termsHash: VALID_HASH.toUpperCase(),
+        reason: 12345 as any,
+      },
+    );
+    expect((await validate(approveNonStringReason)).length).toBeGreaterThan(0);
+
+    const approveUpperHash = plainToInstance(FamilyReplacementDecisionDto, {
+      decision: 'APPROVE',
+      termsHash: VALID_HASH.toUpperCase(),
+      reason: 'Đồng ý bàn giao',
+    });
+    expect(await validate(approveUpperHash)).toHaveLength(0);
+    expect(approveUpperHash.termsHash).toBe(VALID_HASH);
+
+    const emptyContracts = plainToInstance(ReportDoctorIncidentDto, {
+      reasonCategory: 'ILLNESS',
+      reasonDetail: 'Bác sĩ bị ốm nặng phải nhập viện điều trị nội trú',
+      contractIds: [],
+    });
+    expect((await validate(emptyContracts)).length).toBeGreaterThan(0);
+
+    const hugePage = plainToInstance(ListDoctorIncidentsQueryDto, {
+      page: '200000000',
+    });
+    expect((await validate(hugePage)).length).toBeGreaterThan(0);
+
+    expect(
+      (
+        await validate(
+          plainToInstance(RejectEscrowContractDto, { reason: 123 as any }),
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(
+      (
+        await validate(
+          plainToInstance(ReplaceDoctorWithCreditDto, { doctorId: 'bad-id' }),
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(
+      (
+        await validate(
+          plainToInstance(CreateRefundRequestDto, {
+            bankName: '   ',
+            accountNumber: '12',
+            accountHolder: 'A',
+          }),
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+
+    const longChronicPatient = plainToInstance(CreatePatientDto, {
+      fullName: '   ',
+      relationshipToHead: 'CON',
+      chronicDiseases: 'A'.repeat(160),
+      bloodType: 'INVALID',
+    });
+    const patientErrors = await validate(longChronicPatient);
+    expect(patientErrors.map((e) => e.property)).toEqual(
+      expect.arrayContaining(['fullName', 'chronicDiseases', 'bloodType']),
+    );
   });
 });

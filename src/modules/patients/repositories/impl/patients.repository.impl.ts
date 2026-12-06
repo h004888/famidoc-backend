@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Injectable,
 } from '@nestjs/common';
 import { PrismaService } from '../../../../core/database/prisma.service';
@@ -489,8 +488,12 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
   }
 
   update(id: string, data: UpdatePatientDto): Promise<Patient> {
+    const rawRelationship =
+      data.relationshipToRepresentative ?? data.relationshipToHead;
     const relationship =
-      data.relationshipToRepresentative || data.relationshipToHead;
+      typeof rawRelationship === 'string'
+        ? rawRelationship.trim() || undefined
+        : undefined;
     const resolvedConditions = this.resolveChronicConditionInputs(data);
 
     return this.prisma.$transaction(async (tx) => {
@@ -515,7 +518,10 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
       return tx.patient.update({
         where: { id },
         data: {
-          fullName: data.fullName,
+          fullName:
+            typeof data.fullName === 'string'
+              ? data.fullName.trim() || undefined
+              : undefined,
           dateOfBirth: data.dateOfBirth
             ? new Date(data.dateOfBirth)
             : undefined,
@@ -574,18 +580,53 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
   async hasContractAccessToFamily(
     familyId: string,
     actor: { id: string; role: 'DOCTOR' | 'HEALTHCARE_FACILITY' },
+    patientId?: string,
   ): Promise<boolean> {
+    const memberScope = patientId
+      ? {
+          OR: [
+            { members: { some: { patientId } } },
+            { members: { none: {} } },
+          ],
+        }
+      : {};
+
     const match = await this.prisma.medicalContract.findFirst({
       where: {
         familyId,
         contractStatus: { in: DOCTOR_DOCUMENT_READ_CONTRACT_STATUSES },
+        ...memberScope,
         ...(actor.role === 'DOCTOR'
           ? { doctor: { userId: actor.id } }
           : { facility: { userId: actor.id } }),
       },
       select: { id: true },
     });
-    return Boolean(match);
+    if (match) return true;
+
+    // Cho phép bác sĩ đang được đề xuất thay thế (PENDING_DOCTOR_ACCEPT) xem tài liệu y tế
+    // của thành viên thuộc hợp đồng liên quan trước khi quyết định nhận bàn giao.
+    if (
+      actor.role === 'DOCTOR' &&
+      this.prisma.doctorContinuityIncident?.findFirst
+    ) {
+      const handoverMatch =
+        await this.prisma.doctorContinuityIncident.findFirst({
+          where: {
+            status: 'PENDING_DOCTOR_ACCEPT',
+            proposedDoctor: { userId: actor.id },
+            contract: {
+              familyId,
+              contractStatus: 'ACTIVE',
+              ...memberScope,
+            },
+          },
+          select: { id: true },
+        });
+      return Boolean(handoverMatch);
+    }
+
+    return false;
   }
 
   addAllergy(
@@ -596,9 +637,9 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
       data: {
         patientId,
         allergenType: data.allergenType,
-        allergenName: data.allergenName,
+        allergenName: data.allergenName.trim(),
         severity: data.severity,
-        clinicalManifestation: data.clinicalManifestation || null,
+        clinicalManifestation: data.clinicalManifestation?.trim() || null,
       },
     });
   }

@@ -74,8 +74,32 @@ export class ContractLifecycleWorkerService
       doctor: { userId: string } | null;
     },
     today: Date,
-  ): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      if (renewal.doctorId && tx.doctor?.findUnique) {
+        const renewalDoctor = await tx.doctor.findUnique({
+          where: { id: renewal.doctorId },
+          select: {
+            onboardingStatus: true,
+            acceptingNewContracts: true,
+            user: { select: { status: true } },
+          },
+        });
+        if (
+          renewalDoctor &&
+          (renewalDoctor.onboardingStatus !== 'ACTIVE' ||
+            renewalDoctor.acceptingNewContracts === false ||
+            (renewalDoctor.user?.status &&
+              renewalDoctor.user.status !== 'ACTIVE'))
+        ) {
+          this.logger.warn(
+            `Bỏ qua tự động kích hoạt hợp đồng gia hạn ${renewal.id} vì bác sĩ ${renewal.doctorId} đang tạm ngừng tiếp nhận, bị khóa tài khoản hoặc không còn ACTIVE`,
+          );
+          await this.notifyBlockedRenewalActivation(tx, renewal);
+          return false;
+        }
+      }
+
       if (renewal.upgradedFromId) {
         const source = await tx.medicalContract.findUnique({
           where: { id: renewal.upgradedFromId },
@@ -85,6 +109,23 @@ export class ContractLifecycleWorkerService
           await tx.medicalContract.update({
             where: { id: source.id },
             data: { contractStatus: 'EXPIRED' },
+          });
+          await tx.doctorContinuityIncident?.updateMany?.({
+            where: {
+              contractId: source.id,
+              status: {
+                in: [
+                  'OPEN',
+                  'PENDING_DOCTOR_ACCEPT',
+                  'PENDING_FAMILY_CONSENT',
+                  'ESCALATED_NO_REPLACEMENT',
+                ],
+              },
+            },
+            data: {
+              status: 'CANCELLED',
+              resolvedAt: new Date(),
+            },
           });
           await tx.encounter?.updateMany?.({
             where: {
@@ -128,7 +169,60 @@ export class ContractLifecycleWorkerService
         `Hợp đồng gia hạn đã chính thức có hiệu lực từ ngày ${renewal.startDate.toISOString().slice(0, 10)} đến ${renewal.endDate.toISOString().slice(0, 10)}.`,
         'CONTRACT_RENEWED',
       );
+      return true;
     });
+  }
+
+  private async notifyBlockedRenewalActivation(
+    tx: any,
+    renewal: {
+      id: string;
+      doctorId: string | null;
+      facility: { userId: string };
+    },
+  ): Promise<void> {
+    if (!tx.notification?.create && !tx.notification?.createMany) return;
+    if (tx.notification?.findFirst) {
+      const existing = await tx.notification.findFirst({
+        where: {
+          referenceId: renewal.id,
+          type: 'RENEWAL_ACTIVATION_BLOCKED',
+        },
+        select: { id: true },
+      });
+      if (existing) return;
+    }
+
+    const targets = new Set<string>();
+    if (renewal.facility?.userId) {
+      targets.add(renewal.facility.userId);
+    }
+    if (tx.user?.findMany) {
+      const admins = await tx.user.findMany({
+        where: { role: 'ADMIN', status: 'ACTIVE' },
+        select: { id: true },
+      });
+      for (const admin of admins) {
+        if (admin?.id) targets.add(admin.id);
+      }
+    }
+    if (targets.size === 0) return;
+
+    const rows = [...targets].map((userId) => ({
+      userId,
+      title: 'Cần điều phối hợp đồng gia hạn chưa thể kích hoạt',
+      content: `Hợp đồng gia hạn ${renewal.id} đã đến ngày hiệu lực nhưng chưa thể tự động kích hoạt do bác sĩ phụ trách hiện tạm ngừng tiếp nhận hoặc không còn hoạt động. Vui lòng kiểm tra và điều phối thay thế bác sĩ.`,
+      type: 'RENEWAL_ACTIVATION_BLOCKED',
+      referenceId: renewal.id,
+    }));
+
+    if (tx.notification?.createMany) {
+      await tx.notification.createMany({ data: rows });
+    } else if (tx.notification?.create) {
+      for (const row of rows) {
+        await tx.notification.create({ data: row });
+      }
+    }
   }
 
   private async expireActiveContract(
@@ -139,6 +233,23 @@ export class ContractLifecycleWorkerService
       await tx.medicalContract.update({
         where: { id: active.id },
         data: { contractStatus: 'EXPIRED' },
+      });
+      await tx.doctorContinuityIncident?.updateMany?.({
+        where: {
+          contractId: active.id,
+          status: {
+            in: [
+              'OPEN',
+              'PENDING_DOCTOR_ACCEPT',
+              'PENDING_FAMILY_CONSENT',
+              'ESCALATED_NO_REPLACEMENT',
+            ],
+          },
+        },
+        data: {
+          status: 'CANCELLED',
+          resolvedAt: new Date(),
+        },
       });
       await tx.encounter?.updateMany?.({
         where: {
@@ -184,8 +295,10 @@ export class ContractLifecycleWorkerService
     });
 
     for (const renewal of pendingActivations) {
-      await this.activatePendingRenewal(renewal, today);
-      activatedRenewals += 1;
+      const activated = await this.activatePendingRenewal(renewal, today);
+      if (activated) {
+        activatedRenewals += 1;
+      }
     }
 
     // Bước B: Chuyển hợp đồng ACTIVE có endDate < today sang EXPIRED (R2: giữ nguyên nếu endDate === today).

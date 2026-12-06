@@ -101,4 +101,113 @@ describe('ContractLifecycleWorkerService (R1, R2, R3)', () => {
       }),
     );
   });
+
+  it('bỏ qua kích hoạt PENDING_ACTIVATION khi bác sĩ tạm ngừng nhận mới hoặc user SUSPENDED, không cộng activatedRenewals, gửi thông báo điều phối và đóng sự cố mở khi hết hạn hợp đồng', async () => {
+    const now = new Date('2026-12-11T00:30:00.000Z');
+    const tx: any = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      doctor: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValueOnce({
+            onboardingStatus: 'ACTIVE',
+            acceptingNewContracts: false,
+            user: { status: 'ACTIVE' },
+          })
+          .mockResolvedValueOnce({
+            onboardingStatus: 'ACTIVE',
+            acceptingNewContracts: true,
+            user: { status: 'SUSPENDED' },
+          }),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      medicalContract: {
+        update: jest.fn().mockResolvedValue({}),
+        count: jest.fn().mockResolvedValue(0),
+      },
+      doctorContinuityIncident: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      encounter: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+      user: {
+        findMany: jest.fn().mockResolvedValue([{ id: 'admin-1' }]),
+      },
+      notification: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        createMany: jest.fn().mockResolvedValue({ count: 2 }),
+      },
+    };
+
+    const prisma: any = {
+      medicalContract: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([
+            {
+              id: 'ren-paused',
+              upgradedFromId: 'old-1',
+              doctorId: 'doc-paused',
+              startDate: new Date('2026-12-11T00:00:00.000Z'),
+              endDate: new Date('2027-03-11T00:00:00.000Z'),
+              familyUnit: { representativeUserId: 'u-fam-1' },
+              facility: { userId: 'u-fac-1' },
+              doctor: { userId: 'u-doc-1' },
+            },
+            {
+              id: 'ren-suspended',
+              upgradedFromId: 'old-2',
+              doctorId: 'doc-suspended',
+              startDate: new Date('2026-12-11T00:00:00.000Z'),
+              endDate: new Date('2027-03-11T00:00:00.000Z'),
+              familyUnit: { representativeUserId: 'u-fam-2' },
+              facility: { userId: 'u-fac-2' },
+              doctor: { userId: 'u-doc-2' },
+            },
+          ])
+          .mockResolvedValueOnce([
+            {
+              id: 'expired-with-incident',
+              doctorId: 'doc-3',
+              endDate: new Date('2026-12-10T00:00:00.000Z'),
+            },
+          ]),
+      },
+      $transaction: jest.fn(async (cb: (client: typeof tx) => Promise<any>) =>
+        cb(tx),
+      ),
+    };
+
+    const worker = new ContractLifecycleWorkerService(prisma);
+    const result = await worker.runDailyLifecycleTransitions(now);
+
+    expect(result).toEqual({ activatedRenewals: 0, expiredContracts: 1 });
+    expect(tx.notification.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.arrayContaining([
+          expect.objectContaining({
+            userId: 'u-fac-1',
+            type: 'RENEWAL_ACTIVATION_BLOCKED',
+            referenceId: 'ren-paused',
+          }),
+          expect.objectContaining({
+            userId: 'admin-1',
+            type: 'RENEWAL_ACTIVATION_BLOCKED',
+            referenceId: 'ren-paused',
+          }),
+        ]),
+      }),
+    );
+    expect(tx.doctorContinuityIncident.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          contractId: 'expired-with-incident',
+        }),
+        data: expect.objectContaining({
+          status: 'CANCELLED',
+        }),
+      }),
+    );
+  });
 });

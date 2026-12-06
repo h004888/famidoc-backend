@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AllergenType, AllergySeverity } from '@prisma/client';
+import { Transform } from 'class-transformer';
 import {
   IsEnum,
   IsNotEmpty,
@@ -7,6 +8,9 @@ import {
   IsString,
   MaxLength,
 } from 'class-validator';
+
+const trimString = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
 
 export class CreateAllergyDto {
   @ApiProperty({
@@ -23,7 +27,8 @@ export class CreateAllergyDto {
     description: 'Tên dị nguyên gây dị ứng',
     example: 'Paracetamol',
   })
-  @IsNotEmpty()
+  @Transform(trimString)
+  @IsNotEmpty({ message: 'Vui lòng nhập tên dị nguyên gây dị ứng' })
   @IsString()
   @MaxLength(150)
   allergenName!: string;
@@ -44,6 +49,8 @@ export class CreateAllergyDto {
     example: 'Phát ban ngứa toàn thân',
   })
   @IsOptional()
+  @Transform(trimString)
   @IsString()
+  @MaxLength(500)
   clinicalManifestation?: string;
 }

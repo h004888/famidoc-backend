@@ -553,4 +553,93 @@ describe('DocumensoWebhookAndSync', () => {
     });
     expect(getEnvelopeSpy).not.toHaveBeenCalled();
   });
+
+  it('handleWebhook() & syncContractFromDocumenso(): bỏ qua PENDING_DOCTOR_REVIEW, APPROVAL_REJECTED, APPROVAL_EXPIRED và CANCELLED', async () => {
+    for (const status of [
+      'PENDING_DOCTOR_REVIEW',
+      'APPROVAL_REJECTED',
+      'APPROVAL_EXPIRED',
+      'CANCELLED',
+    ]) {
+      const prisma: any = {
+        medicalContract: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: `ctr-${status}`,
+            contractStatus: status,
+          }),
+          findUnique: jest.fn().mockResolvedValue({
+            id: `ctr-${status}`,
+            contractStatus: status,
+            documensoEnvelopeId: 'env-1',
+            documensoItemId: 'item-1',
+            signatures: [],
+          }),
+        },
+        $transaction: jest.fn(),
+      };
+      const localClient = new DocumensoClientService();
+      jest.spyOn(localClient, 'verifyWebhookSecret').mockReturnValue(true);
+      const getEnvSpy = jest.spyOn(localClient, 'getEnvelope');
+      const svc = new DocumensoSyncService(prisma, localClient);
+
+      const wh = await svc.handleWebhook(
+        'secret',
+        {
+          event: 'DOCUMENT_SIGNED',
+          payload: {
+            envelopeId: 'env-1',
+            recipients: [{ id: 101, signingStatus: 'SIGNED' }],
+          },
+        },
+        '127.0.0.1',
+      );
+      expect(wh).toEqual({ ok: true, ignored: true });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+
+      const synced = await svc.syncContractFromDocumenso(
+        `ctr-${status}`,
+        '127.0.0.1',
+      );
+      expect(synced.synced).toBe(false);
+      expect(synced.contractStatus).toBe(status);
+      expect(getEnvSpy).not.toHaveBeenCalled();
+    }
+  });
+
+  it('applySignedRecipients(): khi đủ chữ ký thứ 4 chuyển PENDING_PAYMENT sẽ gọi slotLedger.extendContractHolds', async () => {
+    const slotLedgerMock = {
+      extendContractHolds: jest.fn().mockResolvedValue(undefined),
+    };
+    const svcWithLedger = new DocumensoSyncService(
+      mockPrisma,
+      client,
+      paymentNoticeMock as any,
+      slotLedgerMock as any,
+    );
+    existingSignatures = [
+      { signerRole: 'FAMILY_REP' },
+      { signerRole: 'HEALTHCARE_FACILITY' },
+      { signerRole: 'ASSIGNED_DOCTOR' },
+    ];
+    signingDeadlineAt = new Date(Date.now() + 3600_000);
+
+    const res = await svcWithLedger.applySignedRecipients(
+      'contract-1',
+      [
+        {
+          recipientId: 104,
+          signingStatus: 'SIGNED',
+          completedAt: '2026-11-15T00:05:00Z',
+        },
+      ],
+      '127.0.0.1',
+    );
+
+    expect(res.contractStatus).toBe('PENDING_PAYMENT');
+    expect(slotLedgerMock.extendContractHolds).toHaveBeenCalledWith(
+      expect.anything(),
+      'contract-1',
+      expect.any(Date),
+    );
+  });
 });

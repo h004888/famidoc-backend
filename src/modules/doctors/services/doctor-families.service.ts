@@ -25,6 +25,7 @@ const latestContractSelect = {
     startDate: true,
     endDate: true,
     servicePackage: { select: { packageName: true } },
+    members: { select: { patientId: true } },
   },
 } satisfies Prisma.FamilyUnit$medicalContractsArgs;
 
@@ -35,6 +36,7 @@ type LatestContractRow = {
   startDate: Date;
   endDate: Date;
   servicePackage: { packageName: string };
+  members?: Array<{ patientId: string }>;
 };
 
 function toContract(contract: LatestContractRow | undefined) {
@@ -115,6 +117,7 @@ export class DoctorFamiliesService {
         representativeUser: { select: { fullName: true, phone: true } },
         medicalContracts: this.contractArgs(actor),
         patients: {
+          where: { status: 'ACTIVE' },
           orderBy: [{ dateOfBirth: 'asc' }, { id: 'asc' }],
           select: {
             id: true,
@@ -176,6 +179,19 @@ export class DoctorFamiliesService {
       );
     }
 
+    const latestContract = row.medicalContracts[0] as
+      | LatestContractRow
+      | undefined;
+    const enrolledPatientIds =
+      latestContract?.members && latestContract.members.length > 0
+        ? new Set(latestContract.members.map((m) => m.patientId))
+        : null;
+    const visiblePatients = row.patients.filter(
+      (member) =>
+        member.status !== 'INACTIVE' &&
+        (!enrolledPatientIds || enrolledPatientIds.has(member.id)),
+    );
+
     return {
       id: row.id,
       representativeName: row.representativeUser.fullName,
@@ -183,8 +199,8 @@ export class DoctorFamiliesService {
       homeAddress: row.homeAddress,
       emergencyPhone: row.emergencyPhone,
       familyStatus: row.status,
-      contract: toContract(row.medicalContracts[0]),
-      members: row.patients.map((member) => ({
+      contract: toContract(latestContract),
+      members: visiblePatients.map((member) => ({
         ...member,
         heightCm: member.heightCm != null ? Number(member.heightCm) : null,
         weightKg: member.weightKg != null ? Number(member.weightKg) : null,

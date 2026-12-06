@@ -1078,6 +1078,8 @@ export class EncountersServiceImpl implements IEncountersService {
 
       const updated = await session.updateEncounter(encounterId, {
         encounterStatus: EncounterStatus.CANCELLED,
+        needsReschedule: false,
+        rescheduleNotice: null,
         cancelReason: reason?.trim() || encounter.cancelReason,
       });
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
@@ -1378,6 +1380,8 @@ export class EncountersServiceImpl implements IEncountersService {
       const updateData: Record<string, unknown> = {
         doctorCompletedAt: now,
         encounterStatus: nextStatus,
+        needsReschedule: false,
+        rescheduleNotice: null,
       };
       if (overdue) {
         updateData.lateCompletionReason = trimmedReason;
@@ -1493,7 +1497,13 @@ export class EncountersServiceImpl implements IEncountersService {
     const encounter = await session.findEncounter(encounterId);
     if (!encounter) throw new NotFoundException('Encounter not found');
 
-    if (encounter.encounterStatus !== EncounterStatus.CONFIRMED) {
+    const canRescheduleConflictedRequested =
+      encounter.encounterStatus === EncounterStatus.REQUESTED &&
+      Boolean((encounter as { needsReschedule?: boolean }).needsReschedule);
+    if (
+      encounter.encounterStatus !== EncounterStatus.CONFIRMED &&
+      !canRescheduleConflictedRequested
+    ) {
       throw new BadRequestException(
         'Only CONFIRMED encounters can be rescheduled',
       );
@@ -1534,7 +1544,12 @@ export class EncountersServiceImpl implements IEncountersService {
     dto: RequestRescheduleDto,
     now: Date,
   ) {
-    // BR-1: Báo trước ít nhất 1 ngày (trước 20:00 tối hôm trước ngày khám cũ theo giờ VN UTC+7)
+    // BR-1: Báo trước ít nhất 1 ngày (trước 20:00 tối hôm trước ngày khám cũ theo giờ VN UTC+7).
+    // Miễn trừ hạn 20:00 đối với ngày khám cũ khi lịch đang gắn cờ needsReschedule=true
+    // do xung đột khung giờ phát sinh từ bàn giao bác sĩ thay thế bất khả kháng.
+    const isForcedReplacementReschedule = Boolean(
+      (encounter as { needsReschedule?: boolean }).needsReschedule,
+    );
     const deadlineUtc = new Date(
       Date.UTC(
         encounter.scheduledDate.getUTCFullYear(),
@@ -1547,7 +1562,10 @@ export class EncountersServiceImpl implements IEncountersService {
       ),
     );
 
-    if (now.getTime() > deadlineUtc.getTime()) {
+    if (
+      !isForcedReplacementReschedule &&
+      now.getTime() > deadlineUtc.getTime()
+    ) {
       await session.createAuditLog(
         actorId,
         'RESCHEDULE_REJECTED_PAST_DEADLINE',
@@ -3383,6 +3401,14 @@ export class EncountersServiceImpl implements IEncountersService {
       const encounter = await session.findEncounter(encounterId);
       if (!encounter) {
         throw new NotFoundException('Encounter not found');
+      }
+      if (actor.role === 'DOCTOR') {
+        const doc = await session.findDoctorByUserId(actor.id);
+        if (!doc || doc.id !== encounter.doctorId) {
+          throw new ForbiddenException(
+            'Bạn không phải bác sĩ được phân công phụ trách lịch khám này',
+          );
+        }
       }
 
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;

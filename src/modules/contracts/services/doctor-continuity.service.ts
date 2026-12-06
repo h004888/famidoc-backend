@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -77,16 +78,60 @@ function inferVisitType(encounterType: string): SlotVisitType {
 }
 
 function generateIncidentCode(now: Date, index: number): string {
-  const ymd = now.toISOString().slice(0, 10).replace(/-/g, '');
-  const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+  const ymd = todayInVietnam(now).toISOString().slice(0, 10).replace(/-/g, '');
+  const rand = randomBytes(3).toString('hex').toUpperCase();
   return `INC-${ymd}-${rand}${index + 1}`;
 }
 
 function generateReplacementAddendumNumber(now: Date): string {
-  const suffix = `${now.getTime().toString().slice(-6)}${Math.floor(
-    Math.random() * 90 + 10,
-  )}`;
-  return `PL-BS-${suffix}`;
+  const ymd = todayInVietnam(now).toISOString().slice(2, 10).replace(/-/g, '');
+  const rand = randomBytes(3).toString('hex').toUpperCase();
+  return `PL-BS-${ymd}-${rand}`;
+}
+
+function isUnconfirmedCadenceDraft(enc: {
+  encounterStatus?: string | null;
+  cancelReason?: string | null;
+}): boolean {
+  if (enc.encounterStatus !== 'REQUESTED') return false;
+  const raw = enc.cancelReason ?? '';
+  return (
+    raw.includes('CADENCE_DRAFT') ||
+    raw.includes('AWAITING_FAMILY_CONFIRM') ||
+    raw.includes('MANUAL_SLOT_REQUIRED') ||
+    raw.includes('Khung dự thảo')
+  );
+}
+
+function isPrismaUniqueError(error: unknown): boolean {
+  const code = (error as { code?: string } | null)?.code;
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'string'
+        ? error
+        : '';
+  return (
+    code === 'P2002' || /23505|duplicate key|unique constraint/i.test(message)
+  );
+}
+
+function isIncidentCodeUniqueError(error: unknown): boolean {
+  const metaTarget = (
+    error as { meta?: { target?: string | string[] } } | null
+  )?.meta?.target;
+  const targetStr = Array.isArray(metaTarget)
+    ? metaTarget.join(',')
+    : typeof metaTarget === 'string'
+      ? metaTarget
+      : '';
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'string'
+        ? error
+        : '';
+  return /incident_code|incidentCode/i.test(`${targetStr} ${message}`);
 }
 
 function appendHistory(
@@ -126,14 +171,26 @@ export class DoctorContinuityService {
         dto.doctorId,
       );
 
-      await tx.doctor.update({
-        where: { id: doctor.id },
-        data: {
-          acceptingNewContracts: false,
-          unavailableReason: dto.reasonDetail,
-          unavailableSince: now,
-        },
-      });
+      if (
+        (doctor as { onboardingStatus?: string }).onboardingStatus &&
+        (doctor as { onboardingStatus?: string }).onboardingStatus !== 'ACTIVE'
+      ) {
+        throw new BadRequestException(
+          'Chỉ có thể báo sự cố bất khả kháng cho bác sĩ đang ở trạng thái hoạt động (ACTIVE)',
+        );
+      }
+
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM doctors WHERE id=${doctor.id}::uuid FOR UPDATE`;
+      }
+
+      if (dto.contractIds !== undefined && dto.contractIds.length === 0) {
+        throw new BadRequestException(
+          'Danh sách contractIds khi được chỉ định phải có ít nhất 1 hợp đồng',
+        );
+      }
+
+      const normalizedEvidenceNote = dto.evidenceNote?.trim() || null;
 
       const activeContracts = await tx.medicalContract.findMany({
         where: {
@@ -152,6 +209,26 @@ export class DoctorContinuityService {
           facility: {
             select: { id: true, userId: true, facilityName: true },
           },
+        },
+      });
+
+      if (
+        dto.contractIds?.length &&
+        activeContracts.length !== dto.contractIds.length
+      ) {
+        throw new BadRequestException(
+          'Một hoặc nhiều hợp đồng trong contractIds không tồn tại, không thuộc bác sĩ này hoặc không còn ở trạng thái ACTIVE',
+        );
+      }
+
+      await tx.doctor.update({
+        where: { id: doctor.id },
+        data: {
+          acceptingNewContracts: false,
+          unavailableReason: dto.reasonDetail,
+          unavailableSince:
+            (doctor as { unavailableSince?: Date | null }).unavailableSince ??
+            now,
         },
       });
 
@@ -193,32 +270,62 @@ export class DoctorContinuityService {
           continue;
         }
 
-        const incident = await tx.doctorContinuityIncident.create({
-          data: {
-            incidentCode: generateIncidentCode(now, i),
-            contractId: contract.id,
-            facilityId: contract.facilityId,
-            originalDoctorId: doctor.id,
-            reportedByUserId: actor.id,
-            reportedByRole: actor.role as any,
-            reasonCategory: dto.reasonCategory as any,
-            reasonDetail: dto.reasonDetail,
-            evidenceNote: dto.evidenceNote ?? null,
-            status: 'OPEN',
-            slaDeadlineAt,
-            proposalHistory: [
-              {
-                type: 'INCIDENT_REPORTED',
-                actorUserId: actor.id,
-                actorRole: actor.role,
-                reasonCategory: dto.reasonCategory,
+        let incident: any = null;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const hasSavepoint = typeof tx.$executeRawUnsafe === 'function';
+          if (hasSavepoint) {
+            await tx.$executeRawUnsafe('SAVEPOINT create_continuity_incident');
+          }
+          try {
+            incident = await tx.doctorContinuityIncident.create({
+              data: {
+                incidentCode: generateIncidentCode(now, i),
+                contractId: contract.id,
+                facilityId: contract.facilityId,
+                originalDoctorId: doctor.id,
+                reportedByUserId: actor.id,
+                reportedByRole: actor.role as any,
+                reasonCategory: dto.reasonCategory as any,
                 reasonDetail: dto.reasonDetail,
-                evidenceNote: dto.evidenceNote ?? null,
-                at: now.toISOString(),
+                evidenceNote: normalizedEvidenceNote,
+                status: 'OPEN',
+                slaDeadlineAt,
+                proposalHistory: [
+                  {
+                    type: 'INCIDENT_REPORTED',
+                    actorUserId: actor.id,
+                    actorRole: actor.role,
+                    reasonCategory: dto.reasonCategory,
+                    reasonDetail: dto.reasonDetail,
+                    evidenceNote: normalizedEvidenceNote,
+                    at: now.toISOString(),
+                  },
+                ] as unknown as Prisma.InputJsonValue,
               },
-            ] as unknown as Prisma.InputJsonValue,
-          },
-        });
+            });
+            if (hasSavepoint) {
+              await tx.$executeRawUnsafe(
+                'RELEASE SAVEPOINT create_continuity_incident',
+              );
+            }
+            break;
+          } catch (error) {
+            if (hasSavepoint) {
+              await tx.$executeRawUnsafe(
+                'ROLLBACK TO SAVEPOINT create_continuity_incident',
+              );
+            }
+            if (isPrismaUniqueError(error)) {
+              if (isIncidentCodeUniqueError(error) && attempt < 2) {
+                continue;
+              }
+              throw new ConflictException(
+                'Hợp đồng này đã có một hồ sơ sự cố gián đoạn bác sĩ đang mở',
+              );
+            }
+            throw error;
+          }
+        }
         createdIncidents.push(incident);
 
         await this.createNotifications(tx, [
@@ -250,13 +357,16 @@ export class DoctorContinuityService {
         referenceId: string | null;
       }> = [];
 
+      const defaultIncidentReferenceId =
+        createdIncidents[0]?.id ?? existingOpenIncidents[0]?.id ?? null;
+
       if (doctor.facility?.userId) {
         notificationsToSend.push({
           userId: doctor.facility.userId,
           title: 'Bác sĩ gặp sự cố bất khả kháng — Cần bố trí thay thế',
           content: `Bác sĩ ${doctor.doctorName} đã tạm ngừng tiếp nhận hợp đồng mới (${dto.reasonDetail}). Có ${createdIncidents.length} hợp đồng ACTIVE cần bố trí bác sĩ thay thế trong vòng ${slaHours} giờ.${warningText}`,
           type: 'DOCTOR_INCIDENT_REPORTED',
-          referenceId: createdIncidents[0]?.id ?? doctor.id,
+          referenceId: defaultIncidentReferenceId,
         });
       }
 
@@ -266,7 +376,7 @@ export class DoctorContinuityService {
           title: 'Sự cố gián đoạn bác sĩ cần theo dõi SLA',
           content: `Bác sĩ ${doctor.doctorName} (${doctor.facility?.facilityName ?? 'CSYT'}) phát sinh sự cố bất khả kháng, ảnh hưởng ${createdIncidents.length} hợp đồng ACTIVE.${warningText}`,
           type: 'DOCTOR_INCIDENT_REPORTED',
-          referenceId: createdIncidents[0]?.id ?? doctor.id,
+          referenceId: defaultIncidentReferenceId,
         });
       }
 
@@ -276,7 +386,7 @@ export class DoctorContinuityService {
           title: 'Đã ghi nhận sự cố tạm ngừng phụ trách hợp đồng',
           content: `${actor.role === 'ADMIN' ? 'Quản trị viên' : 'Cơ sở y tế'} đã ghi nhận sự cố bất khả kháng thay cho bạn (${dto.reasonDetail}). Trạng thái nhận hợp đồng mới đã được tạm dừng và ${createdIncidents.length} hợp đồng ACTIVE đang được điều phối bàn giao.`,
           type: 'DOCTOR_INCIDENT_REPORTED',
-          referenceId: createdIncidents[0]?.id ?? doctor.id,
+          referenceId: defaultIncidentReferenceId,
         });
       }
 
@@ -344,6 +454,24 @@ export class DoctorContinuityService {
           'Chỉ có thể mở lại nhận hợp đồng mới cho bác sĩ đang ở trạng thái ACTIVE',
         );
       }
+      if (
+        dto.acceptingNewContracts &&
+        tx.doctorContinuityIncident?.count
+      ) {
+        const openIncidentCount = await tx.doctorContinuityIncident.count({
+          where: {
+            originalDoctorId: doctor.id,
+            status: { in: [...OPEN_INCIDENT_STATUSES] },
+          },
+        });
+        if (openIncidentCount > 0) {
+          throw new ConflictException(
+            `Không thể mở lại tiếp nhận hợp đồng mới khi bác sĩ vẫn còn ${openIncidentCount} hồ sơ sự cố bất khả kháng chưa được xử lý xong`,
+          );
+        }
+      }
+
+      const normalizedReason = dto.reason?.trim() || null;
 
       const updated = await tx.doctor.update({
         where: { id: doctor.id },
@@ -351,7 +479,9 @@ export class DoctorContinuityService {
           acceptingNewContracts: dto.acceptingNewContracts,
           unavailableReason: dto.acceptingNewContracts
             ? null
-            : (dto.reason ?? doctor.unavailableReason ?? 'Tạm ngưng tiếp nhận'),
+            : (normalizedReason ??
+              doctor.unavailableReason ??
+              'Tạm ngưng tiếp nhận'),
           unavailableSince: dto.acceptingNewContracts ? null : new Date(),
         },
         select: {
@@ -373,7 +503,7 @@ export class DoctorContinuityService {
           clientIp,
           details: {
             acceptingNewContracts: dto.acceptingNewContracts,
-            reason: dto.reason ?? null,
+            reason: normalizedReason,
           } as unknown as Prisma.InputJsonValue,
         },
       });
@@ -414,6 +544,18 @@ export class DoctorContinuityService {
       where.contractId = query.contractId;
     }
     if (query.overdueOnly) {
+      if (
+        query.status &&
+        !(OPEN_INCIDENT_STATUSES as readonly string[]).includes(query.status)
+      ) {
+        return {
+          items: [],
+          total: 0,
+          page,
+          limit,
+          totalPages: 1,
+        };
+      }
       where.slaDeadlineAt = { lt: now };
       if (!query.status) {
         where.status = {
@@ -550,12 +692,29 @@ export class DoctorContinuityService {
       );
     }
 
+    const today = todayInVietnam();
+    const hasActiveStaffing = await this.hasActiveStaffingContract(
+      this.prisma,
+      incident.facilityId,
+      today,
+    );
+    if (!hasActiveStaffing) {
+      return {
+        incidentId: incident.id,
+        contractId: incident.contractId,
+        originalDoctorTier: incident.originalDoctor.clinicalTier,
+        totalFutureEncounters: 0,
+        candidates: [],
+      };
+    }
+
     const doctors = await this.prisma.doctor.findMany({
       where: {
         facilityId: incident.facilityId,
         id: { not: incident.originalDoctorId },
         onboardingStatus: 'ACTIVE',
         acceptingNewContracts: true,
+        user: { status: 'ACTIVE' },
       },
       include: {
         user: { select: { avatarUrl: true, phone: true, email: true } },
@@ -567,8 +726,7 @@ export class DoctorContinuityService {
       doctors.map((d) => d.id),
     );
 
-    const today = todayInVietnam();
-    const upcomingEncounters = await this.prisma.encounter.findMany({
+    const rawUpcomingEncounters = await this.prisma.encounter.findMany({
       where: {
         contractId: incident.contractId,
         scheduledDate: { gte: today },
@@ -580,8 +738,16 @@ export class DoctorContinuityService {
         scheduledDate: true,
         scheduledTime: true,
         slotWindow: true,
+        encounterStatus: true,
+        cancelReason: true,
       },
     });
+    const upcomingEncounters = await this.filterSlotHoldingEncounters(
+      this.prisma,
+      incident.contractId,
+      incident.originalDoctorId,
+      rawUpcomingEncounters,
+    );
 
     const dateRange =
       upcomingEncounters.length > 0
@@ -678,7 +844,11 @@ export class DoctorContinuityService {
     }
 
     const now = new Date();
+    const normalizedNote = dto.note?.trim() || null;
     return this.prisma.$transaction(async (tx) => {
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM doctor_continuity_incidents WHERE id=${incidentId}::uuid FOR UPDATE`;
+      }
       const incident = await tx.doctorContinuityIncident.findUnique({
         where: { id: incidentId },
         include: {
@@ -740,7 +910,7 @@ export class DoctorContinuityService {
             actorRole: actor.role,
             proposedDoctorId: candidate.id,
             proposedDoctorName: candidate.doctorName,
-            note: dto.note ?? null,
+            note: normalizedNote,
             at: now.toISOString(),
           }),
         },
@@ -767,7 +937,7 @@ export class DoctorContinuityService {
           details: {
             contractId: incident.contractId,
             proposedDoctorId: candidate.id,
-            note: dto.note ?? null,
+            note: normalizedNote,
           } as unknown as Prisma.InputJsonValue,
         },
       });
@@ -789,7 +959,11 @@ export class DoctorContinuityService {
     }
 
     const now = new Date();
+    const normalizedNote = dto.note?.trim() || null;
     return this.prisma.$transaction(async (tx) => {
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM doctor_continuity_incidents WHERE id=${incidentId}::uuid FOR UPDATE`;
+      }
       const incident = await tx.doctorContinuityIncident.findUnique({
         where: { id: incidentId },
         include: {
@@ -826,6 +1000,11 @@ export class DoctorContinuityService {
           'Bạn không phải bác sĩ được đề xuất thay thế cho hồ sơ sự cố này',
         );
       }
+      if (incident.contract.contractStatus !== 'ACTIVE') {
+        throw new ConflictException(
+          'Hợp đồng không còn ở trạng thái ACTIVE nên không thể xử lý bàn giao bác sĩ',
+        );
+      }
 
       if (dto.decision === 'REJECT') {
         const updated = await tx.doctorContinuityIncident.update({
@@ -835,7 +1014,7 @@ export class DoctorContinuityService {
             proposedByUserId: null,
             proposedAt: null,
             doctorAcceptedAt: null,
-            doctorAcceptNote: dto.note ?? null,
+            doctorAcceptNote: normalizedNote,
             familyTermsHash: null,
             status: 'OPEN',
             proposalHistory: appendHistory(incident.proposalHistory, {
@@ -843,7 +1022,7 @@ export class DoctorContinuityService {
               actorUserId: actor.id,
               doctorId: incident.proposedDoctor.id,
               doctorName: incident.proposedDoctor.doctorName,
-              note: dto.note ?? null,
+              note: normalizedNote,
               at: now.toISOString(),
             }),
           },
@@ -854,7 +1033,7 @@ export class DoctorContinuityService {
           {
             userId: incident.facility.userId,
             title: 'Bác sĩ được đề xuất đã từ chối nhận bàn giao',
-            content: `Bác sĩ ${incident.proposedDoctor.doctorName} đã từ chối tiếp nhận hợp đồng ${incident.contract.contractNumber} (Lý do: ${dto.note ?? 'Không nêu'}). Vui lòng đề xuất bác sĩ thay thế khác.`,
+            content: `Bác sĩ ${incident.proposedDoctor.doctorName} đã từ chối tiếp nhận hợp đồng ${incident.contract.contractNumber} (Lý do: ${normalizedNote ?? 'Không nêu'}). Vui lòng đề xuất bác sĩ thay thế khác.`,
             type: 'DOCTOR_REPLACEMENT_REJECTED_BY_DOCTOR',
             referenceId: incident.id,
           },
@@ -869,7 +1048,7 @@ export class DoctorContinuityService {
             clientIp,
             details: {
               proposedDoctorId: incident.proposedDoctor.id,
-              note: dto.note ?? null,
+              note: normalizedNote,
             } as unknown as Prisma.InputJsonValue,
           },
         });
@@ -897,7 +1076,7 @@ export class DoctorContinuityService {
         where: { id: incident.id },
         data: {
           doctorAcceptedAt: now,
-          doctorAcceptNote: dto.note ?? null,
+          doctorAcceptNote: normalizedNote,
           familyTermsHash,
           status: 'PENDING_FAMILY_CONSENT',
           proposalHistory: appendHistory(incident.proposalHistory, {
@@ -905,7 +1084,7 @@ export class DoctorContinuityService {
             actorUserId: actor.id,
             doctorId: incident.proposedDoctor.id,
             doctorName: incident.proposedDoctor.doctorName,
-            note: dto.note ?? null,
+            note: normalizedNote,
             termsHash: familyTermsHash,
             at: now.toISOString(),
           }),
@@ -963,8 +1142,14 @@ export class DoctorContinuityService {
     const now = new Date();
     const today = todayInVietnam(now);
     const todayIso = formatDateIso(today);
+    const normalizedFamilyReason =
+      typeof dto.reason === 'string' ? dto.reason.trim() || null : null;
 
     return this.prisma.$transaction(async (tx) => {
+      // Khóa dòng sự cố ngay đầu transaction để chống double-APPROVE / race với escalate
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM doctor_continuity_incidents WHERE id=${incidentId}::uuid FOR UPDATE`;
+      }
       const incident = await tx.doctorContinuityIncident.findUnique({
         where: { id: incidentId },
         include: {
@@ -1012,14 +1197,14 @@ export class DoctorContinuityService {
             doctorAcceptNote: null,
             familyTermsHash: null,
             familyDecidedAt: now,
-            familyDecisionNote: dto.reason ?? null,
+            familyDecisionNote: normalizedFamilyReason,
             status: nextStatus,
             proposalHistory: appendHistory(incident.proposalHistory, {
               type: 'FAMILY_REJECTED_REPLACEMENT',
               actorUserId: actor.id,
               rejectedDoctorId: incident.proposedDoctorId,
               rejectedDoctorName: incident.proposedDoctor?.doctorName ?? null,
-              reason: dto.reason ?? null,
+              reason: normalizedFamilyReason,
               requestAnotherDoctor: dto.requestAnotherDoctor !== false,
               nextStatus,
               at: now.toISOString(),
@@ -1038,7 +1223,7 @@ export class DoctorContinuityService {
             title: 'Gia đình từ chối bác sĩ thay thế được đề xuất',
             content:
               nextStatus === 'OPEN'
-                ? `Gia đình đã từ chối bác sĩ ${incident.proposedDoctor?.doctorName ?? ''} cho hợp đồng ${incident.contract.contractNumber} (Lý do: ${dto.reason ?? ''}) và đề nghị chọn bác sĩ khác.`
+                ? `Gia đình đã từ chối bác sĩ ${incident.proposedDoctor?.doctorName ?? ''} cho hợp đồng ${incident.contract.contractNumber} (Lý do: ${normalizedFamilyReason ?? ''}) và đề nghị chọn bác sĩ khác.`
                 : `Gia đình đã từ chối bác sĩ ${incident.proposedDoctor?.doctorName ?? ''} cho hợp đồng ${incident.contract.contractNumber} và chuyển sang trạng thái chờ xử lý tiếp theo.`,
             type: 'DOCTOR_REPLACEMENT_REJECTED_BY_FAMILY',
             referenceId: incident.id,
@@ -1049,7 +1234,7 @@ export class DoctorContinuityService {
               nextStatus === 'ESCALATED_NO_REPLACEMENT'
                 ? 'Hồ sơ sự cố bác sĩ chuyển chờ xử lý tiếp theo'
                 : 'Gia đình yêu cầu đề xuất bác sĩ thay thế khác',
-            content: `Hợp đồng ${incident.contract.contractNumber}: Gia đình từ chối bác sĩ đề xuất (${dto.reason ?? ''}). Trạng thái hiện tại: ${nextStatus}.`,
+            content: `Hợp đồng ${incident.contract.contractNumber}: Gia đình từ chối bác sĩ đề xuất (${normalizedFamilyReason ?? ''}). Trạng thái hiện tại: ${nextStatus}.`,
             type: 'DOCTOR_REPLACEMENT_REJECTED_BY_FAMILY',
             referenceId: incident.id,
           })),
@@ -1065,7 +1250,7 @@ export class DoctorContinuityService {
             clientIp,
             details: {
               rejectedDoctorId: incident.proposedDoctorId,
-              reason: dto.reason ?? null,
+              reason: normalizedFamilyReason,
               nextStatus,
             } as unknown as Prisma.InputJsonValue,
           },
@@ -1078,7 +1263,11 @@ export class DoctorContinuityService {
       if (!incident.proposedDoctor || !incident.proposedDoctorId) {
         throw new ConflictException('Không có bác sĩ thay thế đang chờ đồng thuận');
       }
-      if (!dto.termsHash || dto.termsHash !== incident.familyTermsHash) {
+      if (
+        !dto.termsHash ||
+        !incident.familyTermsHash ||
+        dto.termsHash.toLowerCase() !== incident.familyTermsHash.toLowerCase()
+      ) {
         throw new ConflictException(
           'Thông tin đề xuất bác sĩ thay thế đã thay đổi, vui lòng tải lại và xác nhận lại',
         );
@@ -1089,10 +1278,16 @@ export class DoctorContinuityService {
         );
       }
 
-      // Khóa hợp đồng và bác sĩ thay thế để đảm bảo ACID
+      // Khóa hợp đồng và cả 2 bác sĩ theo thứ tự cố định để đảm bảo ACID và tránh deadlock
       if (typeof tx.$queryRaw === 'function') {
         await tx.$queryRaw`SELECT id FROM medical_contracts WHERE id=${incident.contractId}::uuid FOR UPDATE`;
-        await tx.$queryRaw`SELECT id FROM doctors WHERE id=${incident.proposedDoctorId}::uuid FOR UPDATE`;
+        const doctorIdsToLock = [
+          incident.originalDoctorId,
+          incident.proposedDoctorId,
+        ].sort();
+        for (const lockDoctorId of doctorIdsToLock) {
+          await tx.$queryRaw`SELECT id FROM doctors WHERE id=${lockDoctorId}::uuid FOR UPDATE`;
+        }
       }
 
       const replacementDoctor = await this.verifyEligibleReplacementDoctor(
@@ -1187,6 +1382,8 @@ export class DoctorContinuityService {
         select: {
           id: true,
           encounterType: true,
+          encounterStatus: true,
+          cancelReason: true,
           scheduledDate: true,
           scheduledTime: true,
           slotWindow: true,
@@ -1194,15 +1391,42 @@ export class DoctorContinuityService {
       });
 
       if (futureEncounters.length > 0) {
+        const futureIds = futureEncounters.map((e) => e.id);
         await tx.encounter.updateMany({
-          where: { id: { in: futureEncounters.map((e) => e.id) } },
+          where: { id: { in: futureIds } },
           data: {
             doctorId: replacementDoctor.id,
             needsReschedule: false,
             rescheduleNotice: null,
           },
         });
+        // Tự động hủy các yêu cầu đổi lịch PENDING cũ từ trước bàn giao để tránh chặn dời lịch mới
+        // hoặc áp đặt quyết định cũ của bác sĩ cũ lên bác sĩ thay thế.
+        if (tx.encounterRescheduleRequest?.updateMany) {
+          await tx.encounterRescheduleRequest.updateMany({
+            where: {
+              encounterId: { in: futureIds },
+              status: 'PENDING',
+            },
+            data: {
+              status: 'CANCELLED',
+              resolvedAt: now,
+              facilityNote:
+                'Tự động hủy do hoàn tất bàn giao bác sĩ phụ trách mới',
+            },
+          });
+        }
       }
+
+      // Chỉ chuyển slot trong doctor_slot_bookings cho các lịch thực sự đã chốt/đặt slot
+      // (CONFIRMED hoặc có dòng booking tương ứng của bác sĩ cũ trong doctor_slot_bookings);
+      // các lịch định kỳ dự thảo chưa đặt slot sẽ chỉ đổi doctorId để gia đình chốt lịch sau không bị lỗi 409 SLOT_TAKEN.
+      const slotTransferEncounters = await this.filterSlotHoldingEncounters(
+        tx,
+        incident.contractId,
+        incident.originalDoctorId,
+        futureEncounters,
+      );
 
       const transferResult =
         await this.slotLedger.transferContractFutureBookings(tx, {
@@ -1210,7 +1434,7 @@ export class DoctorContinuityService {
           fromDoctorId: incident.originalDoctorId,
           toDoctorId: replacementDoctor.id,
           fromDate: todayIso,
-          encounters: futureEncounters.map((enc) => ({
+          encounters: slotTransferEncounters.map((enc) => ({
             encounterId: enc.id,
             date: formatDateIso(enc.scheduledDate),
             slotWindow: inferSlotWindow(enc.slotWindow, enc.scheduledTime),
@@ -1230,7 +1454,7 @@ export class DoctorContinuityService {
       }
 
       const scheduleSyncSummary = {
-        totalFutureEncounters: futureEncounters.length,
+        totalFutureEncounters: slotTransferEncounters.length,
         transferredCount: transferResult.transferredEncounterIds.length,
         conflictCount: transferResult.conflictEncounterIds.length,
         transferredEncounterIds: transferResult.transferredEncounterIds,
@@ -1242,7 +1466,7 @@ export class DoctorContinuityService {
         data: {
           replacementDoctorId: replacementDoctor.id,
           familyDecidedAt: now,
-          familyDecisionNote: dto.reason ?? null,
+          familyDecisionNote: normalizedFamilyReason,
           addendumId: addendum.id,
           status: 'RESOLVED_REPLACED',
           resolvedAt: now,
@@ -1345,6 +1569,9 @@ export class DoctorContinuityService {
 
     const now = new Date();
     return this.prisma.$transaction(async (tx) => {
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM doctor_continuity_incidents WHERE id=${incidentId}::uuid FOR UPDATE`;
+      }
       const incident = await tx.doctorContinuityIncident.findUnique({
         where: { id: incidentId },
         include: {
@@ -1489,6 +1716,60 @@ export class DoctorContinuityService {
     return doctor;
   }
 
+  private async hasActiveStaffingContract(
+    client: Pick<Prisma.TransactionClient, 'b2bStaffingContract'> | PrismaService,
+    facilityId: string,
+    today: Date,
+  ): Promise<boolean> {
+    if (!client.b2bStaffingContract?.findFirst) {
+      return true;
+    }
+    const staffing = await client.b2bStaffingContract.findFirst({
+      where: {
+        facilityId,
+        status: 'ACTIVE',
+        startDate: { lte: today },
+        endDate: { gt: today },
+      },
+      select: { id: true },
+    });
+    return Boolean(staffing);
+  }
+
+  private async filterSlotHoldingEncounters<
+    T extends {
+      id: string;
+      encounterStatus?: string | null;
+      cancelReason?: string | null;
+    },
+  >(
+    client: Pick<Prisma.TransactionClient, 'doctorSlotBooking'> | PrismaService,
+    contractId: string,
+    originalDoctorId: string,
+    encounters: T[],
+  ): Promise<T[]> {
+    if (encounters.length === 0) return [];
+    if (client.doctorSlotBooking?.findMany) {
+      const bookingRows = await client.doctorSlotBooking.findMany({
+        where: {
+          contractId,
+          doctorId: originalDoctorId,
+          encounterId: { in: encounters.map((enc) => enc.id) },
+        },
+        select: { encounterId: true },
+      });
+      const bookedIds = new Set(
+        bookingRows
+          .map((row) => row.encounterId)
+          .filter((id): id is string => Boolean(id)),
+      );
+      return encounters.filter(
+        (enc) => enc.encounterStatus === 'CONFIRMED' || bookedIds.has(enc.id),
+      );
+    }
+    return encounters.filter((enc) => !isUnconfirmedCadenceDraft(enc));
+  }
+
   private async verifyEligibleReplacementDoctor(
     tx: Prisma.TransactionClient,
     doctorId: string,
@@ -1496,6 +1777,16 @@ export class DoctorContinuityService {
     exceptContractId: string,
     now: Date,
   ) {
+    const hasActiveStaffing = await this.hasActiveStaffingContract(
+      tx,
+      facilityId,
+      todayInVietnam(now),
+    );
+    if (!hasActiveStaffing) {
+      throw new ConflictException(
+        'Cơ sở y tế hiện không có hợp đồng cung ứng nhân sự (B2B) còn hiệu lực nên không thể phân công bác sĩ thay thế',
+      );
+    }
     const doctor = await tx.doctor.findUnique({
       where: { id: doctorId },
       select: {
@@ -1509,6 +1800,7 @@ export class DoctorContinuityService {
         acceptingNewContracts: true,
         activePanelCount: true,
         maxPanelCapacity: true,
+        user: { select: { status: true } },
       },
     });
     if (!doctor) {
@@ -1522,6 +1814,11 @@ export class DoctorContinuityService {
     if (doctor.onboardingStatus !== 'ACTIVE') {
       throw new BadRequestException(
         'Bác sĩ thay thế chưa ở trạng thái hoạt động (ACTIVE)',
+      );
+    }
+    if (doctor.user?.status && doctor.user.status !== 'ACTIVE') {
+      throw new BadRequestException(
+        'Tài khoản bác sĩ thay thế hiện đang bị khóa hoặc tạm ngưng hoạt động',
       );
     }
     if (doctor.acceptingNewContracts === false) {

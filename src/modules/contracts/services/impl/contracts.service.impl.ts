@@ -417,6 +417,31 @@ export class ContractsServiceImpl
           'Bạn không phải bác sĩ được phân công phụ trách hợp đồng này',
         );
       }
+      if (
+        (contract.doctor as { onboardingStatus?: string }).onboardingStatus &&
+        (contract.doctor as { onboardingStatus?: string }).onboardingStatus !==
+          'ACTIVE'
+      ) {
+        throw new ConflictException(
+          'Tài khoản bác sĩ không còn ở trạng thái hoạt động (ACTIVE)',
+        );
+      }
+      const doctorUserStatus = (
+        contract.doctor as { user?: { status?: string } | null }
+      ).user?.status;
+      if (doctorUserStatus && doctorUserStatus !== 'ACTIVE') {
+        throw new ConflictException(
+          'Tài khoản người dùng của bác sĩ hiện đang bị khóa hoặc tạm ngưng hoạt động',
+        );
+      }
+      if (
+        (contract.doctor as { acceptingNewContracts?: boolean })
+          .acceptingNewContracts === false
+      ) {
+        throw new ConflictException(
+          'Bác sĩ hiện đang tạm ngừng tiếp nhận hợp đồng mới',
+        );
+      }
       if (contract.contractStatus !== 'PENDING_DOCTOR_REVIEW') {
         throw new ConflictException(
           'Chỉ có thể chấp nhận tiếp nhận cho hợp đồng đang ở trạng thái chờ bác sĩ thẩm định',
@@ -475,9 +500,50 @@ export class ContractsServiceImpl
         if (!locked) {
           throw new NotFoundException('Không tìm thấy hợp đồng y tế');
         }
+        if (
+          !locked.doctor ||
+          (locked.doctor.userId !== actor.id && locked.doctorId !== actor.id)
+        ) {
+          throw new ForbiddenException(
+            'Bạn không phải bác sĩ được phân công phụ trách hợp đồng này',
+          );
+        }
+        if (
+          (locked.doctor as { onboardingStatus?: string }).onboardingStatus &&
+          (locked.doctor as { onboardingStatus?: string }).onboardingStatus !==
+            'ACTIVE'
+        ) {
+          throw new ConflictException(
+            'Tài khoản bác sĩ không còn ở trạng thái hoạt động (ACTIVE)',
+          );
+        }
+        const lockedDoctorUserStatus = (
+          locked.doctor as { user?: { status?: string } | null }
+        ).user?.status;
+        if (lockedDoctorUserStatus && lockedDoctorUserStatus !== 'ACTIVE') {
+          throw new ConflictException(
+            'Tài khoản người dùng của bác sĩ hiện đang bị khóa hoặc tạm ngưng hoạt động',
+          );
+        }
+        if (
+          (locked.doctor as { acceptingNewContracts?: boolean })
+            .acceptingNewContracts === false
+        ) {
+          throw new ConflictException(
+            'Bác sĩ hiện đang tạm ngừng tiếp nhận hợp đồng mới',
+          );
+        }
         if (locked.contractStatus !== 'PENDING_DOCTOR_REVIEW') {
           throw new ConflictException(
             'Hợp đồng không còn ở trạng thái chờ bác sĩ thẩm định',
+          );
+        }
+        const lockedDeadline = (
+          locked as { approvalDeadlineAt?: Date | null }
+        ).approvalDeadlineAt;
+        if (lockedDeadline && lockedDeadline.getTime() <= Date.now()) {
+          throw new ConflictException(
+            'Yêu cầu thẩm định này đã quá hạn 24 giờ và không thể chấp nhận',
           );
         }
 
@@ -548,15 +614,14 @@ export class ContractsServiceImpl
         return saved;
       });
 
-      const familySigner = documensoEnvelope?.signers.find(
-        (s) => s.role === 'FAMILY_REP',
-      );
+      // Bảo mật: không trả signingToken / signingUrl của FAMILY_REP cho bác sĩ;
+      // mỗi bên tự lấy phiên ký riêng qua GET /api/v1/contracts/medical/:id/signing-session.
       return {
         ...this.toContractSummary(updated),
         documensoEnvelopeId: documensoEnvelope?.envelopeId ?? null,
         documensoItemId: documensoEnvelope?.envelopeItemId ?? null,
-        signingToken: familySigner?.token ?? null,
-        signingUrl: familySigner?.signingUrl ?? null,
+        signingToken: null,
+        signingUrl: null,
       };
     } catch (error) {
       await this.deleteEnvelopeSafely(documensoEnvelope?.envelopeId);
@@ -569,9 +634,14 @@ export class ContractsServiceImpl
     contractId: string,
     reason: string,
   ) {
-    const trimmedReason = reason.trim();
+    const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
     if (!trimmedReason) {
       throw new BadRequestException('Vui lòng nhập lý do từ chối hợp đồng');
+    }
+    if (trimmedReason.length > 1000) {
+      throw new BadRequestException(
+        'Lý do từ chối hợp đồng không được vượt quá 1000 ký tự',
+      );
     }
 
     const assertRejectPermission = (contract: any) => {
@@ -613,6 +683,18 @@ export class ContractsServiceImpl
         if (!allowedRejectStatuses.includes(contract.contractStatus)) {
           throw new ConflictException(
             'Chỉ có thể từ chối hợp đồng đang ở trạng thái chờ thẩm định hoặc chờ phê duyệt',
+          );
+        }
+        const approvalDeadlineAt = (
+          contract as { approvalDeadlineAt?: Date | null }
+        ).approvalDeadlineAt;
+        if (
+          contract.contractStatus === 'PENDING_DOCTOR_REVIEW' &&
+          approvalDeadlineAt &&
+          approvalDeadlineAt.getTime() <= Date.now()
+        ) {
+          throw new ConflictException(
+            'Yêu cầu thẩm định này đã quá hạn 24 giờ và không thể từ chối',
           );
         }
         envelopeToDelete =
@@ -705,6 +787,18 @@ export class ContractsServiceImpl
         'Chỉ có thể từ chối hợp đồng đang ở trạng thái chờ thẩm định hoặc chờ phê duyệt',
       );
     }
+    const fallbackDeadline = (
+      contract as { approvalDeadlineAt?: Date | null }
+    ).approvalDeadlineAt;
+    if (
+      contract.contractStatus === 'PENDING_DOCTOR_REVIEW' &&
+      fallbackDeadline &&
+      fallbackDeadline.getTime() <= Date.now()
+    ) {
+      throw new ConflictException(
+        'Yêu cầu thẩm định này đã quá hạn 24 giờ và không thể từ chối',
+      );
+    }
     const updated = await prismaClient.medicalContract.update({
       where: { id: contractId },
       data: {
@@ -726,7 +820,8 @@ export class ContractsServiceImpl
     sourceContractId: string,
     doctorId: string,
   ): Promise<ContractSummary> {
-    if (!doctorId) {
+    const trimmedDoctorId = typeof doctorId === 'string' ? doctorId.trim() : '';
+    if (!trimmedDoctorId) {
       throw new BadRequestException('Vui lòng chọn bác sĩ thay thế');
     }
     const prismaClient = (this.repository as any).prisma;
@@ -735,11 +830,27 @@ export class ContractsServiceImpl
       include: {
         creditTransferTarget: true,
         refundRequest: true,
+        familyUnit: { select: { representativeUserId: true } },
+        invoices: {
+          where: { paymentStatus: 'PAID' },
+          select: { id: true },
+          take: 1,
+        },
         members: { select: { patientId: true } },
       },
     });
     if (!source) {
       throw new NotFoundException('Không tìm thấy hợp đồng nguồn');
+    }
+    if (actor.role !== 'ADMIN') {
+      const ownsContract =
+        source.familyUnit?.representativeUserId === actor.id ||
+        (Boolean(actor.familyUnitId) && source.familyId === actor.familyUnitId);
+      if (!ownsContract) {
+        throw new ForbiddenException(
+          'Bạn không có quyền thao tác đổi bác sĩ bảo lưu trên hợp đồng của hộ gia đình khác',
+        );
+      }
     }
     if (
       source.contractStatus !== 'APPROVAL_REJECTED' &&
@@ -749,9 +860,21 @@ export class ContractsServiceImpl
         'Chỉ được đổi bác sĩ bảo lưu tiền cho hợp đồng bị từ chối hoặc quá hạn 24h',
       );
     }
+    const hasPaidInvoice =
+      Array.isArray(source.invoices) && source.invoices.length > 0;
+    if (!hasPaidInvoice) {
+      throw new ConflictException(
+        'Hợp đồng nguồn chưa được thanh toán nên không có khoản tiền tạm giữ để bảo lưu. Vui lòng tạo hợp đồng mới trực tiếp với bác sĩ khác.',
+      );
+    }
     if (source.creditTransferTarget || source.refundRequest) {
       throw new ConflictException(
         'Khoản tiền tạm giữ của hợp đồng này đã được sử dụng hoặc đang hoàn trả',
+      );
+    }
+    if (source.doctorId && trimmedDoctorId === source.doctorId) {
+      throw new BadRequestException(
+        'Vui lòng chọn bác sĩ thay thế khác với bác sĩ của hợp đồng nguồn',
       );
     }
 
@@ -764,7 +887,7 @@ export class ContractsServiceImpl
       actor,
       {
         packageId: source.packageId,
-        doctorId,
+        doctorId: trimmedDoctorId,
         memberCount: source.memberCount,
         patientIds: sourcePatientIds,
         memberHealthDeclarations: Array.isArray(sourceSnapshot?.members)
@@ -793,10 +916,53 @@ export class ContractsServiceImpl
       { usesExistingCredit: true },
     );
 
-    await prismaClient.medicalContract.update({
-      where: { id: created.id },
-      data: { creditSourceContractId: source.id },
-    });
+    try {
+      const linkCredit = async (tx: any) => {
+        if (typeof tx.$queryRaw === 'function') {
+          await tx.$queryRaw`SELECT id FROM medical_contracts WHERE id=${source.id}::uuid FOR UPDATE`;
+        }
+        const refreshed = await tx.medicalContract.findUnique({
+          where: { id: source.id },
+          include: { creditTransferTarget: true, refundRequest: true },
+        });
+        if (refreshed?.creditTransferTarget || refreshed?.refundRequest) {
+          throw new ConflictException(
+            'Khoản tiền tạm giữ của hợp đồng này đã được sử dụng hoặc đang hoàn trả',
+          );
+        }
+        await tx.medicalContract.update({
+          where: { id: created.id },
+          data: { creditSourceContractId: source.id },
+        });
+      };
+
+      if (typeof prismaClient.$transaction === 'function') {
+        await prismaClient.$transaction(linkCredit);
+      } else {
+        await linkCredit(prismaClient);
+      }
+    } catch (error) {
+      // Dọn hợp đồng mới tạo nếu tranh chấp credit source (double-spend race)
+      await prismaClient.medicalContract
+        ?.update?.({
+          where: { id: created.id },
+          data: {
+            contractStatus: 'CANCELLED',
+            holdExpiresAt: null,
+            terminationReason: 'Hủy tự động do xung đột bảo lưu tiền tạm giữ',
+          },
+        })
+        ?.catch?.(() => undefined);
+      if (error instanceof ConflictException) {
+        throw error;
+      }
+      if ((error as { code?: string })?.code === 'P2002') {
+        throw new ConflictException(
+          'Khoản tiền tạm giữ của hợp đồng này đã được sử dụng hoặc đang hoàn trả',
+        );
+      }
+      throw error;
+    }
 
     return {
       ...created,
@@ -809,11 +975,17 @@ export class ContractsServiceImpl
     contractId: string,
     payload: { bankName: string; accountNumber: string; accountHolder: string },
   ) {
-    if (
-      !payload.bankName?.trim() ||
-      !payload.accountNumber?.trim() ||
-      !payload.accountHolder?.trim()
-    ) {
+    const bankName =
+      typeof payload?.bankName === 'string' ? payload.bankName.trim() : '';
+    const accountNumber =
+      typeof payload?.accountNumber === 'string'
+        ? payload.accountNumber.trim()
+        : '';
+    const accountHolder =
+      typeof payload?.accountHolder === 'string'
+        ? payload.accountHolder.trim()
+        : '';
+    if (!bankName || !accountNumber || !accountHolder) {
       throw new BadRequestException(
         'Vui lòng nhập đầy đủ ngân hàng, số tài khoản và tên chủ tài khoản',
       );
@@ -821,12 +993,35 @@ export class ContractsServiceImpl
 
     const prismaClient = (this.repository as any).prisma;
     return prismaClient.$transaction(async (tx: any) => {
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM medical_contracts WHERE id=${contractId}::uuid FOR UPDATE`;
+      }
       const source = await tx.medicalContract.findUnique({
         where: { id: contractId },
-        include: { creditTransferTarget: true, refundRequest: true },
+        include: {
+          creditTransferTarget: true,
+          refundRequest: true,
+          familyUnit: { select: { representativeUserId: true } },
+          invoices: {
+            where: { paymentStatus: 'PAID' },
+            select: { id: true },
+            take: 1,
+          },
+        },
       });
       if (!source) {
         throw new NotFoundException('Không tìm thấy hợp đồng');
+      }
+      if (actor.role !== 'ADMIN') {
+        const ownsContract =
+          source.familyUnit?.representativeUserId === actor.id ||
+          (Boolean(actor.familyUnitId) &&
+            source.familyId === actor.familyUnitId);
+        if (!ownsContract) {
+          throw new ForbiddenException(
+            'Bạn không có quyền gửi yêu cầu hoàn tiền cho hợp đồng của hộ gia đình khác',
+          );
+        }
       }
       const canRefundCancelledRenewal =
         source.contractStatus === 'CANCELLED' && source.upgradedFromId !== null;
@@ -837,6 +1032,13 @@ export class ContractsServiceImpl
       ) {
         throw new ConflictException(
           'Chỉ có thể yêu cầu hoàn tiền cho hợp đồng bị từ chối, quá hạn 24h hoặc kỳ gia hạn bị hủy theo hợp đồng gốc',
+        );
+      }
+      const hasPaidInvoice =
+        Array.isArray(source.invoices) && source.invoices.length > 0;
+      if (!hasPaidInvoice) {
+        throw new ConflictException(
+          'Hợp đồng chưa có giao dịch thanh toán thành công nên không thuộc diện hoàn tiền',
         );
       }
       if (source.creditTransferTarget || source.refundRequest) {
@@ -850,9 +1052,9 @@ export class ContractsServiceImpl
           refundCode,
           contractId: source.id,
           amountVnd: source.totalAmount,
-          bankName: payload.bankName.trim(),
-          accountNumber: payload.accountNumber.trim(),
-          accountHolder: payload.accountHolder.trim().toUpperCase(),
+          bankName,
+          accountNumber,
+          accountHolder: accountHolder.toUpperCase(),
           status: 'PENDING',
         },
       });
@@ -863,11 +1065,31 @@ export class ContractsServiceImpl
     const prismaClient = (this.repository as any).prisma;
     const refund = await prismaClient.contractRefundRequest.findUnique({
       where: { contractId },
+      include: {
+        contract: {
+          select: {
+            familyId: true,
+            familyUnit: { select: { representativeUserId: true } },
+          },
+        },
+      },
     });
     if (!refund) {
       throw new NotFoundException('Chưa có yêu cầu hoàn tiền cho hợp đồng này');
     }
-    return refund;
+    if (actor.role !== 'ADMIN') {
+      const ownsContract =
+        refund.contract?.familyUnit?.representativeUserId === actor.id ||
+        (Boolean(actor.familyUnitId) &&
+          refund.contract?.familyId === actor.familyUnitId);
+      if (!ownsContract) {
+        throw new ForbiddenException(
+          'Bạn không có quyền xem yêu cầu hoàn tiền của hộ gia đình khác',
+        );
+      }
+    }
+    const { contract: _ignoredContract, ...rest } = refund;
+    return rest;
   }
 
   async expireOverdueEscrowApprovals(): Promise<number> {
@@ -1109,19 +1331,48 @@ export class ContractsServiceImpl
     }
 
     const screeningInput = dto.householdHealthScreening;
+    const rawSpecialConditions = (screeningInput?.specialConditions ?? [])
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const uniqueSpecialConditions = Array.from(new Set(rawSpecialConditions));
+    if (
+      uniqueSpecialConditions.includes('ROUTINE_PREVENTIVE') &&
+      uniqueSpecialConditions.length > 1
+    ) {
+      throw new BadRequestException(
+        'Không thể chọn đồng thời chăm sóc dự phòng thông thường (ROUTINE_PREVENTIVE) và các tình trạng đặc biệt nguy cơ cao',
+      );
+    }
     const householdScreening = {
-      specialConditions: (screeningInput?.specialConditions ?? [])
-        .map((s) => s.trim())
-        .filter(Boolean),
+      specialConditions: uniqueSpecialConditions,
       careGoals: screeningInput?.careGoals?.trim() || null,
       additionalNotes: screeningInput?.additionalNotes?.trim() || null,
-      ageGroups: (screeningInput?.ageGroups ?? [])
-        .map((s) => s.trim())
-        .filter(Boolean),
-      careCategories: (screeningInput?.careCategories ?? [])
-        .map((s) => s.trim())
-        .filter(Boolean),
+      ageGroups: Array.from(
+        new Set(
+          (screeningInput?.ageGroups ?? [])
+            .map((s) => s.trim())
+            .filter(Boolean),
+        ),
+      ),
+      careCategories: Array.from(
+        new Set(
+          (screeningInput?.careCategories ?? [])
+            .map((s) => s.trim())
+            .filter(Boolean),
+        ),
+      ),
     };
+
+    const rawDeclarations = dto.memberHealthDeclarations ?? [];
+    const seenDeclIds = new Set<string>();
+    for (const d of rawDeclarations) {
+      if (seenDeclIds.has(d.patientId)) {
+        throw new BadRequestException(
+          'Danh sách xác nhận tình trạng sức khỏe có thành viên bị trùng lặp',
+        );
+      }
+      seenDeclIds.add(d.patientId);
+    }
 
     if (!session.findPatientsWithClinicalProfile) {
       return {
@@ -1306,6 +1557,12 @@ export class ContractsServiceImpl
     if (!pkg || pkg.status !== 'ACTIVE' || pkg.deletedAt) {
       throw new BadRequestException(
         'Gói chăm sóc sức khỏe không hợp lệ hoặc không khả dụng',
+      );
+    }
+
+    if (!effectiveDoctorId) {
+      throw new BadRequestException(
+        'Vui lòng chọn bác sĩ gia đình phụ trách trước khi gửi hồ sơ thẩm định sức khỏe',
       );
     }
 
@@ -1523,8 +1780,8 @@ export class ContractsServiceImpl
     dto: CreateMedicalContractDto,
     patientIds: string[],
     prepared: Awaited<ReturnType<ContractsServiceImpl['prepareInitialContractCreation']>>,
-    documensoEnvelope: DocumensoEnvelopeCreatedResult | null,
-    options?: { usesExistingCredit: boolean },
+    _documensoEnvelope: DocumensoEnvelopeCreatedResult | null,
+    _options?: { usesExistingCredit: boolean },
   ): Promise<{ summary: ContractSummary; replacedEnvelopeId: string | null }> {
     let replacedEnvelopeId: string | null = null;
     // Hủy nguyên tử hợp đồng cũ ngay trước khi tạo mới để không sinh bản nháp trùng.
@@ -1790,12 +2047,21 @@ export class ContractsServiceImpl
       const isFourthSignature = signatures.length === 3;
       if (isFourthSignature) {
         if (contract.signingDeadlineAt) {
+          const nextHoldExpiresAt = computeContractHoldExpiresAt();
           await session.updateContractStatus(
             id,
             'PENDING_PAYMENT',
             undefined,
-            true,
+            nextHoldExpiresAt,
           );
+          const tx = session.getTx?.();
+          if (tx && this.slotLedger?.extendContractHolds) {
+            await this.slotLedger.extendContractHolds(
+              tx,
+              id,
+              nextHoldExpiresAt,
+            );
+          }
         } else {
           await session.updateContractStatus(id, 'PENDING_PAYMENT');
         }
@@ -1929,7 +2195,15 @@ export class ContractsServiceImpl
         );
       }
 
-      if (['TERMINATED', 'EXPIRED'].includes(contract.contractStatus)) {
+      if (
+        [
+          'TERMINATED',
+          'EXPIRED',
+          'APPROVAL_REJECTED',
+          'APPROVAL_EXPIRED',
+          'CANCELLED',
+        ].includes(contract.contractStatus)
+      ) {
         throw new ConflictException(
           'Hợp đồng đã kết thúc hoặc bị hủy, không thể phân công lại bác sĩ',
         );
@@ -3901,11 +4175,28 @@ export class ContractsServiceImpl
       );
       const docStatus =
         doctorPanel?.doctor?.onboardingStatus ?? old.doctor?.onboardingStatus;
-      if (!doctorPanel || docStatus !== 'ACTIVE') {
+      const docUserStatus =
+        (doctorPanel?.doctor as { user?: { status?: string } | null } | undefined)
+          ?.user?.status ??
+        (old.doctor as { user?: { status?: string } | null } | undefined)?.user
+          ?.status;
+      const docAccepting =
+        (doctorPanel?.doctor as { acceptingNewContracts?: boolean } | undefined)
+          ?.acceptingNewContracts ??
+        (old.doctor as { acceptingNewContracts?: boolean } | undefined)
+          ?.acceptingNewContracts;
+      if (
+        !doctorPanel ||
+        docStatus !== 'ACTIVE' ||
+        (docUserStatus && docUserStatus !== 'ACTIVE') ||
+        docAccepting === false
+      ) {
         blockingReasons.push({
           code: 'DOCTOR_INACTIVE',
           message:
-            'Bác sĩ phụ trách hiện không còn hoạt động. Vui lòng mua gói mới để chọn bác sĩ khác.',
+            docAccepting === false
+              ? 'Bác sĩ phụ trách hiện đang tạm ngừng tiếp nhận hợp đồng mới. Vui lòng mua gói mới để chọn bác sĩ khác.'
+              : 'Bác sĩ phụ trách hiện không còn hoạt động. Vui lòng mua gói mới để chọn bác sĩ khác.',
         });
         suggestBuyNew = true;
       } else if (caseType === 'CASE_B') {
@@ -3925,14 +4216,22 @@ export class ContractsServiceImpl
       }
     } else if (
       old.doctor &&
-      (old.doctor as { onboardingStatus?: string }).onboardingStatus &&
-      (old.doctor as { onboardingStatus?: string }).onboardingStatus !==
-        'ACTIVE'
+      (((old.doctor as { onboardingStatus?: string }).onboardingStatus &&
+        (old.doctor as { onboardingStatus?: string }).onboardingStatus !==
+          'ACTIVE') ||
+        ((old.doctor as { user?: { status?: string } | null }).user?.status &&
+          (old.doctor as { user?: { status?: string } | null }).user?.status !==
+            'ACTIVE') ||
+        (old.doctor as { acceptingNewContracts?: boolean })
+          .acceptingNewContracts === false)
     ) {
       blockingReasons.push({
         code: 'DOCTOR_INACTIVE',
         message:
-          'Bác sĩ phụ trách hiện không còn hoạt động. Vui lòng mua gói mới.',
+          (old.doctor as { acceptingNewContracts?: boolean })
+            .acceptingNewContracts === false
+            ? 'Bác sĩ phụ trách hiện đang tạm ngừng tiếp nhận hợp đồng mới. Vui lòng mua gói mới.'
+            : 'Bác sĩ phụ trách hiện không còn hoạt động. Vui lòng mua gói mới.',
       });
       suggestBuyNew = true;
     }
@@ -4723,6 +5022,26 @@ export class ContractsServiceImpl
     // Chấm dứt quyền dịch vụ, giải phóng panel; giữ nguyên tiền đã nhận và toàn bộ bệnh án.
     await session.updateContractStatus(id, 'TERMINATED', item.reason);
     await session.cancelUnpaidRights(id);
+    const tx = session.getTx?.();
+    if (tx?.doctorContinuityIncident?.updateMany) {
+      await tx.doctorContinuityIncident.updateMany({
+        where: {
+          contractId: id,
+          status: {
+            in: [
+              'OPEN',
+              'PENDING_DOCTOR_ACCEPT',
+              'PENDING_FAMILY_CONSENT',
+              'ESCALATED_NO_REPLACEMENT',
+            ],
+          },
+        },
+        data: {
+          status: 'CANCELLED',
+          resolvedAt: new Date(),
+        },
+      });
+    }
     const childRenewals =
       (await session.findChildRenewalsBySourceId?.(id)) ?? [];
     for (const child of childRenewals) {
@@ -5126,6 +5445,10 @@ export class ContractsServiceImpl
       admin: parties.admin,
       additionalTerms:
         (contract as { additionalTerms?: string | null }).additionalTerms ??
+        null,
+      homeVisitAddress:
+        (contract as { homeVisitAddress?: string | null }).homeVisitAddress ??
+        parties.family?.homeAddress ??
         null,
     };
   }

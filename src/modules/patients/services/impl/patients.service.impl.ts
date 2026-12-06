@@ -157,11 +157,20 @@ export class PatientsServiceImpl implements IPatientsService {
       if (!patient) {
         throw new NotFoundException(`Patient with ID ${patientId} not found`);
       }
+      if (patient.status === 'INACTIVE') {
+        throw new ForbiddenException(
+          'Không có quyền truy cập tài liệu y tế của thành viên không còn hoạt động trong hợp đồng',
+        );
+      }
       const allowed = this.repository.hasContractAccessToFamily
-        ? await this.repository.hasContractAccessToFamily(patient.familyId, {
-            id: user.id,
-            role: user.role,
-          })
+        ? await this.repository.hasContractAccessToFamily(
+            patient.familyId,
+            {
+              id: user.id,
+              role: user.role,
+            },
+            patient.id,
+          )
         : false;
       if (!allowed) {
         throw new ForbiddenException(
@@ -316,6 +325,9 @@ export class PatientsServiceImpl implements IPatientsService {
     id: string,
     dto: UpdatePatientDto,
   ): Promise<Patient> {
+    if (dto.dateOfBirth) {
+      this.validateDateOfBirth(dto.dateOfBirth);
+    }
     await this.assertPatientAccess(user, id);
     const updated = await this.repository.update(id, dto);
     return this.serializePatient(updated);

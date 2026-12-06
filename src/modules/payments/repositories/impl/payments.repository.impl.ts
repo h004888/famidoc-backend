@@ -47,6 +47,12 @@ const contractInclude = Prisma.validator<Prisma.MedicalContractInclude>()({
   },
   facility: { include: { user: true } },
   doctor: { include: { user: true } },
+  members: {
+    select: {
+      patientId: true,
+      patient: { select: { status: true } },
+    },
+  },
 });
 type ContractRow = Prisma.MedicalContractGetPayload<{
   include: typeof contractInclude;
@@ -244,7 +250,16 @@ export class PrismaPaymentsSession implements PaymentsSession {
     if (contractStatus === 'PENDING_ACTIVATION') {
       return BillingContractStatus.PENDING_ACTIVATION;
     }
-    if (['EXPIRED', 'TERMINATED', 'CANCELLED'].includes(contractStatus)) {
+    if (
+      [
+        'EXPIRED',
+        'TERMINATED',
+        'CANCELLED',
+        'APPROVAL_REJECTED',
+        'APPROVAL_EXPIRED',
+        'PENDING_DOCTOR_REVIEW',
+      ].includes(contractStatus)
+    ) {
       return BillingContractStatus.CANCELLED;
     }
     return BillingContractStatus.PENDING;
@@ -296,6 +311,9 @@ export class PrismaPaymentsSession implements PaymentsSession {
       doctorVerified: Boolean(
         row.doctor &&
         row.doctor.onboardingStatus === 'ACTIVE' &&
+        (row.contractStatus === 'ACTIVE' ||
+          (row.doctor as { acceptingNewContracts?: boolean })
+            .acceptingNewContracts !== false) &&
         row.doctor.user.status === 'ACTIVE' &&
         row.facility.verificationStatus === 'ACTIVE' &&
         row.facility.user.status === 'ACTIVE' &&
@@ -306,10 +324,25 @@ export class PrismaPaymentsSession implements PaymentsSession {
       panelCapacityAvailable: Boolean(
         row.doctor && activeCount < row.doctor.maxPanelCapacity,
       ),
-      familyCoverageComplete:
-        (await this.tx.patient.count({
-          where: { familyId: row.familyId, status: 'ACTIVE' },
-        })) <= row.memberCount,
+      familyCoverageComplete: await (async () => {
+        const enrolledMembers = Array.isArray((row as any).members)
+          ? ((row as any).members as Array<{
+              patientId?: string;
+              patient?: { status?: string } | null;
+            }>)
+          : [];
+        if (enrolledMembers.length > 0) {
+          const activeEnrolledCount = enrolledMembers.filter(
+            (m) => !m.patient || m.patient.status === 'ACTIVE',
+          ).length;
+          return activeEnrolledCount === row.memberCount;
+        }
+        return (
+          (await this.tx.patient.count({
+            where: { familyId: row.familyId, status: 'ACTIVE' },
+          })) <= row.memberCount
+        );
+      })(),
       contractTermValid: isRenewal
         ? row.endDate > now && row.endDate > row.startDate
         : row.startDate <= now && row.endDate > now,
@@ -420,6 +453,17 @@ export class PrismaPaymentsSession implements PaymentsSession {
       await activateAddendumRights(this.tx, old.id, contract.addendumId);
       return;
     }
+    if (
+      [
+        'PENDING_DOCTOR_REVIEW',
+        'APPROVAL_REJECTED',
+        'APPROVAL_EXPIRED',
+      ].includes(old.contractStatus)
+    ) {
+      throw new ConflictException(
+        'Hợp đồng không ở trạng thái hợp lệ để thanh toán hoặc kích hoạt',
+      );
+    }
     const justActivated =
       contract.status === BillingContractStatus.ACTIVE &&
       old.contractStatus !== 'ACTIVE';
@@ -439,7 +483,9 @@ export class PrismaPaymentsSession implements PaymentsSession {
               ? 'PENDING_ACTIVATION'
               : contract.status === BillingContractStatus.CANCELLED
                 ? 'TERMINATED'
-                : 'PENDING_PAYMENT',
+                : old.contractStatus === 'PENDING_APPROVAL'
+                  ? 'PENDING_APPROVAL'
+                  : 'PENDING_PAYMENT',
         ...(justPendingActivation || justActivated
           ? { holdExpiresAt: null }
           : {}),

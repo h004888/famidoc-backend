@@ -44,6 +44,7 @@ describe('ContractsController - Staffing Endpoints', () => {
       getRenewalPreview: jest.fn(),
       confirmContractRenewal: jest.fn(),
       previewFourPartyDraftPdf: jest.fn(),
+      acceptClinicalReview: jest.fn(),
       rejectEscrowContract: jest.fn(),
       replaceDoctorWithCredit: jest.fn(),
       createRefundRequest: jest.fn(),
