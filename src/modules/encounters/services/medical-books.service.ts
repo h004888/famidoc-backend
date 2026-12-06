@@ -324,11 +324,37 @@ export class MedicalBooksService {
       where: familyScope(actor),
       select: {
         id: true,
+        homeAddress: true,
         representativeUser: { select: { fullName: true } },
         patients: {
           where: rosterScope(actor),
           select: patientSelect,
           orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
+        },
+        medicalContracts: {
+          where:
+            actor.role === 'DOCTOR'
+              ? { doctor: { userId: actor.id } }
+              : undefined,
+          orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }],
+          take: 5,
+          select: {
+            id: true,
+            contractNumber: true,
+            contractStatus: true,
+            startDate: true,
+            endDate: true,
+            homeVisitAddress: true,
+            remainingHomeVisits: true,
+            remainingTelehealth: true,
+            servicePackage: {
+              select: {
+                packageName: true,
+                periodicVisitsQuota: true,
+                telehealthQuota: true,
+              },
+            },
+          },
         },
       },
       orderBy: [{ representativeUser: { fullName: 'asc' } }, { id: 'asc' }],
@@ -336,11 +362,33 @@ export class MedicalBooksService {
       take: PAGE_SIZE + 1,
     });
     return {
-      items: rows.slice(0, PAGE_SIZE).map((row) => ({
-        id: row.id,
-        representativeName: row.representativeUser.fullName,
-        members: row.patients,
-      })),
+      items: rows.slice(0, PAGE_SIZE).map((row) => {
+        const contracts = row.medicalContracts ?? [];
+        const picked =
+          contracts.find((c) => c.contractStatus === 'ACTIVE') ??
+          contracts[0] ??
+          null;
+        return {
+          id: row.id,
+          representativeName: row.representativeUser.fullName,
+          homeAddress: picked?.homeVisitAddress || row.homeAddress || null,
+          members: row.patients,
+          contract: picked
+            ? {
+                id: picked.id,
+                contractNumber: picked.contractNumber,
+                packageName: picked.servicePackage.packageName,
+                contractStatus: picked.contractStatus,
+                startDate: picked.startDate,
+                endDate: picked.endDate,
+                remainingHomeVisits: picked.remainingHomeVisits,
+                remainingTelehealth: picked.remainingTelehealth,
+                totalHomeVisits: picked.servicePackage.periodicVisitsQuota,
+                totalTelehealth: picked.servicePackage.telehealthQuota,
+              }
+            : null,
+        };
+      }),
       hasNextPage: rows.length > PAGE_SIZE,
     };
   }
@@ -837,8 +885,10 @@ export class MedicalBooksService {
       })),
       patient: {
         id: resolvedPatient.id,
+        familyId: resolvedPatient.familyId,
         fullName: resolvedPatient.fullName,
         dateOfBirth: resolvedPatient.dateOfBirth,
+        gender: resolvedPatient.gender,
         relationshipToHead: resolvedPatient.relationshipToHead,
       },
       doctorName: doctor.doctorName,
