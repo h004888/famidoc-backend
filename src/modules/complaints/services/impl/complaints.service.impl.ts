@@ -20,7 +20,9 @@ import {
   COMPLAINTS_REPOSITORY_TOKEN,
   type IComplaintsRepository,
   type ComplaintDetail,
+  type ComplaintsSession,
 } from '../../repositories/interfaces/complaints.repository.interface';
+import { resolveDoctorAbsentEncounter } from '../../utils/doctor-absent-resolution';
 import type { IComplaintsService } from '../interfaces/complaints.service.interface';
 import type {
   ListComplaintsQueryDto,
@@ -359,6 +361,7 @@ export class ComplaintsServiceImpl implements IComplaintsService {
           resolvedAt: new Date(),
           resolvedByUserId: actor.id,
         });
+        await this.releaseDoctorAbsentEncounter(session, item, dto.outcome);
         await session.recordComplaintEvent(
           actor.id,
           id,
@@ -372,6 +375,12 @@ export class ComplaintsServiceImpl implements IComplaintsService {
           'Cần ban hành phán quyết trước khi đóng hồ sơ khiếu nại.',
         );
       const updated = await session.updateComplaint(id, { status: 'CLOSED' });
+      // Dữ liệu cũ (phán quyết trước khi có bước này) vẫn được giải phóng khi đóng hồ sơ.
+      await this.releaseDoctorAbsentEncounter(
+        session,
+        item,
+        item.resolutionOutcome,
+      );
       await session.recordComplaintEvent(
         actor.id,
         id,
@@ -380,6 +389,30 @@ export class ComplaintsServiceImpl implements IComplaintsService {
       );
       return updated;
     });
+  }
+
+  // Khiếu nại "bác sĩ không đến" đã đưa ca khám vào DISPUTED; phán quyết phải đưa ca ra khỏi trạng thái này.
+  private async releaseDoctorAbsentEncounter(
+    session: ComplaintsSession,
+    item: ComplaintDetail,
+    outcome: string | null | undefined,
+  ) {
+    if (item.complaintCategory !== 'DOCTOR_ABSENT' || !item.encounterId) return;
+    if (!session.findDisputedEncounter || !session.settleDisputedEncounter)
+      return;
+    const encounter = await session.findDisputedEncounter(item.encounterId);
+    if (!encounter || encounter.encounterStatus !== 'DISPUTED') return;
+    const next = resolveDoctorAbsentEncounter(outcome, encounter);
+    await session.settleDisputedEncounter(
+      encounter.id,
+      next.status,
+      next.refundQuota
+        ? {
+            contractId: encounter.contractId,
+            encounterType: encounter.encounterType,
+          }
+        : null,
+    );
   }
 
   private assertComplaintAccess(

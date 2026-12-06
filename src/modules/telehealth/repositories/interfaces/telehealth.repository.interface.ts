@@ -100,6 +100,8 @@ export interface ITelehealthRepository {
     transitionToWrapUp?: boolean;
   }): Promise<TelehealthSession>;
   findSessionByRoomSid(roomSid: string): Promise<TelehealthSession | null>;
+  /** Ca Video vẫn IN_PROGRESS dù phiên đã bắt đầu trước `startedBefore` (ứng viên tự đóng). */
+  findStaleInProgressTelehealthIds(startedBefore: Date): Promise<string[]>;
   ensureSessionStartedByRoomSid(
     roomSid: string,
     startedAt: Date,

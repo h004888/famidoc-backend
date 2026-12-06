@@ -70,6 +70,7 @@ export interface IEncountersService {
     actor: AuthenticatedUser,
     fromDate?: string,
     toDate?: string,
+    facilityId?: string,
   ): Promise<unknown>;
   getEncounterDetail(
     actor: AuthenticatedUser,

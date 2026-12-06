@@ -686,6 +686,78 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       expect(res.encounters).toBeDefined();
       expect(res.pendingRescheduleRequests).toBeDefined();
     });
+
+    // A1: Admin xem được bảng điều phối của toàn nền tảng hoặc một CSYT.
+    const adminActor: AuthenticatedUser = {
+      id: 'user-admin-1',
+      role: 'ADMIN',
+      familyUnitId: null,
+    };
+    const otherFacilityId = '20000000-0000-4000-8000-000000000001';
+
+    it('Admin không truyền facilityId thì xem ca của mọi CSYT', async () => {
+      const res: any = await service.getFacilityScheduleBoard(adminActor);
+      expect(res.facilityId).toBeNull();
+      expect(mockSession.findEncounters).toHaveBeenCalledWith(
+        { doctor: { facilityId: undefined } },
+        0,
+        100,
+      );
+      expect(mockSession.findFacilityByUserId).not.toHaveBeenCalled();
+    });
+
+    it('Admin truyền facilityId thì chỉ lọc CSYT đó', async () => {
+      const res: any = await service.getFacilityScheduleBoard(
+        adminActor,
+        undefined,
+        undefined,
+        otherFacilityId,
+      );
+      expect(res.facilityId).toBe(otherFacilityId);
+      expect(mockSession.findEncounters).toHaveBeenCalledWith(
+        { doctor: { facilityId: otherFacilityId } },
+        0,
+        100,
+      );
+      expect(mockSession.findPendingRescheduleRequests).toHaveBeenCalledWith({
+        encounter: { contract: { facilityId: otherFacilityId } },
+      });
+    });
+
+    it('CSYT bỏ qua facilityId truyền lên, luôn xem cơ sở của mình', async () => {
+      const res: any = await service.getFacilityScheduleBoard(
+        facilityActor,
+        undefined,
+        undefined,
+        otherFacilityId,
+      );
+      expect(res.facilityId).toBe('facility-1');
+      expect(mockSession.findEncounters).toHaveBeenCalledWith(
+        { doctor: { facilityId: 'facility-1' } },
+        0,
+        100,
+      );
+    });
+
+    it('Admin truyền facilityId sai định dạng → 422 INVALID_UUID_FORMAT', async () => {
+      await expect(
+        service.getFacilityScheduleBoard(
+          adminActor,
+          undefined,
+          undefined,
+          'khong-phai-uuid',
+        ),
+      ).rejects.toMatchObject({
+        errorCode: 'INVALID_UUID_FORMAT',
+        status: 422,
+      });
+    });
+
+    it('Vai trò khác bị từ chối bằng BaseApiException AUTH_FORBIDDEN', async () => {
+      await expect(
+        service.getFacilityScheduleBoard(familyActor),
+      ).rejects.toMatchObject({ errorCode: 'AUTH_FORBIDDEN', status: 403 });
+    });
   });
 
   describe('Periodic Cadence Scheduling & Doctor Review', () => {

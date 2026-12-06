@@ -30,6 +30,7 @@ describe('TelehealthService - Persistent Chat', () => {
       updateSessionTelemetry: jest.fn(),
       endSessionIdempotent: jest.fn(),
       findSessionByRoomSid: jest.fn(),
+      findStaleInProgressTelehealthIds: jest.fn(),
       ensureSessionStartedByRoomSid: jest.fn(),
       listMessages: jest.fn(),
       createMessage: jest.fn(),

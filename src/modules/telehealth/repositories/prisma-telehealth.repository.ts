@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   EncounterParticipantAttendance,
   EncounterStatus,
+  EncounterType,
   TelehealthMessage,
   TelehealthSession,
 } from '@prisma/client';
@@ -105,6 +106,21 @@ export class PrismaTelehealthRepository implements ITelehealthRepository {
           : {}),
       },
     });
+  }
+
+  async findStaleInProgressTelehealthIds(
+    startedBefore: Date,
+  ): Promise<string[]> {
+    const rows = await this.prisma.encounter.findMany({
+      where: {
+        encounterType: EncounterType.TELEHEALTH,
+        encounterStatus: EncounterStatus.IN_PROGRESS,
+        telehealthSession: { is: { startedAt: { lte: startedBefore } } },
+      },
+      select: { id: true },
+      take: 100,
+    });
+    return rows.map((row) => row.id);
   }
 
   async endSessionIdempotent(params: {
@@ -356,7 +372,8 @@ export class PrismaTelehealthRepository implements ITelehealthRepository {
             userId: params.notifyUserId,
             title: 'Buổi Tư vấn Video đã hoàn tất',
             content: params.notificationContent,
-            type: 'ENCOUNTER_COMPLETED',
+            // Loại riêng cho ca Video → frontend dẫn thẳng tới "Lời dặn của bác sĩ".
+            type: 'TELEHEALTH_ENCOUNTER_COMPLETED',
             referenceId: params.encounterId,
           },
         });

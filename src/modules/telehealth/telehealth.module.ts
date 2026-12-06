@@ -10,6 +10,7 @@ import { TelehealthWebhookController } from './controllers/telehealth-webhook.co
 import { TELEHEALTH_REPOSITORY_TOKEN } from './repositories/interfaces/telehealth.repository.interface';
 import { PrismaTelehealthRepository } from './repositories/prisma-telehealth.repository';
 import { LivekitClientService } from './services/livekit-client.service';
+import { TelehealthAutoCloseScheduler } from './services/telehealth-auto-close.scheduler';
 import { TelehealthService } from './services/telehealth.service';
 
 @Module({
@@ -22,6 +23,7 @@ import { TelehealthService } from './services/telehealth.service';
   providers: [
     LivekitClientService,
     TelehealthService,
+    TelehealthAutoCloseScheduler,
     {
       provide: TELEHEALTH_REPOSITORY_TOKEN,
       useClass: PrismaTelehealthRepository,

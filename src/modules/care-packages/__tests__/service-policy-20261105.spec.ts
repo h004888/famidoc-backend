@@ -1,5 +1,5 @@
 import { calculateCarePackageQuote } from '../pricing/calculate-care-package-quote';
-import { DoctorTier, resolveDoctorTier } from '../pricing/doctor-pricing';
+import type { TierSurchargeSelection } from '../../pricing-policy/pricing-tiers';
 import {
   CarePackageStatus,
   QuotaPeriod,
@@ -65,6 +65,14 @@ function pkg(months = 3): CarePackage {
     retiredAt: null,
   };
 }
+const tier = (homeVisitVnd: number, videoVnd: number): TierSurchargeSelection => ({
+  facilityTier: 'PROVINCIAL',
+  doctorGroup: 'GROUP_2',
+  homeVisitVnd,
+  videoVnd,
+  policyVersion: 3,
+});
+
 describe('Bảng dịch vụ 05/11/2026', () => {
   it.each([
     [1, 1_000_000],
@@ -87,24 +95,34 @@ describe('Bảng dịch vụ 05/11/2026', () => {
       expect(() => calculateCarePackageQuote(p, p.maxMembers + 1)).toThrow();
     },
   );
-  it('Đồng hành 5 người + Tiến sĩ đúng 3.600.000đ, không nhân phụ thu bác sĩ theo người', () => {
+  it('phụ thu hạng tính theo từng lượt khám, không nhân theo số người', () => {
+    // Gói 3 tháng: 3 lượt nhà × 100k + 4 lượt video × 50k = 500k
     const q = calculateCarePackageQuote(pkg(), 5, {
-      doctorTier: DoctorTier.DOCTORATE,
+      tierSurcharge: tier(100_000, 50_000),
     });
-    expect(q.pricing.totalPriceVnd).toBe(3_600_000);
-    expect(q.pricing.doctorSurchargeTotalVnd).toBe(300_000);
-    expect(q.benefits.quotas).toEqual({
-      homeVisits: 3,
-      videoConsultations: 4,
+    expect(q.pricing.doctorSurchargeTotalVnd).toBe(500_000);
+    expect(q.pricing.totalPriceVnd).toBe(2_850_000 + 2 * 75_000 * 3 + 500_000);
+    expect(q.pricing).toMatchObject({
+      facilityTier: 'PROVINCIAL',
+      doctorGroup: 'GROUP_2',
+      pricingPolicyVersion: 3,
+      doctorSurchargePerVisitVnd: 100_000,
+      tierSurchargePerVideoVnd: 50_000,
     });
+    expect(q.benefits.quotas).toEqual({ homeVisits: 3, videoConsultations: 4 });
   });
-  it('mua thêm hai lần khám cộng cả đơn giá gói và phụ thu bác sĩ', () => {
+  it('mức cơ bản không phụ thu', () => {
+    const q = calculateCarePackageQuote(pkg(), 3, { tierSurcharge: tier(0, 0) });
+    expect(q.pricing.totalPriceVnd).toBe(2_850_000);
+  });
+  it('mua thêm lượt khám cộng đơn giá gói và phụ thu hạng cho cả lượt mua thêm', () => {
     const q = calculateCarePackageQuote(pkg(), 3, {
-      doctorTier: DoctorTier.DOCTORATE,
+      tierSurcharge: tier(100_000, 0),
       extraHomeVisits: 2,
     });
-    expect(q.pricing.extraHomeVisitsTotalVnd).toBe(2_100_000);
-    expect(q.pricing.totalPriceVnd).toBe(5_250_000);
+    expect(q.pricing.extraHomeVisitsTotalVnd).toBe(1_900_000);
+    expect(q.pricing.doctorSurchargeTotalVnd).toBe(500_000);
+    expect(q.pricing.totalPriceVnd).toBe(2_850_000 + 1_900_000 + 500_000);
     expect(q.benefits.quotas.homeVisits).toBe(5);
   });
   it('gói năm chưa chốt video không được hiểu thành không giới hạn', () => {
@@ -131,12 +149,4 @@ describe('Bảng dịch vụ 05/11/2026', () => {
     expect(() =>
       calculateCarePackageQuote(pkg(6), 4, { videoConsultations: 999 }),
     ).toThrow());
-  it.each([
-    ['Thạc sĩ', DoctorTier.MASTER],
-    ['Tiến sĩ', DoctorTier.DOCTORATE],
-    ['PGS.TS', DoctorTier.PROFESSOR],
-    ['Bác sĩ', DoctorTier.STANDARD],
-  ])('nhận diện học hàm %s', (title, tier) =>
-    expect(resolveDoctorTier(title)).toBe(tier),
-  );
 });

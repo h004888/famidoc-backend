@@ -10,10 +10,17 @@ import {
 import type { AuthenticatedUser } from '../../../../core/auth/authenticated-request';
 import { isValidHomeVisitAddress } from '../../../../core/business/business-helpers';
 import {
+  AuthErrorCode,
   AutoScheduleErrorCode,
   ContractErrorCode,
+  DoctorErrorCode,
   EncounterRecordErrorCode,
+  ValidationErrorCode,
+  ValidationIssue,
 } from '../../../../core/constants/error-codes.constant';
+
+const UUID_V4_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 import {
   BaseApiException,
   ResourceNotFoundException,
@@ -2354,21 +2361,54 @@ export class EncountersServiceImpl implements IEncountersService {
     actor: AuthenticatedUser,
     fromDate?: string,
     toDate?: string,
+    requestedFacilityId?: string,
   ) {
     if (!['HEALTHCARE_FACILITY', 'ADMIN'].includes(actor.role)) {
-      throw new ForbiddenException(
-        'Only healthcare facility or admin can access facility schedule board',
-      );
+      const msg =
+        'Chỉ Cơ sở y tế hoặc Quản trị viên được xem bảng điều phối ca khám.';
+      throw new BaseApiException({
+        errorCode: AuthErrorCode.AUTH_FORBIDDEN,
+        status: HttpStatus.FORBIDDEN,
+        message: msg,
+      });
+    }
+    // Admin được lọc theo một CSYT; bỏ trống thì xem toàn bộ nền tảng.
+    if (
+      actor.role === 'ADMIN' &&
+      requestedFacilityId !== undefined &&
+      !UUID_V4_PATTERN.test(requestedFacilityId)
+    ) {
+      const msg = 'Mã cơ sở y tế (facilityId) không đúng định dạng UUID.';
+      throw new BaseApiException({
+        errorCode: ValidationErrorCode.INVALID_UUID_FORMAT,
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        message: msg,
+        invalidParams: [
+          {
+            field: 'facilityId',
+            issue: ValidationIssue.INVALID_FORMAT,
+            message: msg,
+          },
+        ],
+      });
     }
 
     return this.repository.transaction(async (session) => {
-      let facilityId: string;
+      let facilityId: string | undefined;
       if (actor.role === 'HEALTHCARE_FACILITY') {
+        // CSYT luôn chỉ xem cơ sở của mình, bỏ qua facilityId truyền lên.
         const fac = await session.findFacilityByUserId(actor.id);
-        if (!fac) throw new NotFoundException('Facility profile not found');
+        if (!fac) {
+          const msg = 'Không tìm thấy hồ sơ cơ sở y tế của tài khoản này.';
+          throw new BaseApiException({
+            errorCode: DoctorErrorCode.FACILITY_NOT_FOUND,
+            status: HttpStatus.NOT_FOUND,
+            message: msg,
+          });
+        }
         facilityId = fac.id;
       } else {
-        throw new BadRequestException('Admin must specify facilityId context');
+        facilityId = requestedFacilityId;
       }
 
       const fDate = fromDate ? parseDateOnly(fromDate) : undefined;
@@ -2396,7 +2436,7 @@ export class EncountersServiceImpl implements IEncountersService {
       ]);
 
       return {
-        facilityId,
+        facilityId: facilityId ?? null,
         encounters: encounters[0].map(enrichEncounterWithScheduleMeta),
         pendingRescheduleRequests,
       };

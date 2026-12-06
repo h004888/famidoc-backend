@@ -53,6 +53,8 @@ const NOTE_EDITABLE_STATUSES: EncounterStatus[] = [
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DEFAULT_JOIN_EARLY_MINUTES = 30;
 const DEFAULT_JOIN_LATE_MINUTES = 120;
+const DEFAULT_AUTO_CLOSE_MINUTES = 180;
+const AUTO_CLOSE_EMPTY_GRACE_MS = 10 * 60 * 1000;
 
 function readNonNegativeIntEnv(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -99,6 +101,9 @@ export class TelehealthService {
     private readonly livekitClient: LivekitClientService,
     private readonly storageService: StorageService,
   ) {}
+
+  /** encounterId → thời điểm đầu tiên thấy phòng trống (cho quy tắc tự đóng ca treo). */
+  private readonly roomEmptySince = new Map<string, number>();
 
   private buildRoomSid(encounterId: string): string {
     return `telehealth-${encounterId}`;
@@ -319,11 +324,16 @@ export class TelehealthService {
     closedByRole: string,
   ): Promise<TelehealthSession> {
     const session = encounter.telehealthSession!;
-    if (session.endedAt) {
+    // Phiên đã đóng nhưng ca vẫn IN_PROGRESS (dữ liệu cũ do webhook đóng phiên) → vẫn chuyển
+    // WRAP_UP và chia sẻ ghi chú để ca không bị treo.
+    if (
+      session.endedAt &&
+      encounter.encounterStatus !== EncounterStatus.IN_PROGRESS
+    ) {
       return session;
     }
 
-    const endedAt = new Date();
+    const endedAt = session.endedAt ?? new Date();
     const startedAt = session.startedAt ?? endedAt;
     const durationSeconds = Math.max(
       0,
@@ -381,25 +391,74 @@ export class TelehealthService {
         roomName,
         new Date(),
       );
-    } else if (event.event === 'room_finished') {
-      const session =
-        await this.telehealthRepository.findSessionByRoomSid(roomName);
-      if (session && !session.endedAt) {
-        const endedAt = new Date();
-        const startedAt = session.startedAt ?? endedAt;
-        const durationSeconds = Math.max(
-          0,
-          Math.floor((endedAt.getTime() - startedAt.getTime()) / 1000),
-        );
-        await this.telehealthRepository.endSessionIdempotent({
-          sessionId: session.id,
-          endedAt,
-          durationSeconds,
+    }
+    // `room_finished` chỉ có nghĩa là phòng đang trống (ví dụ cả hai cùng rớt mạng hoặc
+    // tạm thoát ứng dụng). KHÔNG đóng phiên ở đây: chỉ Bác sĩ (hoặc tiến trình tự đóng ca
+    // treo) mới kết thúc buổi gọi, để hai bên luôn vào lại được phòng.
+
+    return { received: true };
+  }
+
+  /**
+   * Tự đóng các ca Video bị treo: phiên đã bắt đầu quá `TELEHEALTH_AUTO_CLOSE_MINUTES`
+   * (mặc định 180 phút), ca vẫn IN_PROGRESS và phòng LiveKit đang trống. Ca chuyển WRAP_UP,
+   * ghi chú tư vấn được gửi cho gia đình, bác sĩ nhận thông báo để hoàn tất hồ sơ.
+   */
+  async autoCloseStaleSessions(now: Date = new Date()): Promise<number> {
+    const minutes = readNonNegativeIntEnv(
+      'TELEHEALTH_AUTO_CLOSE_MINUTES',
+      DEFAULT_AUTO_CLOSE_MINUTES,
+    );
+    const cutoff = new Date(now.getTime() - minutes * 60 * 1000);
+    const ids =
+      await this.telehealthRepository.findStaleInProgressTelehealthIds(cutoff);
+
+    let closed = 0;
+    for (const id of ids) {
+      const encounter =
+        await this.telehealthRepository.findEncounterForTelehealth(id);
+      const session = encounter?.telehealthSession;
+      if (
+        !encounter ||
+        !session ||
+        encounter.encounterStatus !== EncounterStatus.IN_PROGRESS
+      ) {
+        continue;
+      }
+      // Chưa chắc phòng trống (null) hoặc còn người → để yên, lần quét sau kiểm tra lại.
+      const participants = await this.livekitClient.countParticipants(
+        session.roomSid,
+      );
+      if (participants !== 0) {
+        this.roomEmptySince.delete(id);
+        continue;
+      }
+      // Phải trống liên tục ít nhất AUTO_CLOSE_EMPTY_GRACE_MS (qua ≥ 2 lần quét) mới đóng,
+      // để hai bên cùng rớt mạng vài giây không làm mất buổi gọi.
+      const firstEmptyAt = this.roomEmptySince.get(id);
+      if (firstEmptyAt === undefined) {
+        this.roomEmptySince.set(id, now.getTime());
+        continue;
+      }
+      if (now.getTime() - firstEmptyAt < AUTO_CLOSE_EMPTY_GRACE_MS) continue;
+      this.roomEmptySince.delete(id);
+
+      await this.closeSession(encounter, 'SYSTEM');
+      closed++;
+
+      const doctorUserId = encounter.doctor?.userId;
+      if (doctorUserId) {
+        await this.telehealthRepository.createNotification({
+          userId: doctorUserId,
+          title: 'Buổi Tư vấn Video đã được tự động đóng',
+          content:
+            'Phòng gọi đã trống từ lâu nhưng ca chưa được kết thúc. Hệ thống đã đóng phiên và gửi ghi chú tư vấn cho gia đình — vui lòng hoàn tất hồ sơ để chốt ca.',
+          type: 'TELEHEALTH_SESSION_AUTO_CLOSED',
+          referenceId: encounter.id,
         });
       }
     }
-
-    return { received: true };
+    return closed;
   }
 
   private async ensureSessionForChat(
@@ -778,6 +837,13 @@ export class TelehealthService {
       }
     }
 
+    // Chỉ báo vào chuông lần ĐẦU ghi chú được chia sẻ — sửa lại ghi chú đã gửi không spam gia đình.
+    const wasShared = dto.share
+      ? (await this.telehealthRepository.listConsultNotes(encounterId)).some(
+          (n) => n.patientId === dto.patientId && n.sharedAt,
+        )
+      : true;
+
     const saved = await this.telehealthRepository.upsertConsultNote({
       encounterId,
       patientId: dto.patientId,
@@ -791,6 +857,22 @@ export class TelehealthService {
         encounter.telehealthSession.roomSid,
         { type: 'CONSULT_NOTE_SHARED', encounterId, noteId: saved.id },
       );
+    }
+
+    // Gia đình có thể không ở trong phòng (DataChannel không tới) → luôn báo vào chuông thông báo.
+    const familyUserId = encounter.contract?.familyUnit?.representativeUserId;
+    if (dto.share && !wasShared && familyUserId) {
+      const patientName =
+        members.find((m) => m.id === dto.patientId)?.fullName?.trim() ||
+        'thành viên gia đình';
+      await this.telehealthRepository.createNotification({
+        userId: familyUserId,
+        title: `Bác sĩ đã gửi lời dặn cho ${patientName}`,
+        content:
+          'Xem tình trạng bác sĩ ghi nhận, thuốc nên dùng, chế độ ăn uống và vận động trong mục Lời dặn của bác sĩ.',
+        type: 'TELEHEALTH_CONSULT_NOTE_SHARED',
+        referenceId: encounterId,
+      });
     }
 
     return this.toNoteView(saved);
