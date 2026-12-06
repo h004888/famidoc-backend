@@ -532,6 +532,7 @@ describe('PatientsServiceImpl', () => {
       fileUrl: 'https://storage.famidoc.vn/docs/blood_test.pdf',
       mimeType: 'application/pdf',
       notes: null,
+      referralOrderId: null,
       fileSizeKb: 1024,
       recordedDate: new Date('2026-11-01'),
       uploadedAt: new Date(),
