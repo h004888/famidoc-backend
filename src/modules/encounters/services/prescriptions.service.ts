@@ -26,6 +26,7 @@ import {
 } from '../visit-diagnoses.util';
 import {
   computeProfileCompleteness,
+  isBirthDateTooOld,
   isFutureBirthDate,
 } from '../../patients/utils/profile-completeness.util';
 import type { UpdateVisitPatientProfileDto } from '../dtos/update-visit-patient-profile.dto';
@@ -62,18 +63,41 @@ const LOCKED_VISIT_STATUSES = new Set([
   'COMPLETED',
 ]);
 
-function incompleteProfileError(fullName: string): BaseApiException {
+function incompleteProfileError(
+  fullName: string,
+  missing: Array<'dateOfBirth' | 'gender'> = ['dateOfBirth'],
+): BaseApiException {
+  const needsDob = missing.includes('dateOfBirth');
+  const needsGender = missing.includes('gender');
+  const missingLabels = [
+    needsDob ? 'ngày sinh' : null,
+    needsGender ? 'giới tính' : null,
+  ].filter(Boolean);
+  const joined = missingLabels.join(' và ');
   return new BaseApiException({
     errorCode: ContractErrorCode.PATIENT_PROFILE_INCOMPLETE,
     status: HttpStatus.BAD_REQUEST,
-    message: 'Chưa thể kê đơn vì thiếu ngày sinh người bệnh.',
-    detail: `Cần cập nhật ngày sinh của ${fullName} để tính liều theo tuổi.`,
+    message: `Chưa thể hoàn tất vì thiếu ${joined} của người bệnh.`,
+    detail: `Cần cập nhật ${joined} của ${fullName} trước khi xác nhận hồ sơ khám hoặc kê đơn.`,
     conditions: [
-      {
-        code: 'DOB_REQUIRED',
-        condition: 'Người bệnh phải có ngày sinh hợp lệ',
-        message: `Vui lòng bổ sung ngày sinh của ${fullName} trước khi kê đơn.`,
-      },
+      ...(needsDob
+        ? [
+            {
+              code: 'DOB_REQUIRED',
+              condition: 'Người bệnh phải có ngày sinh hợp lệ',
+              message: `Vui lòng bổ sung ngày sinh của ${fullName}.`,
+            },
+          ]
+        : []),
+      ...(needsGender
+        ? [
+            {
+              code: 'GENDER_REQUIRED',
+              condition: 'Người bệnh phải có giới tính hợp lệ',
+              message: `Vui lòng bổ sung giới tính của ${fullName}.`,
+            },
+          ]
+        : []),
     ],
   });
 }
@@ -123,6 +147,7 @@ async function prescriptionTransaction<T>(
 
 const visitSelect = {
   id: true,
+  contractId: true,
   encounterType: true,
   encounterStatus: true,
   familyConfirmedArrivalAt: true,
@@ -681,20 +706,29 @@ export class PrescriptionsService {
       where: {
         id: patientId,
         familyId: visit.contract.familyId,
+        status: 'ACTIVE',
+        ...(visit.contractId
+          ? {
+              OR: [
+                { contractMembers: { some: { contractId: visit.contractId } } },
+                { encounterParticipants: { some: { encounterId: visit.id } } },
+              ],
+            }
+          : {}),
       },
-      select: { id: true },
+      select: { id: true, fullName: true, dateOfBirth: true, gender: true },
     });
     if (!member) {
       throw new BaseApiException({
         errorCode: EncounterRecordErrorCode.VISIT_NOT_FOUND,
         status: HttpStatus.NOT_FOUND,
-        message: 'Không tìm thấy buổi khám của thành viên này.',
+        message: 'Không tìm thấy buổi khám của thành viên đang theo dõi thuộc hợp đồng này.',
       });
     }
     const existingEmr = visit.clinicalEmrs.find(
       (e) => e.patientId === patientId,
     );
-    return { visit, existingEmr };
+    return { visit, existingEmr, member };
   }
 
   async updateVisitPatientProfile(
@@ -713,6 +747,21 @@ export class PrescriptionsService {
             field: 'dateOfBirth',
             issue: 'FUTURE_DATE',
             message: 'Ngày sinh không được ở tương lai.',
+          },
+        ],
+      });
+    }
+    if (dto.dateOfBirth && isBirthDateTooOld(dto.dateOfBirth)) {
+      throw new BaseApiException({
+        errorCode: ValidationErrorCode.VALIDATION_FAILED,
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+        message: 'Ngày sinh không hợp lệ (tuổi vượt quá 120 năm).',
+        detail: 'Ngày sinh không hợp lệ (tuổi vượt quá 120 năm).',
+        invalidParams: [
+          {
+            field: 'dateOfBirth',
+            issue: 'OUT_OF_RANGE',
+            message: 'Ngày sinh không hợp lệ (tuổi vượt quá 120 năm).',
           },
         ],
       });
@@ -1268,7 +1317,7 @@ export class PrescriptionsService {
     const now = new Date();
     const vietnamNow = new Date(now.getTime() + VIETNAM_TIME_OFFSET_MS);
     return prescriptionTransaction(this.prisma, async (tx) => {
-      const { visit, existingEmr } = await this.resolveDoctorVisitMember(
+      const { visit, existingEmr, member } = await this.resolveDoctorVisitMember(
         tx,
         actor,
         id,
@@ -1276,6 +1325,12 @@ export class PrescriptionsService {
         vietnamNow,
       );
       this.assertConfirmVisitRecordEligible(existingEmr, dto);
+      if (member.dateOfBirth === null || member.gender === null) {
+        const missing: Array<'dateOfBirth' | 'gender'> = [];
+        if (member.dateOfBirth === null) missing.push('dateOfBirth');
+        if (member.gender === null) missing.push('gender');
+        throw incompleteProfileError(member.fullName ?? 'người bệnh', missing);
+      }
       const record = await this.saveConfirmedClinicalEmrAndVitals(
         tx,
         id,
@@ -1347,8 +1402,9 @@ export class PrescriptionsService {
       });
     }
     const ageMonths = patientAgeMonths(patient.dateOfBirth, vietnamNow);
-    if (!patient.dateOfBirth || ageMonths === null) {
-      throw incompleteProfileError(patient.fullName);
+    const completeness = computeProfileCompleteness(patient);
+    if (!patient.dateOfBirth || !patient.gender || !completeness.isComplete || ageMonths === null) {
+      throw incompleteProfileError(patient.fullName, completeness.missing);
     }
     const context = dto.clinicalContext;
     if (!context?.address?.trim())

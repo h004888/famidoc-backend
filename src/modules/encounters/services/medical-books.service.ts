@@ -1518,6 +1518,7 @@ export class MedicalBooksService {
     tx: Prisma.TransactionClient,
     encounterId: string,
     familyId: string,
+    contractId: string,
     participantsInput: NonNullable<SaveHomeEnvironmentDto['participants']>,
   ) {
     const savedParticipants: Awaited<
@@ -1532,13 +1533,18 @@ export class MedicalBooksService {
       where: {
         id: { in: patientIds },
         familyId,
+        status: 'ACTIVE',
+        OR: [
+          { contractMembers: { some: { contractId } } },
+          { encounterParticipants: { some: { encounterId } } },
+        ],
       },
       select: { id: true },
     });
     const memberSet = new Set(members.map((m) => m.id));
     if (patientIds.some((pid) => !memberSet.has(pid))) {
       throw new NotFoundException(
-        'Không tìm thấy thành viên trong gia đình của buổi khám này.',
+        'Không tìm thấy thành viên đang theo dõi thuộc hợp đồng của buổi khám này.',
       );
     }
 
@@ -1642,6 +1648,7 @@ export class MedicalBooksService {
         tx,
         encounterId,
         visit.contract.familyId,
+        visit.contractId,
         participantsInput,
       );
 

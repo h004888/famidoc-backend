@@ -767,7 +767,7 @@ export class PrismaContractsSession implements ContractsSession {
 
   findPatientsByIdsAndFamilyId(patientIds: string[], familyId: string) {
     return this.tx.patient.findMany({
-      where: { id: { in: patientIds }, familyId },
+      where: { id: { in: patientIds }, familyId, status: 'ACTIVE' },
       select: { id: true },
     });
   }

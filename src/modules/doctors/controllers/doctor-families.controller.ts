@@ -1,8 +1,11 @@
 import {
+  Body,
   Controller,
   Get,
   Header,
   Param,
+  ParseUUIDPipe,
+  Patch,
   Req,
   UseGuards,
   UsePipes,
@@ -12,6 +15,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { AuthenticatedRequest } from '../../../core/auth/authenticated-request';
 import { JwtAuthGuard } from '../../../core/auth/jwt-auth.guard';
 import { Roles, RolesGuard } from '../../../core/auth/roles.guard';
+import { VerifyPatientDto } from '../../patients/dtos/verify-patient.dto';
 import { DoctorFamilyParamsDto } from '../dtos/doctor-family-params.dto';
 import { DoctorFamiliesService } from '../services/doctor-families.service';
 
@@ -51,5 +55,18 @@ export class DoctorFamiliesController {
     @Param() params: DoctorFamilyParamsDto,
   ) {
     return this.service.detail(req.user, params.familyId);
+  }
+
+  @Patch(':familyId/members/:patientId/verify')
+  @ApiOperation({
+    summary: 'Bác sĩ xác minh thông tin thành viên trong hợp đồng chăm sóc',
+  })
+  verifyMember(
+    @Req() req: AuthenticatedRequest,
+    @Param() params: DoctorFamilyParamsDto,
+    @Param('patientId', new ParseUUIDPipe({ version: '4' })) patientId: string,
+    @Body() dto: VerifyPatientDto,
+  ) {
+    return this.service.verifyMember(req.user, params.familyId, patientId, dto);
   }
 }

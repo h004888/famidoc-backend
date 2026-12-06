@@ -11,6 +11,8 @@ import type {
   IPatientsRepository,
   PatientDetail,
   PatientDuplicateCriteria,
+  UpdatePatientRecordInput,
+  VerifyPatientRecordInput,
 } from '../interfaces/patients.repository.interface';
 import type { CreatePatientDto } from '../../dtos/create-patient.dto';
 import type { UpdatePatientDto } from '../../dtos/update-patient.dto';
@@ -31,6 +33,7 @@ import type {
 
 const DUPLICATE_CONFLICT_MESSAGES: Record<DuplicatePatientConflict, string> = {
   SELF: 'Hộ gia đình đã có hồ sơ chủ hộ (SELF) đang hoạt động',
+  SAME_PERSON: 'Thành viên này đã tồn tại trong hộ gia đình (trùng họ tên và ngày sinh)',
 };
 
 @Injectable()
@@ -148,10 +151,25 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
           familyId,
           status: 'ACTIVE',
           relationshipToHead: { equals: 'SELF', mode: 'insensitive' },
+          ...(criteria.excludePatientId ? { id: { not: criteria.excludePatientId } } : {}),
         },
         select: { id: true },
       });
       if (existingSelf) return 'SELF';
+    }
+
+    if (criteria.fullName && criteria.dateOfBirth) {
+      const existingPerson = await client.patient.findFirst({
+        where: {
+          familyId,
+          status: 'ACTIVE',
+          fullName: { equals: criteria.fullName.trim(), mode: 'insensitive' },
+          dateOfBirth: criteria.dateOfBirth,
+          ...(criteria.excludePatientId ? { id: { not: criteria.excludePatientId } } : {}),
+        },
+        select: { id: true },
+      });
+      if (existingPerson) return 'SAME_PERSON';
     }
 
     return null;
@@ -206,6 +224,8 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
       const normalized = this.normalizeCreateFields(data);
       const conflict = await this.findConflictInClient(tx, familyId, {
         checkSelf: normalized.relationship.toUpperCase() === 'SELF',
+        fullName: data.fullName?.trim(),
+        dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
       });
       if (conflict) {
         throw new ConflictException(DUPLICATE_CONFLICT_MESSAGES[conflict]);
@@ -420,9 +440,11 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
     });
   }
 
-  update(id: string, data: UpdatePatientDto): Promise<Patient> {
-    const relationship =
+  update(id: string, data: UpdatePatientRecordInput): Promise<Patient> {
+    const rawRelationship =
       data.relationshipToRepresentative || data.relationshipToHead;
+    const relationship =
+      rawRelationship !== undefined ? rawRelationship.trim() : undefined;
     const resolvedConditions = this.resolveChronicConditionInputs(data);
 
     return this.prisma.$transaction(async (tx) => {
@@ -447,7 +469,8 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
       return tx.patient.update({
         where: { id },
         data: {
-          fullName: data.fullName,
+          fullName:
+            data.fullName !== undefined ? data.fullName.trim() : undefined,
           dateOfBirth: data.dateOfBirth
             ? new Date(data.dateOfBirth)
             : undefined,
@@ -455,7 +478,7 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
           relationshipToHead: relationship,
           bloodType:
             data.bloodType !== undefined
-              ? data.bloodType?.trim() || null
+              ? data.bloodType?.trim().toUpperCase() || null
               : undefined,
           heightCm: data.heightCm !== undefined ? data.heightCm : undefined,
           weightKg: data.weightKg !== undefined ? data.weightKg : undefined,
@@ -464,6 +487,16 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
               ? this.buildChronicDiseasesSummary(resolvedConditions)
               : undefined,
           status: data.status,
+          ...(data.verificationStatus !== undefined
+            ? { verificationStatus: data.verificationStatus }
+            : {}),
+          ...(data.verifiedByUserId !== undefined
+            ? { verifiedByUserId: data.verifiedByUserId }
+            : {}),
+          ...(data.verifiedAt !== undefined ? { verifiedAt: data.verifiedAt } : {}),
+          ...(data.verificationNote !== undefined
+            ? { verificationNote: data.verificationNote }
+            : {}),
         },
         include: {
           allergies: { orderBy: { createdAt: 'desc' } },
@@ -474,10 +507,72 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
   }
 
   softDeactivate(id: string): Promise<Patient> {
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.patient.update({
+        where: { id },
+        data: { status: 'INACTIVE' },
+      });
+      const txAny = tx as unknown as {
+        encounterParticipant?: {
+          deleteMany?: typeof tx.encounterParticipant.deleteMany;
+        };
+      };
+      if (txAny.encounterParticipant?.deleteMany) {
+        await tx.encounterParticipant.deleteMany({
+          where: {
+            patientId: id,
+            encounter: {
+              encounterStatus: { in: ['REQUESTED', 'CONFIRMED'] },
+            },
+          },
+        });
+      }
+      return updated;
+    });
+  }
+
+  verifyPatient(id: string, data: VerifyPatientRecordInput): Promise<Patient> {
     return this.prisma.patient.update({
       where: { id },
-      data: { status: 'INACTIVE' },
+      data: {
+        verificationStatus: data.verificationStatus,
+        verifiedByUserId: data.verifiedByUserId,
+        verifiedAt: data.verifiedAt,
+        verificationNote: data.verificationNote,
+      },
+      include: {
+        allergies: { orderBy: { createdAt: 'desc' } },
+        chronicConditions: { orderBy: { createdAt: 'desc' } },
+      },
     });
+  }
+
+  async isPatientUnderDoctorCare(
+    patientId: string,
+    doctorUserId: string,
+  ): Promise<boolean> {
+    const match = await this.prisma.patient.findFirst({
+      where: {
+        id: patientId,
+        familyUnit: {
+          medicalContracts: {
+            some: {
+              doctor: { userId: doctorUserId },
+              contractStatus: {
+                in: [
+                  'ACTIVE',
+                  'PENDING_ACTIVATION',
+                  'PAID_PENDING_APPROVAL',
+                  'PENDING_APPROVAL',
+                ],
+              },
+            },
+          },
+        },
+      },
+      select: { id: true },
+    });
+    return Boolean(match);
   }
 
   findFamilyUnitByRepresentativeUserId(

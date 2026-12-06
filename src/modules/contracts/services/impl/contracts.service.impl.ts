@@ -2892,6 +2892,8 @@ export class ContractsServiceImpl
       weightKg:
         rawPatient.weightKg != null ? Number(rawPatient.weightKg) : null,
       chronicDiseases: rawPatient.chronicDiseases ?? null,
+      verificationStatus: rawPatient.verificationStatus ?? 'UNVERIFIED',
+      verificationNote: rawPatient.verificationNote ?? null,
       allergies,
       chronicConditions,
       documents,
@@ -2910,7 +2912,11 @@ export class ContractsServiceImpl
 
       this.assertCareNeedsSummaryAccess(actor, contract);
 
-      const patientIds = (contract.members || [])
+      const activeContractMembers = (contract.members || []).filter(
+        (m: any) => !m.patient || m.patient.status !== 'INACTIVE',
+      );
+
+      const patientIds = activeContractMembers
         .map((m: any) => m.patientId || m.patient?.id)
         .filter(Boolean);
 
@@ -2923,9 +2929,12 @@ export class ContractsServiceImpl
         patients.map((p) => [p.id, p]),
       );
 
-      const members: PatientCareSummaryDto[] = (contract.members || []).map(
-        (m: any) => this.formatMemberCareSummary(m, patientProfileMap),
-      );
+      const members: PatientCareSummaryDto[] = activeContractMembers
+        .filter((m: any) => {
+          const profile = patientProfileMap.get(m.patientId || m.patient?.id);
+          return !profile || profile.status !== 'INACTIVE';
+        })
+        .map((m: any) => this.formatMemberCareSummary(m, patientProfileMap));
 
       return {
         contractId: contract.id,

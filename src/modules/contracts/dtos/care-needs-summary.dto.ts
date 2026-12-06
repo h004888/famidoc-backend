@@ -89,6 +89,12 @@ export class PatientCareSummaryDto {
   @ApiPropertyOptional({ example: 'Tăng huyết áp, Tiểu đường' })
   chronicDiseases?: string | null;
 
+  @ApiPropertyOptional({ example: 'UNVERIFIED' })
+  verificationStatus?: string;
+
+  @ApiPropertyOptional({ example: null, nullable: true })
+  verificationNote?: string | null;
+
   @ApiProperty({ type: [PatientAllergySummaryDto] })
   allergies!: PatientAllergySummaryDto[];
 

@@ -88,6 +88,12 @@ enum PatientStatus {
   INACTIVE
 }
 
+enum PatientVerificationStatus {
+  UNVERIFIED
+  VERIFIED
+  NEEDS_CORRECTION
+}
+
 enum AllergenType {
   DRUG
   FOOD
@@ -669,8 +675,12 @@ model Patient {
   heightCm           Decimal?      @map("height_cm") @db.Decimal(5, 1)
   weightKg           Decimal?      @map("weight_kg") @db.Decimal(5, 1)
   chronicDiseases    String?       @map("chronic_diseases") @db.Text
-  status                PatientStatus @default(ACTIVE)
-  createdAt             DateTime      @default(now()) @map("created_at") @db.Timestamptz()
+  status                PatientStatus             @default(ACTIVE)
+  verificationStatus    PatientVerificationStatus @default(UNVERIFIED) @map("verification_status")
+  verifiedByUserId      String?                   @map("verified_by_user_id") @db.Uuid
+  verifiedAt            DateTime?                 @map("verified_at") @db.Timestamptz()
+  verificationNote      String?                   @map("verification_note") @db.VarChar(500)
+  createdAt             DateTime                  @default(now()) @map("created_at") @db.Timestamptz()
   updatedAt             DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   // Relations
@@ -680,6 +690,7 @@ model Patient {
   documents             PatientDocument[]
   encounterParticipants EncounterParticipant[]
   clinicalEmrs          ClinicalEmr[]
+  consultNotes          TelehealthConsultNote[]
   vitalSigns            VitalSign[]
   contractMembers       ContractMember[]
 
@@ -968,6 +979,7 @@ model Encounter {
   participants       EncounterParticipant[]
   rescheduleRequests EncounterRescheduleRequest[]
   telehealthSession  TelehealthSession?
+  consultNotes       TelehealthConsultNote[]
   clinicalEmrs       ClinicalEmr[]
   homeEnvironment    EncounterHomeEnvironment?
   invoices           Invoice[]
@@ -1046,6 +1058,31 @@ model TelehealthSession {
   messages  TelehealthMessage[]
 
   @@map("telehealth_sessions")
+}
+
+/// Ghi chú tư vấn của bác sĩ trong/sau buổi Tư vấn Video, chia sẻ cho gia đình xem
+/// (tình trạng bệnh ghi nhận, thuốc nên dùng, chế độ ăn, vận động, dấu hiệu cần đi khám).
+model TelehealthConsultNote {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  encounterId      String    @map("encounter_id") @db.Uuid
+  patientId        String    @map("patient_id") @db.Uuid
+  authorUserId     String    @map("author_user_id") @db.Uuid
+  conditionSummary String    @default("") @map("condition_summary") @db.Text
+  medicationAdvice String?   @map("medication_advice") @db.Text
+  dietAdvice       String?   @map("diet_advice") @db.Text
+  exerciseAdvice   String?   @map("exercise_advice") @db.Text
+  warningSigns     String?   @map("warning_signs") @db.Text
+  followUpAdvice   String?   @map("follow_up_advice") @db.Text
+  sharedAt         DateTime? @map("shared_at") @db.Timestamptz()
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  encounter Encounter @relation(fields: [encounterId], references: [id], onDelete: Cascade)
+  patient   Patient   @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@unique([encounterId, patientId], map: "idx_telehealth_consult_note_encounter_patient")
+  @@index([patientId, sharedAt(sort: Desc)], map: "idx_telehealth_consult_note_patient_shared")
+  @@map("telehealth_consult_notes")
 }
 
 model TelehealthMessage {

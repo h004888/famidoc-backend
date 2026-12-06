@@ -44,6 +44,10 @@ describe('PatientsController', () => {
     weightKg: null,
     chronicDiseases: null,
     status: 'ACTIVE' as const,
+    verificationStatus: 'UNVERIFIED' as const,
+    verifiedByUserId: null,
+    verifiedAt: null,
+    verificationNote: null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
@@ -79,6 +83,7 @@ describe('PatientsController', () => {
       getPatientById: jest.fn(),
       updatePatient: jest.fn(),
       detachPatient: jest.fn(),
+      verifyPatient: jest.fn(),
       addAllergy: jest.fn(),
       listAllergies: jest.fn(),
       addDocument: jest.fn(),
