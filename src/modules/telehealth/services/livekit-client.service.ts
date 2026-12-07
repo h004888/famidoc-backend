@@ -114,6 +114,33 @@ export class LivekitClientService {
     }
   }
 
+  /**
+   * Số người đang ở trong phòng. Trả `null` khi không xác định được (LiveKit chưa cấu hình
+   * hoặc lỗi mạng) để nơi gọi KHÔNG tự đóng ca dựa trên dữ liệu không chắc chắn.
+   * Phòng không tồn tại (đã đóng vì trống) được tính là 0 người.
+   */
+  async countParticipants(roomName: string): Promise<number | null> {
+    const cfg = this.getConfig();
+    if (!cfg.livekitUrl || !cfg.apiKey || !cfg.apiSecret) {
+      return null;
+    }
+    try {
+      const client = new RoomServiceClient(
+        cfg.livekitUrl,
+        cfg.apiKey,
+        cfg.apiSecret,
+      );
+      const rooms = await client.listRooms([roomName]);
+      if (rooms.length === 0) return 0;
+      return rooms[0].numParticipants;
+    } catch (error) {
+      this.logger.warn(
+        `Không đọc được số người trong phòng ${roomName}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return null;
+    }
+  }
+
   async receiveWebhook(rawBody: string, authHeader?: string) {
     const cfg = this.assertConfigured();
     const receiver = new WebhookReceiver(cfg.apiKey, cfg.apiSecret);

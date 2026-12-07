@@ -194,9 +194,18 @@ export class EncounterRemindersService
     const candidates =
       (await this.prisma.encounter.findMany({
         where: {
-          encounterType: 'HOME_VISIT',
-          encounterStatus: { in: ['PENDING_RECORD', 'CONFIRMED'] },
           scheduledDate: { lte: now },
+          OR: [
+            {
+              encounterType: 'HOME_VISIT',
+              encounterStatus: { in: ['PENDING_RECORD', 'CONFIRMED'] },
+            },
+            // Ca Video chưa được bấm Hoàn tất cũng phải nộp hồ sơ trước 23:59 ngày khám.
+            {
+              encounterType: 'TELEHEALTH',
+              encounterStatus: { in: ['IN_PROGRESS', 'WRAP_UP'] },
+            },
+          ],
         },
         include: {
           doctor: { include: { user: true, facility: true } },
@@ -243,14 +252,17 @@ export class EncounterRemindersService
 
       this.handle21hReminder(enc, deadlines, now, notifications, patch);
       this.handleOverdueMark(enc, deadlines, now, notifications, patch);
-      await this.handleEscalation(
-        enc,
-        deadlines,
-        now,
-        getAdminIds,
-        notifications,
-        patch,
-      );
+      // Leo thang dựa trên xác nhận có mặt của gia đình — chỉ áp dụng ca tại nhà.
+      if (enc.encounterType === 'HOME_VISIT') {
+        await this.handleEscalation(
+          enc,
+          deadlines,
+          now,
+          getAdminIds,
+          notifications,
+          patch,
+        );
+      }
 
       if (Object.keys(patch).length > 0) {
         await this.prisma.encounter.update({

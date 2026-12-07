@@ -13,7 +13,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
-import { DoctorCredentialType } from '@prisma/client';
+import { DoctorCredentialType, DoctorDegree } from '@prisma/client';
 
 export class CredentialItemDto {
   @ApiProperty({
@@ -71,6 +71,15 @@ export class SubmitDoctorCredentialsDto {
   @IsString()
   @MaxLength(100)
   academicTitle?: string;
+
+  @ApiPropertyOptional({
+    enum: DoctorDegree,
+    description:
+      'Trình độ chuẩn để tính giá (BS, BSNT, THS, CKI, CKII, TS, PGS, GS). Bỏ trống thì suy ra từ học hàm/học vị.',
+  })
+  @IsOptional()
+  @IsEnum(DoctorDegree)
+  doctorDegree?: DoctorDegree;
 
   @ApiPropertyOptional({
     description: 'Chuyên khoa hành nghề',

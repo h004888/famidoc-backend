@@ -57,6 +57,48 @@ class PrismaComplaintsSession implements ComplaintsSession {
       data: { encounterStatus: 'DISPUTED' },
     });
   }
+  findDisputedEncounter(encounterId: string) {
+    return this.tx.encounter.findUnique({
+      where: { id: encounterId },
+      select: {
+        id: true,
+        contractId: true,
+        encounterType: true,
+        encounterStatus: true,
+        doctorCompletedAt: true,
+      },
+    });
+  }
+  async settleDisputedEncounter(
+    encounterId: string,
+    status: 'NO_SHOW' | 'COMPLETED' | 'PENDING_RECORD',
+    refund: { contractId: string; encounterType: string } | null,
+  ) {
+    const updated = await this.tx.encounter.updateMany({
+      where: { id: encounterId, encounterStatus: 'DISPUTED' },
+      data: { encounterStatus: status },
+    });
+    if (updated.count === 0) return false;
+    if (!refund) return true;
+    // Hoàn đúng lượt đã trừ khi xác nhận ca, theo cùng quy tắc với luồng hủy/không đến của video.
+    if (refund.encounterType === 'HOME_VISIT') {
+      await this.tx.medicalContract.update({
+        where: { id: refund.contractId },
+        data: { remainingHomeVisits: { increment: 1 } },
+      });
+    } else if (refund.encounterType === 'TELEHEALTH') {
+      const contract = await this.tx.medicalContract.findUnique({
+        where: { id: refund.contractId },
+        select: { servicePackage: { select: { videoQuotaPolicy: true } } },
+      });
+      if ((contract?.servicePackage?.videoQuotaPolicy ?? 'FIXED') === 'FIXED')
+        await this.tx.medicalContract.update({
+          where: { id: refund.contractId },
+          data: { remainingTelehealth: { increment: 1 } },
+        });
+    }
+    return true;
+  }
   createComplaint(data: Prisma.ComplaintUncheckedCreateInput) {
     return this.tx.complaint.create({ data });
   }

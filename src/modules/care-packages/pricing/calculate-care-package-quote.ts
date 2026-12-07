@@ -3,11 +3,7 @@ import {
   CarePackageStatus,
   type CarePackage,
 } from '../entities/care-package.entity';
-import {
-  DoctorTier,
-  doctorSurcharges,
-  type QuoteOptions,
-} from './doctor-pricing';
+import type { QuoteOptions } from './doctor-pricing';
 import type { CarePackageQuote } from '../entities/care-package-quote.entity';
 import { maxTotalVisitsFor } from '../rules/care-package-rules';
 
@@ -43,9 +39,7 @@ function resolveQuotePricingAndQuotas(
   carePackage: CarePackage,
   options?: QuoteOptions,
 ) {
-  const tier = options?.doctorTier ?? DoctorTier.STANDARD;
-  if (!(tier in doctorSurcharges))
-    throw new BadRequestException('Loại bác sĩ không hợp lệ.');
+  const tierSurcharge = options?.tierSurcharge;
   const extraVisits = options?.extraHomeVisits ?? 0;
   if (!Number.isInteger(extraVisits) || extraVisits < 0 || extraVisits > 100)
     throw new BadRequestException('Số lượt mua thêm phải từ 0 đến 100.');
@@ -54,14 +48,19 @@ function resolveQuotePricingAndQuotas(
     (carePackage.quotas.homeVisits > 0
       ? carePackage.priceVnd / carePackage.quotas.homeVisits
       : 0);
-  const surcharge = doctorSurcharges[tier];
+  const homeSurcharge = tierSurcharge?.homeVisitVnd ?? 0;
+  const videoSurcharge = tierSurcharge?.videoVnd ?? 0;
+  if (
+    !Number.isSafeInteger(homeSurcharge) ||
+    homeSurcharge < 0 ||
+    !Number.isSafeInteger(videoSurcharge) ||
+    videoSurcharge < 0
+  )
+    throw new BadRequestException('Phụ thu theo hạng không hợp lệ.');
   if (extraVisits && (!Number.isSafeInteger(unitPrice) || unitPrice <= 0))
     throw new BadRequestException('Gói chưa có đơn giá khám tại nhà hợp lệ.');
-  // Phụ thu bác sĩ tính theo lần khám của cả gia đình, không nhân số người; mốc 250.000đ đã gồm trong giá gói.
-  const doctorTotal = BigInt(carePackage.quotas.homeVisits) * BigInt(surcharge);
-  const extraTotal = extraVisits
-    ? BigInt(extraVisits) * BigInt(unitPrice + surcharge)
-    : 0n;
+  // Lượt mua thêm chỉ cộng đơn giá gốc; phụ thu theo hạng được tính chung bên dưới theo tổng lượt.
+  const extraTotal = extraVisits ? BigInt(extraVisits) * BigInt(unitPrice) : 0n;
   const quotas = structuredClone(carePackage.quotas);
   quotas.homeVisits += extraVisits;
   // S4 lúc mua: lượt nhà mua thêm không được đẩy tổng lượt vượt trần của kỳ hạn.
@@ -100,12 +99,17 @@ function resolveQuotePricingAndQuotas(
       'Không được tự thay đổi hạn mức video cố định của gói.',
     );
   }
+  // Phụ thu tính theo lượt của cả gia đình (không nhân số người): lượt tại nhà + lượt video.
+  const tierTotal =
+    BigInt(quotas.homeVisits) * BigInt(homeSurcharge) +
+    BigInt(quotas.videoConsultations) * BigInt(videoSurcharge);
   return {
-    tier,
+    tierSurcharge,
     extraVisits,
     unitPrice,
-    surcharge,
-    doctorTotal,
+    homeSurcharge,
+    videoSurcharge,
+    tierTotal,
     extraTotal,
     quotas,
   };
@@ -131,15 +135,16 @@ export function calculateCarePackageQuote(
   const termExtraPrice = monthlyExtraPrice * BigInt(carePackage.durationMonths);
   const additionalTotal = termExtraPrice * BigInt(additionalCount);
   const {
-    tier,
+    tierSurcharge,
     extraVisits,
     unitPrice,
-    surcharge,
-    doctorTotal,
+    homeSurcharge,
+    videoSurcharge,
+    tierTotal,
     extraTotal,
     quotas,
   } = resolveQuotePricingAndQuotas(carePackage, options);
-  const totalPrice = basePrice + additionalTotal + doctorTotal + extraTotal;
+  const totalPrice = basePrice + additionalTotal + tierTotal + extraTotal;
 
   // JSON trả tiền dạng number; chỉ chuyển khi mọi số tiền đều biểu diễn nguyên chính xác.
   // Trần DECIMAL(12,2) của hợp đồng/hóa đơn; VND chỉ dùng phần nguyên.
@@ -187,9 +192,17 @@ export function calculateCarePackageQuote(
       carePackage.videoQuotaPolicy
         ? {
             homeVisitUnitPriceVnd: unitPrice,
-            doctorTier: tier,
-            doctorSurchargePerVisitVnd: surcharge,
-            doctorSurchargeTotalVnd: Number(doctorTotal),
+            ...(tierSurcharge
+              ? {
+                  facilityTier: tierSurcharge.facilityTier,
+                  doctorGroup: tierSurcharge.doctorGroup,
+                  pricingPolicyVersion: tierSurcharge.policyVersion,
+                }
+              : {}),
+            // Giữ tên cũ: hợp đồng/phụ lục mua thêm lượt nhà đọc phụ thu mỗi lượt từ trường này.
+            doctorSurchargePerVisitVnd: homeSurcharge,
+            tierSurchargePerVideoVnd: videoSurcharge,
+            doctorSurchargeTotalVnd: Number(tierTotal),
             extraHomeVisits: extraVisits,
             extraHomeVisitsTotalVnd: Number(extraTotal),
             settlementPolicy: 'SERVICE_DAYS_15_85' as const,

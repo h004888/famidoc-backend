@@ -13,7 +13,12 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { DoctorClinicalTier, MatchingQueueStatus } from '@prisma/client';
+import {
+  DoctorClinicalTier,
+  DoctorPriceGroup,
+  FacilityTier,
+  MatchingQueueStatus,
+} from '@prisma/client';
 
 export class MatchDoctorsIntakeDto {
   @ApiProperty({
@@ -41,6 +46,22 @@ export class MatchDoctorsIntakeDto {
   @IsOptional()
   @IsEnum(DoctorClinicalTier)
   requestedTier?: DoctorClinicalTier;
+
+  @ApiPropertyOptional({
+    enum: FacilityTier,
+    description: 'Hạng CSYT gia đình chọn (tính vào giá, chỉ ghép bác sĩ thuộc đúng hạng này).',
+  })
+  @IsOptional()
+  @IsEnum(FacilityTier)
+  requestedFacilityTier?: FacilityTier;
+
+  @ApiPropertyOptional({
+    enum: DoctorPriceGroup,
+    description: 'Trình độ bác sĩ tối thiểu gia đình chọn (tính vào giá).',
+  })
+  @IsOptional()
+  @IsEnum(DoctorPriceGroup)
+  requestedDoctorGroup?: DoctorPriceGroup;
 
   @ApiPropertyOptional({
     description:

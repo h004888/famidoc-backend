@@ -20,6 +20,8 @@ import { PaymentsModule } from './modules/payments/payments.module';
 import { PlatformContentModule } from './modules/platform-content/platform-content.module';
 import { EncountersModule } from './modules/encounters/encounters.module';
 import { TelehealthModule } from './modules/telehealth/telehealth.module';
+import { FacilityOversightModule } from './modules/facility-oversight/facility-oversight.module';
+import { PricingPolicyModule } from './modules/pricing-policy/pricing-policy.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { MatchingModule } from './modules/matching/matching.module';
 import { SupportCasesModule } from './modules/support-cases/support-cases.module';
@@ -46,6 +48,8 @@ import { DrugCatalogModule } from './modules/drug-catalog/drug-catalog.module';
     PlatformContentModule,
     EncountersModule,
     TelehealthModule,
+    FacilityOversightModule,
+    PricingPolicyModule,
     AdminModule,
     MatchingModule,
     SupportCasesModule,

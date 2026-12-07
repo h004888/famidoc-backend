@@ -1,4 +1,10 @@
 import {
+  DOCTOR_DEGREE_LABELS,
+  effectiveDoctorGroup,
+  effectiveFacilityTier,
+  parseDoctorDegree,
+} from '../../../pricing-policy/pricing-tiers';
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -20,7 +26,11 @@ import {
   toVietnamCalendarDate,
 } from '../../../../core/business/business-helpers';
 import type { AuthenticatedUser } from '../../../../core/auth/authenticated-request';
-import { DoctorCredentialType, type Prisma } from '@prisma/client';
+import {
+  DoctorCredentialType,
+  type DoctorDegree,
+  type Prisma,
+} from '@prisma/client';
 import type {
   FacilityLegalDocumentType,
   IDoctorsService,
@@ -175,6 +185,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
     doctorName: string;
     specialty: string;
     academicTitle?: string;
+    doctorDegree?: DoctorDegree;
     experienceYears: number;
     bio?: string;
     passwordHash: string;
@@ -198,7 +209,11 @@ export class DoctorsServiceImpl implements IDoctorsService {
           facilityId: params.facilityId,
           doctorName: params.doctorName,
           specialty: params.specialty || DEFAULT_DOCTOR_SPECIALTY,
-          academicTitle: params.academicTitle || null,
+          academicTitle:
+            params.academicTitle ||
+            (params.doctorDegree ? DOCTOR_DEGREE_LABELS[params.doctorDegree] : null),
+          doctorDegree:
+            params.doctorDegree ?? parseDoctorDegree(params.academicTitle),
           experienceYears: params.experienceYears,
           bio: params.bio || null,
           onboardingStatus: 'PENDING_SUBMISSION',
@@ -267,6 +282,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
       doctorName,
       specialty: dto.specialty?.trim() || DEFAULT_DOCTOR_SPECIALTY,
       academicTitle: dto.academicTitle?.trim() || undefined,
+      doctorDegree: dto.doctorDegree,
       experienceYears: dto.experienceYears ?? 0,
       bio: dto.bio?.trim() || undefined,
       passwordHash: initialPasswordHash,
@@ -1013,9 +1029,18 @@ export class DoctorsServiceImpl implements IDoctorsService {
           onboardingStatus: 'PENDING_FACILITY_REVIEW',
           rejectionReason: null,
           credentialsSubmittedAt: new Date(),
-          ...(dto.academicTitle !== undefined
-            ? { academicTitle: dto.academicTitle.trim() || null }
-            : {}),
+          ...(dto.doctorDegree
+            ? {
+                doctorDegree: dto.doctorDegree,
+                academicTitle:
+                  dto.academicTitle?.trim() || DOCTOR_DEGREE_LABELS[dto.doctorDegree],
+              }
+            : dto.academicTitle !== undefined
+              ? {
+                  academicTitle: dto.academicTitle.trim() || null,
+                  doctorDegree: parseDoctorDegree(dto.academicTitle),
+                }
+              : {}),
           ...(dto.specialty?.trim() ? { specialty: dto.specialty.trim() } : {}),
           ...(dto.experienceYears !== undefined
             ? { experienceYears: dto.experienceYears }
@@ -1771,6 +1796,20 @@ export class DoctorsServiceImpl implements IDoctorsService {
       doctorName: doctor.doctorName,
       specialty: doctor.specialty,
       academicTitle: doctor.academicTitle,
+      doctorDegree: doctor.doctorDegree ?? null,
+      ...(Array.isArray(doctor.credentials)
+        ? {
+            doctorPriceGroup: effectiveDoctorGroup({
+              doctorDegree: doctor.doctorDegree ?? null,
+              degreeVerified: doctor.credentials.some(
+                (c: any) => c.credentialType === 'DEGREE' && c.platformApproved,
+              ),
+            }),
+          }
+        : {}),
+      ...(doctor.facility?.facilityTier
+        ? { facilityTier: effectiveFacilityTier(doctor.facility) }
+        : {}),
       experienceYears: doctor.experienceYears,
       clinicalTier,
       bio: doctor.bio,

@@ -193,6 +193,44 @@ describe('DoctorsServiceImpl', () => {
       });
     });
 
+    it('suy ra trình độ chuẩn từ học hàm/học vị khi tạo bác sĩ (dùng để tính giá)', async () => {
+      const { facilityId: _, ...facilityDto } = dto;
+      await service.provisionDoctorAccount(
+        facilityUser,
+        { ...facilityDto, academicTitle: 'PGS.TS.BS' } as any,
+        '127.0.0.1',
+      );
+      expect(prismaService.doctor.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ academicTitle: 'PGS.TS.BS', doctorDegree: 'PGS' }),
+        }),
+      );
+    });
+
+    it('nhận trình độ chọn sẵn và tự điền học vị chuẩn khi bỏ trống học vị', async () => {
+      const { facilityId: _, ...facilityDto } = dto;
+      await service.provisionDoctorAccount(
+        facilityUser,
+        { ...facilityDto, doctorDegree: 'CKII' } as any,
+        '127.0.0.1',
+      );
+      expect(prismaService.doctor.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ academicTitle: 'BS.CKII', doctorDegree: 'CKII' }),
+        }),
+      );
+    });
+
+    it('không có học vị → để trống trình độ (tính mức bác sĩ đa khoa)', async () => {
+      const { facilityId: _, ...facilityDto } = dto;
+      await service.provisionDoctorAccount(facilityUser, facilityDto, '127.0.0.1');
+      expect(prismaService.doctor.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ academicTitle: null, doctorDegree: null }),
+        }),
+      );
+    });
+
     it('should throw BadRequestException if facility has no active B2B staffing contract', async () => {
       prismaService.b2bStaffingContract.findFirst.mockResolvedValue(null);
 
@@ -394,6 +432,8 @@ describe('DoctorsServiceImpl', () => {
             onboardingStatus: 'PENDING_FACILITY_REVIEW',
             rejectionReason: null,
             academicTitle: 'ThS. BS.CKI',
+            // Có cả ThS và CKI → lấy mức cao nhất trong chuỗi.
+            doctorDegree: 'CKI',
             experienceYears: 9,
           }),
         }),

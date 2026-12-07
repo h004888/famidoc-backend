@@ -156,8 +156,10 @@ describe('Documenso Four-Party Master Contract Template (VN Legal Standard)', ()
       'Phụ phí thành viên bổ sung — Công thức: [Số suất bổ sung] x [Đơn giá mỗi suất] = [Tổng phụ phí]',
     );
     expect(html).toContain(
-      'TỔNG GIÁ TRỊ THANH TOÁN (Giá gốc + Tổng phụ phí thành viên bổ sung)',
+      'TỔNG GIÁ TRỊ THANH TOÁN (Giá gốc + Phụ phí thành viên bổ sung + Phụ thu theo hạng)',
     );
+    expect(html).toContain('{{tier_surcharge_summary}}');
+    expect(html).toContain('{{tier_surcharge_total_vnd}}');
     expect(html).toContain(
       'Giá gốc gói dịch vụ (chưa gồm phụ phí thành viên bổ sung)',
     );

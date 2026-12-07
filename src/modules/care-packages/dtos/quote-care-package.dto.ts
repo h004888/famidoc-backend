@@ -1,18 +1,53 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEnum, IsInt, IsOptional, Max, Min } from 'class-validator';
-import { DoctorTier } from '../pricing/doctor-pricing';
+import { DoctorPriceGroup, FacilityTier } from '@prisma/client';
+import { IsEnum, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
 
-// Chỉ nhận số người muốn đăng ký phục vụ, không nhận giá hay hạn mức từ client.
+// Chỉ nhận lựa chọn của gia đình, không nhận giá hay hạn mức từ client.
 export class QuoteCarePackageDto {
   @ApiPropertyOptional({
-    enum: DoctorTier,
-    default: DoctorTier.STANDARD,
-    description:
-      'Chỉ chọn loại để xem báo giá; hợp đồng lấy học vị bác sĩ từ DB.',
+    enum: FacilityTier,
+    default: FacilityTier.STANDARD_CLINIC,
+    description: 'Hạng CSYT gia đình chọn (bỏ qua nếu có doctorId).',
   })
   @IsOptional()
-  @IsEnum(DoctorTier)
-  doctorTier?: DoctorTier;
+  @IsEnum(FacilityTier)
+  facilityTier?: FacilityTier;
+
+  @ApiPropertyOptional({
+    enum: DoctorPriceGroup,
+    default: DoctorPriceGroup.BASIC,
+    description: 'Trình độ bác sĩ tối thiểu gia đình chọn (bỏ qua nếu có doctorId).',
+  })
+  @IsOptional()
+  @IsEnum(DoctorPriceGroup)
+  doctorGroup?: DoctorPriceGroup;
+
+  @ApiPropertyOptional({
+    description: 'Gia đình chọn thẳng bác sĩ: giá theo đúng hạng thực tế của bác sĩ/CSYT đó.',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  doctorId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Phiên ghép bác sĩ: dùng hạng gia đình đã chọn khi ghép (giống lúc tạo hợp đồng).',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  matchingSessionId?: string;
+
+  @ApiPropertyOptional({ description: 'Yêu cầu trong hàng chờ điều phối: dùng hạng đã chọn.' })
+  @IsOptional()
+  @IsUUID('4')
+  queueRequestId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Chỉ chọn CSYT (chưa chọn bác sĩ): giá theo hạng CSYT có hiệu lực + bác sĩ đa khoa.',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  facilityId?: string;
+
   @ApiPropertyOptional({
     minimum: 0,
     maximum: 100,

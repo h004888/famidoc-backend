@@ -89,6 +89,12 @@ export enum CarePackageErrorCode {
   CARE_PACKAGE_IN_USE = 'CARE_PACKAGE_IN_USE',
 }
 
+export enum PricingErrorCode {
+  /** Bác sĩ/CSYT được ghép không đạt hạng gia đình đã chọn (đã tính vào giá). */
+  PRICING_TIER_NOT_MET = 'PRICING_TIER_NOT_MET',
+  PRICING_FACILITY_NOT_FOUND = 'PRICING_FACILITY_NOT_FOUND',
+}
+
 export enum PaymentErrorCode {
   PAYMENT_TRANSACTION_NOT_FOUND = 'PAYMENT_TRANSACTION_NOT_FOUND',
   PAYMENT_ALREADY_PROCESSED = 'PAYMENT_ALREADY_PROCESSED',

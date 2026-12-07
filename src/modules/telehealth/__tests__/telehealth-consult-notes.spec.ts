@@ -101,6 +101,7 @@ describe('TelehealthService - phòng Video, ghi chú bác sĩ & hoàn tất ca',
       updateSessionTelemetry: jest.fn(),
       endSessionIdempotent: jest.fn(),
       findSessionByRoomSid: jest.fn(),
+      findStaleInProgressTelehealthIds: jest.fn(),
       ensureSessionStartedByRoomSid: jest.fn(),
       listMessages: jest.fn(),
       createMessage: jest.fn(),
@@ -246,6 +247,62 @@ describe('TelehealthService - phòng Video, ghi chú bác sĩ & hoàn tất ca',
       );
       expect(view.patientName).toBe('Nguyễn Văn Bố');
       expect(view.doctorName).toBe('Trần Minh');
+    });
+
+    it('"Gửi ngay cho gia đình" lần đầu → báo vào chuông của gia đình (kể cả khi họ không ở trong phòng)', async () => {
+      repo.findEncounterForTelehealth.mockResolvedValue(buildEncounter());
+      repo.upsertConsultNote.mockResolvedValue(
+        buildNoteRecord({ sharedAt: new Date() }),
+      );
+
+      await service.upsertConsultNote('enc-1', doctorActor, {
+        patientId: 'patient-1',
+        conditionSummary: 'Viêm họng cấp',
+        share: true,
+      });
+
+      expect(livekit.sendRoomData).toHaveBeenCalledWith(
+        'telehealth-enc-1',
+        expect.objectContaining({ type: 'CONSULT_NOTE_SHARED' }),
+      );
+      expect(repo.createNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'fam-user-1',
+          type: 'TELEHEALTH_CONSULT_NOTE_SHARED',
+          referenceId: 'enc-1',
+          title: 'Bác sĩ đã gửi lời dặn cho Nguyễn Văn Bố',
+        }),
+      );
+    });
+
+    it('cập nhật lại ghi chú đã gửi KHÔNG báo trùng vào chuông', async () => {
+      repo.findEncounterForTelehealth.mockResolvedValue(buildEncounter());
+      repo.listConsultNotes.mockResolvedValue([
+        buildNoteRecord({ sharedAt: new Date(Date.now() - 60_000) }),
+      ]);
+      repo.upsertConsultNote.mockResolvedValue(
+        buildNoteRecord({ sharedAt: new Date() }),
+      );
+
+      await service.upsertConsultNote('enc-1', doctorActor, {
+        patientId: 'patient-1',
+        conditionSummary: 'Viêm họng cấp — đã đỡ sốt',
+        share: true,
+      });
+
+      expect(repo.createNotification).not.toHaveBeenCalled();
+    });
+
+    it('lưu nháp (không chia sẻ) không báo cho gia đình', async () => {
+      repo.findEncounterForTelehealth.mockResolvedValue(buildEncounter());
+      repo.upsertConsultNote.mockResolvedValue(buildNoteRecord());
+
+      await service.upsertConsultNote('enc-1', doctorActor, {
+        patientId: 'patient-1',
+        conditionSummary: 'Viêm họng cấp',
+      });
+
+      expect(repo.createNotification).not.toHaveBeenCalled();
     });
 
     it('cho phép ghi chú cho thành viên khác trong hợp đồng (không chỉ người tham gia)', async () => {

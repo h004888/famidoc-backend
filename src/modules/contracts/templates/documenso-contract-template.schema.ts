@@ -59,6 +59,8 @@ export const DOCUMENSO_FIELD_NAMES = [
   'extra_members',
   'extra_member_unit_price_vnd',
   'extra_member_total_vnd',
+  'tier_surcharge_summary',
+  'tier_surcharge_total_vnd',
   'total_price_vnd',
   'payment_window_hours',
   'service_area',
