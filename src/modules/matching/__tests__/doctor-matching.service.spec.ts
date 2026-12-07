@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { DoctorClinicalTier, MatchingQueueStatus } from '@prisma/client';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 import { DoctorMatchingService } from '../services/doctor-matching.service';
+import { PricingPolicyService } from '../../pricing-policy/pricing-policy.service';
 
 describe('DoctorMatchingService & Admin Queue (Tasks 4.1 & 4.2)', () => {
   const familyUser: AuthenticatedUser = {
@@ -478,7 +479,6 @@ describe('DoctorMatchingService & Admin Queue (Tasks 4.1 & 4.2)', () => {
 
     it('Admin phân công bác sĩ không đạt hạng gia đình đã chọn → 409 PRICING_TIER_NOT_MET', async () => {
       const { prismaMock, jevClientMock, mailerMock } = createHarness();
-      const { PricingPolicyService } = await import('../../pricing-policy/pricing-policy.service');
       const pricingPrisma: any = {
         doctor: {
           findUnique: jest.fn().mockResolvedValue({
