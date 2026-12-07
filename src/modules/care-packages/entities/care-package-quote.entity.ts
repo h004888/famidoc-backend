@@ -21,8 +21,15 @@ export interface CarePackageQuote {
   };
   pricing: {
     homeVisitUnitPriceVnd?: number;
-    doctorTier?: import('../pricing/doctor-pricing').DoctorTier;
+    /** Hạng CSYT / nhóm trình độ bác sĩ dùng để tính phụ thu và phiên bản chính sách giá. */
+    facilityTier?: import('@prisma/client').FacilityTier;
+    doctorGroup?: import('@prisma/client').DoctorPriceGroup;
+    pricingPolicyVersion?: number;
+    /** Phụ thu mỗi lượt khám tại nhà (hạng CSYT + trình độ bác sĩ). */
     doctorSurchargePerVisitVnd?: number;
+    /** Phụ thu mỗi lượt tư vấn video (hạng CSYT + trình độ bác sĩ). */
+    tierSurchargePerVideoVnd?: number;
+    /** Tổng phụ thu theo hạng cho cả kỳ. */
     doctorSurchargeTotalVnd?: number;
     extraHomeVisits?: number;
     extraHomeVisitsTotalVnd?: number;

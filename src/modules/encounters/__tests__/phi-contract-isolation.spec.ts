@@ -83,6 +83,7 @@ describe('Strict Contract-Scoped PHI Isolation (Doctor A on Contract 1 vs Patien
       where: {
         id: { in: ['patient-father-in-contract-2'] },
         familyId: 'fam-1',
+        status: 'ACTIVE',
         contractMembers: { some: { contractId: 'ctr-1' } },
       },
       select: { id: true },

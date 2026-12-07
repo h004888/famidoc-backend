@@ -2,7 +2,10 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   DoctorClinicalTier,
   DoctorCredentialType,
+  DoctorDegree,
   DoctorOnboardingStatus,
+  DoctorPriceGroup,
+  FacilityTier,
 } from '@prisma/client';
 
 export class DoctorCredentialResponseDto {
@@ -84,6 +87,21 @@ export class DoctorResponseDto {
 
   @ApiPropertyOptional({ example: 'BS.CKI', nullable: true })
   academicTitle!: string | null;
+
+  @ApiPropertyOptional({ enum: DoctorDegree, nullable: true })
+  doctorDegree?: DoctorDegree | null;
+
+  @ApiPropertyOptional({
+    enum: DoctorPriceGroup,
+    description: 'Nhóm trình độ có hiệu lực tính giá (văn bằng đã được nền tảng duyệt)',
+  })
+  doctorPriceGroup?: DoctorPriceGroup;
+
+  @ApiPropertyOptional({
+    enum: FacilityTier,
+    description: 'Hạng CSYT có hiệu lực tính giá (đã được Admin xác nhận)',
+  })
+  facilityTier?: FacilityTier;
 
   @ApiProperty({ example: 8 })
   experienceYears!: number;

@@ -312,7 +312,7 @@ describe('Prescription safety and versions', () => {
     });
   });
 
-  it('allows prescribing when gender is null and records gender: null in snapshot', async () => {
+  it('blocks prescribing when gender is null with PATIENT_PROFILE_INCOMPLETE (GENDER_REQUIRED)', async () => {
     const { service, tx } = setup();
     const visit = await tx.encounter.findFirst();
     visit.participants[0].patient.gender = null;
@@ -321,8 +321,9 @@ describe('Prescription safety and versions', () => {
       patient: visit.participants[0].patient,
     });
 
-    await service.share(actor, 'visit-1', body);
-    const saved = tx.prescription.create.mock.calls[0][0].data;
-    expect(saved.recordSnapshot.patient.gender).toBeNull();
+    await expect(service.share(actor, 'visit-1', body)).rejects.toMatchObject({
+      errorCode: 'PATIENT_PROFILE_INCOMPLETE',
+      conditions: [expect.objectContaining({ code: 'GENDER_REQUIRED' })],
+    });
   });
 });

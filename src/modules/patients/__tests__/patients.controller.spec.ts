@@ -46,6 +46,10 @@ describe('PatientsController', () => {
     currentMedications: null,
     surgicalAndHospitalHistory: null,
     status: 'ACTIVE' as const,
+    verificationStatus: 'UNVERIFIED' as const,
+    verifiedByUserId: null,
+    verifiedAt: null,
+    verificationNote: null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
@@ -63,6 +67,7 @@ describe('PatientsController', () => {
   const mockDocument = {
     id: 'doc-uuid-1',
     patientId: 'patient-uuid-1',
+    referralOrderId: null,
     documentName: 'Xét nghiệm máu',
     documentType: PatientDocumentType.LAB_RESULT,
     fileUrl: 'https://storage.famidoc.vn/docs/blood_test.pdf',
@@ -80,6 +85,7 @@ describe('PatientsController', () => {
       getPatientById: jest.fn(),
       updatePatient: jest.fn(),
       detachPatient: jest.fn(),
+      verifyPatient: jest.fn(),
       addAllergy: jest.fn(),
       listAllergies: jest.fn(),
       addDocument: jest.fn(),

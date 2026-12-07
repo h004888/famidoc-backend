@@ -1,6 +1,7 @@
 import './core/config/load-environment';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import type { Request, Response, NextFunction } from 'express';
 import { AppModule } from './app.module';
@@ -10,7 +11,14 @@ import { transformOpenApiWithEnvelope } from './core/swagger/swagger-envelope.tr
 
 async function bootstrap() {
   // Giữ rawBody để xác thực webhook bằng đúng byte nhận được.
-  const app = await NestFactory.create(AppModule, { rawBody: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    rawBody: true,
+  });
+  // LiveKit gửi webhook với Content-Type `application/webhook+json`; parser mặc định
+  // chỉ nhận `application/json` nên req.rawBody bị rỗng và chữ ký luôn sai (401).
+  app.useBodyParser('json', {
+    type: ['application/json', 'application/webhook+json'],
+  });
   app.enableCors({
     origin: true,
     credentials: true,

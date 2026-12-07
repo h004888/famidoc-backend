@@ -88,6 +88,12 @@ enum PatientStatus {
   INACTIVE
 }
 
+enum PatientVerificationStatus {
+  UNVERIFIED
+  VERIFIED
+  NEEDS_CORRECTION
+}
+
 enum AllergenType {
   DRUG
   FOOD
@@ -272,6 +278,34 @@ enum SupportCaseStatus {
 enum OtpChallengePurpose {
   REGISTER_FAMILY_REP
   RESET_PASSWORD
+}
+
+/// Hạng cơ sở y tế dùng để tính phụ thu giá gói (CSYT tự khai, Admin xác nhận).
+enum FacilityTier {
+  STANDARD_CLINIC
+  PREMIUM_PRIVATE
+  PROVINCIAL
+  CENTRAL
+}
+
+/// Trình độ chuyên môn chuẩn hóa của bác sĩ (thay cho academicTitle tự do khi tính giá).
+enum DoctorDegree {
+  BS
+  BSNT
+  THS
+  CKI
+  CKII
+  TS
+  PGS
+  GS
+}
+
+/// Nhóm giá theo trình độ bác sĩ: BASIC (BS) · GROUP_1 (BSNT/ThS/CKI) · GROUP_2 (CKII/TS) · GROUP_3 (PGS/GS).
+enum DoctorPriceGroup {
+  BASIC
+  GROUP_1
+  GROUP_2
+  GROUP_3
 }
 
 enum DoctorClinicalTier {
@@ -466,6 +500,9 @@ model HealthcareFacility {
   licenseDate          DateTime?                  @map("license_date") @db.Date
   legalRejectionReason String?                    @map("legal_rejection_reason") @db.Text
   verificationStatus   FacilityVerificationStatus @default(PENDING) @map("verification_status")
+  facilityTier         FacilityTier               @default(STANDARD_CLINIC) @map("facility_tier")
+  facilityTierVerifiedAt DateTime?                @map("facility_tier_verified_at") @db.Timestamptz()
+  facilityTierVerifiedBy String?                  @map("facility_tier_verified_by") @db.Uuid
   createdAt          DateTime                   @default(now()) @map("created_at") @db.Timestamptz()
   updatedAt          DateTime                   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
@@ -490,6 +527,7 @@ model Doctor {
   doctorName       String                 @map("doctor_name") @db.VarChar(100)
   specialty        String                 @db.VarChar(100)
   academicTitle    String?                @map("academic_title") @db.VarChar(50)
+  doctorDegree     DoctorDegree?          @map("doctor_degree")
   experienceYears  Int                    @map("experience_years")
   clinicalTier     DoctorClinicalTier     @default(STANDARD) @map("clinical_tier")
   bio              String?                @db.Text
@@ -609,6 +647,22 @@ model ServicePackage {
   @@map("service_packages")
 }
 
+/// Chính sách phụ thu theo hạng CSYT và nhóm trình độ bác sĩ. Mỗi lần Admin lưu là một
+/// phiên bản mới (bản có version lớn nhất đang hiệu lực); hợp đồng lưu lại version đã dùng.
+model PricingPolicy {
+  id                     String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  version                Int      @unique
+  /// { [FacilityTier]: { homeVisitVnd: number, videoVnd: number } }
+  facilityTierSurcharges Json     @map("facility_tier_surcharges") @db.JsonB
+  /// { [DoctorPriceGroup]: { homeVisitVnd: number, videoVnd: number } }
+  doctorGroupSurcharges  Json     @map("doctor_group_surcharges") @db.JsonB
+  note                   String?  @db.Text
+  createdById            String?  @map("created_by_id") @db.Uuid
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  @@map("pricing_policies")
+}
+
 model PlatformCareItem {
   id          String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   category    PlatformCareCategory
@@ -696,11 +750,15 @@ model Patient {
   bloodType          String?       @map("blood_type") @db.VarChar(10)
   heightCm           Decimal?      @map("height_cm") @db.Decimal(5, 1)
   weightKg           Decimal?      @map("weight_kg") @db.Decimal(5, 1)
-  chronicDiseases            String?       @map("chronic_diseases") @db.Text
-  currentMedications         String?       @map("current_medications") @db.Text
-  surgicalAndHospitalHistory String?       @map("surgical_and_hospital_history") @db.Text
-  status                PatientStatus @default(ACTIVE)
-  createdAt             DateTime      @default(now()) @map("created_at") @db.Timestamptz()
+  chronicDiseases            String?                   @map("chronic_diseases") @db.Text
+  currentMedications         String?                   @map("current_medications") @db.Text
+  surgicalAndHospitalHistory String?                   @map("surgical_and_hospital_history") @db.Text
+  status                     PatientStatus             @default(ACTIVE)
+  verificationStatus         PatientVerificationStatus @default(UNVERIFIED) @map("verification_status")
+  verifiedByUserId           String?                   @map("verified_by_user_id") @db.Uuid
+  verifiedAt                 DateTime?                 @map("verified_at") @db.Timestamptz()
+  verificationNote           String?                   @map("verification_note") @db.VarChar(500)
+  createdAt                  DateTime                  @default(now()) @map("created_at") @db.Timestamptz()
   updatedAt             DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   // Relations
@@ -710,6 +768,7 @@ model Patient {
   documents             PatientDocument[]
   encounterParticipants EncounterParticipant[]
   clinicalEmrs          ClinicalEmr[]
+  consultNotes          TelehealthConsultNote[]
   vitalSigns            VitalSign[]
   contractMembers       ContractMember[]
 
@@ -750,20 +809,23 @@ model PatientChronicCondition {
 }
 
 model PatientDocument {
-  id           String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  patientId    String              @map("patient_id") @db.Uuid
-  documentName String              @map("document_name") @db.VarChar(200)
-  documentType PatientDocumentType @map("document_type")
-  fileUrl      String              @map("file_url") @db.VarChar(255)
-  mimeType     String?             @map("mime_type") @db.VarChar(100)
-  notes        String?             @db.Text
-  fileSizeKb   Int                 @map("file_size_kb")
-  recordedDate DateTime            @map("recorded_date") @db.Date
-  uploadedAt   DateTime            @default(now()) @map("uploaded_at") @db.Timestamptz()
+  id              String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  patientId       String              @map("patient_id") @db.Uuid
+  referralOrderId String?             @map("referral_order_id") @db.Uuid
+  documentName    String              @map("document_name") @db.VarChar(200)
+  documentType    PatientDocumentType @map("document_type")
+  fileUrl         String              @map("file_url") @db.VarChar(255)
+  mimeType        String?             @map("mime_type") @db.VarChar(100)
+  notes           String?             @db.Text
+  fileSizeKb      Int                 @map("file_size_kb")
+  recordedDate    DateTime            @map("recorded_date") @db.Date
+  uploadedAt      DateTime            @default(now()) @map("uploaded_at") @db.Timestamptz()
 
   // Relations
-  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  patient       Patient        @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  referralOrder ReferralOrder? @relation(fields: [referralOrderId], references: [id], onDelete: SetNull)
 
+  @@index([referralOrderId])
   @@map("patient_documents")
 }
 
@@ -1053,6 +1115,7 @@ model Encounter {
   participants       EncounterParticipant[]
   rescheduleRequests EncounterRescheduleRequest[]
   telehealthSession  TelehealthSession?
+  consultNotes       TelehealthConsultNote[]
   clinicalEmrs       ClinicalEmr[]
   homeEnvironment    EncounterHomeEnvironment?
   invoices           Invoice[]
@@ -1133,6 +1196,31 @@ model TelehealthSession {
   @@map("telehealth_sessions")
 }
 
+/// Ghi chú tư vấn của bác sĩ trong/sau buổi Tư vấn Video, chia sẻ cho gia đình xem
+/// (tình trạng bệnh ghi nhận, thuốc nên dùng, chế độ ăn, vận động, dấu hiệu cần đi khám).
+model TelehealthConsultNote {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  encounterId      String    @map("encounter_id") @db.Uuid
+  patientId        String    @map("patient_id") @db.Uuid
+  authorUserId     String    @map("author_user_id") @db.Uuid
+  conditionSummary String    @default("") @map("condition_summary") @db.Text
+  medicationAdvice String?   @map("medication_advice") @db.Text
+  dietAdvice       String?   @map("diet_advice") @db.Text
+  exerciseAdvice   String?   @map("exercise_advice") @db.Text
+  warningSigns     String?   @map("warning_signs") @db.Text
+  followUpAdvice   String?   @map("follow_up_advice") @db.Text
+  sharedAt         DateTime? @map("shared_at") @db.Timestamptz()
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  encounter Encounter @relation(fields: [encounterId], references: [id], onDelete: Cascade)
+  patient   Patient   @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@unique([encounterId, patientId], map: "idx_telehealth_consult_note_encounter_patient")
+  @@index([patientId, sharedAt(sort: Desc)], map: "idx_telehealth_consult_note_patient_shared")
+  @@map("telehealth_consult_notes")
+}
+
 model TelehealthMessage {
   id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   sessionId           String   @map("session_id") @db.Uuid
@@ -1167,7 +1255,10 @@ model ClinicalEmr {
   informantRelation   String?             @map("informant_relation") @db.VarChar(50)
   personalHistory     String?             @map("personal_history") @db.Text
   familyHistory       String?             @map("family_history") @db.Text
-  medicationAdherence String?             @map("medication_adherence") @db.Text
+  medicationAdherence       String?                 @map("medication_adherence") @db.Text
+  patientAdherenceStatus    PatientAdherenceStatus? @map("patient_adherence_status")
+  patientAdherenceNote      String?                 @map("patient_adherence_note") @db.Text
+  patientAdherenceUpdatedAt DateTime?               @map("patient_adherence_updated_at") @db.Timestamptz()
   generalExam         String?             @map("general_exam") @db.Text
   clinicalFindings    String              @map("clinical_findings") @db.Text
   icd10Code           String              @map("icd10_code") @db.VarChar(10)
@@ -1371,18 +1462,44 @@ model DrugCatalogItem {
   @@map("drug_catalog_items")
 }
 
+enum ReferralOrderStatus {
+  ISSUED
+  RESULT_SUBMITTED
+  REVIEWED
+}
+
+enum ReferralPatientProgress {
+  PENDING
+  COMPLETED
+  UNABLE_TO_ATTEND
+}
+
+enum PatientAdherenceStatus {
+  FULL
+  PARTIAL
+  NOT_FOLLOWED
+  SIDE_EFFECTS
+}
+
 model ReferralOrder {
-  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  emrId                String   @unique @map("emr_id") @db.Uuid
-  referralCode         String   @unique @map("referral_code") @db.VarChar(50)
-  targetFacilityName   String   @map("target_facility_name") @db.VarChar(255)
-  reasonForReferral    String   @map("reason_for_referral") @db.Text
-  clinicalSummary      String   @map("clinical_summary") @db.Text
-  transportationMethod String?  @map("transportation_method") @db.VarChar(100)
-  issuedAt             DateTime @default(now()) @map("issued_at") @db.Timestamptz()
+  id                   String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  emrId                String                  @unique @map("emr_id") @db.Uuid
+  referralCode         String                  @unique @map("referral_code") @db.VarChar(50)
+  targetFacilityName   String                  @map("target_facility_name") @db.VarChar(255)
+  reasonForReferral    String                  @map("reason_for_referral") @db.Text
+  clinicalSummary      String                  @map("clinical_summary") @db.Text
+  transportationMethod String?                 @map("transportation_method") @db.VarChar(100)
+  status               ReferralOrderStatus     @default(ISSUED)
+  patientProgress      ReferralPatientProgress @default(PENDING) @map("patient_progress")
+  patientNote          String?                 @map("patient_note") @db.Text
+  issuedAt             DateTime                @default(now()) @map("issued_at") @db.Timestamptz()
+  submittedAt          DateTime?               @map("submitted_at") @db.Timestamptz()
+  reviewedAt           DateTime?               @map("reviewed_at") @db.Timestamptz()
+  reviewedByDoctorId   String?                 @map("reviewed_by_doctor_id") @db.Uuid
 
   // Relations
-  clinicalEmr ClinicalEmr @relation(fields: [emrId], references: [id], onDelete: Restrict)
+  clinicalEmr ClinicalEmr       @relation(fields: [emrId], references: [id], onDelete: Restrict)
+  documents   PatientDocument[]
 
   @@map("referral_orders")
 }
@@ -1765,6 +1882,8 @@ model MatchingSession {
   packageId            String                @map("package_id") @db.Uuid
   memberCount          Int                   @map("member_count")
   requestedTier        DoctorClinicalTier?   @map("requested_tier")
+  requestedFacilityTier FacilityTier?        @map("requested_facility_tier")
+  requestedDoctorGroup DoctorPriceGroup?     @map("requested_doctor_group")
   ageGroups            Json                  @default("[]") @map("age_groups") @db.JsonB
   careCategories       Json                  @default("[]") @map("care_categories") @db.JsonB
   districtArea         String?               @map("district_area") @db.VarChar(120)
@@ -1804,6 +1923,8 @@ model MatchingQueueRequest {
   packageId            String              @map("package_id") @db.Uuid
   memberCount          Int                 @map("member_count")
   requestedTier        DoctorClinicalTier? @map("requested_tier")
+  requestedFacilityTier FacilityTier?      @map("requested_facility_tier")
+  requestedDoctorGroup DoctorPriceGroup?   @map("requested_doctor_group")
   ageGroups            Json                @default("[]") @map("age_groups") @db.JsonB
   careCategories       Json                @default("[]") @map("care_categories") @db.JsonB
   districtArea         String?             @map("district_area") @db.VarChar(120)

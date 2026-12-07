@@ -14,6 +14,7 @@ import { validateUploadedDocumentFile } from '../../../../core/validation/docume
 import { buildMediaUrl } from '../../../../shared/utils/media-url.util';
 import type { CreatePatientDto } from '../../dtos/create-patient.dto';
 import type { UpdatePatientDto } from '../../dtos/update-patient.dto';
+import type { VerifyPatientDto } from '../../dtos/verify-patient.dto';
 import type { CreateAllergyDto } from '../../dtos/create-allergy.dto';
 import type { CreateChronicConditionDto } from '../../dtos/create-chronic-condition.dto';
 import type { UpdateChronicConditionDto } from '../../dtos/update-chronic-condition.dto';
@@ -39,10 +40,15 @@ import {
   computeVitalAbnormalAlert,
   hasAnyVitalMetric,
 } from '../../utils/vital-sign.util';
-import { computeProfileCompleteness } from '../../utils/profile-completeness.util';
+import {
+  computeProfileCompleteness,
+  isValidBloodType,
+  isValidPatientFullName,
+} from '../../utils/profile-completeness.util';
 
 const DUPLICATE_CONFLICT_MESSAGES: Record<DuplicatePatientConflict, string> = {
   SELF: 'Hộ gia đình đã có hồ sơ chủ hộ (SELF) đang hoạt động',
+  SAME_PERSON: 'Thành viên này đã tồn tại trong hộ gia đình (trùng họ tên và ngày sinh)',
 };
 
 const PRE_ACTIVATION_MAX_PATIENTS = 10;
@@ -185,7 +191,13 @@ export class PatientsServiceImpl implements IPatientsService {
 
   private async assertNoFallbackDuplicate(
     familyId: string,
-    dto: CreatePatientDto,
+    dto: {
+      fullName?: string;
+      dateOfBirth?: string | Date | null;
+      relationshipToRepresentative?: string;
+      relationshipToHead?: string;
+    },
+    excludePatientId?: string,
   ): Promise<void> {
     if (!this.repository.findActiveDuplicateByFamilyId) {
       return;
@@ -199,10 +211,21 @@ export class PatientsServiceImpl implements IPatientsService {
       .trim()
       .toUpperCase();
 
+    const parsedDob =
+      dto.dateOfBirth instanceof Date
+        ? dto.dateOfBirth
+        : typeof dto.dateOfBirth === 'string' && dto.dateOfBirth.trim()
+          ? new Date(dto.dateOfBirth)
+          : null;
+
     const conflict = await this.repository.findActiveDuplicateByFamilyId(
       familyId,
       {
         checkSelf: normalizedRelationship === 'SELF',
+        fullName: dto.fullName?.trim() || undefined,
+        dateOfBirth:
+          parsedDob && !Number.isNaN(parsedDob.getTime()) ? parsedDob : null,
+        excludePatientId,
       },
     );
     if (conflict) {
@@ -210,13 +233,35 @@ export class PatientsServiceImpl implements IPatientsService {
     }
   }
 
-  async createPatient(
-    user: AuthenticatedUser,
-    dto: CreatePatientDto,
-  ): Promise<Patient> {
-    if (dto.dateOfBirth) {
-      this.validateDateOfBirth(dto.dateOfBirth);
+  private validateIdentityFields(fields: {
+    fullName?: string;
+    dateOfBirth?: string;
+    bloodType?: string;
+  }): void {
+    if (
+      fields.fullName !== undefined &&
+      !isValidPatientFullName(fields.fullName)
+    ) {
+      throw new BadRequestException(
+        'Họ và tên thành viên không hợp lệ (tối thiểu 2 chữ cái, không chứa số hoặc ký tự đặc biệt).',
+      );
     }
+    if (fields.dateOfBirth !== undefined && fields.dateOfBirth !== '') {
+      this.validateDateOfBirth(fields.dateOfBirth);
+    }
+    if (fields.bloodType !== undefined && !isValidBloodType(fields.bloodType)) {
+      throw new BadRequestException(
+        'Nhóm máu không hợp lệ (chỉ chấp nhận A, B, AB, O kèm +/-).',
+      );
+    }
+  }
+
+  async createPatient(user: AuthenticatedUser, dto: CreatePatientDto): Promise<Patient> {
+    this.validateIdentityFields({
+      fullName: dto.fullName,
+      dateOfBirth: dto.dateOfBirth,
+      bloodType: dto.bloodType,
+    });
     const familyId = await this.resolveFamilyId(user, dto.familyId);
 
     if (this.repository.createWithActiveContractLock) {
@@ -342,15 +387,52 @@ export class PatientsServiceImpl implements IPatientsService {
     id: string,
     dto: UpdatePatientDto,
   ): Promise<Patient> {
-    if (dto.dateOfBirth) {
-      this.validateDateOfBirth(dto.dateOfBirth);
-    }
     const existing = await this.assertPatientAccess(user, id);
-    const currentRel = (existing.relationshipToHead || '').trim().toUpperCase();
 
-    // Không cho phép dùng PUT /patients/:id để lách quy tắc khóa tách thành viên hoặc vô hiệu hóa chủ hộ SELF
+    // Chặn FAMILY_REP tự đổi status qua PUT (ngăn bypass khóa hợp đồng và bypass bảo vệ SELF)
+    if (dto.status !== undefined && user.role !== 'ADMIN') {
+      throw new ForbiddenException(
+        'Không được tự thay đổi trạng thái theo dõi qua cập nhật hồ sơ. Vui lòng dùng chức năng tách thành viên.',
+      );
+    }
+
+    this.validateIdentityFields({
+      fullName: dto.fullName,
+      dateOfBirth: dto.dateOfBirth,
+      bloodType: dto.bloodType,
+    });
+
+    const incomingRelationship = (
+      dto.relationshipToRepresentative ?? dto.relationshipToHead
+    )?.trim();
+    const existingRelUpper = (existing.relationshipToHead || '')
+      .trim()
+      .toUpperCase();
+    const incomingRelUpper = incomingRelationship?.toUpperCase();
+
+    if (incomingRelationship !== undefined) {
+      if (!incomingRelationship) {
+        throw new BadRequestException(
+          'Vui lòng cung cấp quan hệ với chủ hộ / đại diện gia đình',
+        );
+      }
+      if (existingRelUpper === 'SELF' && incomingRelUpper !== 'SELF') {
+        throw new BadRequestException(
+          'Không thể thay đổi vai trò chủ hộ (SELF) sang quan hệ khác.',
+        );
+      }
+      if (existingRelUpper !== 'SELF' && incomingRelUpper === 'SELF') {
+        await this.assertNoFallbackDuplicate(
+          existing.familyId,
+          { relationshipToHead: 'SELF' },
+          existing.id,
+        );
+      }
+    }
+
+    // Bảo vệ trạng thái SELF và thành viên đang thuộc hợp đồng mở không bị chuyển INACTIVE trực tiếp ngay cả với ADMIN
     if (dto.status === 'INACTIVE' && existing.status !== 'INACTIVE') {
-      if (currentRel === 'SELF') {
+      if (existingRelUpper === 'SELF') {
         throw new BadRequestException(
           'Không thể tách chủ hộ khỏi sổ hộ tịch gia đình',
         );
@@ -368,35 +450,132 @@ export class PatientsServiceImpl implements IPatientsService {
       }
     }
 
-    const incomingRelRaw =
-      dto.relationshipToRepresentative ?? dto.relationshipToHead;
-    if (typeof incomingRelRaw === 'string' && incomingRelRaw.trim()) {
-      const nextRel = incomingRelRaw.trim().toUpperCase();
-      if (currentRel === 'SELF' && nextRel !== 'SELF') {
-        throw new BadRequestException(
-          'Không thể thay đổi vai trò Chủ hộ (SELF) sang mối quan hệ khác',
-        );
-      }
-      if (currentRel !== 'SELF' && nextRel === 'SELF') {
-        const familyMembers = await this.repository.findByFamilyId(
+    // Xác định các thay đổi định danh cốt lõi (họ tên, ngày sinh, giới tính, quan hệ)
+    const existingDobIso = existing.dateOfBirth
+      ? new Date(existing.dateOfBirth).toISOString().slice(0, 10)
+      : null;
+    const incomingDobIso = dto.dateOfBirth
+      ? new Date(dto.dateOfBirth).toISOString().slice(0, 10)
+      : null;
+    const isIdentityChanged =
+      (dto.fullName !== undefined &&
+        dto.fullName.trim().toLowerCase() !==
+          existing.fullName.trim().toLowerCase()) ||
+      (incomingDobIso !== null && incomingDobIso !== existingDobIso) ||
+      (dto.gender !== undefined && dto.gender !== existing.gender) ||
+      (incomingRelUpper !== undefined && incomingRelUpper !== existingRelUpper);
+
+    // Khóa sửa danh tính thành viên đã được bác sĩ/admin xác minh đối với FAMILY_REP
+    if (
+      user.role === 'FAMILY_REP' &&
+      existing.verificationStatus === 'VERIFIED' &&
+      isIdentityChanged
+    ) {
+      throw new ConflictException(
+        'Thông tin định danh thành viên đã được bác sĩ xác minh, không thể tự ý thay đổi. Vui lòng liên hệ bác sĩ phụ trách hoặc quản trị viên.',
+      );
+    }
+
+    // Kiểm tra trùng lặp (họ tên + ngày sinh) trong cùng hộ nếu đổi họ tên hoặc ngày sinh
+    if (dto.fullName !== undefined || dto.dateOfBirth !== undefined) {
+      const targetName = (dto.fullName ?? existing.fullName).trim();
+      const targetDob = dto.dateOfBirth
+        ? new Date(dto.dateOfBirth)
+        : existing.dateOfBirth;
+      if (targetDob) {
+        await this.assertNoFallbackDuplicate(
           existing.familyId,
+          { fullName: targetName, dateOfBirth: targetDob },
+          existing.id,
         );
-        const hasOtherSelf = familyMembers.some(
-          (m) =>
-            m.id !== id &&
-            m.status === 'ACTIVE' &&
-            (m.relationshipToHead || '').trim().toUpperCase() === 'SELF',
-        );
-        if (hasOtherSelf) {
-          throw new ConflictException(
-            'Hộ gia đình đã có hồ sơ bản thân (SELF), không thể gán thêm hồ sơ SELF thứ hai',
-          );
-        }
       }
     }
 
-    const updated = await this.repository.update(id, dto);
-    return this.serializePatient(updated);
+    const updatePayload =
+      user.role === 'FAMILY_REP' &&
+      existing.verificationStatus === 'NEEDS_CORRECTION' &&
+      isIdentityChanged
+        ? {
+            ...dto,
+            verificationStatus: 'UNVERIFIED' as const,
+            verifiedByUserId: null,
+            verifiedAt: null,
+            verificationNote: null,
+          }
+        : dto;
+
+    const updated = await this.repository.update(id, updatePayload);
+    return this.withCompleteness(this.serializePatient(updated));
+  }
+
+  async verifyPatient(
+    user: AuthenticatedUser,
+    id: string,
+    dto: VerifyPatientDto,
+  ): Promise<Patient> {
+    if (user.role !== 'DOCTOR' && user.role !== 'ADMIN') {
+      throw new ForbiddenException(
+        'Chỉ bác sĩ phụ trách hợp đồng hoặc quản trị viên mới có quyền xác minh thông tin thành viên.',
+      );
+    }
+
+    const patient = await this.repository.findById(id);
+    if (!patient) {
+      throw new NotFoundException(`Patient with ID ${id} not found`);
+    }
+
+    if (patient.status !== 'ACTIVE') {
+      throw new BadRequestException(
+        'Không thể xác minh thành viên đã ngừng theo dõi (INACTIVE).',
+      );
+    }
+
+    if (user.role === 'DOCTOR') {
+      const underCare = this.repository.isPatientUnderDoctorCare
+        ? await this.repository.isPatientUnderDoctorCare(id, user.id)
+        : false;
+      if (!underCare) {
+        throw new ForbiddenException(
+          'Bạn không phụ trách hợp đồng chăm sóc của thành viên này.',
+        );
+      }
+    }
+
+    if (dto.verificationStatus === 'VERIFIED') {
+      const completeness = computeProfileCompleteness(patient);
+      if (
+        !completeness.isComplete ||
+        !isValidPatientFullName(patient.fullName) ||
+        !(patient.relationshipToHead || '').trim()
+      ) {
+        throw new BadRequestException(
+          'Hồ sơ thành viên chưa đầy đủ hoặc chưa hợp lệ (cần họ tên hợp lệ, ngày sinh, giới tính và quan hệ với chủ hộ) nên chưa thể xác minh.',
+        );
+      }
+    }
+
+    if (
+      dto.verificationStatus === 'NEEDS_CORRECTION' &&
+      !dto.verificationNote?.trim()
+    ) {
+      throw new BadRequestException(
+        'Vui lòng nhập ghi chú lý do cần gia đình chỉnh sửa thông tin.',
+      );
+    }
+
+    if (!this.repository.verifyPatient) {
+      throw new BadRequestException(
+        'Hệ thống chưa hỗ trợ lưu trạng thái xác minh.',
+      );
+    }
+
+    const verified = await this.repository.verifyPatient(id, {
+      verificationStatus: dto.verificationStatus,
+      verifiedByUserId: user.id,
+      verifiedAt: new Date(),
+      verificationNote: dto.verificationNote?.trim() || null,
+    });
+    return this.withCompleteness(this.serializePatient(verified));
   }
 
   async detachPatient(user: AuthenticatedUser, id: string): Promise<Patient> {

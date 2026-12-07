@@ -3,8 +3,11 @@ import {
   HttpStatus,
   Inject,
   Injectable,
+  Optional,
 } from '@nestjs/common';
+import { DoctorPriceGroup, FacilityTier } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { PricingPolicyService } from '../../../pricing-policy/pricing-policy.service';
 import {
   BaseApiException,
   BusinessConflictException,
@@ -55,7 +58,54 @@ export class CarePackagesServiceImpl {
   constructor(
     @Inject(CARE_PACKAGES_REPOSITORY_TOKEN)
     private readonly repository: CarePackagesRepository,
+    @Optional()
+    private readonly pricingPolicy?: PricingPolicyService,
   ) {}
+
+  /** Phụ thu theo hạng: chọn thẳng bác sĩ → hạng thực tế; không thì theo lựa chọn (mặc định mức cơ bản). */
+  /**
+   * Cùng quy tắc với lúc tạo hợp đồng: phiên ghép/hàng chờ có chọn hạng → dùng hạng đã chọn;
+   * chọn thẳng bác sĩ → hạng thực tế của bác sĩ; chỉ chọn CSYT → hạng CSYT + bác sĩ đa khoa;
+   * còn lại → lựa chọn của gia đình (mặc định mức cơ bản).
+   */
+  private async resolveTierSurcharge(dto: QuoteCarePackageDto) {
+    if (!this.pricingPolicy) return undefined;
+    const policy = await this.pricingPolicy.getActive();
+    const requested = await this.pricingPolicy.requestedTiersFor({
+      matchingSessionId: dto.matchingSessionId,
+      queueRequestId: dto.queueRequestId,
+    });
+    if (requested.facilityTier || requested.doctorGroup) {
+      return this.pricingPolicy.resolve(
+        policy,
+        requested.facilityTier ?? FacilityTier.STANDARD_CLINIC,
+        requested.doctorGroup ?? DoctorPriceGroup.BASIC,
+      );
+    }
+    const doctorId = dto.doctorId ?? requested.doctorId;
+    if (doctorId) {
+      const profile = await this.pricingPolicy.doctorPricingProfile(doctorId);
+      if (!profile) {
+        throw new ResourceNotFoundException(
+          CarePackageErrorCode.CARE_PACKAGE_NOT_FOUND,
+          'Không tìm thấy bác sĩ để tính giá.',
+        );
+      }
+      return this.pricingPolicy.resolve(policy, profile.facilityTier, profile.doctorGroup);
+    }
+    if (dto.facilityId) {
+      return this.pricingPolicy.resolve(
+        policy,
+        await this.pricingPolicy.facilityEffectiveTier(dto.facilityId),
+        DoctorPriceGroup.BASIC,
+      );
+    }
+    return this.pricingPolicy.resolve(
+      policy,
+      dto.facilityTier ?? FacilityTier.STANDARD_CLINIC,
+      dto.doctorGroup ?? DoctorPriceGroup.BASIC,
+    );
+  }
 
   listPublic(query: ListCarePackagesDto) {
     return this.repository.list(
@@ -110,7 +160,11 @@ export class CarePackagesServiceImpl {
           })),
       });
     }
-    return calculateCarePackageQuote(carePackage, dto.memberCount, dto);
+    return calculateCarePackageQuote(carePackage, dto.memberCount, {
+      extraHomeVisits: dto.extraHomeVisits,
+      videoConsultations: dto.videoConsultations,
+      tierSurcharge: await this.resolveTierSurcharge(dto),
+    });
   }
 
   async getAdmin(id: string): Promise<CarePackage> {

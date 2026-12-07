@@ -1,4 +1,5 @@
 import { calculateMonthlyInvoiceShares } from '../../pricing/monthly-recognition';
+import { buildSettlementNotification } from '../../notifications/settlement-notification';
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { FacilitySettlement } from '@prisma/client';
@@ -332,16 +333,32 @@ class PrismaFinanceSession implements FinanceSession {
     );
     const facility = await this.tx.healthcareFacility.findUniqueOrThrow({
       where: { id: settlement.facilityId },
-      select: { userId: true },
+      select: { userId: true, facilityName: true },
     });
-    await this.tx.notification.create({
-      data: {
-        userId: facility.userId,
-        title: 'Cập nhật quyết toán',
-        content: `Kỳ ${settlement.month}/${settlement.year}: ${settlement.disbursementStatus}.`,
+    const message = buildSettlementNotification(
+      action,
+      settlement,
+      facility.facilityName,
+    );
+    // CSYT thao tác thì báo Admin; Admin thao tác thì báo CSYT. Không gửi lại cho chính người thao tác.
+    const recipientIds =
+      message.audience === 'ADMIN'
+        ? (
+            await this.tx.user.findMany({
+              where: { role: 'ADMIN', status: 'ACTIVE' },
+              select: { id: true },
+            })
+          ).map((admin) => admin.id)
+        : [facility.userId];
+    const data = recipientIds
+      .filter((userId) => userId !== actorId)
+      .map((userId) => ({
+        userId,
+        title: message.title,
+        content: message.content,
         type: 'SETTLEMENT',
         referenceId: settlement.id,
-      },
-    });
+      }));
+    if (data.length) await this.tx.notification.createMany({ data });
   }
 }

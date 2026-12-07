@@ -1,3 +1,5 @@
+import { buildDoctorTierWhere } from '../../pricing-policy/doctor-tier-where';
+import { PricingPolicyService } from '../../pricing-policy/pricing-policy.service';
 import {
   BadRequestException,
   ConflictException,
@@ -372,6 +374,7 @@ export class DoctorMatchingService
     private readonly jevClient: JevClientService,
     @Optional() private readonly mailer?: CoreMailerService,
     @Optional() private readonly matchingConfig?: MatchingConfigService,
+    @Optional() private readonly pricingPolicy?: PricingPolicyService,
   ) {}
 
   onApplicationBootstrap() {
@@ -585,8 +588,14 @@ export class DoctorMatchingService
       },
     };
 
+    // Hạng CSYT/trình độ gia đình chọn đã tính vào giá → điều kiện BẮT BUỘC, không nới lỏng.
+    const pricingTierWhere = buildDoctorTierWhere(
+      dto.requestedFacilityTier,
+      dto.requestedDoctorGroup,
+    );
     const tier1Rows = await this.prisma.doctor.findMany({
       where: {
+        AND: pricingTierWhere,
         onboardingStatus: 'ACTIVE',
         acceptingNewContracts: true,
         facility: { verificationStatus: 'ACTIVE' },
@@ -613,6 +622,7 @@ export class DoctorMatchingService
     if (hasQualificationFilter && tier1Rows.length < 4) {
       const tier2Rows = await this.prisma.doctor.findMany({
         where: {
+          AND: pricingTierWhere,
           onboardingStatus: 'ACTIVE',
           acceptingNewContracts: true,
           facility: { verificationStatus: 'ACTIVE' },
@@ -991,6 +1001,20 @@ export class DoctorMatchingService
     );
     const expiresAt = new Date(now.getTime() + sessionTtlHours * 3_600_000);
 
+    if (
+      shortlisted.length === 0 &&
+      (dto.requestedFacilityTier || dto.requestedDoctorGroup)
+    ) {
+      return {
+        outcome: 'PLATFORM_FULL',
+        packageId: pkg.id,
+        memberCount: dto.memberCount,
+        hotline: '1900 8821',
+        message:
+          'Hiện chưa có bác sĩ còn nhận gia đình ở đúng hạng CSYT và trình độ bạn chọn. Hãy thử chọn hạng CSYT khác hoặc trình độ thấp hơn, hoặc gọi Hotline 1900 8821 để được hỗ trợ.',
+      };
+    }
+
     if (shortlisted.length === 0) {
       return {
         outcome: 'PLATFORM_FULL',
@@ -1051,6 +1075,8 @@ export class DoctorMatchingService
         packageId: pkg.id,
         memberCount: dto.memberCount,
         requestedTier: dto.requestedTier ?? null,
+        requestedFacilityTier: dto.requestedFacilityTier ?? null,
+        requestedDoctorGroup: dto.requestedDoctorGroup ?? null,
         ageGroups: ageGroups as unknown as Prisma.InputJsonValue,
         careCategories: careCategories as unknown as Prisma.InputJsonValue,
         districtArea,
@@ -1561,6 +1587,20 @@ export class DoctorMatchingService
       throw new ConflictException(
         `Bác sĩ ${doctor.doctorName} đã kín slot hộ gia đình (${quota.maxCapacity}/${quota.maxCapacity}). Vui lòng chọn bác sĩ còn slot trống.`,
       );
+    }
+
+    // Gia đình đã chọn hạng (đã tính vào giá) → Admin phải phân công bác sĩ đạt hạng đó.
+    if (
+      this.pricingPolicy &&
+      (queue.requestedFacilityTier || queue.requestedDoctorGroup)
+    ) {
+      const profile = await this.pricingPolicy.doctorPricingProfile(doctor.id);
+      if (profile) {
+        this.pricingPolicy.assertMeetsRequest(profile, {
+          facilityTier: queue.requestedFacilityTier,
+          doctorGroup: queue.requestedDoctorGroup,
+        });
+      }
     }
 
     return { queue, doctor };

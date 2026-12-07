@@ -1,7 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
+import { DoctorDegree } from '@prisma/client';
 import {
   IsEmail,
+  IsEnum,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -65,6 +67,15 @@ export class ProvisionDoctorDto {
   @IsOptional()
   @IsString()
   academicTitle?: string;
+
+  @ApiPropertyOptional({
+    enum: DoctorDegree,
+    description:
+      'Trình độ chuẩn để tính giá (BS, BSNT, THS, CKI, CKII, TS, PGS, GS). Bỏ trống thì suy ra từ học hàm/học vị.',
+  })
+  @IsOptional()
+  @IsEnum(DoctorDegree)
+  doctorDegree?: DoctorDegree;
 
   @ApiPropertyOptional({
     description:

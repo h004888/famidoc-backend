@@ -79,6 +79,19 @@ export interface ComplaintsSession {
     contract: ComplaintContract,
   ): Promise<void>;
   markEncounterDisputed(encounterId: string): Promise<void>;
+  findDisputedEncounter?(encounterId: string): Promise<{
+    id: string;
+    contractId: string;
+    encounterType: string;
+    encounterStatus: string;
+    doctorCompletedAt: Date | null;
+  } | null>;
+  /** Chỉ đổi khi ca còn DISPUTED; trả về true nếu đã cập nhật (để không hoàn lượt hai lần). */
+  settleDisputedEncounter?(
+    encounterId: string,
+    status: 'NO_SHOW' | 'COMPLETED' | 'PENDING_RECORD',
+    refund: { contractId: string; encounterType: string } | null,
+  ): Promise<boolean>;
 }
 export interface IComplaintsRepository {
   transaction<T>(work: (session: ComplaintsSession) => Promise<T>): Promise<T>;

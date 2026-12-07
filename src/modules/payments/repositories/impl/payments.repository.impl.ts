@@ -597,7 +597,55 @@ export class PrismaPaymentsSession implements PaymentsSession {
     }
 
     if (justActivated) {
+      await this.syncContractMembersOnActivation(
+        contract.id,
+        old.familyId,
+        old.memberCount,
+      );
       await this.tryAutoScheduleFirstVisit(contract.id);
+    }
+  }
+
+  private async syncContractMembersOnActivation(
+    contractId: string,
+    familyId: string,
+    memberCount: number,
+  ): Promise<void> {
+    // Đồng bộ danh sách thành viên ACTIVE hiện có của gia đình (tối đa memberCount)
+    // vào contract_members nếu hợp đồng chưa chốt danh sách thành viên.
+    const txAny = this.tx as unknown as {
+      contractMember?: {
+        count?: unknown;
+        createMany?: unknown;
+      };
+      patient?: { findMany?: unknown };
+    };
+    if (
+      typeof txAny.contractMember?.count !== 'function' ||
+      typeof txAny.contractMember?.createMany !== 'function' ||
+      typeof txAny.patient?.findMany !== 'function'
+    ) {
+      return;
+    }
+    const existingMemberCount = await this.tx.contractMember.count({
+      where: { contractId },
+    });
+    if (existingMemberCount > 0) return;
+
+    const activePatients = await this.tx.patient.findMany({
+      where: { familyId, status: 'ACTIVE' },
+      orderBy: { createdAt: 'asc' },
+      take: memberCount,
+      select: { id: true },
+    });
+    if (activePatients.length > 0) {
+      await this.tx.contractMember.createMany({
+        data: activePatients.map((p) => ({
+          contractId,
+          patientId: p.id,
+        })),
+        skipDuplicates: true,
+      });
     }
   }
 

@@ -216,7 +216,7 @@ describe('PatientsRepositoryImpl - atomic memberCount lock & metadata', () => {
       await repo.create(familyId, {
         fullName: 'Nguyễn Văn B',
         relationshipToHead: 'CHILD',
-      });
+      } as CreatePatientDto);
 
       expect(create).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -237,7 +237,7 @@ describe('PatientsRepositoryImpl - atomic memberCount lock & metadata', () => {
         fullName: 'Nguyễn Văn C',
         relationshipToHead: 'CHILD',
         dateOfBirth: '2022-05-01',
-      });
+      } as CreatePatientDto);
 
       expect(create).toHaveBeenCalledWith(
         expect.objectContaining({

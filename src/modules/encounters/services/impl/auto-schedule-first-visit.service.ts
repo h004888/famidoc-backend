@@ -80,12 +80,16 @@ export class AutoScheduleFirstVisitService {
   private resolveContractParticipantIds(
     contract: any,
   ): string[] {
-    // Tuyệt đối chỉ lấy danh sách thành viên tường minh trong contract.members;
+    // Tuyệt đối chỉ lấy danh sách thành viên ACTIVE tường minh trong contract.members;
     // KHÔNG tự fallback sang toàn bộ patients của FamilyUnit hay tự chèn SELF.
     return Array.isArray(contract.members)
       ? Array.from(
           new Set(
             contract.members
+              .filter(
+                (m: { patient?: { status?: string } | null }) =>
+                  !m.patient || m.patient.status !== 'INACTIVE',
+              )
               .map((m: { patientId?: string }) => m.patientId)
               .filter(
                 (pid: unknown): pid is string =>

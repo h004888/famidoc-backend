@@ -369,7 +369,7 @@ describe('EncounterRemindersService', () => {
       expect(mockPrisma.encounter.update).not.toHaveBeenCalled();
     });
 
-    it('R13: reconcilePostVisitEncounters chỉ lọc encounterType = HOME_VISIT và không còn handleAutoClose48h', async () => {
+    it('R13: reconcilePostVisitEncounters lọc ca tại nhà chờ hồ sơ VÀ ca Video chưa hoàn tất, không còn handleAutoClose48h', async () => {
       const now = new Date('2026-11-26T00:05:00+07:00');
       mockPrisma.encounter.findMany
         .mockResolvedValueOnce([])
@@ -381,12 +381,55 @@ describe('EncounterRemindersService', () => {
         2,
         expect.objectContaining({
           where: expect.objectContaining({
-            encounterType: 'HOME_VISIT',
-            encounterStatus: { in: ['PENDING_RECORD', 'CONFIRMED'] },
+            OR: [
+              {
+                encounterType: 'HOME_VISIT',
+                encounterStatus: { in: ['PENDING_RECORD', 'CONFIRMED'] },
+              },
+              {
+                encounterType: 'TELEHEALTH',
+                encounterStatus: { in: ['IN_PROGRESS', 'WRAP_UP'] },
+              },
+            ],
           }),
         }),
       );
       expect((service as any).handleAutoClose48h).toBeUndefined();
+    });
+
+    it('Ca Video chưa bấm Hoàn tất: đánh dấu quá hạn sau 23:59 nhưng KHÔNG leo thang kiểu ca tại nhà', async () => {
+      const now = new Date('2026-11-27T11:35:00+07:00');
+      const escalation = jest.spyOn(service as any, 'handleEscalation');
+      mockPrisma.encounter.findMany
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          {
+            id: 'enc-video-stuck',
+            encounterType: 'TELEHEALTH',
+            encounterStatus: 'IN_PROGRESS',
+            scheduledDate: new Date('2026-11-25T00:00:00.000Z'),
+            scheduledTime: new Date('1970-01-01T09:00:00.000Z'),
+            slotWindow: null,
+            doctorCompletedAt: null,
+            recordOverdueAt: null,
+            reminder21hSentAt: null,
+            familyConfirmedArrivalAt: null,
+            doctor: {
+              user: { id: 'doc-user-1' },
+              facility: { userId: 'fac-user-1' },
+            },
+            contract: { familyUnit: { representativeUserId: 'fam-user-1' } },
+            clinicalEmrs: [],
+          },
+        ]);
+
+      await (service as any).runReminders(now);
+
+      expect(mockPrisma.encounter.update).toHaveBeenCalledWith({
+        where: { id: 'enc-video-stuck' },
+        data: expect.objectContaining({ recordOverdueAt: now }),
+      });
+      expect(escalation).not.toHaveBeenCalled();
     });
   });
 });

@@ -57,6 +57,10 @@ describe('PatientsServiceImpl', () => {
     currentMedications: null,
     surgicalAndHospitalHistory: null,
     status: 'ACTIVE' as const,
+    verificationStatus: 'UNVERIFIED' as const,
+    verifiedByUserId: null,
+    verifiedAt: null,
+    verificationNote: null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
@@ -75,6 +79,10 @@ describe('PatientsServiceImpl', () => {
     currentMedications: null,
     surgicalAndHospitalHistory: null,
     status: 'ACTIVE' as const,
+    verificationStatus: 'UNVERIFIED' as const,
+    verifiedByUserId: null,
+    verifiedAt: null,
+    verificationNote: null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
@@ -652,6 +660,7 @@ describe('PatientsServiceImpl', () => {
       fileUrl: 'https://storage.famidoc.vn/docs/blood_test.pdf',
       mimeType: 'application/pdf',
       notes: null,
+      referralOrderId: null,
       fileSizeKb: 1024,
       recordedDate: new Date('2026-11-01'),
       uploadedAt: new Date(),
@@ -1073,23 +1082,178 @@ describe('PatientsServiceImpl', () => {
       });
     });
 
-    it('createPatient succeeds without dateOfBirth/gender and still rejects future dateOfBirth', async () => {
-      const created = { ...mockPatient, dateOfBirth: null, gender: null };
-      repository.create.mockResolvedValue(created);
-
-      const result = await service.createPatient(mockFamilyRep, {
-        fullName: 'Nguyễn Văn B',
-        relationshipToHead: 'CHILD',
-      });
-      expect(result).toEqual(created);
-
+    it('createPatient từ chối ngày sinh tương lai và tên không hợp lệ', async () => {
       await expect(
         service.createPatient(mockFamilyRep, {
           fullName: 'Nguyễn Văn B',
           relationshipToHead: 'CHILD',
+          gender: Gender.MALE,
           dateOfBirth: '2099-01-01',
         }),
       ).rejects.toThrow('Ngày sinh không thể là ngày trong tương lai');
+
+      await expect(
+        service.createPatient(mockFamilyRep, {
+          fullName: '12345',
+          relationshipToHead: 'CHILD',
+          gender: Gender.MALE,
+          dateOfBirth: '2015-05-20',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('Item 3.1 — member validation hardening & verification workflow', () => {
+    const mockDoctor: AuthenticatedUser = {
+      id: 'user-doctor-uuid-1',
+      role: 'DOCTOR',
+      familyUnitId: null,
+    };
+
+    it('chặn FAMILY_REP tự đổi status qua updatePatient (ngăn bypass memberCount)', async () => {
+      repository.findById.mockResolvedValue({ ...mockPatient, status: 'INACTIVE' as const });
+
+      await expect(
+        service.updatePatient(mockFamilyRep, 'patient-uuid-1', { status: 'ACTIVE' }),
+      ).rejects.toThrow(ForbiddenException);
+      expect(repository.update).not.toHaveBeenCalled();
+    });
+
+    it('chặn updatePatient với ngày sinh quá 120 tuổi hoặc tên không hợp lệ', async () => {
+      repository.findById.mockResolvedValue(mockPatient);
+
+      await expect(
+        service.updatePatient(mockFamilyRep, 'patient-uuid-1', { dateOfBirth: '1850-01-01' }),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.updatePatient(mockFamilyRep, 'patient-uuid-1', { fullName: '   ' }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('chặn đổi vai trò SELF sang quan hệ khác qua updatePatient', async () => {
+      repository.findById.mockResolvedValue({ ...mockPatient, relationshipToHead: 'SELF' });
+
+      await expect(
+        service.updatePatient(mockFamilyRep, 'patient-uuid-1', {
+          relationshipToHead: 'OTHER',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('chặn FAMILY_REP sửa danh tính của thành viên đã VERIFIED bằng ConflictException', async () => {
+      repository.findById.mockResolvedValue({
+        ...mockPatient,
+        verificationStatus: 'VERIFIED' as const,
+      });
+
+      await expect(
+        service.updatePatient(mockFamilyRep, 'patient-uuid-1', {
+          fullName: 'Tráo Người Khác',
+        }),
+      ).rejects.toThrow(ConflictException);
+      expect(repository.update).not.toHaveBeenCalled();
+    });
+
+    it('cho phép FAMILY_REP sửa chỉ số y tế (chiều cao/cân nặng) ngay cả khi thành viên đã VERIFIED', async () => {
+      const verifiedPatient = {
+        ...mockPatient,
+        verificationStatus: 'VERIFIED' as const,
+      };
+      repository.findById.mockResolvedValue(verifiedPatient);
+      repository.update.mockResolvedValue({ ...verifiedPatient, weightKg: 45 as any });
+
+      const result = await service.updatePatient(mockFamilyRep, 'patient-uuid-1', {
+        weightKg: 45,
+      });
+      expect(result.weightKg).toBe(45);
+    });
+
+    it('tự động reset NEEDS_CORRECTION về UNVERIFIED khi FAMILY_REP cập nhật lại thông tin định danh', async () => {
+      const needsFix = {
+        ...mockPatient,
+        verificationStatus: 'NEEDS_CORRECTION' as const,
+        verificationNote: 'Sai ngày sinh',
+      };
+      repository.findById.mockResolvedValue(needsFix);
+      repository.update.mockResolvedValue({
+        ...needsFix,
+        dateOfBirth: new Date('2015-06-20'),
+        verificationStatus: 'UNVERIFIED' as const,
+        verificationNote: null,
+      });
+
+      await service.updatePatient(mockFamilyRep, 'patient-uuid-1', {
+        dateOfBirth: '2015-06-20',
+      });
+
+      expect(repository.update).toHaveBeenCalledWith(
+        'patient-uuid-1',
+        expect.objectContaining({
+          verificationStatus: 'UNVERIFIED',
+          verificationNote: null,
+        }),
+      );
+    });
+
+    it('verifyPatient cho phép bác sĩ phụ trách xác minh thành viên đủ hồ sơ', async () => {
+      repository.findById.mockResolvedValue(mockPatient);
+      repository.isPatientUnderDoctorCare = jest.fn().mockResolvedValue(true);
+      repository.verifyPatient = jest.fn().mockResolvedValue({
+        ...mockPatient,
+        verificationStatus: 'VERIFIED' as const,
+        verifiedByUserId: mockDoctor.id,
+        verifiedAt: new Date(),
+      });
+
+      const result = await service.verifyPatient(mockDoctor, 'patient-uuid-1', {
+        verificationStatus: 'VERIFIED',
+      });
+
+      expect(repository.verifyPatient).toHaveBeenCalledWith(
+        'patient-uuid-1',
+        expect.objectContaining({
+          verificationStatus: 'VERIFIED',
+          verifiedByUserId: mockDoctor.id,
+        }),
+      );
+      expect(result.verificationStatus).toBe('VERIFIED');
+    });
+
+    it('verifyPatient từ chối xác minh VERIFIED khi thiếu ngày sinh hoặc giới tính', async () => {
+      repository.findById.mockResolvedValue({
+        ...mockPatient,
+        dateOfBirth: null,
+        gender: null,
+      });
+      repository.isPatientUnderDoctorCare = jest.fn().mockResolvedValue(true);
+      repository.verifyPatient = jest.fn();
+
+      await expect(
+        service.verifyPatient(mockDoctor, 'patient-uuid-1', {
+          verificationStatus: 'VERIFIED',
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(repository.verifyPatient).not.toHaveBeenCalled();
+    });
+
+    it('verifyPatient yêu cầu ghi chú khi chọn NEEDS_CORRECTION và chặn bác sĩ không phụ trách', async () => {
+      repository.findById.mockResolvedValue(mockPatient);
+      repository.isPatientUnderDoctorCare = jest.fn().mockResolvedValue(false);
+
+      await expect(
+        service.verifyPatient(mockDoctor, 'patient-uuid-1', {
+          verificationStatus: 'VERIFIED',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+
+      repository.isPatientUnderDoctorCare = jest.fn().mockResolvedValue(true);
+      await expect(
+        service.verifyPatient(mockDoctor, 'patient-uuid-1', {
+          verificationStatus: 'NEEDS_CORRECTION',
+          verificationNote: '   ',
+        }),
+      ).rejects.toThrow(BadRequestException);
     });
 
     it('updatePatient validate ngày sinh tương lai/quá 120 tuổi', async () => {

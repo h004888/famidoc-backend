@@ -40,6 +40,11 @@ import {
   UploadBookDocumentDto,
 } from '../dtos/share-prescription.dto';
 import { SaveHomeEnvironmentDto } from '../dtos/home-environment.dto';
+import {
+  SubmitReferralResultDto,
+  UpdatePatientAdherenceDto,
+  UpsertReferralOrderDto,
+} from '../dtos/referral-and-adherence.dto';
 import { UpdateVisitPatientProfileDto } from '../dtos/update-visit-patient-profile.dto';
 import { MedicalBooksService } from '../services/medical-books.service';
 import { PrescriptionsService } from '../services/prescriptions.service';
@@ -296,5 +301,69 @@ export class MedicalBooksController {
     @Body() dto: SaveHomeEnvironmentDto,
   ) {
     return this.books.saveHomeEnvironment(req.user, id, dto);
+  }
+
+  @Post('encounters/:encounterId/patients/:patientId/referral')
+  @Roles('DOCTOR')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary: 'Bác sĩ tạo hoặc cập nhật phiếu chỉ định khám thêm / chuyển tuyến cho thành viên',
+  })
+  upsertReferralOrder(
+    @Req() req: AuthenticatedRequest,
+    @Param('encounterId', ParseUUIDPipe) encounterId: string,
+    @Param('patientId', ParseUUIDPipe) patientId: string,
+    @Body() dto: UpsertReferralOrderDto,
+  ) {
+    return this.books.upsertReferralOrder(req.user, encounterId, patientId, dto);
+  }
+
+  @Post('referrals/:referralId/results')
+  @Roles('FAMILY_REP')
+  @Header('Cache-Control', 'private, no-store')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: DEFAULT_MAX_DOCUMENT_BYTES, files: 1, fields: 6 },
+    }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary: 'Gia đình cập nhật tình trạng thực hiện chỉ định và đính kèm kết quả khám',
+  })
+  submitReferralResult(
+    @Req() req: AuthenticatedRequest,
+    @Param('referralId', ParseUUIDPipe) referralId: string,
+    @Body() dto: SubmitReferralResultDto,
+    @UploadedFile() file?: Express.Multer.File,
+  ) {
+    return this.books.submitReferralResult(req.user, referralId, dto, file);
+  }
+
+  @Patch('referrals/:referralId/review')
+  @Roles('DOCTOR')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary: 'Bác sĩ đánh dấu đã đối chiếu kết quả của phiếu chỉ định',
+  })
+  reviewReferralOrder(
+    @Req() req: AuthenticatedRequest,
+    @Param('referralId', ParseUUIDPipe) referralId: string,
+  ) {
+    return this.books.reviewReferralOrder(req.user, referralId);
+  }
+
+  @Patch('encounters/:encounterId/patients/:patientId/adherence')
+  @Roles('FAMILY_REP')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({
+    summary: 'Gia đình tự cập nhật mức độ tuân thủ đơn thuốc và hướng dẫn điều trị sau buổi khám',
+  })
+  updatePatientAdherence(
+    @Req() req: AuthenticatedRequest,
+    @Param('encounterId', ParseUUIDPipe) encounterId: string,
+    @Param('patientId', ParseUUIDPipe) patientId: string,
+    @Body() dto: UpdatePatientAdherenceDto,
+  ) {
+    return this.books.updatePatientAdherence(req.user, encounterId, patientId, dto);
   }
 }

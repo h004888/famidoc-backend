@@ -32,6 +32,16 @@ export interface BuildDocumensoContractHtmlInput {
     additionalMemberTotalVnd: number;
     additionalMemberUnitPriceVnd?: number;
     totalPriceVnd: number;
+    /** Phụ thu theo hạng CSYT + trình độ bác sĩ (theo lượt). */
+    tierSurcharge?: {
+      facilityTierLabel: string;
+      doctorGroupLabel: string;
+      homeVisits: number;
+      homeVisitPerVisitVnd: number;
+      videoConsultations: number;
+      videoPerVisitVnd: number;
+      totalVnd: number;
+    };
   };
   memberCount: number;
   family: {
@@ -226,6 +236,12 @@ export function buildDocumensoContractFieldValues(
     extra_members: String(extraMembers),
     extra_member_unit_price_vnd: formatVnd(extraUnitPrice),
     extra_member_total_vnd: formatVnd(input.pricing.additionalMemberTotalVnd),
+    tier_surcharge_summary: input.pricing.tierSurcharge
+      ? `${input.pricing.tierSurcharge.facilityTierLabel} · ${input.pricing.tierSurcharge.doctorGroupLabel}: ${input.pricing.tierSurcharge.homeVisits} lượt tại nhà x ${formatVnd(input.pricing.tierSurcharge.homeVisitPerVisitVnd)} VNĐ + ${input.pricing.tierSurcharge.videoConsultations} lượt video x ${formatVnd(input.pricing.tierSurcharge.videoPerVisitVnd)} VNĐ`
+      : 'Mức cơ bản (không phụ thu)',
+    tier_surcharge_total_vnd: formatVnd(
+      input.pricing.tierSurcharge?.totalVnd ?? 0,
+    ),
     total_price_vnd: formatVnd(input.pricing.totalPriceVnd),
     payment_window_hours: '24',
     service_area:

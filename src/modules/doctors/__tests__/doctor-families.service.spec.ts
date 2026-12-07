@@ -1,3 +1,5 @@
+import { BadRequestException } from '@nestjs/common';
+import { Gender } from '@prisma/client';
 import {
   DOCTOR_ACCESSIBLE_CONTRACT_STATUSES,
   DoctorFamiliesService,
@@ -5,7 +7,7 @@ import {
 import { ResourceNotFoundException } from '../../../core/exceptions/api.exception';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 
-describe('DoctorFamiliesService (Contract-Centric Multi-Contract)', () => {
+describe('DoctorFamiliesService (Contract-Centric Multi-Contract & Member Verification)', () => {
   const actor: AuthenticatedUser = {
     id: 'doctor-user-1',
     role: 'DOCTOR',
@@ -142,7 +144,7 @@ describe('DoctorFamiliesService (Contract-Centric Multi-Contract)', () => {
                 id: 'pat-father',
                 fullName: 'Nguyễn Văn Bố',
                 dateOfBirth: new Date('1960-04-12'),
-                gender: 'MALE',
+                gender: Gender.MALE,
                 relationshipToHead: 'FATHER',
                 bloodType: 'O+',
                 heightCm: '168.5',
@@ -151,6 +153,9 @@ describe('DoctorFamiliesService (Contract-Centric Multi-Contract)', () => {
                 currentMedications: 'Amlodipine 5mg sáng 1 viên',
                 surgicalAndHospitalHistory: 'Mổ ruột thừa 2019',
                 status: 'ACTIVE',
+                verificationStatus: 'UNVERIFIED',
+                verifiedAt: null,
+                verificationNote: null,
                 allergies: [
                   {
                     id: 'alg-1',
@@ -212,6 +217,7 @@ describe('DoctorFamiliesService (Contract-Centric Multi-Contract)', () => {
       id: 'pat-father',
       heightCm: 168.5,
       weightKg: 65,
+      isCoveredByContract: true,
       documents: [
         expect.objectContaining({
           id: 'doc-1',
@@ -262,5 +268,114 @@ describe('DoctorFamiliesService (Contract-Centric Multi-Contract)', () => {
     expect(DOCTOR_ACCESSIBLE_CONTRACT_STATUSES).toContain(
       'PENDING_DOCTOR_REVIEW',
     );
+  });
+
+  it('verifyMember từ chối nếu bác sĩ không phụ trách hợp đồng hợp lệ', async () => {
+    const prisma = {
+      medicalContract: { findFirst: jest.fn().mockResolvedValue(null) },
+      patient: { findFirst: jest.fn(), update: jest.fn() },
+    } as any;
+
+    const service = new DoctorFamiliesService(prisma);
+    await expect(
+      service.verifyMember(actor, 'ctr-1', 'pat-1', {
+        verificationStatus: 'VERIFIED',
+      }),
+    ).rejects.toThrow(ResourceNotFoundException);
+  });
+
+  it('verifyMember từ chối xác minh thành viên ngoài danh sách contract_members hoặc thiếu ngày sinh/giới tính', async () => {
+    const prisma = {
+      medicalContract: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'con-1',
+          familyId: 'fam-1',
+          members: [{ patientId: 'pat-covered' }],
+        }),
+      },
+      patient: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'pat-outside',
+          fullName: 'Nguyễn Văn Ngoài',
+          dateOfBirth: new Date('1990-01-01'),
+          gender: Gender.MALE,
+          relationshipToHead: 'OTHER',
+          bloodType: null,
+          chronicDiseases: null,
+          status: 'ACTIVE',
+        }),
+        update: jest.fn(),
+      },
+    } as any;
+
+    const service = new DoctorFamiliesService(prisma);
+    await expect(
+      service.verifyMember(actor, 'con-1', 'pat-outside', {
+        verificationStatus: 'VERIFIED',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    prisma.patient.findFirst.mockResolvedValue({
+      id: 'pat-covered',
+      fullName: 'Nguyễn Thiếu Hồ Sơ',
+      dateOfBirth: null,
+      gender: null,
+      relationshipToHead: 'SELF',
+      bloodType: null,
+      chronicDiseases: null,
+      status: 'ACTIVE',
+    });
+    await expect(
+      service.verifyMember(actor, 'con-1', 'pat-covered', {
+        verificationStatus: 'VERIFIED',
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.patient.update).not.toHaveBeenCalled();
+  });
+
+  it('verifyMember cập nhật VERIFIED thành công khi thành viên thuộc hợp đồng và đủ thông tin', async () => {
+    const prisma = {
+      medicalContract: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'con-1',
+          familyId: 'fam-1',
+          members: [{ patientId: 'pat-1' }],
+        }),
+      },
+      patient: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'pat-1',
+          fullName: 'Nguyễn Văn Đủ',
+          dateOfBirth: new Date('1988-03-15'),
+          gender: Gender.MALE,
+          relationshipToHead: 'SELF',
+          bloodType: 'O+',
+          chronicDiseases: null,
+          status: 'ACTIVE',
+        }),
+        update: jest.fn().mockResolvedValue({
+          id: 'pat-1',
+          fullName: 'Nguyễn Văn Đủ',
+          dateOfBirth: new Date('1988-03-15'),
+          gender: Gender.MALE,
+          relationshipToHead: 'SELF',
+          bloodType: 'O+',
+          chronicDiseases: null,
+          status: 'ACTIVE',
+          verificationStatus: 'VERIFIED',
+          verifiedAt: new Date(),
+          verificationNote: null,
+        }),
+      },
+    } as any;
+
+    const service = new DoctorFamiliesService(prisma);
+    const result = await service.verifyMember(actor, 'con-1', 'pat-1', {
+      verificationStatus: 'VERIFIED',
+    });
+
+    expect(result.verificationStatus).toBe('VERIFIED');
+    expect(result.isCoveredByContract).toBe(true);
+    expect(result.profileCompleteness.isComplete).toBe(true);
   });
 });

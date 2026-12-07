@@ -7,6 +7,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -25,8 +26,10 @@ import type { Response } from 'express';
 import { JwtAuthGuard } from '../../../core/auth/jwt-auth.guard';
 import { Roles, RolesGuard } from '../../../core/auth/roles.guard';
 import {
+  CompleteTelehealthEncounterDto,
   CreateTelehealthMessageDto,
   ReportTelemetryDto,
+  UpsertConsultNoteDto,
 } from '../dto/telehealth.dto';
 import { TelehealthService } from '../services/telehealth.service';
 import type { TelehealthActor } from '../services/telehealth.service';
@@ -157,9 +160,86 @@ export class TelehealthController {
     @Param('encounterId', ParseUUIDPipe) encounterId: string,
     @Req() req: { user: TelehealthActor },
   ) {
-    return (this.telehealthService as any).getFamilyClinicalSnapshot(
+    return this.telehealthService.getFamilyClinicalSnapshot(
       encounterId,
       req.user,
     );
+  }
+
+  @Get(':encounterId/members')
+  @ApiOperation({
+    summary: 'Danh sách thành viên có thể được tư vấn trong buổi khám Video',
+  })
+  listMembers(
+    @Param('encounterId', ParseUUIDPipe) encounterId: string,
+    @Req() req: { user: TelehealthActor },
+  ) {
+    return this.telehealthService.listEncounterMembers(encounterId, req.user);
+  }
+
+  @Get(':encounterId/notes')
+  @ApiOperation({
+    summary:
+      'Ghi chú tư vấn của bác sĩ trong buổi Video (gia đình chỉ thấy ghi chú đã chia sẻ)',
+  })
+  listConsultNotes(
+    @Param('encounterId', ParseUUIDPipe) encounterId: string,
+    @Req() req: { user: TelehealthActor },
+  ) {
+    return this.telehealthService.listConsultNotes(encounterId, req.user);
+  }
+
+  @Put(':encounterId/notes')
+  @Roles('DOCTOR')
+  @ApiOperation({
+    summary:
+      'Bác sĩ lưu (tự động) ghi chú tư vấn cho 1 thành viên: bệnh ghi nhận, thuốc, ăn uống, vận động',
+  })
+  upsertConsultNote(
+    @Param('encounterId', ParseUUIDPipe) encounterId: string,
+    @Req() req: { user: TelehealthActor },
+    @Body() dto: UpsertConsultNoteDto,
+  ) {
+    return this.telehealthService.upsertConsultNote(encounterId, req.user, dto);
+  }
+
+  @Post(':encounterId/complete')
+  @Roles('DOCTOR')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Bác sĩ hoàn tất buổi Tư vấn Video (WRAP_UP → COMPLETED) và chia sẻ ghi chú cho gia đình',
+  })
+  completeEncounter(
+    @Param('encounterId', ParseUUIDPipe) encounterId: string,
+    @Req() req: { user: TelehealthActor },
+    @Body() dto: CompleteTelehealthEncounterDto,
+  ) {
+    return this.telehealthService.completeEncounter(encounterId, req.user, dto);
+  }
+}
+
+@ApiTags('Telehealth')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles('FAMILY_REP')
+@Controller('api/v1/telehealth/consult-notes')
+export class TelehealthConsultNotesController {
+  constructor(private readonly telehealthService: TelehealthService) {}
+
+  @Get()
+  @ApiOperation({
+    summary:
+      'Gia đình xem lời dặn của bác sĩ sau các buổi Tư vấn Video (lọc theo thành viên)',
+  })
+  listFamilyConsultNotes(
+    @Req() req: { user: TelehealthActor },
+    @Query('patientId') patientId?: string,
+    @Query('encounterId') encounterId?: string,
+  ) {
+    return this.telehealthService.listFamilyConsultNotes(req.user, {
+      patientId: patientId || undefined,
+      encounterId: encounterId || undefined,
+    });
   }
 }

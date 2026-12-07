@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException } from '@nestjs/common';
 import { DoctorClinicalTier, MatchingQueueStatus } from '@prisma/client';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 import { DoctorMatchingService } from '../services/doctor-matching.service';
+import { PricingPolicyService } from '../../pricing-policy/pricing-policy.service';
 
 describe('DoctorMatchingService & Admin Queue (Tasks 4.1 & 4.2)', () => {
   const familyUser: AuthenticatedUser = {
@@ -396,5 +397,124 @@ describe('DoctorMatchingService & Admin Queue (Tasks 4.1 & 4.2)', () => {
         html: expect.stringContaining('BS. B (Nhiều slot trống)'),
       }),
     );
+  });
+
+  describe('Hạng CSYT + trình độ bác sĩ gia đình chọn (tính vào giá)', () => {
+    it('lọc bắt buộc theo hạng ở cả 2 lượt truy vấn và lưu hạng vào phiên ghép', async () => {
+      const { service, jevClientMock, prismaMock } = createHarness();
+      prismaMock.doctor.findMany
+        .mockResolvedValueOnce([candidateB]) // lượt 1 < 4 ứng viên → chạy lượt 2
+        .mockResolvedValueOnce([candidateB]);
+      jevClientMock.scoreCandidates.mockResolvedValue({
+        ok: true,
+        modelVersion: 'jev-1.14.0',
+        scores: [{ doctorId: 'doc-b', fitScore: 0.9 }],
+      });
+
+      const result = await service.matchDoctors(familyUser, {
+        packageId: 'pkg-1',
+        memberCount: 4,
+        requestedAcademicTitle: 'TS.BS',
+        requestedFacilityTier: 'PROVINCIAL',
+        requestedDoctorGroup: 'GROUP_2',
+        careCategories: ['Khám định kỳ cả nhà'],
+      });
+
+      expect(result.outcome).toBe('MATCHED');
+      const tierWhere = [
+        { facility: { facilityTier: 'PROVINCIAL', facilityTierVerifiedAt: { not: null } } },
+        {
+          doctorDegree: { in: ['CKII', 'TS', 'PGS', 'GS'] },
+          credentials: { some: { credentialType: 'DEGREE', platformApproved: true } },
+        },
+      ];
+      expect(prismaMock.doctor.findMany).toHaveBeenCalledTimes(2);
+      for (const call of prismaMock.doctor.findMany.mock.calls) {
+        expect(call[0].where.AND).toEqual(tierWhere);
+      }
+      expect(prismaMock.matchingSession.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            requestedFacilityTier: 'PROVINCIAL',
+            requestedDoctorGroup: 'GROUP_2',
+          }),
+        }),
+      );
+    });
+
+    it('không chọn hạng → không thêm điều kiện lọc theo hạng', async () => {
+      const { service, jevClientMock, prismaMock } = createHarness();
+      jevClientMock.scoreCandidates.mockResolvedValue({
+        ok: true,
+        modelVersion: 'jev-1.14.0',
+        scores: [
+          { doctorId: 'doc-a', fitScore: 0.8 },
+          { doctorId: 'doc-b', fitScore: 0.85 },
+        ],
+      });
+      await service.matchDoctors(familyUser, {
+        packageId: 'pkg-1',
+        memberCount: 4,
+        careCategories: ['Tim mạch'],
+      });
+      expect(prismaMock.doctor.findMany.mock.calls[0][0].where.AND).toEqual([]);
+    });
+
+    it('không có bác sĩ đúng hạng → PLATFORM_FULL kèm gợi ý hạ hạng', async () => {
+      const { service, prismaMock } = createHarness();
+      prismaMock.doctor.findMany.mockResolvedValue([]);
+      const result = await service.matchDoctors(familyUser, {
+        packageId: 'pkg-1',
+        memberCount: 4,
+        requestedFacilityTier: 'CENTRAL',
+        requestedDoctorGroup: 'GROUP_3',
+        careCategories: ['Tim mạch'],
+      });
+      expect(result.outcome).toBe('PLATFORM_FULL');
+      if (result.outcome === 'PLATFORM_FULL') {
+        expect(result.message).toContain('đúng hạng CSYT và trình độ bạn chọn');
+        expect(result.hotline).toBe('1900 8821');
+      }
+    });
+
+    it('Admin phân công bác sĩ không đạt hạng gia đình đã chọn → 409 PRICING_TIER_NOT_MET', async () => {
+      const { prismaMock, jevClientMock, mailerMock } = createHarness();
+      const pricingPrisma: any = {
+        doctor: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'doc-b',
+            facilityId: 'fac-b',
+            doctorDegree: 'CKI',
+            facility: { facilityTier: 'STANDARD_CLINIC', facilityTierVerifiedAt: null },
+            credentials: [{ id: 'cred' }],
+          }),
+        },
+      };
+      const service = new DoctorMatchingService(
+        prismaMock,
+        jevClientMock,
+        mailerMock,
+        undefined,
+        new PricingPolicyService(pricingPrisma),
+      );
+      prismaMock.matchingQueueRequest.findUnique.mockResolvedValue({
+        id: 'queue-1',
+        userId: 'user-fam-1',
+        familyId: 'fam-1',
+        status: MatchingQueueStatus.QUEUED,
+        slaExpiresAt: new Date(Date.now() + 3600_000),
+        requestedFacilityTier: 'PROVINCIAL',
+        requestedDoctorGroup: 'GROUP_2',
+        servicePackage: { id: 'pkg-1', packageName: 'Gói Đồng Hành' },
+        user: { id: 'user-fam-1', email: 'family@famidoc.vn', fullName: 'Gia đình A' },
+        familyUnit: null,
+      });
+      prismaMock.medicalContract.count.mockResolvedValue(3);
+
+      await expect(
+        service.assignQueueDoctor(adminUser, 'queue-1', { doctorId: 'doc-b' }, '127.0.0.1'),
+      ).rejects.toMatchObject({ errorCode: 'PRICING_TIER_NOT_MET' });
+      expect(prismaMock.matchingQueueRequest.update).not.toHaveBeenCalled();
+    });
   });
 });

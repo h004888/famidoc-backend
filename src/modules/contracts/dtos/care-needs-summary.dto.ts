@@ -115,6 +115,12 @@ export class PatientCareSummaryDto {
   @ApiPropertyOptional({ example: false })
   noKnownAllergies?: boolean;
 
+  @ApiPropertyOptional({ example: 'UNVERIFIED' })
+  verificationStatus?: string;
+
+  @ApiPropertyOptional({ example: null, nullable: true })
+  verificationNote?: string | null;
+
   @ApiProperty({ type: [PatientAllergySummaryDto] })
   allergies!: PatientAllergySummaryDto[];
 

@@ -37,10 +37,19 @@ describe('TelehealthService - Session Lifecycle', () => {
       updateSessionTelemetry: jest.fn(),
       endSessionIdempotent: jest.fn(),
       findSessionByRoomSid: jest.fn(),
+      findStaleInProgressTelehealthIds: jest.fn(),
       ensureSessionStartedByRoomSid: jest.fn(),
       listMessages: jest.fn(),
       createMessage: jest.fn(),
       findMessageById: jest.fn(),
+      listConsultNotes: jest.fn().mockResolvedValue([]),
+      upsertConsultNote: jest.fn(),
+      shareConsultNotes: jest.fn().mockResolvedValue(0),
+      listSharedConsultNotesForFamily: jest.fn().mockResolvedValue([]),
+      findContractMemberPatients: jest.fn().mockResolvedValue([]),
+      completeTelehealthEncounter: jest.fn(),
+      getClinicalSnapshotForPatients: jest.fn().mockResolvedValue([]),
+      createNotification: jest.fn().mockResolvedValue(undefined),
     };
     livekit = {
       createParticipantToken: jest.fn().mockResolvedValue('jwt-token-123'),
@@ -165,5 +174,135 @@ describe('TelehealthService - Session Lifecycle', () => {
     });
     expect(ended.durationSeconds).toBe(65);
     expect(repo.endSessionIdempotent).toHaveBeenCalled();
+  });
+
+  describe('ca Video bị bỏ dở (không ai bấm Kết thúc)', () => {
+    const startedAt = new Date('2026-12-05T01:00:00Z');
+    const openSession = {
+      id: 'sess-1',
+      encounterId: 'enc-1',
+      roomSid: 'telehealth-enc-1',
+      startedAt,
+      endedAt: null,
+    };
+    const inProgress = {
+      ...baseEncounter,
+      encounterStatus: EncounterStatus.IN_PROGRESS,
+      telehealthSession: openSession,
+    };
+
+    beforeEach(() => {
+      (livekit as any).countParticipants = jest.fn();
+      repo.endSessionIdempotent.mockResolvedValue(openSession as any);
+    });
+
+    it('webhook room_finished KHÔNG đóng phiên → hai bên vẫn vào lại được', async () => {
+      livekit.receiveWebhook.mockResolvedValue({
+        event: 'room_finished',
+        room: { name: 'telehealth-enc-1' },
+      } as any);
+
+      await expect(service.handleWebhookEvent('{}', 'auth')).resolves.toEqual({
+        received: true,
+      });
+      expect(repo.endSessionIdempotent).not.toHaveBeenCalled();
+    });
+
+    it('tự đóng ca treo khi phòng trống: WRAP_UP, chia sẻ ghi chú, báo bác sĩ', async () => {
+      const now = new Date('2026-12-05T05:00:00Z');
+      repo.findStaleInProgressTelehealthIds.mockResolvedValue(['enc-1']);
+      repo.findEncounterForTelehealth.mockResolvedValue(inProgress);
+      (livekit as any).countParticipants.mockResolvedValue(0);
+
+      // Lần đầu thấy trống: chỉ ghi nhận, chưa đóng.
+      await expect(service.autoCloseStaleSessions(now)).resolves.toBe(0);
+      expect(repo.endSessionIdempotent).not.toHaveBeenCalled();
+      // Vẫn trống sau ≥ 10 phút → đóng.
+      const later = new Date(now.getTime() + 10 * 60 * 1000);
+      await expect(service.autoCloseStaleSessions(later)).resolves.toBe(1);
+
+      // Mặc định 180 phút kể từ lúc phiên bắt đầu.
+      expect(repo.findStaleInProgressTelehealthIds).toHaveBeenCalledWith(
+        new Date('2026-12-05T02:00:00Z'),
+      );
+      expect(repo.findStaleInProgressTelehealthIds).toHaveBeenLastCalledWith(
+        new Date('2026-12-05T02:10:00Z'),
+      );
+      expect(repo.endSessionIdempotent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionId: 'sess-1',
+          closedByRole: 'SYSTEM',
+          transitionToWrapUp: true,
+        }),
+      );
+      expect(repo.shareConsultNotes).toHaveBeenCalledWith(
+        'enc-1',
+        expect.any(Date),
+      );
+      expect(repo.createNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'doc-user-1',
+          type: 'TELEHEALTH_SESSION_AUTO_CLOSED',
+          referenceId: 'enc-1',
+        }),
+      );
+    });
+
+    it('phòng trống rồi có người vào lại → đếm lại từ đầu, không đóng', async () => {
+      const t0 = new Date('2026-12-05T05:00:00Z');
+      repo.findStaleInProgressTelehealthIds.mockResolvedValue(['enc-1']);
+      repo.findEncounterForTelehealth.mockResolvedValue(inProgress);
+      const count = (livekit as any).countParticipants;
+
+      count.mockResolvedValueOnce(0);
+      await service.autoCloseStaleSessions(t0);
+      count.mockResolvedValueOnce(1);
+      await service.autoCloseStaleSessions(
+        new Date(t0.getTime() + 5 * 60 * 1000),
+      );
+      count.mockResolvedValueOnce(0);
+      await expect(
+        service.autoCloseStaleSessions(new Date(t0.getTime() + 15 * 60 * 1000)),
+      ).resolves.toBe(0);
+      expect(repo.endSessionIdempotent).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['còn người trong phòng', 2],
+      ['không đọc được LiveKit', null],
+    ])('không tự đóng khi %s', async (_label, count) => {
+      repo.findStaleInProgressTelehealthIds.mockResolvedValue(['enc-1']);
+      repo.findEncounterForTelehealth.mockResolvedValue(inProgress);
+      (livekit as any).countParticipants.mockResolvedValue(count);
+
+      await expect(service.autoCloseStaleSessions()).resolves.toBe(0);
+      expect(repo.endSessionIdempotent).not.toHaveBeenCalled();
+    });
+
+    it('sửa dữ liệu cũ: phiên đã đóng nhưng ca vẫn IN_PROGRESS → vẫn chuyển WRAP_UP khi bác sĩ kết thúc', async () => {
+      const endedAt = new Date('2026-12-05T01:30:00Z');
+      repo.findEncounterForTelehealth.mockResolvedValue({
+        ...inProgress,
+        telehealthSession: { ...openSession, endedAt },
+      });
+
+      await service.endSession('enc-1', { id: 'doc-user-1', role: 'DOCTOR' });
+
+      expect(repo.endSessionIdempotent).toHaveBeenCalledWith(
+        expect.objectContaining({ endedAt, transitionToWrapUp: true }),
+      );
+      expect(repo.shareConsultNotes).toHaveBeenCalledWith('enc-1', endedAt);
+    });
+
+    it('ca đã WRAP_UP và phiên đã đóng → kết thúc lại là no-op', async () => {
+      repo.findEncounterForTelehealth.mockResolvedValue({
+        ...inProgress,
+        encounterStatus: EncounterStatus.WRAP_UP,
+        telehealthSession: { ...openSession, endedAt: startedAt },
+      });
+
+      await service.endSession('enc-1', { id: 'doc-user-1', role: 'DOCTOR' });
+      expect(repo.endSessionIdempotent).not.toHaveBeenCalled();
+    });
   });
 });

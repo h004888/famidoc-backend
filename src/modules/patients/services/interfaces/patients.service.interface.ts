@@ -7,6 +7,7 @@ import type {
 import type { AuthenticatedUser } from '../../../../core/auth/authenticated-request';
 import type { CreatePatientDto } from '../../dtos/create-patient.dto';
 import type { UpdatePatientDto } from '../../dtos/update-patient.dto';
+import type { VerifyPatientDto } from '../../dtos/verify-patient.dto';
 import type { CreateAllergyDto } from '../../dtos/create-allergy.dto';
 import type { CreateChronicConditionDto } from '../../dtos/create-chronic-condition.dto';
 import type { UpdateChronicConditionDto } from '../../dtos/update-chronic-condition.dto';
@@ -39,6 +40,11 @@ export interface IPatientsService {
     patientId: string,
     contractId: string,
   ): Promise<{ patientId: string; contractId: string }>;
+  verifyPatient(
+    user: AuthenticatedUser,
+    id: string,
+    dto: VerifyPatientDto,
+  ): Promise<Patient>;
   addAllergy(
     user: AuthenticatedUser,
     patientId: string,

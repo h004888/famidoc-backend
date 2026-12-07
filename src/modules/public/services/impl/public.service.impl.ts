@@ -1,3 +1,5 @@
+import { buildDoctorTierWhere } from '../../../pricing-policy/doctor-tier-where';
+import { doctorPricingTierView } from '../../../pricing-policy/pricing-tiers';
 import {
   BadRequestException,
   Injectable,
@@ -554,6 +556,7 @@ export class PublicServiceImpl implements IPublicService {
           academicTitle: true,
           experienceYears: true,
           clinicalTier: true,
+          doctorDegree: true,
           bio: true,
           ratingAvg: true,
           totalReviews: true,
@@ -565,7 +568,14 @@ export class PublicServiceImpl implements IPublicService {
               facilityName: true,
               address: true,
               hotline: true,
+              facilityTier: true,
+              facilityTierVerifiedAt: true,
             },
+          },
+          credentials: {
+            where: { credentialType: 'DEGREE', platformApproved: true },
+            select: { credentialType: true, platformApproved: true },
+            take: 1,
           },
           user: {
             select: {
@@ -655,6 +665,11 @@ export class PublicServiceImpl implements IPublicService {
 
     if (dto.clinicalTier) {
       where.clinicalTier = dto.clinicalTier;
+    }
+
+    const tierWhere = buildDoctorTierWhere(dto.facilityTier, dto.doctorGroup);
+    if (tierWhere.length > 0) {
+      where.AND = tierWhere;
     }
 
     return where;
@@ -764,6 +779,7 @@ export class PublicServiceImpl implements IPublicService {
         hasActiveFacility &&
         (doctor as any).acceptingNewContracts !== false,
       clinicalTier,
+      ...doctorPricingTierView(doctor),
       remainingSlots: quota.remainingSlots,
       isQuotaFull: quota.isQuotaFull,
       panel: {
@@ -821,6 +837,7 @@ export class PublicServiceImpl implements IPublicService {
           specialty: true,
           experienceYears: true,
           clinicalTier: true,
+          doctorDegree: true,
           bio: true,
           ratingAvg: true,
           totalReviews: true,
@@ -835,6 +852,8 @@ export class PublicServiceImpl implements IPublicService {
               facilityName: true,
               address: true,
               verificationStatus: true,
+              facilityTier: true,
+              facilityTierVerifiedAt: true,
             },
           },
           credentials: {
@@ -1066,7 +1085,15 @@ export class PublicServiceImpl implements IPublicService {
       remainingSlots: quota.remainingSlots,
       isQuotaFull: quota.isQuotaFull,
       avatarUrl: doc.user?.avatarUrl || null,
-      facility: doc.facility,
+      ...doctorPricingTierView(doc),
+      facility: doc.facility
+        ? {
+            id: doc.facility.id,
+            facilityName: doc.facility.facilityName,
+            address: doc.facility.address,
+            hotline: doc.facility.hotline,
+          }
+        : doc.facility,
     };
   }
 

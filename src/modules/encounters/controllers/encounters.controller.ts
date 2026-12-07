@@ -18,6 +18,7 @@ import {
   ApiBody,
   ApiOperation,
   ApiParam,
+  ApiQuery,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -373,13 +374,26 @@ export class EncountersController {
     summary:
       'CSYT giám sát bảng điều phối ca trực nội viện và lịch khám ngoại viện của bác sĩ',
   })
+  @ApiQuery({
+    name: 'facilityId',
+    required: false,
+    description:
+      'Chỉ dành cho Admin: lọc theo một CSYT. Bỏ trống để xem toàn bộ nền tảng.',
+  })
   @ResponseMessage('Lấy bảng điều phối ca trực thành công')
   getFacilityScheduleBoard(
     @Req() req: AuthenticatedRequest,
     @Query('fromDate') fromDate?: string,
     @Query('toDate') toDate?: string,
+    // Chỉ Admin dùng để lọc một CSYT; CSYT luôn bị giới hạn ở cơ sở của mình.
+    @Query('facilityId') facilityId?: string,
   ) {
-    return this.service.getFacilityScheduleBoard(req.user, fromDate, toDate);
+    return this.service.getFacilityScheduleBoard(
+      req.user,
+      fromDate,
+      toDate,
+      facilityId,
+    );
   }
 
   @Get(':id')

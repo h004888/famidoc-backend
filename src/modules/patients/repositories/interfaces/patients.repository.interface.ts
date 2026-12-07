@@ -5,6 +5,7 @@ import type {
   PatientChronicCondition,
   PatientDocument,
   PatientDocumentType,
+  PatientVerificationStatus,
   VitalSign,
 } from '@prisma/client';
 import type { CreatePatientDto } from '../../dtos/create-patient.dto';
@@ -69,11 +70,28 @@ export type SerializedVitalSign = Omit<
   bloodGlucose: number | null;
 };
 
-export type DuplicatePatientConflict = 'SELF';
+export type DuplicatePatientConflict = 'SELF' | 'SAME_PERSON';
 
 export interface PatientDuplicateCriteria {
   checkSelf?: boolean;
+  fullName?: string;
+  dateOfBirth?: Date | null;
+  excludePatientId?: string;
 }
+
+export interface VerifyPatientRecordInput {
+  verificationStatus: PatientVerificationStatus;
+  verifiedByUserId: string;
+  verifiedAt: Date;
+  verificationNote: string | null;
+}
+
+export type UpdatePatientRecordInput = UpdatePatientDto & {
+  verificationStatus?: PatientVerificationStatus;
+  verifiedByUserId?: string | null;
+  verifiedAt?: Date | null;
+  verificationNote?: string | null;
+};
 
 export const PATIENTS_REPOSITORY_TOKEN = Symbol('PATIENTS_REPOSITORY');
 
@@ -111,8 +129,13 @@ export interface IPatientsRepository {
   findById(id: string): Promise<PatientDetail | null>;
   findByFamilyId(familyId: string): Promise<Patient[]>;
   findAll(): Promise<Patient[]>;
-  update(id: string, data: UpdatePatientDto): Promise<Patient>;
+  update(id: string, data: UpdatePatientRecordInput): Promise<Patient>;
   softDeactivate?(id: string): Promise<Patient>;
+  verifyPatient?(id: string, data: VerifyPatientRecordInput): Promise<Patient>;
+  isPatientUnderDoctorCare?(
+    patientId: string,
+    doctorUserId: string,
+  ): Promise<boolean>;
   findFamilyUnitByRepresentativeUserId(
     representativeUserId: string,
   ): Promise<FamilyUnit | null>;

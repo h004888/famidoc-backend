@@ -27,6 +27,10 @@ import type {
 import { PrismaEncountersSession } from '../repositories/impl/encounters.repository.impl';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 
+/** Ngày VN (YYYY-MM-DD) cách hôm nay `days` ngày — tránh test hỏng khi ngày cứng trôi về quá khứ. */
+const vnDateInDays = (days: number): string =>
+  new Date(Date.now() + (7 + 24 * days) * 60 * 60 * 1000).toISOString().slice(0, 10);
+
 describe('EncountersService (Main Business Flow 2.3)', () => {
   let service: EncountersServiceImpl;
   let mockSession: Partial<jest.Mocked<EncountersSession>>;
@@ -274,12 +278,16 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
   });
 
   describe('3. Ad-hoc Encounter Request (TC-H02)', () => {
+    const tomorrowVnIso = new Date(Date.now() + (7 + 24) * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+
     it('TC-H02: Family submits ad-hoc request successfully', async () => {
       const res = await service.createAdHocEncounter(familyActor, {
         contractId: 'contract-1',
         patientId: 'patient-1',
         encounterType: EncounterType.TELEHEALTH,
-        desiredDate: '2026-11-20',
+        desiredDate: tomorrowVnIso,
         desiredTime: '14:00:00',
         reason: 'Sốt cao cần tư vấn gấp',
       });
@@ -291,6 +299,19 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         }),
       );
       expect(res).toBeDefined();
+    });
+
+    it('Từ chối yêu cầu Tư vấn Video có giờ gọi đã qua', async () => {
+      await expect(
+        service.createAdHocEncounter(familyActor, {
+          contractId: 'contract-1',
+          patientId: 'patient-1',
+          encounterType: EncounterType.TELEHEALTH,
+          desiredDate: '2026-11-20',
+          desiredTime: '14:00:00',
+          reason: 'Sốt cao cần tư vấn gấp',
+        }),
+      ).rejects.toThrow('Giờ Tư vấn Video đã chọn đã qua');
     });
 
     it('Fails if actor is not the family representative', async () => {
@@ -429,7 +450,7 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         familyActor,
         'encounter-1',
         {
-          proposedDate: '2026-12-05',
+          proposedDate: vnDateInDays(3),
           proposedTime: '14:00:00',
           rescheduleReason: 'Cần dời sang chiều',
         },
@@ -461,7 +482,7 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         doctorActor,
         'encounter-1',
         {
-          proposedDate: '2026-12-07',
+          proposedDate: vnDateInDays(3),
           proposedTime: '10:30:00',
           rescheduleReason: 'Bác sĩ kẹt lịch trực cấp cứu',
         },
@@ -491,7 +512,7 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         familyActor,
         'encounter-1',
         {
-          proposedDate: '2026-12-05',
+          proposedDate: vnDateInDays(3),
           proposedTime: '10:00:00',
           rescheduleReason: 'Đổi lần thứ 4',
         },
@@ -664,6 +685,78 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       expect(res.facilityId).toBe('facility-1');
       expect(res.encounters).toBeDefined();
       expect(res.pendingRescheduleRequests).toBeDefined();
+    });
+
+    // A1: Admin xem được bảng điều phối của toàn nền tảng hoặc một CSYT.
+    const adminActor: AuthenticatedUser = {
+      id: 'user-admin-1',
+      role: 'ADMIN',
+      familyUnitId: null,
+    };
+    const otherFacilityId = '20000000-0000-4000-8000-000000000001';
+
+    it('Admin không truyền facilityId thì xem ca của mọi CSYT', async () => {
+      const res: any = await service.getFacilityScheduleBoard(adminActor);
+      expect(res.facilityId).toBeNull();
+      expect(mockSession.findEncounters).toHaveBeenCalledWith(
+        { doctor: { facilityId: undefined } },
+        0,
+        100,
+      );
+      expect(mockSession.findFacilityByUserId).not.toHaveBeenCalled();
+    });
+
+    it('Admin truyền facilityId thì chỉ lọc CSYT đó', async () => {
+      const res: any = await service.getFacilityScheduleBoard(
+        adminActor,
+        undefined,
+        undefined,
+        otherFacilityId,
+      );
+      expect(res.facilityId).toBe(otherFacilityId);
+      expect(mockSession.findEncounters).toHaveBeenCalledWith(
+        { doctor: { facilityId: otherFacilityId } },
+        0,
+        100,
+      );
+      expect(mockSession.findPendingRescheduleRequests).toHaveBeenCalledWith({
+        encounter: { contract: { facilityId: otherFacilityId } },
+      });
+    });
+
+    it('CSYT bỏ qua facilityId truyền lên, luôn xem cơ sở của mình', async () => {
+      const res: any = await service.getFacilityScheduleBoard(
+        facilityActor,
+        undefined,
+        undefined,
+        otherFacilityId,
+      );
+      expect(res.facilityId).toBe('facility-1');
+      expect(mockSession.findEncounters).toHaveBeenCalledWith(
+        { doctor: { facilityId: 'facility-1' } },
+        0,
+        100,
+      );
+    });
+
+    it('Admin truyền facilityId sai định dạng → 422 INVALID_UUID_FORMAT', async () => {
+      await expect(
+        service.getFacilityScheduleBoard(
+          adminActor,
+          undefined,
+          undefined,
+          'khong-phai-uuid',
+        ),
+      ).rejects.toMatchObject({
+        errorCode: 'INVALID_UUID_FORMAT',
+        status: 422,
+      });
+    });
+
+    it('Vai trò khác bị từ chối bằng BaseApiException AUTH_FORBIDDEN', async () => {
+      await expect(
+        service.getFacilityScheduleBoard(familyActor),
+      ).rejects.toMatchObject({ errorCode: 'AUTH_FORBIDDEN', status: 403 });
     });
   });
 

@@ -1,10 +1,13 @@
 import {
+  ConflictException,
+  ForbiddenException,
   HttpStatus,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { PatientDocumentType, type Prisma } from '@prisma/client';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 import { writeBusinessAudit } from '../../../core/business/business-helpers';
 import {
@@ -17,6 +20,11 @@ import { BaseApiException } from '../../../core/exceptions/api.exception';
 import { StorageService } from '../../../core/services/storage.service';
 import { validateUploadedDocumentFile } from '../../../core/validation/document-file.validator';
 import type { SaveHomeEnvironmentDto } from '../dtos/home-environment.dto';
+import type {
+  SubmitReferralResultDto,
+  UpdatePatientAdherenceDto,
+  UpsertReferralOrderDto,
+} from '../dtos/referral-and-adherence.dto';
 import type { UploadBookDocumentDto } from '../dtos/share-prescription.dto';
 import {
   assertHomeVisitArrivalConfirmed,
@@ -371,11 +379,37 @@ export class MedicalBooksService {
       where: familyScope(actor),
       select: {
         id: true,
+        homeAddress: true,
         representativeUser: { select: { fullName: true } },
         patients: {
           where: rosterScope(actor),
           select: patientSelect,
           orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
+        },
+        medicalContracts: {
+          where:
+            actor.role === 'DOCTOR'
+              ? { doctor: { userId: actor.id } }
+              : undefined,
+          orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }],
+          take: 5,
+          select: {
+            id: true,
+            contractNumber: true,
+            contractStatus: true,
+            startDate: true,
+            endDate: true,
+            homeVisitAddress: true,
+            remainingHomeVisits: true,
+            remainingTelehealth: true,
+            servicePackage: {
+              select: {
+                packageName: true,
+                periodicVisitsQuota: true,
+                telehealthQuota: true,
+              },
+            },
+          },
         },
       },
       orderBy: [{ representativeUser: { fullName: 'asc' } }, { id: 'asc' }],
@@ -383,11 +417,33 @@ export class MedicalBooksService {
       take: PAGE_SIZE + 1,
     });
     return {
-      items: rows.slice(0, PAGE_SIZE).map((row) => ({
-        id: row.id,
-        representativeName: row.representativeUser.fullName,
-        members: row.patients,
-      })),
+      items: rows.slice(0, PAGE_SIZE).map((row) => {
+        const contracts = row.medicalContracts ?? [];
+        const picked =
+          contracts.find((c) => c.contractStatus === 'ACTIVE') ??
+          contracts[0] ??
+          null;
+        return {
+          id: row.id,
+          representativeName: row.representativeUser.fullName,
+          homeAddress: picked?.homeVisitAddress || row.homeAddress || null,
+          members: row.patients,
+          contract: picked
+            ? {
+                id: picked.id,
+                contractNumber: picked.contractNumber,
+                packageName: picked.servicePackage.packageName,
+                contractStatus: picked.contractStatus,
+                startDate: picked.startDate,
+                endDate: picked.endDate,
+                remainingHomeVisits: picked.remainingHomeVisits,
+                remainingTelehealth: picked.remainingTelehealth,
+                totalHomeVisits: picked.servicePackage.periodicVisitsQuota,
+                totalTelehealth: picked.servicePackage.telehealthQuota,
+              }
+            : null,
+        };
+      }),
       hasNextPage: rows.length > PAGE_SIZE,
     };
   }
@@ -873,6 +929,8 @@ export class MedicalBooksService {
     chainedPredecessors: any[];
     activePrescriptionRecord: any;
     vitals: any;
+    referralOrder?: any;
+    previousVisitContext?: any;
   }) {
     const {
       entry,
@@ -888,6 +946,8 @@ export class MedicalBooksService {
       chainedPredecessors,
       activePrescriptionRecord,
       vitals,
+      referralOrder,
+      previousVisitContext,
     } = params;
     const prescriptionView = (record: any) => ({
       ...record,
@@ -907,8 +967,10 @@ export class MedicalBooksService {
       })),
       patient: {
         id: resolvedPatient.id,
+        familyId: resolvedPatient.familyId,
         fullName: resolvedPatient.fullName,
         dateOfBirth: resolvedPatient.dateOfBirth,
+        gender: resolvedPatient.gender,
         relationshipToHead: resolvedPatient.relationshipToHead,
       },
       doctorName: doctor.doctorName,
@@ -921,6 +983,11 @@ export class MedicalBooksService {
           : null,
       isFinalized: clinicalEmr?.isFinalized ?? false,
       finalizedAt: clinicalEmr?.finalizedAt ?? null,
+      patientAdherenceStatus: clinicalEmr?.patientAdherenceStatus ?? null,
+      patientAdherenceNote: clinicalEmr?.patientAdherenceNote ?? null,
+      patientAdherenceUpdatedAt: clinicalEmr?.patientAdherenceUpdatedAt ?? null,
+      referralOrder: referralOrder ?? null,
+      previousVisitContext: previousVisitContext ?? null,
       exam: clinicalEmr
         ? {
             chiefComplaint: clinicalEmr.chiefComplaint,
@@ -1036,8 +1103,31 @@ export class MedicalBooksService {
             treatmentPlan: true,
             selfCareNotes: true,
             progression: true,
+            patientAdherenceStatus: true,
+            patientAdherenceNote: true,
+            patientAdherenceUpdatedAt: true,
             isFinalized: true,
             finalizedAt: true,
+            referralOrder: {
+              select: {
+                id: true,
+                referralCode: true,
+                targetFacilityName: true,
+                reasonForReferral: true,
+                clinicalSummary: true,
+                transportationMethod: true,
+                status: true,
+                patientProgress: true,
+                patientNote: true,
+                issuedAt: true,
+                submittedAt: true,
+                reviewedAt: true,
+                documents: {
+                  orderBy: [{ uploadedAt: 'desc' }],
+                  select: documentSelect,
+                },
+              },
+            },
             diagnoses: {
               orderBy: [{ lineNumber: 'asc' }, { id: 'asc' }],
               select: {
@@ -1184,6 +1274,135 @@ export class MedicalBooksService {
         actor.id,
         prescriptionSelect,
       );
+    const prevEmr =
+      (await this.prisma.clinicalEmr?.findFirst?.({
+        where: {
+          patientId: resolvedPatient.id,
+          isFinalized: true,
+          encounterId: { not: id },
+        },
+        orderBy: [{ finalizedAt: 'desc' }, { createdAt: 'desc' }],
+        select: {
+          encounterId: true,
+          icd10Code: true,
+          icd10Diagnosis: true,
+          treatmentPlan: true,
+          patientAdherenceStatus: true,
+          patientAdherenceNote: true,
+          patientAdherenceUpdatedAt: true,
+          finalizedAt: true,
+          encounter: {
+            select: {
+              scheduledDate: true,
+              doctor: { select: { doctorName: true } },
+            },
+          },
+          prescriptions: {
+            orderBy: [{ createdAt: 'desc' }],
+            take: 1,
+            select: {
+              id: true,
+              prescriptionCode: true,
+              instructions: true,
+              details: {
+                select: {
+                  medicationName: true,
+                  dosage: true,
+                  frequency: true,
+                  durationDays: true,
+                },
+              },
+            },
+          },
+        },
+      })) ?? null;
+
+    const pendingReferralsRaw =
+      (await this.prisma.referralOrder?.findMany?.({
+        where: {
+          clinicalEmr: {
+            patientId: resolvedPatient.id,
+            encounterId: { not: id },
+          },
+          status: { in: ['ISSUED', 'RESULT_SUBMITTED'] },
+        },
+        orderBy: [{ issuedAt: 'desc' }],
+        take: 5,
+        select: {
+          id: true,
+          referralCode: true,
+          targetFacilityName: true,
+          reasonForReferral: true,
+          clinicalSummary: true,
+          transportationMethod: true,
+          status: true,
+          patientProgress: true,
+          patientNote: true,
+          issuedAt: true,
+          submittedAt: true,
+          reviewedAt: true,
+          clinicalEmr: {
+            select: {
+              encounterId: true,
+              encounter: { select: { scheduledDate: true } },
+            },
+          },
+          documents: {
+            orderBy: [{ uploadedAt: 'desc' }],
+            select: documentSelect,
+          },
+        },
+      })) ?? [];
+
+    const mapReferral = (ref: any) => ({
+      id: ref.id,
+      referralCode: ref.referralCode,
+      targetFacilityName: ref.targetFacilityName,
+      reasonForReferral: ref.reasonForReferral,
+      clinicalSummary: ref.clinicalSummary,
+      transportationMethod: ref.transportationMethod ?? null,
+      status: ref.status,
+      patientProgress: ref.patientProgress,
+      patientNote: ref.patientNote ?? null,
+      issuedAt: ref.issuedAt,
+      submittedAt: ref.submittedAt ?? null,
+      reviewedAt: ref.reviewedAt ?? null,
+      encounterId: ref.clinicalEmr?.encounterId ?? id,
+      scheduledDate: ref.clinicalEmr?.encounter?.scheduledDate ?? null,
+      documents: (ref.documents ?? []).map((d: any) =>
+        documentInfo(resolvedPatient.id, d),
+      ),
+    });
+
+    const previousVisitContext = {
+      previousVisit: prevEmr
+        ? {
+            encounterId: prevEmr.encounterId,
+            scheduledDate: prevEmr.encounter.scheduledDate,
+            doctorName: prevEmr.encounter.doctor.doctorName,
+            icd10Code: prevEmr.icd10Code,
+            icd10Diagnosis: prevEmr.icd10Diagnosis,
+            treatmentPlan: prevEmr.treatmentPlan,
+            patientAdherenceStatus: prevEmr.patientAdherenceStatus ?? null,
+            patientAdherenceNote: prevEmr.patientAdherenceNote ?? null,
+            patientAdherenceUpdatedAt:
+              prevEmr.patientAdherenceUpdatedAt ?? null,
+            prescription: prevEmr.prescriptions[0]
+              ? {
+                  ...prevEmr.prescriptions[0],
+                  details: prevEmr.prescriptions[0].details.map((d) => ({
+                    medicineName: d.medicationName,
+                    dosage: d.dosage,
+                    frequency: d.frequency,
+                    durationDays: d.durationDays,
+                  })),
+                }
+              : null,
+          }
+        : null,
+      pendingReferrals: pendingReferralsRaw.map(mapReferral),
+    };
+
     return this.formatVisitDetailResponse({
       entry,
       participants,
@@ -1197,6 +1416,10 @@ export class MedicalBooksService {
       sameEmrHistory,
       chainedPredecessors,
       activePrescriptionRecord,
+      referralOrder: clinicalEmr?.referralOrder
+        ? mapReferral(clinicalEmr.referralOrder)
+        : null,
+      previousVisitContext,
       vitals,
     });
   }
@@ -1426,6 +1649,7 @@ export class MedicalBooksService {
       where: {
         id: { in: patientIds },
         familyId,
+        status: 'ACTIVE',
         ...(contractId
           ? {
               contractMembers: { some: { contractId } },
@@ -1437,7 +1661,7 @@ export class MedicalBooksService {
     const memberSet = new Set(members.map((m) => m.id));
     if (patientIds.some((pid) => !memberSet.has(pid))) {
       throw new NotFoundException(
-        'Không tìm thấy thành viên thuộc hợp đồng của buổi khám này.',
+        'Không tìm thấy thành viên đang theo dõi thuộc hợp đồng của buổi khám này.',
       );
     }
 
@@ -1546,6 +1770,336 @@ export class MedicalBooksService {
       );
 
       return { homeEnvironment, participants: savedParticipants };
+    });
+  }
+
+  async upsertReferralOrder(
+    actor: AuthenticatedUser,
+    encounterId: string,
+    patientId: string,
+    dto: UpsertReferralOrderDto,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const visit = await tx.encounter.findFirst({
+        where: {
+          id: encounterId,
+          doctor: activePrescribingDoctor(actor.id),
+        },
+        select: {
+          id: true,
+          encounterStatus: true,
+          contract: {
+            select: {
+              familyUnit: {
+                select: { representativeUserId: true },
+              },
+            },
+          },
+        },
+      });
+      if (!visit) {
+        throw new NotFoundException('Không tìm thấy buổi khám trong phạm vi của bạn.');
+      }
+      if (['DISPUTED', 'NO_SHOW', 'CANCELLED'].includes(visit.encounterStatus)) {
+        throw new ConflictException('Ca khám đã bị khóa hoặc hủy, không thể tạo phiếu chỉ định.');
+      }
+
+      const emr = await tx.clinicalEmr.findUnique({
+        where: {
+          encounterId_patientId: { encounterId, patientId },
+        },
+        select: { id: true, referralOrder: { select: { id: true, referralCode: true } } },
+      });
+      if (!emr) {
+        throw new NotFoundException(
+          'Vui lòng lưu hoặc chốt bệnh án cho thành viên trước khi tạo phiếu chỉ định.',
+        );
+      }
+
+      const referralCode =
+        emr.referralOrder?.referralCode ??
+        `REF-${randomUUID().replaceAll('-', '').slice(0, 8).toUpperCase()}`;
+
+      const saved = await tx.referralOrder.upsert({
+        where: { emrId: emr.id },
+        create: {
+          emrId: emr.id,
+          referralCode,
+          targetFacilityName: dto.targetFacilityName.trim(),
+          reasonForReferral: dto.reasonForReferral.trim(),
+          clinicalSummary: dto.clinicalSummary.trim(),
+          transportationMethod: dto.transportationMethod?.trim() || null,
+          status: 'ISSUED',
+          patientProgress: 'PENDING',
+        },
+        update: {
+          targetFacilityName: dto.targetFacilityName.trim(),
+          reasonForReferral: dto.reasonForReferral.trim(),
+          clinicalSummary: dto.clinicalSummary.trim(),
+          transportationMethod: dto.transportationMethod?.trim() || null,
+        },
+      });
+
+      await tx.notification.create({
+        data: {
+          userId: visit.contract.familyUnit.representativeUserId,
+          title: 'Có phiếu chỉ định khám thêm mới',
+          content: `Bác sĩ đã chỉ định khám tại ${saved.targetFacilityName}: ${saved.reasonForReferral}`,
+          type: 'REFERRAL_ORDER_ISSUED',
+          referenceId: encounterId,
+        },
+      });
+
+      await writeBusinessAudit(
+        tx,
+        actor.id,
+        'UPSERT_REFERRAL_ORDER',
+        'ReferralOrder',
+        saved.id,
+      );
+
+      return saved;
+    });
+  }
+
+  async submitReferralResult(
+    actor: AuthenticatedUser,
+    referralId: string,
+    dto: SubmitReferralResultDto,
+    file?: Express.Multer.File,
+  ) {
+    const referral = await this.prisma.referralOrder.findUnique({
+      where: { id: referralId },
+      include: {
+        clinicalEmr: {
+          select: {
+            patientId: true,
+            encounterId: true,
+            encounter: {
+              select: {
+                doctor: { select: { userId: true } },
+                contract: {
+                  select: {
+                    familyUnit: { select: { representativeUserId: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!referral) {
+      throw new NotFoundException('Không tìm thấy phiếu chỉ định.');
+    }
+    if (
+      referral.clinicalEmr.encounter.contract.familyUnit.representativeUserId !==
+      actor.id
+    ) {
+      throw new ForbiddenException(
+        'Bạn không có quyền cập nhật kết quả cho phiếu chỉ định này.',
+      );
+    }
+
+    let uploadedKey: string | null = null;
+    let fileSizeKb = 0;
+    let mimeType: string | null = null;
+    if (file) {
+      const verified = validateUploadedDocumentFile(file);
+      mimeType = verified.contentType;
+      fileSizeKb = Math.ceil(verified.buffer.length / 1024);
+      try {
+        uploadedKey = await this.storage.uploadFile(
+          {
+            ...file,
+            mimetype: verified.contentType,
+            originalname: `document.${verified.extension}`,
+          },
+          documentFolder(referral.clinicalEmr.patientId),
+        );
+      } catch {
+        throw new ServiceUnavailableException(
+          'Chưa tải được tài liệu lên kho lưu trữ.',
+        );
+      }
+    }
+
+    const now = new Date();
+    const todayIso = new Date(now.getTime() + 7 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+
+    return this.prisma.$transaction(async (tx) => {
+      let document: any = null;
+      if (uploadedKey) {
+        document = await tx.patientDocument.create({
+          data: {
+            patientId: referral.clinicalEmr.patientId,
+            referralOrderId: referral.id,
+            documentName:
+              dto.documentName?.trim() ||
+              file?.originalname ||
+              `Kết quả ${referral.referralCode}`,
+            documentType: dto.documentType ?? PatientDocumentType.LAB_RESULT,
+            fileUrl: uploadedKey,
+            mimeType,
+            notes: dto.patientNote?.trim() || null,
+            fileSizeKb,
+            recordedDate: new Date(`${dto.recordedDate ?? todayIso}T00:00:00Z`),
+          },
+          select: documentSelect,
+        });
+      }
+
+      const nextStatus =
+        dto.patientProgress === 'COMPLETED' || Boolean(uploadedKey)
+          ? 'RESULT_SUBMITTED'
+          : 'ISSUED';
+
+      const updated = await tx.referralOrder.update({
+        where: { id: referral.id },
+        data: {
+          patientProgress: dto.patientProgress,
+          patientNote: dto.patientNote?.trim() || null,
+          submittedAt: now,
+          status: nextStatus,
+        },
+      });
+
+      if (referral.clinicalEmr.encounter.doctor.userId) {
+        await tx.notification.create({
+          data: {
+            userId: referral.clinicalEmr.encounter.doctor.userId,
+            title:
+              nextStatus === 'RESULT_SUBMITTED'
+                ? 'Gia đình đã nộp kết quả chỉ định khám'
+                : 'Gia đình đã cập nhật tình trạng chỉ định',
+            content:
+              dto.patientNote?.trim() ||
+              `Phiếu ${referral.referralCode} đã được cập nhật bởi gia đình.`,
+            type: 'REFERRAL_RESULT_SUBMITTED',
+            referenceId: referral.clinicalEmr.encounterId,
+          },
+        });
+      }
+
+      await writeBusinessAudit(
+        tx,
+        actor.id,
+        'SUBMIT_REFERRAL_RESULT',
+        'ReferralOrder',
+        referral.id,
+      );
+
+      return {
+        referral: updated,
+        document: document
+          ? documentInfo(referral.clinicalEmr.patientId, document)
+          : null,
+      };
+    });
+  }
+
+  async reviewReferralOrder(actor: AuthenticatedUser, referralId: string) {
+    const referral = await this.prisma.referralOrder.findUnique({
+      where: { id: referralId },
+      include: {
+        clinicalEmr: {
+          select: {
+            encounter: {
+              select: {
+                doctorId: true,
+                doctor: { select: { userId: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!referral) {
+      throw new NotFoundException('Không tìm thấy phiếu chỉ định.');
+    }
+    if (referral.clinicalEmr.encounter.doctor.userId !== actor.id) {
+      throw new ForbiddenException(
+        'Bạn không phải bác sĩ phụ trách phiếu chỉ định này.',
+      );
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.referralOrder.update({
+        where: { id: referral.id },
+        data: {
+          status: 'REVIEWED',
+          reviewedAt: new Date(),
+          reviewedByDoctorId: referral.clinicalEmr.encounter.doctorId,
+        },
+      });
+      await writeBusinessAudit(
+        tx,
+        actor.id,
+        'REVIEW_REFERRAL_ORDER',
+        'ReferralOrder',
+        referral.id,
+      );
+      return updated;
+    });
+  }
+
+  async updatePatientAdherence(
+    actor: AuthenticatedUser,
+    encounterId: string,
+    patientId: string,
+    dto: UpdatePatientAdherenceDto,
+  ) {
+    const emr = await this.prisma.clinicalEmr.findUnique({
+      where: {
+        encounterId_patientId: { encounterId, patientId },
+      },
+      select: {
+        id: true,
+        encounter: {
+          select: {
+            contract: {
+              select: {
+                familyUnit: { select: { representativeUserId: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!emr) {
+      throw new NotFoundException('Không tìm thấy hồ sơ lần khám của thành viên.');
+    }
+    if (emr.encounter.contract.familyUnit.representativeUserId !== actor.id) {
+      throw new ForbiddenException(
+        'Bạn không có quyền cập nhật tuân thủ cho hồ sơ này.',
+      );
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.clinicalEmr.update({
+        where: { id: emr.id },
+        data: {
+          patientAdherenceStatus: dto.patientAdherenceStatus,
+          patientAdherenceNote: dto.patientAdherenceNote?.trim() || null,
+          patientAdherenceUpdatedAt: new Date(),
+        },
+        select: {
+          id: true,
+          patientAdherenceStatus: true,
+          patientAdherenceNote: true,
+          patientAdherenceUpdatedAt: true,
+        },
+      });
+      await writeBusinessAudit(
+        tx,
+        actor.id,
+        'UPDATE_PATIENT_ADHERENCE',
+        'ClinicalEmr',
+        emr.id,
+      );
+      return updated;
     });
   }
 }

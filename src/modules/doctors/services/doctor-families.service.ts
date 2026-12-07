@@ -1,9 +1,14 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import type { MedicalContractStatus, Prisma } from '@prisma/client';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 import { ContractErrorCode } from '../../../core/constants/error-codes.constant';
 import { PrismaService } from '../../../core/database/prisma.service';
 import { ResourceNotFoundException } from '../../../core/exceptions/api.exception';
+import type { VerifyPatientDto } from '../../patients/dtos/verify-patient.dto';
+import {
+  computeProfileCompleteness,
+  isValidPatientFullName,
+} from '../../patients/utils/profile-completeness.util';
 
 export const DOCTOR_ACCESSIBLE_CONTRACT_STATUSES: MedicalContractStatus[] = [
   'PENDING_DOCTOR_REVIEW',
@@ -13,6 +18,13 @@ export const DOCTOR_ACCESSIBLE_CONTRACT_STATUSES: MedicalContractStatus[] = [
   'PENDING_ACTIVATION',
   'ACTIVE',
   'EXPIRED',
+];
+
+const DOCTOR_VERIFY_CONTRACT_STATUSES: MedicalContractStatus[] = [
+  'ACTIVE',
+  'PENDING_ACTIVATION',
+  'PAID_PENDING_APPROVAL',
+  'PENDING_APPROVAL',
 ];
 
 type ContractSummaryRow = {
@@ -36,6 +48,7 @@ function toContract(contract: ContractSummaryRow) {
     id: contract.id,
     contractNumber: contract.contractNumber,
     status: contract.contractStatus,
+    memberCount: contract.memberCount,
     careGroupName: contract.careGroupName ?? null,
     isProxyRegistration: Boolean(contract.isProxyRegistration),
     homeVisitAddress: contract.homeVisitAddress ?? null,
@@ -65,7 +78,8 @@ function buildOnSiteContact(row: {
 
 /**
  * Danh sách nhóm chăm sóc (hợp đồng y tế) bác sĩ đang phụ trách.
- * Định danh theo từng `contractId` độc lập để hỗ trợ 1 bác sĩ chăm nhiều gói của cùng 1 tài khoản.
+ * Định danh theo từng `contractId` độc lập để hỗ trợ 1 bác sĩ chăm nhiều gói của cùng 1 tài khoản,
+ * đồng thời hỗ trợ xác minh hồ sơ thành viên trong đúng phạm vi `contract_members`.
  */
 @Injectable()
 export class DoctorFamiliesService {
@@ -195,6 +209,9 @@ export class DoctorFamiliesService {
                 currentMedications: true,
                 surgicalAndHospitalHistory: true,
                 status: true,
+                verificationStatus: true,
+                verifiedAt: true,
+                verificationNote: true,
                 allergies: {
                   orderBy: { createdAt: 'desc' },
                   select: {
@@ -275,6 +292,8 @@ export class DoctorFamiliesService {
         ...member,
         heightCm: member.heightCm != null ? Number(member.heightCm) : null,
         weightKg: member.weightKg != null ? Number(member.weightKg) : null,
+        isCoveredByContract: true,
+        profileCompleteness: computeProfileCompleteness(member),
         documents: (member.documents ?? []).map((doc) => ({
           ...doc,
           downloadPath: /^https?:\/\//i.test(doc.fileUrl)
@@ -282,6 +301,120 @@ export class DoctorFamiliesService {
             : `/api/v1/patients/${member.id}/documents/${doc.id}/file`,
         })),
       })),
+    };
+  }
+
+  async verifyMember(
+    actor: AuthenticatedUser,
+    contractIdOrFamilyId: string,
+    patientId: string,
+    dto: VerifyPatientDto,
+  ) {
+    const contract = await this.prisma.medicalContract.findFirst({
+      where: {
+        OR: [{ id: contractIdOrFamilyId }, { familyId: contractIdOrFamilyId }],
+        doctor: { userId: actor.id },
+        contractStatus: { in: DOCTOR_VERIFY_CONTRACT_STATUSES },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        familyId: true,
+        members: { select: { patientId: true } },
+      },
+    });
+
+    if (!contract) {
+      throw new ResourceNotFoundException(
+        ContractErrorCode.FAMILY_UNIT_NOT_FOUND,
+        'Không tìm thấy hợp đồng chăm sóc hợp lệ với nhóm chăm sóc này.',
+        'Bác sĩ chỉ có thể xác minh thành viên thuộc hợp đồng mình đang phụ trách.',
+      );
+    }
+
+    const patient = await this.prisma.patient.findFirst({
+      where: { id: patientId, familyId: contract.familyId },
+      select: {
+        id: true,
+        fullName: true,
+        dateOfBirth: true,
+        gender: true,
+        relationshipToHead: true,
+        bloodType: true,
+        chronicDiseases: true,
+        status: true,
+      },
+    });
+
+    if (!patient) {
+      throw new ResourceNotFoundException(
+        ContractErrorCode.PATIENT_NOT_IN_FAMILY,
+        'Không tìm thấy thành viên trong hộ gia đình.',
+      );
+    }
+
+    if (patient.status !== 'ACTIVE') {
+      throw new BadRequestException(
+        'Không thể xác minh thành viên đã ngừng theo dõi (INACTIVE).',
+      );
+    }
+
+    const coveredIds = new Set(contract.members.map((m) => m.patientId));
+    if (!coveredIds.has(patient.id)) {
+      throw new BadRequestException(
+        'Thành viên này không nằm trong danh sách thành viên được bảo vệ của hợp đồng.',
+      );
+    }
+
+    const completeness = computeProfileCompleteness(patient);
+    if (dto.verificationStatus === 'VERIFIED') {
+      if (
+        !completeness.isComplete ||
+        !isValidPatientFullName(patient.fullName) ||
+        !(patient.relationshipToHead || '').trim()
+      ) {
+        throw new BadRequestException(
+          'Hồ sơ thành viên chưa đầy đủ thông tin (cần họ tên hợp lệ, ngày sinh, giới tính và quan hệ với chủ hộ) nên chưa thể xác minh.',
+        );
+      }
+    }
+
+    if (
+      dto.verificationStatus === 'NEEDS_CORRECTION' &&
+      !dto.verificationNote?.trim()
+    ) {
+      throw new BadRequestException(
+        'Vui lòng nhập ghi chú lý do cần gia đình chỉnh sửa thông tin.',
+      );
+    }
+
+    const updated = await this.prisma.patient.update({
+      where: { id: patient.id },
+      data: {
+        verificationStatus: dto.verificationStatus,
+        verifiedByUserId: actor.id,
+        verifiedAt: new Date(),
+        verificationNote: dto.verificationNote?.trim() || null,
+      },
+      select: {
+        id: true,
+        fullName: true,
+        dateOfBirth: true,
+        gender: true,
+        relationshipToHead: true,
+        bloodType: true,
+        chronicDiseases: true,
+        status: true,
+        verificationStatus: true,
+        verifiedAt: true,
+        verificationNote: true,
+      },
+    });
+
+    return {
+      ...updated,
+      isCoveredByContract: true,
+      profileCompleteness: computeProfileCompleteness(updated),
     };
   }
 }

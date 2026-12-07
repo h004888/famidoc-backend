@@ -15,12 +15,18 @@ import {
   Max,
   MaxLength,
   Min,
+  MinLength,
   registerDecorator,
   ValidateIf,
   ValidateNested,
   type ValidationOptions,
 } from 'class-validator';
-import { isFutureBirthDate } from '../utils/profile-completeness.util';
+import {
+  isBirthDateTooOld,
+  isFutureBirthDate,
+  isValidBloodType,
+  isValidPatientFullName,
+} from '../utils/profile-completeness.util';
 import { CreateChronicConditionDto } from './create-chronic-condition.dto';
 
 const trimString = ({ value }: { value: unknown }) =>
@@ -61,7 +67,6 @@ function EachChronicDiseaseMaxLength(
     });
   };
 }
-
 function IsNotFutureDate(validationOptions?: ValidationOptions) {
   return function (object: object, propertyName: string) {
     registerDecorator({
@@ -79,40 +84,99 @@ function IsNotFutureDate(validationOptions?: ValidationOptions) {
   };
 }
 
+function IsNotTooOldDate(validationOptions?: ValidationOptions) {
+  return function (object: object, propertyName: string) {
+    registerDecorator({
+      name: 'isNotTooOldDate',
+      target: object.constructor,
+      propertyName,
+      options: validationOptions,
+      validator: {
+        validate(value: unknown) {
+          if (typeof value !== 'string' || !value.trim()) return true;
+          return !isBirthDateTooOld(value);
+        },
+      },
+    });
+  };
+}
+
+function IsValidPatientFullName(validationOptions?: ValidationOptions) {
+  return function (object: object, propertyName: string) {
+    registerDecorator({
+      name: 'isValidPatientFullName',
+      target: object.constructor,
+      propertyName,
+      options: validationOptions,
+      validator: {
+        validate(value: unknown) {
+          if (typeof value !== 'string') return false;
+          return isValidPatientFullName(value);
+        },
+      },
+    });
+  };
+}
+
+function IsValidBloodType(validationOptions?: ValidationOptions) {
+  return function (object: object, propertyName: string) {
+    registerDecorator({
+      name: 'isValidBloodType',
+      target: object.constructor,
+      propertyName,
+      options: validationOptions,
+      validator: {
+        validate(value: unknown) {
+          if (value === undefined || value === null || value === '') return true;
+          if (typeof value !== 'string') return false;
+          return isValidBloodType(value);
+        },
+      },
+    });
+  };
+}
+
 export class CreatePatientDto {
   @ApiProperty({
     description: 'Họ và tên bệnh nhân',
     example: 'Nguyễn Văn Con',
   })
   @Transform(trimString)
-  @IsNotEmpty({ message: 'Vui lòng nhập họ và tên bệnh nhân' })
+  @IsNotEmpty({ message: 'Vui lòng nhập họ và tên thành viên.' })
   @IsString()
+  @MinLength(2, { message: 'Họ và tên phải có ít nhất 2 ký tự.' })
   @MaxLength(100)
+  @IsValidPatientFullName({
+    message: 'Họ và tên chỉ được chứa chữ cái và khoảng trắng hợp lệ.',
+  })
   fullName!: string;
 
-  @ApiPropertyOptional({
+  @ApiProperty({
     description: 'Ngày tháng năm sinh (định dạng YYYY-MM-DD)',
     example: '2015-05-20',
   })
-  @IsOptional()
+  @Transform(trimString)
+  @IsNotEmpty({ message: 'Vui lòng cung cấp ngày sinh thành viên.' })
   @IsDateString({}, { message: 'Ngày sinh không đúng định dạng YYYY-MM-DD.' })
   @IsNotFutureDate({ message: 'Ngày sinh không được ở tương lai.' })
-  dateOfBirth?: string;
+  @IsNotTooOldDate({ message: 'Ngày sinh không hợp lệ (tuổi vượt quá 120 năm).' })
+  dateOfBirth!: string;
 
-  @ApiPropertyOptional({
+  @ApiProperty({
     enum: Gender,
     description: 'Giới tính sinh học',
     example: Gender.MALE,
   })
-  @IsOptional()
+  @IsNotEmpty({ message: 'Vui lòng chọn giới tính thành viên.' })
   @IsEnum(Gender, { message: 'Giới tính không hợp lệ.' })
-  gender?: Gender;
+  gender!: Gender;
 
   @ApiPropertyOptional({
     description:
       'Mối quan hệ nhân thân với chủ hộ / đại diện gia đình (BỐ, MẸ, CON, VỢ, CHỒNG, BẢN THÂN...)',
     example: 'CON',
   })
+  @Transform(trimString)
   @ValidateIf(
     (o: CreatePatientDto) =>
       o.relationshipToRepresentative !== undefined ||
@@ -130,6 +194,7 @@ export class CreatePatientDto {
     description:
       'Mối quan hệ nhân thân (alias của relationshipToRepresentative)',
   })
+  @Transform(trimString)
   @ValidateIf(
     (o: CreatePatientDto) =>
       o.relationshipToHead !== undefined ||
@@ -154,6 +219,9 @@ export class CreatePatientDto {
     message: 'Nhóm máu không hợp lệ (chấp nhận A+, A-, B+, B-, AB+, AB-, O+, O-)',
   })
   @MaxLength(10)
+  @IsValidBloodType({
+    message: 'Nhóm máu không hợp lệ (chỉ chấp nhận A, B, AB, O kèm +/-).',
+  })
   bloodType?: string;
 
   @ApiPropertyOptional({
