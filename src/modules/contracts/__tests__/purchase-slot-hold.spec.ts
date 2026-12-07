@@ -60,6 +60,14 @@ function buildService(opts: {
   occupied?: Array<{ date: string; slotWindow: 'MORNING' | 'AFTERNOON' }>;
   holdError?: Error;
   openContract?: { id: string; contractStatus: string } | null;
+  openContracts?: Array<{
+    id: string;
+    contractNumber: string;
+    contractStatus: string;
+    careGroupName: string | null;
+    upgradedFromId: string | null;
+    members: Array<{ patientId: string; fullName?: string | null }>;
+  }>;
 }) {
   const tx = { __tx: true };
   const slotLedger = {
@@ -99,6 +107,22 @@ function buildService(opts: {
     findOpenContractForFamily: jest
       .fn()
       .mockResolvedValue(opts.openContract ?? null),
+    findOpenContractsWithMembersForFamily: jest.fn().mockResolvedValue(
+      opts.openContracts ??
+        (opts.openContract
+          ? [
+              {
+                id: opts.openContract.id,
+                contractNumber: 'MC-OLD-1',
+                contractStatus: opts.openContract.contractStatus,
+                careGroupName: 'Gói hiện tại',
+                upgradedFromId: null,
+                members: [{ patientId: 'p-1', fullName: 'Thành viên 1' }],
+              },
+            ]
+          : []),
+    ),
+    getMaxOpenContractsPerFamily: jest.fn().mockResolvedValue(3),
     recordChange: jest.fn().mockResolvedValue(undefined),
   };
   const service = new ContractsServiceImpl(
@@ -197,7 +221,7 @@ describe('mua gói → lập kế hoạch và giữ chỗ ca', () => {
     ).rejects.toBe(taken);
   });
 
-  it('gia đình đã có gói đang mở → FAMILY_ALREADY_HAS_OPEN_CONTRACT, không tạo hợp đồng/hold', async () => {
+  it('gia đình chọn thành viên đã thuộc gói đang mở → PATIENT_ALREADY_IN_OPEN_CONTRACT, không tạo hợp đồng/hold', async () => {
     const { service, slotLedger, createMedicalContract } = buildService({
       openContract: { id: 'old-contract', contractStatus: 'PENDING_PAYMENT' },
     });
@@ -212,7 +236,53 @@ describe('mua gói → lập kế hoạch và giữ chỗ ca', () => {
         } as any,
       ),
     ).rejects.toMatchObject({
-      response: { code: 'FAMILY_ALREADY_HAS_OPEN_CONTRACT' },
+      response: { code: 'PATIENT_ALREADY_IN_OPEN_CONTRACT' },
+    });
+    expect(createMedicalContract).not.toHaveBeenCalled();
+    expect(slotLedger.hold).not.toHaveBeenCalled();
+  });
+
+  it('gia đình đã đạt trần 3 hợp đồng đang mở → FAMILY_MAX_OPEN_CONTRACTS_REACHED, không tạo hợp đồng/hold', async () => {
+    const { service, slotLedger, createMedicalContract } = buildService({
+      openContracts: [
+        {
+          id: 'c-1',
+          contractNumber: 'MC-1',
+          contractStatus: 'ACTIVE',
+          careGroupName: 'Gói 1',
+          upgradedFromId: null,
+          members: [{ patientId: 'other-1', fullName: 'A' }],
+        },
+        {
+          id: 'c-2',
+          contractNumber: 'MC-2',
+          contractStatus: 'ACTIVE',
+          careGroupName: 'Gói 2',
+          upgradedFromId: null,
+          members: [{ patientId: 'other-2', fullName: 'B' }],
+        },
+        {
+          id: 'c-3',
+          contractNumber: 'MC-3',
+          contractStatus: 'PENDING_DOCTOR_REVIEW',
+          careGroupName: 'Gói 3',
+          upgradedFromId: null,
+          members: [{ patientId: 'other-3', fullName: 'C' }],
+        },
+      ],
+    });
+    await expect(
+      service.createInitialMedicalContract(
+        familyRep as any,
+        {
+          packageId: 'pkg-1',
+          doctorId: 'doc-1',
+          memberCount: 1,
+          patientIds: ['p-4'],
+        } as any,
+      ),
+    ).rejects.toMatchObject({
+      response: { code: 'FAMILY_MAX_OPEN_CONTRACTS_REACHED' },
     });
     expect(createMedicalContract).not.toHaveBeenCalled();
     expect(slotLedger.hold).not.toHaveBeenCalled();

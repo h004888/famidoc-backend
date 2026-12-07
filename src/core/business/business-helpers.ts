@@ -6,6 +6,9 @@ import type { AuthenticatedUser } from '../auth/authenticated-request';
 export interface ContractParties {
   id: string;
   familyId: string;
+  contractNumber?: string | null;
+  careGroupName?: string | null;
+  homeVisitAddress?: string | null;
   doctor?: { userId: string } | null;
   facility: { userId: string };
   familyUnit: { representativeUserId: string };
@@ -94,12 +97,26 @@ export async function notifyContractParties(
     contract.doctor?.userId,
   ].filter((id): id is string => Boolean(id));
   const users = new Set(userIds);
+  const groupLabel = contract.careGroupName?.trim();
+  const codeLabel = contract.contractNumber?.trim();
+  const contractTag =
+    groupLabel && codeLabel
+      ? `[${groupLabel} / ${codeLabel}]`
+      : groupLabel
+        ? `[${groupLabel}]`
+        : codeLabel
+          ? `[${codeLabel}]`
+          : '';
+  const finalContent =
+    contractTag && !content.includes(contractTag)
+      ? `${contractTag} ${content}`
+      : content;
   // Chỉ thông báo trạng thái nghiệp vụ; không đưa chẩn đoán/bệnh án vào thông báo chung.
   await tx.notification.createMany({
     data: [...users].map((userId) => ({
       userId,
       title,
-      content,
+      content: finalContent,
       type,
       referenceId: contract.id,
     })),

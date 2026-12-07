@@ -15,155 +15,220 @@ export const DOCTOR_ACCESSIBLE_CONTRACT_STATUSES: MedicalContractStatus[] = [
   'EXPIRED',
 ];
 
-const latestContractSelect = {
-  orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-  take: 1,
-  select: {
-    id: true,
-    contractNumber: true,
-    contractStatus: true,
-    startDate: true,
-    endDate: true,
-    servicePackage: { select: { packageName: true } },
-    members: { select: { patientId: true } },
-  },
-} satisfies Prisma.FamilyUnit$medicalContractsArgs;
-
-type LatestContractRow = {
+type ContractSummaryRow = {
   id: string;
   contractNumber: string;
   contractStatus: string;
+  careGroupName: string | null;
+  isProxyRegistration: boolean;
+  homeVisitAddress: string | null;
+  onSiteContactName: string | null;
+  onSiteContactPhone: string | null;
+  onSiteContactRelation: string | null;
+  memberCount: number;
   startDate: Date;
   endDate: Date;
   servicePackage: { packageName: string };
-  members?: Array<{ patientId: string }>;
 };
 
-function toContract(contract: LatestContractRow | undefined) {
-  return contract
-    ? {
-        id: contract.id,
-        contractNumber: contract.contractNumber,
-        status: contract.contractStatus,
-        packageName: contract.servicePackage.packageName,
-        startDate: contract.startDate,
-        endDate: contract.endDate,
-      }
-    : null;
+function toContract(contract: ContractSummaryRow) {
+  return {
+    id: contract.id,
+    contractNumber: contract.contractNumber,
+    status: contract.contractStatus,
+    careGroupName: contract.careGroupName ?? null,
+    isProxyRegistration: Boolean(contract.isProxyRegistration),
+    homeVisitAddress: contract.homeVisitAddress ?? null,
+    onSiteContactName: contract.onSiteContactName ?? null,
+    onSiteContactPhone: contract.onSiteContactPhone ?? null,
+    onSiteContactRelation: contract.onSiteContactRelation ?? null,
+    packageName: contract.servicePackage.packageName,
+    startDate: contract.startDate,
+    endDate: contract.endDate,
+  };
+}
+
+function buildOnSiteContact(row: {
+  onSiteContactName?: string | null;
+  onSiteContactPhone?: string | null;
+  onSiteContactRelation?: string | null;
+}) {
+  if (row.onSiteContactName?.trim() && row.onSiteContactPhone?.trim()) {
+    return {
+      name: row.onSiteContactName.trim(),
+      phone: row.onSiteContactPhone.trim(),
+      relation: row.onSiteContactRelation?.trim() || null,
+    };
+  }
+  return null;
 }
 
 /**
- * Hộ gia đình có hợp đồng y tế với bác sĩ đang đăng nhập.
- * Mỗi bác sĩ phụ trách số ít gia đình (≤5) nên danh sách trả về toàn bộ, không phân trang.
+ * Danh sách nhóm chăm sóc (hợp đồng y tế) bác sĩ đang phụ trách.
+ * Định danh theo từng `contractId` độc lập để hỗ trợ 1 bác sĩ chăm nhiều gói của cùng 1 tài khoản.
  */
 @Injectable()
 export class DoctorFamiliesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private familyWhere(actor: AuthenticatedUser): Prisma.FamilyUnitWhereInput {
+  private contractScopeWhere(
+    actor: AuthenticatedUser,
+  ): Prisma.MedicalContractWhereInput {
     return {
-      medicalContracts: {
-        some: {
-          doctor: { userId: actor.id },
-          contractStatus: { in: DOCTOR_ACCESSIBLE_CONTRACT_STATUSES },
-        },
-      },
+      doctor: { userId: actor.id },
+      contractStatus: { in: DOCTOR_ACCESSIBLE_CONTRACT_STATUSES },
     };
   }
 
-  private contractArgs(actor: AuthenticatedUser) {
-    return {
-      ...latestContractSelect,
-      where: {
-        doctor: { userId: actor.id },
-        contractStatus: { in: DOCTOR_ACCESSIBLE_CONTRACT_STATUSES },
-      },
-    } satisfies Prisma.FamilyUnit$medicalContractsArgs;
-  }
-
   async list(actor: AuthenticatedUser) {
-    const rows = await this.prisma.familyUnit.findMany({
-      where: this.familyWhere(actor),
+    const rows = await this.prisma.medicalContract.findMany({
+      where: this.contractScopeWhere(actor),
       select: {
         id: true,
-        homeAddress: true,
-        status: true,
-        representativeUser: { select: { fullName: true, phone: true } },
-        _count: { select: { patients: { where: { status: 'ACTIVE' } } } },
-        medicalContracts: this.contractArgs(actor),
-      },
-      orderBy: [{ representativeUser: { fullName: 'asc' } }, { id: 'asc' }],
-    });
-
-    return rows.map((row) => ({
-      id: row.id,
-      representativeName: row.representativeUser.fullName,
-      representativePhone: row.representativeUser.phone,
-      homeAddress: row.homeAddress,
-      familyStatus: row.status,
-      memberCount: row._count.patients,
-      contract: toContract(row.medicalContracts[0]),
-    }));
-  }
-
-  async detail(actor: AuthenticatedUser, familyId: string) {
-    const row = await this.prisma.familyUnit.findFirst({
-      where: { id: familyId, ...this.familyWhere(actor) },
-      select: {
-        id: true,
-        homeAddress: true,
-        emergencyPhone: true,
-        status: true,
-        representativeUser: { select: { fullName: true, phone: true } },
-        medicalContracts: this.contractArgs(actor),
-        patients: {
-          where: { status: 'ACTIVE' },
-          orderBy: [{ dateOfBirth: 'asc' }, { id: 'asc' }],
+        familyId: true,
+        contractNumber: true,
+        contractStatus: true,
+        careGroupName: true,
+        isProxyRegistration: true,
+        homeVisitAddress: true,
+        onSiteContactName: true,
+        onSiteContactPhone: true,
+        onSiteContactRelation: true,
+        memberCount: true,
+        startDate: true,
+        endDate: true,
+        servicePackage: { select: { packageName: true } },
+        familyUnit: {
           select: {
             id: true,
-            fullName: true,
-            dateOfBirth: true,
-            gender: true,
-            relationshipToHead: true,
-            bloodType: true,
-            heightCm: true,
-            weightKg: true,
-            chronicDiseases: true,
-            currentMedications: true,
-            surgicalAndHospitalHistory: true,
+            homeAddress: true,
+            emergencyPhone: true,
             status: true,
-            allergies: {
-              orderBy: { createdAt: 'desc' },
+            representativeUser: { select: { fullName: true, phone: true } },
+          },
+        },
+        members: {
+          where: { patient: { status: 'ACTIVE' } },
+          select: { patientId: true },
+        },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+
+    return rows.map((row) => {
+      const resolvedAddress =
+        row.homeVisitAddress?.trim() || row.familyUnit.homeAddress;
+      const onSiteContact = buildOnSiteContact(row);
+      return {
+        id: row.id,
+        contractId: row.id,
+        familyId: row.familyId,
+        careGroupName:
+          row.careGroupName?.trim() || row.servicePackage.packageName,
+        isProxyRegistration: Boolean(row.isProxyRegistration),
+        representativeName: row.familyUnit.representativeUser.fullName,
+        representativePhone: row.familyUnit.representativeUser.phone,
+        representative: {
+          fullName: row.familyUnit.representativeUser.fullName,
+          phone: row.familyUnit.representativeUser.phone,
+        },
+        onSiteContact,
+        homeVisitAddress: resolvedAddress,
+        homeAddress: resolvedAddress,
+        familyStatus: row.familyUnit.status,
+        memberCount: row.members.length || row.memberCount,
+        contract: toContract(row),
+      };
+    });
+  }
+
+  async detail(actor: AuthenticatedUser, contractIdOrFamilyId: string) {
+    const row = await this.prisma.medicalContract.findFirst({
+      where: {
+        OR: [{ id: contractIdOrFamilyId }, { familyId: contractIdOrFamilyId }],
+        ...this.contractScopeWhere(actor),
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        familyId: true,
+        contractNumber: true,
+        contractStatus: true,
+        careGroupName: true,
+        isProxyRegistration: true,
+        homeVisitAddress: true,
+        onSiteContactName: true,
+        onSiteContactPhone: true,
+        onSiteContactRelation: true,
+        memberCount: true,
+        startDate: true,
+        endDate: true,
+        servicePackage: { select: { packageName: true } },
+        familyUnit: {
+          select: {
+            id: true,
+            homeAddress: true,
+            emergencyPhone: true,
+            status: true,
+            representativeUser: { select: { fullName: true, phone: true } },
+          },
+        },
+        members: {
+          where: { patient: { status: 'ACTIVE' } },
+          orderBy: [
+            { patient: { dateOfBirth: 'asc' } },
+            { patient: { id: 'asc' } },
+          ],
+          select: {
+            patientId: true,
+            patient: {
               select: {
                 id: true,
-                allergenType: true,
-                allergenName: true,
-                severity: true,
-                clinicalManifestation: true,
-              },
-            },
-            chronicConditions: {
-              orderBy: { createdAt: 'desc' },
-              select: {
-                id: true,
-                conditionName: true,
-                icd10Code: true,
-                clinicalStatus: true,
-                diagnosedAt: true,
-                notes: true,
-              },
-            },
-            documents: {
-              orderBy: { recordedDate: 'desc' },
-              select: {
-                id: true,
-                documentName: true,
-                documentType: true,
-                fileUrl: true,
-                mimeType: true,
-                notes: true,
-                fileSizeKb: true,
-                recordedDate: true,
+                fullName: true,
+                dateOfBirth: true,
+                gender: true,
+                relationshipToHead: true,
+                bloodType: true,
+                heightCm: true,
+                weightKg: true,
+                chronicDiseases: true,
+                currentMedications: true,
+                surgicalAndHospitalHistory: true,
+                status: true,
+                allergies: {
+                  orderBy: { createdAt: 'desc' },
+                  select: {
+                    id: true,
+                    allergenType: true,
+                    allergenName: true,
+                    severity: true,
+                    clinicalManifestation: true,
+                  },
+                },
+                chronicConditions: {
+                  orderBy: { createdAt: 'desc' },
+                  select: {
+                    id: true,
+                    conditionName: true,
+                    icd10Code: true,
+                    clinicalStatus: true,
+                    diagnosedAt: true,
+                    notes: true,
+                  },
+                },
+                documents: {
+                  orderBy: { recordedDate: 'desc' },
+                  select: {
+                    id: true,
+                    documentName: true,
+                    documentType: true,
+                    fileUrl: true,
+                    mimeType: true,
+                    notes: true,
+                    fileSizeKb: true,
+                    recordedDate: true,
+                  },
+                },
               },
             },
           },
@@ -174,32 +239,38 @@ export class DoctorFamiliesService {
     if (!row) {
       throw new ResourceNotFoundException(
         ContractErrorCode.FAMILY_UNIT_NOT_FOUND,
-        'Không tìm thấy hộ gia đình.',
-        'Hộ gia đình không tồn tại hoặc không có hợp đồng với bác sĩ.',
+        'Không tìm thấy nhóm chăm sóc.',
+        'Hợp đồng chăm sóc không tồn tại hoặc không thuộc phạm vi phụ trách của bác sĩ.',
       );
     }
 
-    const latestContract = row.medicalContracts[0] as
-      | LatestContractRow
-      | undefined;
-    const enrolledPatientIds =
-      latestContract?.members && latestContract.members.length > 0
-        ? new Set(latestContract.members.map((m) => m.patientId))
-        : null;
-    const visiblePatients = row.patients.filter(
-      (member) =>
-        member.status !== 'INACTIVE' &&
-        (!enrolledPatientIds || enrolledPatientIds.has(member.id)),
-    );
+    const resolvedAddress =
+      row.homeVisitAddress?.trim() || row.familyUnit.homeAddress;
+    const onSiteContact = buildOnSiteContact(row);
+    const visiblePatients = row.members
+      .map((m) => m.patient)
+      .filter((member) => member && member.status !== 'INACTIVE');
 
     return {
       id: row.id,
-      representativeName: row.representativeUser.fullName,
-      representativePhone: row.representativeUser.phone,
-      homeAddress: row.homeAddress,
-      emergencyPhone: row.emergencyPhone,
-      familyStatus: row.status,
-      contract: toContract(latestContract),
+      contractId: row.id,
+      familyId: row.familyId,
+      careGroupName:
+        row.careGroupName?.trim() || row.servicePackage.packageName,
+      isProxyRegistration: Boolean(row.isProxyRegistration),
+      representativeName: row.familyUnit.representativeUser.fullName,
+      representativePhone: row.familyUnit.representativeUser.phone,
+      representative: {
+        fullName: row.familyUnit.representativeUser.fullName,
+        phone: row.familyUnit.representativeUser.phone,
+      },
+      onSiteContact,
+      homeVisitAddress: resolvedAddress,
+      homeAddress: resolvedAddress,
+      emergencyPhone: onSiteContact?.phone ?? row.familyUnit.emergencyPhone,
+      familyStatus: row.familyUnit.status,
+      memberCount: visiblePatients.length || row.memberCount,
+      contract: toContract(row),
       members: visiblePatients.map((member) => ({
         ...member,
         heightCm: member.heightCm != null ? Number(member.heightCm) : null,

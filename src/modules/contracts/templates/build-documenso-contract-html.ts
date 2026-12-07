@@ -78,6 +78,16 @@ export interface BuildDocumensoContractHtmlInput {
   } | null;
   additionalTerms?: string | null;
   homeVisitAddress?: string | null;
+  careGroupName?: string | null;
+  isProxyRegistration?: boolean;
+  onSiteContactName?: string | null;
+  onSiteContactPhone?: string | null;
+  onSiteContactRelation?: string | null;
+  beneficiaryMembers?: Array<{
+    fullName: string;
+    relationshipToHead?: string | null;
+    dateOfBirth?: Date | string | null;
+  }>;
   isDraftPreview?: boolean;
 }
 
@@ -94,6 +104,40 @@ function formatDateVi(date: Date): string {
     month: '2-digit',
     year: 'numeric',
   }).format(date);
+}
+
+const RELATIONSHIP_LABELS_VI: Record<string, string> = {
+  SELF: 'Bản thân người đại diện',
+  SPOUSE: 'Vợ/Chồng',
+  CHILD: 'Con',
+  FATHER: 'Bố',
+  MOTHER: 'Mẹ',
+  PARENT: 'Bố/Mẹ',
+  GRANDPARENT: 'Ông/Bà',
+  SIBLING: 'Anh/Chị/Em',
+  OTHER: 'Người thân',
+  MEMBER: 'Thành viên',
+};
+
+function formatBeneficiaryMembersSummary(
+  input: BuildDocumensoContractHtmlInput,
+): string {
+  const members = (input.beneficiaryMembers ?? []).filter(
+    (m) => m && typeof m.fullName === 'string' && m.fullName.trim().length > 0,
+  );
+  if (members.length === 0) {
+    return `Theo danh sách ${input.memberCount} thành viên thụ hưởng đã đăng ký gắn với hợp đồng trên nền tảng FamiDoc`;
+  }
+  return members
+    .map((m, idx) => {
+      const relKey = (m.relationshipToHead ?? '').toUpperCase();
+      const relLabel =
+        RELATIONSHIP_LABELS_VI[relKey] ||
+        m.relationshipToHead?.trim() ||
+        'Thành viên';
+      return `${idx + 1}. ${m.fullName.trim()} (${relLabel})`;
+    })
+    .join('; ');
 }
 
 export function buildDocumensoContractFieldValues(
@@ -113,18 +157,32 @@ export function buildDocumensoContractFieldValues(
   const facUser = input.facility.user;
   const docUser = input.doctor?.user;
   const platformLegal = resolvePlatformLegalIdentity(input.admin);
+  const repName =
+    rep?.fullName || `Đại diện hộ ${input.family.familyCode || ''}`.trim();
+  const repPhone = rep?.phone || 'Theo tài khoản FamiDoc';
+  const hasSeparateOnSiteContact = Boolean(
+    input.onSiteContactName?.trim() && input.onSiteContactPhone?.trim(),
+  );
+  const onSiteContactSummary = hasSeparateOnSiteContact
+    ? `${input.onSiteContactName!.trim()}${input.onSiteContactRelation?.trim() ? ` (${input.onSiteContactRelation.trim()})` : ''} — SĐT: ${input.onSiteContactPhone!.trim()}`
+    : `Chính Bên A (${repName} — SĐT: ${repPhone})`;
 
   return {
     contract_number: input.contractNumber,
     created_date_vi: formatDateVi(now),
-    party_a_name:
-      rep?.fullName || `Đại diện hộ ${input.family.familyCode || ''}`.trim(),
+    party_a_name: repName,
+    party_a_registration_role: input.isProxyRegistration
+      ? 'Đăng ký hộ cho người thân & chịu trách nhiệm pháp lý, thanh toán và xác nhận dịch vụ (Bên A không nằm trong danh sách thụ hưởng của gói này)'
+      : 'Trực tiếp tham gia thụ hưởng dịch vụ và đại diện pháp lý cho các thành viên trong gói',
+    care_group_name: input.careGroupName?.trim() || input.pkg.packageName,
     party_a_address:
       input.homeVisitAddress?.trim() ||
       input.family.address ||
       'Theo hồ sơ hộ gia đình trên FamiDoc',
-    party_a_phone: rep?.phone || 'Theo tài khoản FamiDoc',
+    party_a_phone: repPhone,
     party_a_email: rep?.email || 'Chưa cập nhật',
+    on_site_contact_summary: onSiteContactSummary,
+    beneficiary_members_summary: formatBeneficiaryMembersSummary(input),
     party_b_facility_name: input.facility.facilityName,
     party_b_license_number:
       input.facility.licenseNumber || 'Theo hồ sơ GPHĐ Bộ/Sở Y tế',

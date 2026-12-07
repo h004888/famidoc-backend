@@ -77,49 +77,23 @@ export class AutoScheduleFirstVisitService {
     await this.slotLedger?.releaseContractHolds(tx, contract.id);
   }
 
-  private async resolveContractParticipantIds(
-    tx: Prisma.TransactionClient,
+  private resolveContractParticipantIds(
     contract: any,
-  ): Promise<string[]> {
-    let participantIds = Array.isArray(contract.members)
-      ? contract.members.map((m: any) => m.patientId)
+  ): string[] {
+    // Tuyệt đối chỉ lấy danh sách thành viên tường minh trong contract.members;
+    // KHÔNG tự fallback sang toàn bộ patients của FamilyUnit hay tự chèn SELF.
+    return Array.isArray(contract.members)
+      ? Array.from(
+          new Set(
+            contract.members
+              .map((m: { patientId?: string }) => m.patientId)
+              .filter(
+                (pid: unknown): pid is string =>
+                  typeof pid === 'string' && pid.length > 0,
+              ),
+          ),
+        )
       : [];
-    if (
-      participantIds.length === 0 &&
-      contract.familyId &&
-      typeof (tx as { patient?: { findMany?: unknown } }).patient?.findMany ===
-        'function'
-    ) {
-      const familyPatients = await tx.patient.findMany({
-        where: { familyId: contract.familyId, status: 'ACTIVE' },
-        select: { id: true, relationshipToHead: true },
-        orderBy: { createdAt: 'asc' },
-      });
-      const orderedPatients = [
-        ...familyPatients.filter((p) => p.relationshipToHead === 'SELF'),
-        ...familyPatients.filter((p) => p.relationshipToHead !== 'SELF'),
-      ];
-      const cappedPatients =
-        contract.memberCount > 0
-          ? orderedPatients.slice(0, contract.memberCount)
-          : orderedPatients;
-      participantIds = cappedPatients.map((p) => p.id);
-
-      if (
-        participantIds.length > 0 &&
-        typeof (tx as { contractMember?: { createMany?: unknown } })
-          .contractMember?.createMany === 'function'
-      ) {
-        await tx.contractMember.createMany({
-          data: participantIds.map((patientId: string) => ({
-            contractId: contract.id,
-            patientId,
-          })),
-          skipDuplicates: true,
-        });
-      }
-    }
-    return participantIds;
   }
 
   private async planAndConfirmMissingBookings(
@@ -163,20 +137,18 @@ export class AutoScheduleFirstVisitService {
         endIso,
         { excludeContractId: contract.id },
       );
-      // R13: tối đa 1 buổi/ngày/gia đình
+      // R13: tối đa 1 buổi/ngày/hợp đồng (cho phép 2 hợp đồng độc lập cùng tài khoản khám cùng ngày)
+      const contractBusyDates =
+        typeof this.slotLedger.listContractBusyDates === 'function'
+          ? await this.slotLedger.listContractBusyDates(
+              tx,
+              contract.id,
+              startIso,
+              endIso,
+            )
+          : [];
       const familyBusyDates = [
-        ...new Set([
-          ...bookings.map((b) => b.date),
-          ...(contract.familyId
-            ? await this.slotLedger.listFamilyBusyDates(
-                tx,
-                contract.familyId,
-                startIso,
-                endIso,
-                { excludeContractId: contract.id },
-              )
-            : []),
-        ]),
+        ...new Set([...bookings.map((b) => b.date), ...contractBusyDates]),
       ];
       const planInput = {
         startDate: startIso,
@@ -357,10 +329,7 @@ export class AutoScheduleFirstVisitService {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${contract.doctorId}))`;
     }
 
-    const participantIds = await this.resolveContractParticipantIds(
-      tx,
-      contract,
-    );
+    const participantIds = this.resolveContractParticipantIds(contract);
 
     // R7 + R8: chỉ chốt ca khám tại nhà còn hợp lệ — đúng bác sĩ, từ ngày mai (giờ VN).
     const tomorrow = tomorrowInVietnamIso(now);

@@ -127,14 +127,40 @@ export class SlotLedgerService {
     }
   }
 
-  /** Ngày gia đình đã có lượt khám (booking/hold còn hiệu lực) ở bất kỳ hợp đồng nào khác. */
+  /** Ngày hợp đồng đã có lượt khám (booking/hold còn hiệu lực) — quy tắc tối đa 1 lượt/ngày/hợp đồng. */
+  async listContractBusyDates(
+    tx: Prisma.TransactionClient,
+    contractId: string,
+    from: string,
+    to: string,
+    opts: { excludeEncounterId?: string } = {},
+  ): Promise<string[]> {
+    const rows = await tx.$queryRawUnsafe<Array<{ d: string }>>(
+      `SELECT DISTINCT b.slot_date::text AS d
+         FROM doctor_slot_bookings b
+        WHERE b.contract_id = $1::uuid
+          AND b.slot_date >= $2::date AND b.slot_date <= $3::date
+          AND ($4::uuid IS NULL OR b.encounter_id IS NULL OR b.encounter_id <> $4::uuid)
+          AND (b.status = 'BOOKED' OR b.hold_expires_at > now())`,
+      contractId,
+      from,
+      to,
+      opts.excludeEncounterId ?? null,
+    );
+    return rows.map((r) => r.d);
+  }
+
+  /** @deprecated Dùng listContractBusyDates để cho phép 2 hợp đồng độc lập cùng tài khoản khám cùng ngày. */
   async listFamilyBusyDates(
     tx: Prisma.TransactionClient,
     familyId: string,
     from: string,
     to: string,
-    opts: { excludeContractId?: string } = {},
+    opts: { excludeContractId?: string; contractId?: string } = {},
   ): Promise<string[]> {
+    if (opts.contractId) {
+      return this.listContractBusyDates(tx, opts.contractId, from, to);
+    }
     const rows = await tx.$queryRawUnsafe<Array<{ d: string }>>(
       `SELECT DISTINCT b.slot_date::text AS d
          FROM doctor_slot_bookings b

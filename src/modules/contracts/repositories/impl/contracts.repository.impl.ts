@@ -18,6 +18,8 @@ import {
   buildActiveAndHeldWhere,
   clampRenewalGraceDays,
   computeContractHoldExpiresAt,
+  OPEN_CONTRACT_STATUSES,
+  resolveMaxOpenContractsPerFamily,
 } from '../../pricing/doctor-quota.helper';
 import { queueSigningNotices } from '../../services/signing-deadline';
 import {
@@ -63,6 +65,51 @@ export class PrismaContractsSession implements ContractsSession {
       select: { id: true },
     }));
   }
+  async findOpenContractsWithMembersForFamily(
+    familyId: string,
+    exceptId?: string,
+  ) {
+    // Khóa dòng gia đình để chống race condition vượt trần hợp đồng hoặc trùng thành viên giữa 2 giao dịch.
+    await this.tx
+      .$queryRaw`SELECT id FROM family_units WHERE id = ${familyId}::uuid FOR UPDATE`;
+    const rows = await this.tx.medicalContract.findMany({
+      where: {
+        familyId,
+        ...(exceptId ? { id: { not: exceptId } } : {}),
+        contractStatus: {
+          in: [...OPEN_CONTRACT_STATUSES],
+        },
+      },
+      select: {
+        id: true,
+        contractNumber: true,
+        contractStatus: true,
+        careGroupName: true,
+        upgradedFromId: true,
+        members: {
+          select: {
+            patientId: true,
+            patient: {
+              select: {
+                fullName: true,
+              },
+            },
+          },
+        },
+      },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      contractNumber: row.contractNumber,
+      contractStatus: row.contractStatus,
+      careGroupName: row.careGroupName ?? null,
+      upgradedFromId: row.upgradedFromId ?? null,
+      members: (row.members ?? []).map((m) => ({
+        patientId: m.patientId,
+        fullName: m.patient?.fullName ?? null,
+      })),
+    }));
+  }
   async findOpenContractForFamily(familyId: string, exceptId?: string) {
     // Khóa dòng gia đình để hai lần mua đồng thời không cùng qua được kiểm tra.
     await this.tx
@@ -72,13 +119,7 @@ export class PrismaContractsSession implements ContractsSession {
         familyId,
         ...(exceptId ? { id: { not: exceptId } } : {}),
         contractStatus: {
-          in: [
-            'PENDING_DOCTOR_REVIEW',
-            'PENDING_APPROVAL',
-            'PENDING_PAYMENT',
-            'PENDING_ACTIVATION',
-            'ACTIVE',
-          ],
+          in: [...OPEN_CONTRACT_STATUSES],
         },
       },
       select: { id: true, contractStatus: true },
@@ -210,6 +251,10 @@ export class PrismaContractsSession implements ContractsSession {
     );
   }
 
+  async getMaxOpenContractsPerFamily(): Promise<number> {
+    return resolveMaxOpenContractsPerFamily(this.tx);
+  }
+
   findActivePackageByLineage(lineageCode: string) {
     return this.tx.servicePackage.findFirst({
       where: {
@@ -239,6 +284,34 @@ export class PrismaContractsSession implements ContractsSession {
       dateOfBirth: row.dateOfBirth,
       gender: row.gender,
       relationshipToRep: row.relationshipToHead,
+    }));
+  }
+
+  async findContractMembers(contractId: string) {
+    const rows = await this.tx.contractMember.findMany({
+      where: {
+        contractId,
+        patient: { status: 'ACTIVE' },
+      },
+      include: {
+        patient: {
+          select: {
+            id: true,
+            fullName: true,
+            dateOfBirth: true,
+            gender: true,
+            relationshipToHead: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+    return rows.map((row) => ({
+      id: row.patient.id,
+      fullName: row.patient.fullName,
+      dateOfBirth: row.patient.dateOfBirth,
+      gender: row.patient.gender,
+      relationshipToRep: row.patient.relationshipToHead,
     }));
   }
 
@@ -640,10 +713,23 @@ export class PrismaContractsSession implements ContractsSession {
 
   private formatActiveContractForGate(activeContractRow: any) {
     if (!activeContractRow) return null;
+    const memberIds = Array.isArray(activeContractRow.members)
+      ? activeContractRow.members
+          .map((m: { patientId?: string }) => m.patientId)
+          .filter(Boolean)
+      : [];
     return {
       id: activeContractRow.id,
       contractNumber: activeContractRow.contractNumber,
+      careGroupName: activeContractRow.careGroupName ?? null,
+      isProxyRegistration: Boolean(activeContractRow.isProxyRegistration),
+      homeVisitAddress: activeContractRow.homeVisitAddress ?? null,
+      onSiteContactName: activeContractRow.onSiteContactName ?? null,
+      onSiteContactPhone: activeContractRow.onSiteContactPhone ?? null,
+      onSiteContactRelation: activeContractRow.onSiteContactRelation ?? null,
       memberCount: activeContractRow.memberCount,
+      enrolledMemberCount: memberIds.length || activeContractRow.memberCount,
+      memberIds,
       endDate: activeContractRow.endDate,
       packageName: activeContractRow.servicePackage?.packageName ?? null,
       packageDescription: activeContractRow.servicePackage?.description ?? null,
@@ -672,24 +758,45 @@ export class PrismaContractsSession implements ContractsSession {
   }
 
   async findFamilyGateStatus(familyId: string) {
-    const [
-      activeContractRow,
-      pendingContract,
-      familyUnitRow,
-      patientCount,
-      historicalCount,
-    ] = await Promise.all([
-      this.tx.medicalContract.findFirst({
-        where: { familyId, contractStatus: 'ACTIVE' },
+    const activeSelect = {
+      id: true,
+      contractNumber: true,
+      careGroupName: true,
+      isProxyRegistration: true,
+      homeVisitAddress: true,
+      onSiteContactName: true,
+      onSiteContactPhone: true,
+      onSiteContactRelation: true,
+      memberCount: true,
+      endDate: true,
+      members: {
+        select: {
+          patientId: true,
+        },
+      },
+      servicePackage: {
+        select: {
+          packageName: true,
+          description: true,
+        },
+      },
+      facility: {
+        select: {
+          facilityName: true,
+          hotline: true,
+        },
+      },
+      doctor: {
         select: {
           id: true,
-          contractNumber: true,
-          memberCount: true,
-          endDate: true,
-          servicePackage: {
+          doctorName: true,
+          academicTitle: true,
+          specialty: true,
+          experienceYears: true,
+          user: {
             select: {
-              packageName: true,
-              description: true,
+              avatarUrl: true,
+              phone: true,
             },
           },
           facility: {
@@ -698,46 +805,81 @@ export class PrismaContractsSession implements ContractsSession {
               hotline: true,
             },
           },
-          doctor: {
-            select: {
-              id: true,
-              doctorName: true,
-              academicTitle: true,
-              specialty: true,
-              experienceYears: true,
-              user: {
-                select: {
-                  avatarUrl: true,
-                  phone: true,
-                },
-              },
-              facility: {
-                select: {
-                  facilityName: true,
-                  hotline: true,
-                },
+        },
+      },
+    } as const;
+
+    const pendingStatuses = [
+      'PENDING_DOCTOR_REVIEW',
+      'PENDING_APPROVAL',
+      'PENDING_PAYMENT',
+      'PAID_PENDING_APPROVAL',
+      'PENDING_ACTIVATION',
+    ] as const;
+
+    const pendingSelect = {
+      id: true,
+      contractNumber: true,
+      contractStatus: true,
+      careGroupName: true,
+      isProxyRegistration: true,
+      homeVisitAddress: true,
+      memberCount: true,
+      approvalDeadlineAt: true,
+      upgradedFromId: true,
+      servicePackage: {
+        select: { packageName: true },
+      },
+      doctor: {
+        select: { doctorName: true },
+      },
+    } as const;
+
+    const hasFindMany = typeof this.tx.medicalContract.findMany === 'function';
+    const [
+      activeContractRows,
+      pendingContractRows,
+      familyUnitRow,
+      patientCount,
+      historicalCount,
+      maxOpenContracts,
+    ] = await Promise.all([
+      hasFindMany
+        ? this.tx.medicalContract.findMany({
+            where: { familyId, contractStatus: 'ACTIVE' },
+            select: activeSelect,
+            orderBy: { createdAt: 'desc' },
+          })
+        : this.tx.medicalContract
+            .findFirst({
+              where: { familyId, contractStatus: 'ACTIVE' },
+              select: activeSelect,
+              orderBy: { createdAt: 'desc' },
+            })
+            .then((row) => (row ? [row] : [])),
+      hasFindMany
+        ? this.tx.medicalContract.findMany({
+            where: {
+              familyId,
+              contractStatus: {
+                in: [...pendingStatuses],
               },
             },
-          },
-        },
-        orderBy: { createdAt: 'desc' },
-      }),
-      this.tx.medicalContract.findFirst({
-        where: {
-          familyId,
-          contractStatus: {
-            in: ['PENDING_DOCTOR_REVIEW', 'PENDING_APPROVAL', 'PENDING_PAYMENT'],
-          },
-        },
-        select: {
-          id: true,
-          contractNumber: true,
-          contractStatus: true,
-          memberCount: true,
-          approvalDeadlineAt: true,
-        },
-        orderBy: { createdAt: 'desc' },
-      }),
+            select: pendingSelect,
+            orderBy: { createdAt: 'desc' },
+          })
+        : this.tx.medicalContract
+            .findFirst({
+              where: {
+                familyId,
+                contractStatus: {
+                  in: [...pendingStatuses],
+                },
+              },
+              select: pendingSelect,
+              orderBy: { createdAt: 'desc' },
+            })
+            .then((row) => (row ? [row] : [])),
       this.tx.familyUnit.findUnique({
         where: { id: familyId },
         select: {
@@ -755,9 +897,37 @@ export class PrismaContractsSession implements ContractsSession {
       this.tx.medicalContract.count({
         where: { familyId, contractStatus: { in: ['EXPIRED', 'TERMINATED'] } },
       }),
+      this.getMaxOpenContractsPerFamily(),
     ]);
 
-    const activeContract = this.formatActiveContractForGate(activeContractRow);
+    const activeContracts = activeContractRows
+      .map((row) => this.formatActiveContractForGate(row))
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+    const pendingContracts = pendingContractRows.map((row: any) => ({
+      id: row.id,
+      contractNumber: row.contractNumber,
+      contractStatus: row.contractStatus,
+      careGroupName: row.careGroupName ?? null,
+      isProxyRegistration: Boolean(row.isProxyRegistration),
+      homeVisitAddress: row.homeVisitAddress ?? null,
+      memberCount: row.memberCount,
+      approvalDeadlineAt: row.approvalDeadlineAt ?? null,
+      upgradedFromId: row.upgradedFromId ?? null,
+      packageName: row.servicePackage?.packageName ?? null,
+      doctorName: row.doctor?.doctorName ?? null,
+    }));
+
+    const openIds = new Set([
+      ...activeContracts.map((c) => c.id),
+      ...pendingContracts.map((c) => c.id),
+    ]);
+    const nonRenewalPendingCount = pendingContracts.filter(
+      (c) => !(c.upgradedFromId && openIds.has(c.upgradedFromId)),
+    ).length;
+    const openContractCount = activeContracts.length + nonRenewalPendingCount;
+
+    const activeContract = activeContracts[0] ?? null;
+    const pendingContract = pendingContracts[0] ?? null;
 
     const familyUnit = familyUnitRow
       ? {
@@ -772,7 +942,11 @@ export class PrismaContractsSession implements ContractsSession {
 
     return {
       activeContract,
+      activeContracts,
       pendingContract,
+      pendingContracts,
+      openContractCount,
+      maxOpenContracts,
       familyUnit,
       patientCount,
       hasHistoricalContracts: historicalCount > 0,
@@ -782,7 +956,7 @@ export class PrismaContractsSession implements ContractsSession {
   findPatientsByIdsAndFamilyId(patientIds: string[], familyId: string) {
     return this.tx.patient.findMany({
       where: { id: { in: patientIds }, familyId, status: 'ACTIVE' },
-      select: { id: true },
+      select: { id: true, fullName: true, relationshipToHead: true },
     });
   }
 

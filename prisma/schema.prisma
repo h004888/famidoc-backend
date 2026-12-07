@@ -810,6 +810,11 @@ model MedicalContract {
   documensoSignedAt    DateTime? @map("documenso_signed_at") @db.Timestamptz()
   additionalTerms      String?  @map("additional_terms") @db.Text
   homeVisitAddress     String?  @map("home_visit_address") @db.VarChar(500)
+  careGroupName        String?  @map("care_group_name") @db.VarChar(120)
+  isProxyRegistration  Boolean  @default(false) @map("is_proxy_registration")
+  onSiteContactName    String?  @map("on_site_contact_name") @db.VarChar(100)
+  onSiteContactPhone   String?  @map("on_site_contact_phone") @db.VarChar(15)
+  onSiteContactRelation String? @map("on_site_contact_relation") @db.VarChar(50)
   approvalDeadlineAt   DateTime? @map("approval_deadline_at") @db.Timestamptz()
   rejectionReason      String?  @map("rejection_reason") @db.Text
   initialHealthSnapshot Json?   @map("initial_health_snapshot") @db.JsonB
@@ -840,9 +845,8 @@ model MedicalContract {
   refundRequest        ContractRefundRequest?
   continuityIncidents  DoctorContinuityIncident[]
 
-  // BR-06 & GB-19: Mỗi hộ gia đình chỉ có duy nhất 1 hợp đồng ACTIVE
-  // Lưu ý: Chỉ mục UNIQUE có điều kiện WHERE contract_status = 'ACTIVE' được tạo ở tầng PostgreSQL migration:
-  // CREATE UNIQUE INDEX idx_unique_active_contract_per_family ON medical_contracts (family_id) WHERE contract_status = 'ACTIVE';
+  // Đa hợp đồng chăm sóc: 1 FamilyUnit có tối đa MAX_OPEN_CONTRACTS_PER_FAMILY (mặc định 3) hợp đồng đang mở,
+  // mỗi Patient thuộc tối đa 1 hợp đồng đang mở (kiểm soát dưới khóa FOR UPDATE trên family_units).
   @@index([familyId], map: "idx_medical_contracts_family_id")
   @@index([doctorId, contractStatus, holdExpiresAt], map: "idx_medical_contracts_doctor_quota")
   @@index([contractStatus, signingDeadlineAt], map: "idx_medical_contracts_signing_deadline")

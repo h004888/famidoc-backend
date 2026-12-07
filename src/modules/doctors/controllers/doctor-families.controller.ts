@@ -33,23 +33,23 @@ export class DoctorFamiliesController {
   @Get()
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({
-    summary: 'Bác sĩ xem danh sách hộ gia đình mình phụ trách',
+    summary: 'Bác sĩ xem danh sách các nhóm chăm sóc (hợp đồng) mình phụ trách',
     description:
-      'Trả toàn bộ hộ gia đình có hợp đồng với bác sĩ, kèm hợp đồng mới nhất.',
+      'Trả toàn bộ hợp đồng chăm sóc gắn với bác sĩ (định danh theo contractId), kèm tên nhóm chăm sóc, địa chỉ khám tại nhà và đầu mối liên hệ.',
   })
   list(@Req() req: AuthenticatedRequest) {
     return this.service.list(req.user);
   }
 
-  @Get(':familyId')
+  @Get(':contractId')
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({
-    summary: 'Bác sĩ xem chi tiết thành viên của một hộ gia đình',
+    summary: 'Bác sĩ xem chi tiết thành viên của một hợp đồng chăm sóc',
   })
   detail(
     @Req() req: AuthenticatedRequest,
     @Param() params: DoctorFamilyParamsDto,
   ) {
-    return this.service.detail(req.user, params.familyId);
+    return this.service.detail(req.user, params.contractId);
   }
 }

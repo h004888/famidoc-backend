@@ -270,6 +270,14 @@
         {{party_a_name}}
       </div>
       <div class="field-line">
+        <span class="field-label">Vai trò tham gia của Bên A:</span>
+        {{party_a_registration_role}}
+      </div>
+      <div class="field-line">
+        <span class="field-label">Nhóm chăm sóc:</span>
+        {{care_group_name}}
+      </div>
+      <div class="field-line">
         <span class="field-label">Địa chỉ liên hệ / chăm sóc tại nhà:</span>
         {{party_a_address}}
       </div>
@@ -278,6 +286,10 @@
         {{party_a_phone}}
         <span class="field-label">Email tài khoản:</span>
         {{party_a_email}}
+      </div>
+      <div class="field-line">
+        <span class="field-label">Đầu mối liên hệ tại điểm khám:</span>
+        {{on_site_contact_summary}}
       </div>
     </div>
 
@@ -365,6 +377,12 @@
         <th>Số suất thành viên (memberCount)</th>
         <td>
           {{member_count}} thành viên (Gói chuẩn bao gồm sẵn: {{included_members}} thành viên)
+        </td>
+      </tr>
+      <tr>
+        <th>Danh sách thành viên thụ hưởng</th>
+        <td>
+          {{beneficiary_members_summary}}
         </td>
       </tr>
     </table>

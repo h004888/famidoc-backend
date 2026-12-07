@@ -243,6 +243,46 @@ export class CreateMedicalContractDto {
   @IsString()
   @MaxLength(500)
   homeVisitAddress?: string;
+
+  @ApiPropertyOptional({
+    description: 'Tên gợi nhớ nhóm chăm sóc (ví dụ: Gia đình nhỏ Q.7, Bố mẹ Q.3)',
+    example: 'Bố mẹ Q.3',
+  })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(120)
+  careGroupName?: string;
+
+  @ApiPropertyOptional({
+    description: 'Họ tên đầu mối liên hệ tại điểm khám (bỏ trống nếu chính người đại diện đón tiếp)',
+    example: 'Nguyễn Văn An',
+  })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(100)
+  onSiteContactName?: string;
+
+  @ApiPropertyOptional({
+    description: 'Số điện thoại đầu mối liên hệ tại điểm khám (bắt buộc khi nhập tên đầu mối)',
+    example: '0901234567',
+  })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(25)
+  onSiteContactPhone?: string;
+
+  @ApiPropertyOptional({
+    description: 'Mối quan hệ của đầu mối liên hệ tại điểm khám với bệnh nhân/người đại diện',
+    example: 'Bố / Người chăm sóc tại nhà',
+  })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @MaxLength(50)
+  onSiteContactRelation?: string;
 }
 
 export class CreateFourPartyContractDto extends CreateMedicalContractDto {}

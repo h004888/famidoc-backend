@@ -536,31 +536,45 @@ describe('PaymentsServiceImpl (simulation)', () => {
     expect(restored.activation.activated).toBe(true);
   });
 
-  it('activates at most one contract per family under concurrent payment receipts', async () => {
+  it('allows up to 3 concurrent active contracts per family and blocks the 4th', async () => {
     const familyId = randomUUID();
     const first = await pendingPayment(familyId);
     const second = await pendingPayment(familyId);
+    const third = await pendingPayment(familyId);
+    const fourth = await pendingPayment(familyId);
     const results = await Promise.all([
       service.handleVietQRWebhook(payload(first)),
       service.handleVietQRWebhook(
         payload(second, { id: 2, referenceCode: 'REF_2' }),
       ),
+      service.handleVietQRWebhook(
+        payload(third, { id: 3, referenceCode: 'REF_3' }),
+      ),
+      service.handleVietQRWebhook(
+        payload(fourth, { id: 4, referenceCode: 'REF_4' }),
+      ),
     ]);
     expect(
       results.filter((result) => result.activation?.activated),
-    ).toHaveLength(1);
+    ).toHaveLength(3);
     expect(
       results.find((result) => !result.activation?.activated)?.activation
         ?.blockingReasons,
-    ).toContain('FAMILY_ALREADY_HAS_ACTIVE_CONTRACT');
+    ).toContain('FAMILY_MAX_ACTIVE_CONTRACTS_REACHED');
     expect((await service.getPaymentStatus(first.id)).status).toBe(
       PaymentRequestStatus.PAID,
     );
     expect((await service.getPaymentStatus(second.id)).status).toBe(
       PaymentRequestStatus.PAID,
     );
-    const third = await readyContract(familyId);
-    await expect(service.createVietQRPayment(third.id)).rejects.toBeInstanceOf(
+    expect((await service.getPaymentStatus(third.id)).status).toBe(
+      PaymentRequestStatus.PAID,
+    );
+    expect((await service.getPaymentStatus(fourth.id)).status).toBe(
+      PaymentRequestStatus.PAID,
+    );
+    const fifth = await readyContract(familyId);
+    await expect(service.createVietQRPayment(fifth.id)).rejects.toBeInstanceOf(
       ConflictException,
     );
   });

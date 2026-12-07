@@ -34,6 +34,11 @@ export interface IPatientsService {
     dto: UpdatePatientDto,
   ): Promise<Patient>;
   detachPatient(user: AuthenticatedUser, id: string): Promise<Patient>;
+  attachPatientToContract?(
+    user: AuthenticatedUser,
+    patientId: string,
+    contractId: string,
+  ): Promise<{ patientId: string; contractId: string }>;
   addAllergy(
     user: AuthenticatedUser,
     patientId: string,

@@ -204,9 +204,6 @@ describe('PatientsServiceImpl', () => {
 
       const result = await service.createPatient(mockFamilyRep, dto);
 
-      expect(repository.findActiveContractByFamilyId).toHaveBeenCalledWith(
-        'family-uuid-1',
-      );
       expect(repository.create).toHaveBeenCalledWith('family-uuid-1', dto);
       expect(repository.createAndAttachToContract).not.toHaveBeenCalled();
       expect(result).toEqual(mockPatient);
@@ -268,39 +265,102 @@ describe('PatientsServiceImpl', () => {
       ).rejects.toThrow(ForbiddenException);
     });
 
-    it('chặn tạo bệnh nhân với HTTP 400 khi đã đạt trần memberCount của hợp đồng ACTIVE', async () => {
+    it('cho phép tạo hồ sơ thành viên mới ở trạng thái AVAILABLE ngay cả khi gói hiện tại đã đủ suất (không tự gắn gói)', async () => {
       repository.findActiveContractByFamilyId = jest
         .fn()
         .mockResolvedValue({ id: 'contract-active-1', memberCount: 3 });
-      repository.countPatientsByFamilyId = jest.fn().mockResolvedValue(3);
+      repository.countUnassignedPatientsByFamilyId = jest
+        .fn()
+        .mockResolvedValue(0);
       repository.createAndAttachToContract = jest.fn();
+      repository.create.mockResolvedValue(mockPatient);
+
+      const result = await service.createPatient(mockFamilyRep, dto);
+
+      expect(repository.create).toHaveBeenCalledWith('family-uuid-1', dto);
+      expect(repository.createAndAttachToContract).not.toHaveBeenCalled();
+      expect(result).toEqual(mockPatient);
+    });
+
+    it('chặn tạo bệnh nhân với HTTP 400 khi số hồ sơ khả dụng chưa gắn gói đạt trần 10', async () => {
+      repository.countUnassignedPatientsByFamilyId = jest
+        .fn()
+        .mockResolvedValue(10);
 
       await expect(service.createPatient(mockFamilyRep, dto)).rejects.toThrow(
         BadRequestException,
       );
-      expect(repository.countPatientsByFamilyId).toHaveBeenCalledWith(
-        'family-uuid-1',
-      );
-      expect(repository.createAndAttachToContract).not.toHaveBeenCalled();
+      expect(repository.create).not.toHaveBeenCalled();
     });
 
-    it('tạo bệnh nhân thành công và gắn vào ContractMember khi còn suất trong hợp đồng ACTIVE', async () => {
-      repository.findActiveContractByFamilyId = jest
-        .fn()
-        .mockResolvedValue({ id: 'contract-active-1', memberCount: 4 });
-      repository.countPatientsByFamilyId = jest.fn().mockResolvedValue(2);
-      repository.createAndAttachToContract = jest
-        .fn()
-        .mockResolvedValue(mockPatient);
+    it('listFamilyMembers trả kèm membershipStatus (AVAILABLE / LOCKED_ACTIVE / LOCKED_PENDING) và lockedContract', async () => {
+      repository.findByFamilyId.mockResolvedValue([
+        {
+          ...mockPatient,
+          id: 'p-1',
+          contractMembers: [
+            {
+              contractId: 'c-1',
+              contract: {
+                id: 'c-1',
+                contractNumber: 'MC-1',
+                careGroupName: 'Gia đình nhỏ Q.7',
+                contractStatus: 'ACTIVE',
+                doctor: { doctorName: 'BS A' },
+              },
+            },
+          ],
+        } as any,
+        {
+          ...mockPatient,
+          id: 'p-2',
+          contractMembers: [
+            {
+              contractId: 'c-2',
+              contract: {
+                id: 'c-2',
+                contractNumber: 'MC-2',
+                careGroupName: 'Bố mẹ Q.3',
+                contractStatus: 'PENDING_DOCTOR_REVIEW',
+                doctor: { doctorName: 'BS B' },
+              },
+            },
+          ],
+        } as any,
+        {
+          ...mockPatient,
+          id: 'p-3',
+          contractMembers: [],
+        } as any,
+      ]);
 
-      const result = await service.createPatient(mockFamilyRep, dto);
+      const result = (await service.listFamilyMembers(mockFamilyRep)) as any[];
+      expect(result[0].membershipStatus).toBe('LOCKED_ACTIVE');
+      expect(result[0].lockedContract).toEqual({
+        id: 'c-1',
+        contractNumber: 'MC-1',
+        careGroupName: 'Gia đình nhỏ Q.7',
+        doctorName: 'BS A',
+        status: 'ACTIVE',
+      });
+      expect(result[1].membershipStatus).toBe('LOCKED_PENDING');
+      expect(result[1].lockedContract?.id).toBe('c-2');
+      expect(result[2].membershipStatus).toBe('AVAILABLE');
+      expect(result[2].lockedContract).toBeNull();
+    });
 
-      expect(repository.createAndAttachToContract).toHaveBeenCalledWith(
-        'family-uuid-1',
-        'contract-active-1',
-        dto,
-      );
-      expect(result).toEqual(mockPatient);
+    it('detachPatient bị từ chối với ConflictException nếu thành viên đang thuộc hợp đồng đang mở', async () => {
+      repository.findById.mockResolvedValue(mockPatient);
+      repository.findOpenContractForPatient = jest.fn().mockResolvedValue({
+        id: 'c-1',
+        contractNumber: 'MC-1',
+        careGroupName: 'Gia đình nhỏ Q.7',
+        contractStatus: 'ACTIVE',
+      });
+
+      await expect(
+        service.detachPatient(mockFamilyRep, mockPatient.id),
+      ).rejects.toThrow(ConflictException);
     });
 
     it('ưu tiên dùng createWithActiveContractLock khi repository cung cấp cơ chế khóa transaction atomic', async () => {
@@ -358,6 +418,8 @@ describe('PatientsServiceImpl', () => {
       expect(result).toEqual([
         {
           ...mockPatient,
+          membershipStatus: 'AVAILABLE',
+          lockedContract: null,
           profileCompleteness: { isComplete: true, missing: [] },
         },
       ]);
@@ -388,6 +450,8 @@ describe('PatientsServiceImpl', () => {
       expect(repository.findById).toHaveBeenCalledWith('patient-uuid-1');
       expect(result).toEqual({
         ...mockPatient,
+        membershipStatus: 'AVAILABLE',
+        lockedContract: null,
         profileCompleteness: { isComplete: true, missing: [] },
       });
     });
@@ -414,6 +478,8 @@ describe('PatientsServiceImpl', () => {
       const result = await service.getPatientById(mockAdmin, 'patient-uuid-2');
       expect(result).toEqual({
         ...mockOtherFamilyPatient,
+        membershipStatus: 'AVAILABLE',
+        lockedContract: null,
         profileCompleteness: { isComplete: true, missing: [] },
       });
     });

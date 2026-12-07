@@ -142,7 +142,9 @@ const visitSelect = {
   },
   contract: {
     select: {
+      id: true,
       familyId: true,
+      members: { select: { patientId: true } },
       familyUnit: {
         select: {
           representativeUser: {
@@ -553,8 +555,25 @@ export class PrescriptionsService {
           ({ patient }) => patient.id === entry.patientId,
         );
         const patient = emr?.patient ?? participant?.patient;
+        const contractMemberIds = Array.isArray(
+          (visit?.contract as { members?: Array<{ patientId: string }> } | undefined)
+            ?.members,
+        )
+          ? new Set(
+              (
+                visit!.contract as unknown as {
+                  members: Array<{ patientId: string }>;
+                }
+              ).members.map((m) => m.patientId),
+            )
+          : null;
+        const inContract =
+          !contractMemberIds ||
+          contractMemberIds.size === 0 ||
+          contractMemberIds.has(entry.patientId);
         if (
           !visit ||
+          !inContract ||
           patient?.familyId !== familyId ||
           visit.contract.familyId !== familyId
         ) {
@@ -677,10 +696,19 @@ export class PrescriptionsService {
       });
     }
     assertHomeVisitArrivalConfirmed(visit);
+    const visitContractId = (visit.contract as { id?: string }).id;
     const member = await tx.patient.findFirst({
       where: {
         id: patientId,
         familyId: visit.contract.familyId,
+        ...(visitContractId
+          ? {
+              OR: [
+                { contractMembers: { some: { contractId: visitContractId } } },
+                { encounterParticipants: { some: { encounterId: visit.id } } },
+              ],
+            }
+          : {}),
       },
       select: { id: true },
     });
@@ -1339,11 +1367,19 @@ export class PrescriptionsService {
         ],
       });
     }
-    if (patient.familyId !== visit.contract.familyId) {
+    const contractMembers = (
+      visit.contract as { members?: Array<{ patientId: string }> }
+    ).members;
+    const isCoveredByContract =
+      !Array.isArray(contractMembers) ||
+      contractMembers.length === 0 ||
+      contractMembers.some((m) => m.patientId === patient.id) ||
+      visit.participants.some((p) => p.patient.id === patient.id);
+    if (patient.familyId !== visit.contract.familyId || !isCoveredByContract) {
       throw new BaseApiException({
         errorCode: ContractErrorCode.PATIENT_NOT_IN_FAMILY,
         status: HttpStatus.NOT_FOUND,
-        message: 'Người bệnh không thuộc gia đình của buổi khám.',
+        message: 'Người bệnh không thuộc hợp đồng của buổi khám.',
       });
     }
     const ageMonths = patientAgeMonths(patient.dateOfBirth, vietnamNow);

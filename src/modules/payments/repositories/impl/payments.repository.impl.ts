@@ -1,5 +1,9 @@
 import { calculateContractTermsHash } from '../../../contracts/pricing/contract-terms-hash';
 import { activateAddendumRights } from '../../../contracts/activation/activate-addendum';
+import {
+  OPEN_CONTRACT_STATUSES,
+  resolveMaxOpenContractsPerFamily,
+} from '../../../contracts/pricing/doctor-quota.helper';
 import { PaymentsConfig } from '../../payments.config';
 import {
   notifyContractParties,
@@ -335,7 +339,9 @@ export class PrismaPaymentsSession implements PaymentsSession {
           const activeEnrolledCount = enrolledMembers.filter(
             (m) => !m.patient || m.patient.status === 'ACTIVE',
           ).length;
-          return activeEnrolledCount === row.memberCount;
+          return (
+            activeEnrolledCount > 0 && activeEnrolledCount <= row.memberCount
+          );
         }
         return (
           (await this.tx.patient.count({
@@ -409,23 +415,98 @@ export class PrismaPaymentsSession implements PaymentsSession {
     contract.packageSnapshot.pricing.totalPriceVnd = moneyToNumber(
       item.additionalAmount,
     );
+    const enrolledActiveIds = new Set(
+      (Array.isArray((row as any).members)
+        ? ((row as any).members as Array<{
+            patientId?: string;
+            patient?: { status?: string } | null;
+          }>)
+        : []
+      )
+        .filter((m) => !m.patient || m.patient.status === 'ACTIVE')
+        .map((m) => m.patientId)
+        .filter((pid): pid is string => typeof pid === 'string' && pid.length > 0),
+    );
+    const additionalSlots =
+      item.addendumType === 'MEMBER_EXTENSION'
+        ? (drafted.additionalMembers ?? drafted.memberIds?.length ?? 0)
+        : 0;
+    const projectedMemberIds = new Set(enrolledActiveIds);
+    if (
+      item.addendumType === 'MEMBER_EXTENSION' &&
+      Array.isArray(drafted.memberIds)
+    ) {
+      for (const pid of drafted.memberIds) {
+        if (typeof pid === 'string' && pid.length > 0) {
+          projectedMemberIds.add(pid);
+        }
+      }
+    }
+    let addendumMembersEligible = true;
+    const requestedAddendumMemberIds =
+      item.addendumType === 'MEMBER_EXTENSION' &&
+      Array.isArray(drafted.memberIds)
+        ? Array.from(
+            new Set(
+              drafted.memberIds.filter(
+                (pid): pid is string => typeof pid === 'string' && pid.length > 0,
+              ),
+            ),
+          )
+        : [];
+    if (
+      requestedAddendumMemberIds.length > 0 &&
+      typeof this.tx.contractMember?.findFirst === 'function'
+    ) {
+      const [activeAddedCount, otherOpenConflict] = await Promise.all([
+        typeof this.tx.patient?.count === 'function'
+          ? this.tx.patient.count({
+              where: {
+                id: { in: requestedAddendumMemberIds },
+                familyId: row.familyId,
+                status: 'ACTIVE',
+              },
+            })
+          : Promise.resolve(requestedAddendumMemberIds.length),
+        this.tx.contractMember.findFirst({
+          where: {
+            patientId: { in: requestedAddendumMemberIds },
+            contractId: { not: row.id },
+            contract: {
+              contractStatus: { in: [...OPEN_CONTRACT_STATUSES] },
+            },
+          },
+          select: { patientId: true },
+        }),
+      ]);
+      if (
+        activeAddedCount !== requestedAddendumMemberIds.length ||
+        Boolean(otherOpenConflict)
+      ) {
+        addendumMembersEligible = false;
+      }
+    }
+    const effectiveContractMemberCount =
+      enrolledActiveIds.size > 0 || (drafted.memberIds?.length ?? 0) > 0
+        ? projectedMemberIds.size
+        : await this.tx.patient.count({
+            where: { familyId: row.familyId, status: 'ACTIVE' },
+          });
     contract.requirements = {
       ...contract.requirements,
-      // Khi mua bổ sung, xét số người sau phụ lục; không chặn việc mua thêm vì gói hiện tại đang thiếu chỗ.
+      // Tính số thành viên theo đúng phạm vi contract.members của hợp đồng mục tiêu (không đếm cả FamilyUnit).
       familyCoverageComplete:
-        (await this.tx.patient.count({
-          where: { familyId: row.familyId, status: 'ACTIVE' },
-        })) <=
-        row.memberCount +
-          (item.addendumType === 'MEMBER_EXTENSION'
-            ? (drafted.additionalMembers ?? drafted.memberIds?.length ?? 0)
-            : 0),
+        addendumMembersEligible &&
+        effectiveContractMemberCount <= row.memberCount + additionalSlots,
       familySigned: signed('FAMILY_REP'),
       adminSigned: signed('ADMIN'),
       facilitySigned: signed('HEALTHCARE_FACILITY'),
       doctorSigned: signed('ASSIGNED_DOCTOR'),
     };
     return contract;
+  }
+  async getMaxOpenContractsPerFamily(): Promise<number> {
+    return resolveMaxOpenContractsPerFamily(this.tx);
   }
   async listContracts() {
     const rows = await this.tx.medicalContract.findMany({
@@ -521,8 +602,10 @@ export class PrismaPaymentsSession implements PaymentsSession {
   }
 
   private async lockDoctorAndUpdatePanelCount(old: ContractRow): Promise<void> {
-    // Khóa bác sĩ để hai gia đình kích hoạt đồng thời không vượt panel cap.
+    // Khóa dòng gia đình & bác sĩ để hai hợp đồng kích hoạt đồng thời không vượt trần gia đình hay panel cap.
     // Serializable sẽ retry nếu snapshot cũ xung đột với lần cập nhật trước.
+    await this.tx
+      .$queryRaw`SELECT id FROM family_units WHERE id = ${old.familyId}::uuid FOR UPDATE`;
     await this.tx
       .$queryRaw`SELECT id FROM doctors WHERE id = ${old.doctorId}::uuid FOR UPDATE`;
     const fresh = await this.contractEntity(old);

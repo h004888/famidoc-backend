@@ -14,6 +14,7 @@ import {
 import { calculateContractTermsHash } from '../../pricing/contract-terms-hash';
 import {
   clampRenewalGraceDays,
+  DEFAULT_MAX_OPEN_CONTRACTS_PER_FAMILY,
   DEFAULT_MAX_PANEL_CAPACITY,
 } from '../../pricing/doctor-quota.helper';
 import { SlotLedgerService } from '../../../scheduling/slot-ledger.service';
@@ -216,14 +217,9 @@ export class ContractsServiceImpl
       startIso,
       endIso,
     );
-    const familyBusyDates = prepared.targetFamilyId
-      ? await this.slotLedger.listFamilyBusyDates(
-          tx,
-          prepared.targetFamilyId,
-          startIso,
-          endIso,
-        )
-      : [];
+    // Kiểm tra trùng ngày theo từng hợp đồng độc lập: hợp đồng mới chưa có lịch riêng,
+    // nên 2 gói chăm sóc khác nhau của cùng tài khoản được phép xếp khám trong cùng một ngày.
+    const familyBusyDates: string[] = [];
     const plan = planContractVisits({
       startDate: startIso,
       endDate: endIso,
@@ -361,6 +357,22 @@ export class ContractsServiceImpl
         extraMembers * additionalMemberUnitPriceVnd;
       const totalPriceVnd = basePriceVnd + additionalMemberTotalVnd;
 
+      const previewPatientIds = Array.isArray(dto.patientIds)
+        ? dto.patientIds.filter(Boolean)
+        : [];
+      const previewPatients =
+        previewPatientIds.length > 0
+          ? await session.findPatientsByIdsAndFamilyId(
+              previewPatientIds,
+              family.id,
+            )
+          : [];
+      const previewIsProxy = this.inferProxyRegistration(
+        previewPatientIds,
+        previewPatients,
+        null,
+      );
+
       const html = buildDocumensoContractHtml({
         contractNumber: 'BAN-NHAP',
         createdAt: new Date(),
@@ -386,6 +398,17 @@ export class ContractsServiceImpl
         admin,
         additionalTerms: dto.additionalTerms,
         homeVisitAddress: dto.homeVisitAddress,
+        careGroupName: dto.careGroupName?.trim() || null,
+        isProxyRegistration: previewIsProxy,
+        onSiteContactName: dto.onSiteContactName?.trim() || null,
+        onSiteContactPhone: dto.onSiteContactPhone?.trim() || null,
+        onSiteContactRelation: dto.onSiteContactRelation?.trim() || null,
+        beneficiaryMembers: previewPatients
+          .filter((p) => Boolean(p.fullName))
+          .map((p) => ({
+            fullName: p.fullName!,
+            relationshipToHead: p.relationshipToHead ?? null,
+          })),
         isDraftPreview: true,
       });
 
@@ -886,6 +909,7 @@ export class ContractsServiceImpl
     const created = await this.createInitialMedicalContract(
       actor,
       {
+        familyId: source.familyId,
         packageId: source.packageId,
         doctorId: trimmedDoctorId,
         memberCount: source.memberCount,
@@ -911,6 +935,10 @@ export class ContractsServiceImpl
           : undefined,
         homeVisitAddress:
           source.homeVisitAddress ?? 'Theo địa chỉ hộ gia đình đã đăng ký',
+        careGroupName: (source as any).careGroupName ?? undefined,
+        onSiteContactName: (source as any).onSiteContactName ?? undefined,
+        onSiteContactPhone: (source as any).onSiteContactPhone ?? undefined,
+        onSiteContactRelation: (source as any).onSiteContactRelation ?? undefined,
         additionalTerms: source.additionalTerms ?? undefined,
       },
       { usesExistingCredit: true },
@@ -1504,12 +1532,19 @@ export class ContractsServiceImpl
     };
   }
 
-  private async resolveInitialContractMemberCount(
+  private async resolveInitialContractMemberSelection(
     session: ContractsSession,
     targetFamilyId: string,
     patientIds: string[],
     dtoMemberCount?: number,
-  ): Promise<number> {
+  ): Promise<{
+    memberCount: number;
+    selectedPatients: Array<{
+      id: string;
+      fullName?: string;
+      relationshipToHead?: string;
+    }>;
+  }> {
     if (patientIds.length > 0) {
       if (dtoMemberCount !== undefined && dtoMemberCount !== patientIds.length) {
         throw new BadRequestException(
@@ -1525,13 +1560,13 @@ export class ContractsServiceImpl
           'Tất cả thành viên được chọn phải thuộc hộ gia đình của hợp đồng',
         );
       }
-      return patientIds.length;
+      return { memberCount: patientIds.length, selectedPatients: patients };
     }
     const memberCount = dtoMemberCount ?? 1;
     if (!Number.isInteger(memberCount) || memberCount < 1) {
       throw new BadRequestException('memberCount phải là số nguyên >= 1');
     }
-    return memberCount;
+    return { memberCount, selectedPatients: [] };
   }
 
   private async prepareInitialContractCreation(
@@ -1636,6 +1671,13 @@ export class ContractsServiceImpl
       );
     }
 
+    const normalizedCareGroupName = dto.careGroupName?.trim() || null;
+    const {
+      onSiteContactName,
+      onSiteContactPhone,
+      onSiteContactRelation,
+    } = this.validateAndNormalizeOnSiteContact(dto);
+
     // Hợp đồng cũ chỉ được coi là thay thế hợp lệ khi còn bản nháp chưa thanh toán.
     if (dto.replaceContractId) {
       await this.requireReplaceableDraft(
@@ -1644,17 +1686,20 @@ export class ContractsServiceImpl
         targetFamilyId,
       );
     }
-    await this.assertNoOtherOpenContract(
-      session,
-      targetFamilyId,
-      dto.replaceContractId,
-    );
 
-    const memberCount = await this.resolveInitialContractMemberCount(
+    const { memberCount, selectedPatients } =
+      await this.resolveInitialContractMemberSelection(
+        session,
+        targetFamilyId,
+        patientIds,
+        dto.memberCount,
+      );
+
+    await this.assertFamilyContractCapacityAndNoPatientOverlap(
       session,
       targetFamilyId,
       patientIds,
-      dto.memberCount,
+      { exceptContractId: dto.replaceContractId },
     );
 
     const initialHealthSnapshot =
@@ -1665,6 +1710,12 @@ export class ContractsServiceImpl
         memberCount,
         dto,
       );
+
+    const isProxyRegistration = this.inferProxyRegistration(
+      patientIds,
+      selectedPatients,
+      initialHealthSnapshot,
+    );
 
     const quote = calculateCarePackageQuote(
       {
@@ -1726,6 +1777,25 @@ export class ContractsServiceImpl
       admin,
       additionalTerms: dto.additionalTerms,
       homeVisitAddress: resolvedHomeVisitAddress,
+      careGroupName: normalizedCareGroupName,
+      isProxyRegistration,
+      onSiteContactName,
+      onSiteContactPhone,
+      onSiteContactRelation,
+      beneficiaryMembers: Array.isArray((initialHealthSnapshot as any)?.members)
+        ? ((initialHealthSnapshot as any).members as Array<any>)
+            .filter((m) => typeof m?.fullName === 'string' && m.fullName.trim())
+            .map((m) => ({
+              fullName: m.fullName,
+              relationshipToHead: m.relationshipToHead ?? null,
+              dateOfBirth: m.dateOfBirth ?? null,
+            }))
+        : selectedPatients
+            .filter((p) => Boolean(p.fullName))
+            .map((p) => ({
+              fullName: p.fullName!,
+              relationshipToHead: p.relationshipToHead ?? null,
+            })),
     };
 
     this.assertRealPartyDataIfStrict(contractInput);
@@ -1745,33 +1815,21 @@ export class ContractsServiceImpl
       today,
       contractNumber,
       resolvedHomeVisitAddress,
+      careGroupName: normalizedCareGroupName,
+      isProxyRegistration,
+      onSiteContactName,
+      onSiteContactPhone,
+      onSiteContactRelation,
       contractInput,
       initialHealthSnapshot,
     };
   }
 
-  private async resolveInitialContractMemberPatientIds(
-    session: ContractsSession,
-    targetFamilyId: string,
+  private resolveInitialContractMemberPatientIds(
     patientIds: string[],
-    memberCount: number,
-  ): Promise<string[]> {
-    if (
-      patientIds.length === 0 &&
-      session.findActivePatientsByFamilyId
-    ) {
-      const activePatients = await session.findActivePatientsByFamilyId(
-        targetFamilyId,
-      );
-      const orderedPatients = [
-        ...activePatients.filter((p) => p.relationshipToRep === 'SELF'),
-        ...activePatients.filter((p) => p.relationshipToRep !== 'SELF'),
-      ];
-      const cappedPatients =
-        memberCount > 0 ? orderedPatients.slice(0, memberCount) : orderedPatients;
-      return cappedPatients.map((p) => p.id);
-    }
-    return patientIds;
+  ): string[] {
+    // Tuyệt đối không fallback sang toàn bộ hồ sơ gia đình hay tự chèn SELF.
+    return Array.from(new Set(patientIds.filter(Boolean)));
   }
 
   private async persistInitialContract(
@@ -1800,11 +1858,12 @@ export class ContractsServiceImpl
         'REPLACE_UNPAID_CONTRACT_DRAFT',
       );
     }
-    // Kiểm tra lại dưới khóa dòng gia đình (chống mua đồng thời 2 gói).
-    await this.assertNoOtherOpenContract(
+    // Kiểm tra lại dưới khóa dòng gia đình (chống vượt trần tối đa 3 gói hoặc trùng thành viên giữa 2 giao dịch).
+    await this.assertFamilyContractCapacityAndNoPatientOverlap(
       session,
       prepared.targetFamilyId,
-      dto.replaceContractId,
+      patientIds,
+      { exceptContractId: dto.replaceContractId },
     );
 
     // Khóa lại dòng bác sĩ và kiểm tra slot một lần nữa trước khi ghi DB để chống race condition
@@ -1843,6 +1902,11 @@ export class ContractsServiceImpl
       isDemo: false,
       additionalTerms: dto.additionalTerms?.trim() || null,
       homeVisitAddress: prepared.resolvedHomeVisitAddress,
+      careGroupName: prepared.careGroupName,
+      isProxyRegistration: prepared.isProxyRegistration,
+      onSiteContactName: prepared.onSiteContactName,
+      onSiteContactPhone: prepared.onSiteContactPhone,
+      onSiteContactRelation: prepared.onSiteContactRelation,
       documensoEnvelopeId: null,
       documensoItemId: null,
     });
@@ -1860,7 +1924,10 @@ export class ContractsServiceImpl
       });
     }
 
-    if (!isValidHomeVisitAddress(prepared.family.homeAddress)) {
+    if (
+      !prepared.isProxyRegistration &&
+      !isValidHomeVisitAddress(prepared.family.homeAddress)
+    ) {
       await session.updateFamilyHomeAddress?.(
         prepared.targetFamilyId,
         prepared.resolvedHomeVisitAddress,
@@ -1868,12 +1935,7 @@ export class ContractsServiceImpl
     }
 
     const resolvedPatientIds =
-      await this.resolveInitialContractMemberPatientIds(
-        session,
-        prepared.targetFamilyId,
-        patientIds,
-        prepared.memberCount,
-      );
+      this.resolveInitialContractMemberPatientIds(patientIds);
 
     if (resolvedPatientIds.length > 0) {
       await session.createContractMembers(item.id, resolvedPatientIds);
@@ -4017,8 +4079,14 @@ export class ContractsServiceImpl
       }
       const terms = readFrozenContractTerms(contract.billingSnapshot);
       let amount: number;
+      const requestedAddendumPatientIds = Array.from(
+        new Set((dto.patientIds ?? []).filter(Boolean)),
+      );
       if (dto.type === 'QUOTA_EXPANSION') {
-        if (dto.additionalMembers !== undefined)
+        if (
+          dto.additionalMembers !== undefined ||
+          requestedAddendumPatientIds.length > 0
+        )
           throw new BadRequestException('Quota expansion cannot add members');
         // S4: lượt mua thêm cộng lượt còn lại phải xếp được trong phần kỳ hạn còn lại.
         assertRemainingVisitsFit(
@@ -4046,10 +4114,49 @@ export class ContractsServiceImpl
           throw new BadRequestException(
             'The package supports at most six family members',
           );
-        const familyCount = await session.countFamilyMembers(contract.familyId);
-        if (newCount < familyCount)
+
+        const enrolledMembers = session.findContractMembers
+          ? await session.findContractMembers(contract.id)
+          : null;
+        if (requestedAddendumPatientIds.length > added) {
           throw new BadRequestException(
-            'Buy enough additional places for the whole family',
+            'Số thành viên bổ sung vượt quá số suất mua thêm trong phụ lục',
+          );
+        }
+        if (requestedAddendumPatientIds.length > 0) {
+          const validPatients = await session.findPatientsByIdsAndFamilyId(
+            requestedAddendumPatientIds,
+            contract.familyId,
+          );
+          if (validPatients.length !== requestedAddendumPatientIds.length) {
+            throw new BadRequestException(
+              'Tất cả thành viên bổ sung phải thuộc hộ gia đình của hợp đồng',
+            );
+          }
+          const alreadyInContract = new Set(
+            (enrolledMembers ?? []).map((m) => m.id),
+          );
+          if (requestedAddendumPatientIds.some((pid) => alreadyInContract.has(pid))) {
+            throw new BadRequestException(
+              'Thành viên bổ sung đã có mặt trong hợp đồng này',
+            );
+          }
+          await this.assertFamilyContractCapacityAndNoPatientOverlap(
+            session,
+            contract.familyId,
+            requestedAddendumPatientIds,
+            { exceptContractId: contract.id, skipCapacityCheck: true },
+          );
+        }
+
+        const effectiveMemberCount =
+          enrolledMembers !== null &&
+          (enrolledMembers.length > 0 || requestedAddendumPatientIds.length > 0)
+            ? enrolledMembers.length + requestedAddendumPatientIds.length
+            : await session.countFamilyMembers(contract.familyId);
+        if (newCount < effectiveMemberCount)
+          throw new BadRequestException(
+            'Buy enough additional places for the contract members',
           );
         // Chỉ tính phí phần vượt số người đã nằm trong giá gói. Không tính lại tiền người cũ.
         const billableCount =
@@ -4069,6 +4176,9 @@ export class ContractsServiceImpl
         doctorId: contract.doctorId,
         type: dto.type,
         additionalMembers: dto.additionalMembers ?? 0,
+        ...(requestedAddendumPatientIds.length > 0
+          ? { memberIds: requestedAddendumPatientIds }
+          : {}),
         previousMemberCount: contract.memberCount,
         newMemberCount: contract.memberCount + (dto.additionalMembers ?? 0),
         extraHomeVisits: dto.extraHomeVisits ?? 0,
@@ -4322,9 +4432,15 @@ export class ContractsServiceImpl
       });
     }
 
-    const activePatients = session.findActivePatientsByFamilyId
-      ? await session.findActivePatientsByFamilyId(old.familyId)
+    const contractMembers = session.findContractMembers
+      ? await session.findContractMembers(old.id)
       : [];
+    const activePatients =
+      contractMembers.length > 0
+        ? contractMembers
+        : session.findActivePatientsByFamilyId
+          ? await session.findActivePatientsByFamilyId(old.familyId)
+          : [];
     const memberCount =
       activePatients.length > 0
         ? activePatients.length
@@ -4553,6 +4669,16 @@ export class ContractsServiceImpl
         },
       };
 
+      await this.assertFamilyContractCapacityAndNoPatientOverlap(
+        session,
+        old.familyId,
+        ctx.activePatients.map((p) => p.id),
+        {
+          excludeSourceContractId: old.id,
+          skipCapacityCheck: old.contractStatus === 'ACTIVE',
+        },
+      );
+
       const contractNumber =
         'MC' + randomUUID().replaceAll('-', '').toUpperCase();
       const item = await session.createUpgrade({
@@ -4572,6 +4698,23 @@ export class ContractsServiceImpl
         memberCount: ctx.memberCount,
         isDemo: old.isDemo,
         upgradedFromId: old.id,
+        homeVisitAddress:
+          (old as { homeVisitAddress?: string | null }).homeVisitAddress ??
+          null,
+        careGroupName:
+          (old as { careGroupName?: string | null }).careGroupName ?? null,
+        isProxyRegistration: Boolean(
+          (old as { isProxyRegistration?: boolean }).isProxyRegistration,
+        ),
+        onSiteContactName:
+          (old as { onSiteContactName?: string | null }).onSiteContactName ??
+          null,
+        onSiteContactPhone:
+          (old as { onSiteContactPhone?: string | null }).onSiteContactPhone ??
+          null,
+        onSiteContactRelation:
+          (old as { onSiteContactRelation?: string | null })
+            .onSiteContactRelation ?? null,
         documensoEnvelopeId: null,
         documensoItemId: null,
       });
@@ -4715,6 +4858,16 @@ export class ContractsServiceImpl
           caseType: ctx.preview.caseType,
         },
       };
+      await this.assertFamilyContractCapacityAndNoPatientOverlap(
+        session,
+        old.familyId,
+        ctx.activePatients.map((p) => p.id),
+        {
+          excludeSourceContractId: old.id,
+          skipCapacityCheck: old.contractStatus === 'ACTIVE',
+        },
+      );
+
       const contractNumber =
         'MC' + randomUUID().replaceAll('-', '').toUpperCase();
       const item = await session.createUpgrade({
@@ -4734,6 +4887,23 @@ export class ContractsServiceImpl
         memberCount: ctx.memberCount,
         isDemo: old.isDemo,
         upgradedFromId: old.id,
+        homeVisitAddress:
+          (old as { homeVisitAddress?: string | null }).homeVisitAddress ??
+          null,
+        careGroupName:
+          (old as { careGroupName?: string | null }).careGroupName ?? null,
+        isProxyRegistration: Boolean(
+          (old as { isProxyRegistration?: boolean }).isProxyRegistration,
+        ),
+        onSiteContactName:
+          (old as { onSiteContactName?: string | null }).onSiteContactName ??
+          null,
+        onSiteContactPhone:
+          (old as { onSiteContactPhone?: string | null }).onSiteContactPhone ??
+          null,
+        onSiteContactRelation:
+          (old as { onSiteContactRelation?: string | null })
+            .onSiteContactRelation ?? null,
         documensoEnvelopeId: null,
         documensoItemId: null,
       });
@@ -5191,6 +5361,23 @@ export class ContractsServiceImpl
       upgradedFromId: contract.upgradedFromId,
       memberCount: contract.memberCount,
       isDemo: contract.isDemo,
+      homeVisitAddress:
+        (contract as { homeVisitAddress?: string | null }).homeVisitAddress ??
+        null,
+      careGroupName:
+        (contract as { careGroupName?: string | null }).careGroupName ?? null,
+      isProxyRegistration: Boolean(
+        (contract as { isProxyRegistration?: boolean }).isProxyRegistration,
+      ),
+      onSiteContactName:
+        (contract as { onSiteContactName?: string | null }).onSiteContactName ??
+        null,
+      onSiteContactPhone:
+        (contract as { onSiteContactPhone?: string | null })
+          .onSiteContactPhone ?? null,
+      onSiteContactRelation:
+        (contract as { onSiteContactRelation?: string | null })
+          .onSiteContactRelation ?? null,
     };
   }
   private async requirePartyContract(
@@ -5207,21 +5394,153 @@ export class ContractsServiceImpl
     }
     return contract;
   }
+  private validateAndNormalizeOnSiteContact(dto: {
+    onSiteContactName?: string | null;
+    onSiteContactPhone?: string | null;
+    onSiteContactRelation?: string | null;
+  }) {
+    const onSiteContactName = dto.onSiteContactName?.trim() || null;
+    const rawPhone = dto.onSiteContactPhone?.trim() || null;
+    const onSiteContactPhone = rawPhone
+      ? rawPhone.replace(/[\s.-]+/g, '')
+      : null;
+    const onSiteContactRelation = dto.onSiteContactRelation?.trim() || null;
+
+    const hasAnyOnSiteField = Boolean(
+      onSiteContactName || onSiteContactPhone || onSiteContactRelation,
+    );
+    if (!hasAnyOnSiteField) {
+      return {
+        onSiteContactName: null,
+        onSiteContactPhone: null,
+        onSiteContactRelation: null,
+      };
+    }
+
+    const validPhone = Boolean(
+      onSiteContactPhone && /^(0|\+84)[0-9]{8,10}$/.test(onSiteContactPhone),
+    );
+    if (!onSiteContactName || onSiteContactName.length < 2 || !validPhone) {
+      throw new BadRequestException(
+        'Vui lòng nhập đầy đủ họ tên (tối thiểu 2 ký tự) và số điện thoại Việt Nam hợp lệ cho đầu mối liên hệ tại điểm khám',
+      );
+    }
+
+    return {
+      onSiteContactName,
+      onSiteContactPhone,
+      onSiteContactRelation,
+    };
+  }
+
+  private inferProxyRegistration(
+    patientIds: string[],
+    selectedPatients: Array<{ id: string; relationshipToHead?: string }>,
+    initialHealthSnapshot: {
+      members?: Array<{ relationshipToHead?: string | null }>;
+    } | null,
+  ): boolean {
+    if (patientIds.length === 0) return false;
+    const withRel = selectedPatients.filter(
+      (p) => typeof p.relationshipToHead === 'string' && p.relationshipToHead.length > 0,
+    );
+    if (withRel.length > 0) {
+      return !withRel.some((p) => p.relationshipToHead === 'SELF');
+    }
+    const snapshotMembersWithRel = (initialHealthSnapshot?.members ?? []).filter(
+      (m) =>
+        typeof m.relationshipToHead === 'string' &&
+        m.relationshipToHead.length > 0,
+    );
+    if (snapshotMembersWithRel.length > 0) {
+      return !snapshotMembersWithRel.some(
+        (m) => m.relationshipToHead === 'SELF',
+      );
+    }
+    return false;
+  }
+
   // Chỉ bản nháp chưa thanh toán mới được hủy/thay thế; hóa đơn PAID khóa vĩnh viễn.
-  /** Luật: mỗi gia đình chỉ có 1 gói; muốn đổi gói phải hủy gói hiện tại trước. */
-  private async assertNoOtherOpenContract(
+  /**
+   * Luật đa hợp đồng dưới khóa FOR UPDATE trên family_units:
+   * (a) Số hợp đồng đang mở (trừ hợp đồng thay thế và hợp đồng gia hạn tuần tự của nguồn đang mở) < MAX_OPEN_CONTRACTS_PER_FAMILY (mặc định 3)
+   * (b) Không trùng patientId với bất kỳ hợp đồng đang mở nào khác (trừ hợp đồng nguồn khi gia hạn).
+   */
+  private async assertFamilyContractCapacityAndNoPatientOverlap(
     session: ContractsSession,
     familyId: string,
-    exceptId?: string,
+    patientIds: string[],
+    options?: {
+      exceptContractId?: string;
+      excludeSourceContractId?: string;
+      skipCapacityCheck?: boolean;
+    },
   ) {
-    const open = await session.findOpenContractForFamily?.(familyId, exceptId);
-    if (open) {
+    if (!session.findOpenContractsWithMembersForFamily) {
+      return;
+    }
+    const openContracts = await session.findOpenContractsWithMembersForFamily(
+      familyId,
+      options?.exceptContractId,
+    );
+    const maxOpenContracts =
+      (await session.getMaxOpenContractsPerFamily?.()) ??
+      DEFAULT_MAX_OPEN_CONTRACTS_PER_FAMILY;
+
+    const openIds = new Set(openContracts.map((c) => c.id));
+    const relevantForCapacity = openContracts.filter((c) => {
+      if (
+        options?.excludeSourceContractId &&
+        c.id === options.excludeSourceContractId
+      ) {
+        return false;
+      }
+      if (c.upgradedFromId && openIds.has(c.upgradedFromId)) {
+        return false;
+      }
+      return true;
+    });
+
+    if (
+      !options?.skipCapacityCheck &&
+      relevantForCapacity.length >= maxOpenContracts
+    ) {
       throw new ConflictException({
-        code: 'FAMILY_ALREADY_HAS_OPEN_CONTRACT',
-        message:
-          'Gia đình đã có một gói đang hiệu lực hoặc đang chờ xử lý. Vui lòng hủy gói hiện tại trước khi mua gói khác.',
-        contractId: open.id,
+        code: 'FAMILY_MAX_OPEN_CONTRACTS_REACHED',
+        message: `Tài khoản đã đạt giới hạn tối đa ${maxOpenContracts} hợp đồng chăm sóc đang mở. Vui lòng hoàn tất hoặc hủy bớt hợp đồng chờ xử lý trước khi đăng ký thêm.`,
+        openContractCount: relevantForCapacity.length,
+        maxOpenContracts,
       });
+    }
+
+    if (patientIds.length > 0) {
+      const requestedSet = new Set(patientIds);
+      for (const open of openContracts) {
+        if (
+          options?.excludeSourceContractId &&
+          open.id === options.excludeSourceContractId
+        ) {
+          continue;
+        }
+        const overlaps = open.members.filter((m) =>
+          requestedSet.has(m.patientId),
+        );
+        if (overlaps.length > 0) {
+          const names = overlaps
+            .map((m) => m.fullName?.trim() || m.patientId)
+            .join(', ');
+          const label = open.careGroupName
+            ? `${open.careGroupName} (${open.contractNumber})`
+            : open.contractNumber;
+          throw new ConflictException({
+            code: 'PATIENT_ALREADY_IN_OPEN_CONTRACT',
+            message: `Thành viên ${names} đang thuộc hợp đồng ${label} đang hiệu lực hoặc chờ xử lý. Mỗi thành viên chỉ được thuộc tối đa 1 hợp đồng đang mở.`,
+            conflictingPatientIds: overlaps.map((m) => m.patientId),
+            contractId: open.id,
+            contractNumber: open.contractNumber,
+          });
+        }
+      }
     }
   }
   private async requireReplaceableDraft(
@@ -5450,6 +5769,49 @@ export class ContractsServiceImpl
         (contract as { homeVisitAddress?: string | null }).homeVisitAddress ??
         parties.family?.homeAddress ??
         null,
+      careGroupName:
+        (contract as { careGroupName?: string | null }).careGroupName ?? null,
+      isProxyRegistration: Boolean(
+        (contract as { isProxyRegistration?: boolean }).isProxyRegistration,
+      ),
+      onSiteContactName:
+        (contract as { onSiteContactName?: string | null }).onSiteContactName ??
+        null,
+      onSiteContactPhone:
+        (contract as { onSiteContactPhone?: string | null })
+          .onSiteContactPhone ?? null,
+      onSiteContactRelation:
+        (contract as { onSiteContactRelation?: string | null })
+          .onSiteContactRelation ?? null,
+      beneficiaryMembers: (() => {
+        const directMembers = (contract as { members?: Array<{ patient?: any }> })
+          .members;
+        if (Array.isArray(directMembers) && directMembers.length > 0) {
+          return directMembers
+            .map((m) => m.patient)
+            .filter((p) => p && typeof p.fullName === 'string')
+            .map((p) => ({
+              fullName: p.fullName,
+              relationshipToHead: p.relationshipToHead ?? null,
+              dateOfBirth: p.dateOfBirth ?? null,
+            }));
+        }
+        const snapMembers = (
+          contract as {
+            initialHealthSnapshot?: { members?: Array<any> } | null;
+          }
+        ).initialHealthSnapshot?.members;
+        if (Array.isArray(snapMembers) && snapMembers.length > 0) {
+          return snapMembers
+            .filter((m) => typeof m?.fullName === 'string' && m.fullName.trim())
+            .map((m) => ({
+              fullName: m.fullName,
+              relationshipToHead: m.relationshipToHead ?? null,
+              dateOfBirth: m.dateOfBirth ?? null,
+            }));
+        }
+        return [];
+      })(),
     };
   }
 
@@ -5915,23 +6277,48 @@ export class ContractsServiceImpl
           hasActiveContract: false,
           hasHistoricalContracts: false,
           activeContract: null,
+          activeContracts: [],
           pendingContract: null,
+          pendingContracts: [],
+          openContractCount: 0,
+          maxOpenContracts: DEFAULT_MAX_OPEN_CONTRACTS_PER_FAMILY,
           familyUnit: null,
           patientCount: 0,
         };
       }
       const gate = (await session.findFamilyGateStatus?.(familyId)) ?? {
         activeContract: null,
+        activeContracts: [],
         pendingContract: null,
+        pendingContracts: [],
+        openContractCount: 0,
+        maxOpenContracts: DEFAULT_MAX_OPEN_CONTRACTS_PER_FAMILY,
         familyUnit: null,
         patientCount: 0,
         hasHistoricalContracts: false,
       };
+      const activeContracts =
+        gate.activeContracts ?? (gate.activeContract ? [gate.activeContract] : []);
+      const pendingContracts =
+        gate.pendingContracts ??
+        (gate.pendingContract ? [gate.pendingContract] : []);
+      const activeContract = gate.activeContract ?? activeContracts[0] ?? null;
+      const pendingContract =
+        gate.pendingContract ?? pendingContracts[0] ?? null;
+      const openContractCount =
+        gate.openContractCount ??
+        activeContracts.length + pendingContracts.length;
+      const maxOpenContracts =
+        gate.maxOpenContracts ?? DEFAULT_MAX_OPEN_CONTRACTS_PER_FAMILY;
       return {
-        hasActiveContract: Boolean(gate.activeContract),
+        hasActiveContract: activeContracts.length > 0,
         hasHistoricalContracts: Boolean(gate.hasHistoricalContracts),
-        activeContract: gate.activeContract,
-        pendingContract: gate.pendingContract,
+        activeContract,
+        activeContracts,
+        pendingContract,
+        pendingContracts,
+        openContractCount,
+        maxOpenContracts,
         familyUnit: gate.familyUnit ?? null,
         patientCount: gate.patientCount,
       };

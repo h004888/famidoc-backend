@@ -90,7 +90,7 @@ class PrismaFinanceSession implements FinanceSession {
           startDate: { lte: today },
           endDate: { gt: today },
         },
-        select: { familyId: true, doctorId: true },
+        select: { id: true, familyId: true, doctorId: true },
       }),
       this.fetchFacilityPackageInvoices(filter, contractScope, now),
     ]);

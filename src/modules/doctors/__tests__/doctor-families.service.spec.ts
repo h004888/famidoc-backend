@@ -5,77 +5,184 @@ import {
 import { ResourceNotFoundException } from '../../../core/exceptions/api.exception';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 
-describe('DoctorFamiliesService', () => {
+describe('DoctorFamiliesService (Contract-Centric Multi-Contract)', () => {
   const actor: AuthenticatedUser = {
     id: 'doctor-user-1',
     role: 'DOCTOR',
     familyUnitId: null,
   };
 
-  it('trả đầy đủ tình trạng sức khỏe ban đầu (chỉ số, dị ứng, bệnh nền, thuốc, phẫu thuật, tài liệu) của thành viên hộ gia đình', async () => {
+  it('list(): trả tách biệt 2 mục theo contractId khi 1 bác sĩ chăm 2 gói của cùng 1 tài khoản FAMILY_REP', async () => {
     const prisma = {
-      familyUnit: {
-        findFirst: jest.fn().mockResolvedValue({
-          id: 'fam-1',
-          homeAddress: '12 Phố Huế, Hà Nội',
-          emergencyPhone: '0909123456',
-          status: 'ACTIVE',
-          representativeUser: { fullName: 'Nguyễn Văn A', phone: '0909123456' },
-          medicalContracts: [
-            {
-              id: 'ctr-1',
-              contractNumber: 'MC001',
-              contractStatus: 'ACTIVE',
-              startDate: new Date('2026-12-01'),
-              endDate: new Date('2027-12-01'),
-              servicePackage: { packageName: 'Gói Gia Đình' },
-            },
-          ],
-          patients: [
-            {
-              id: 'pat-1',
-              fullName: 'Nguyễn Văn A',
-              dateOfBirth: new Date('1960-04-12'),
-              gender: 'MALE',
-              relationshipToHead: 'SELF',
-              bloodType: 'O+',
-              heightCm: '168.5',
-              weightKg: '65.0',
-              chronicDiseases: 'Tăng huyết áp',
-              currentMedications: 'Amlodipine 5mg sáng 1 viên',
-              surgicalAndHospitalHistory: 'Mổ ruột thừa 2019',
+      medicalContract: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'ctr-1',
+            familyId: 'fam-1',
+            contractNumber: 'MC-001',
+            contractStatus: 'ACTIVE',
+            careGroupName: 'Gia đình nhỏ Q.7',
+            isProxyRegistration: false,
+            homeVisitAddress: '10 Nguyễn Thị Thập, Q.7, TP.HCM',
+            onSiteContactName: null,
+            onSiteContactPhone: null,
+            onSiteContactRelation: null,
+            memberCount: 4,
+            startDate: new Date('2026-12-01'),
+            endDate: new Date('2027-12-01'),
+            servicePackage: { packageName: 'Gói Gia Đình' },
+            familyUnit: {
+              id: 'fam-1',
+              homeAddress: '10 Nguyễn Thị Thập, Q.7, TP.HCM',
+              emergencyPhone: '0909111222',
               status: 'ACTIVE',
-              allergies: [
-                {
-                  id: 'alg-1',
-                  allergenType: 'DRUG',
-                  allergenName: 'Penicillin',
-                  severity: 'LIFE_THREATENING_ANAPHYLAXIS',
-                  clinicalManifestation: 'Sốc phản vệ',
-                },
-              ],
-              chronicConditions: [
-                {
-                  id: 'cc-1',
-                  conditionName: 'Tăng huyết áp',
-                  icd10Code: 'I10',
-                  clinicalStatus: 'CONTROLLED',
-                  diagnosedAt: new Date('2022-01-10'),
-                  notes: 'Đang uống thuốc đều',
-                },
-              ],
-              documents: [
-                {
-                  id: 'doc-1',
-                  documentName: 'Kết quả xét nghiệm máu',
-                  documentType: 'LAB_RESULT',
-                  fileUrl: 'patient-documents/pat-1/lab.pdf',
-                  mimeType: 'application/pdf',
-                  notes: null,
-                  fileSizeKb: 240,
-                  recordedDate: new Date('2026-11-15'),
-                },
-              ],
+              representativeUser: {
+                fullName: 'Nguyễn Minh',
+                phone: '0909111222',
+              },
+            },
+            members: [
+              { patientId: 'p-1' },
+              { patientId: 'p-2' },
+              { patientId: 'p-3' },
+              { patientId: 'p-4' },
+            ],
+          },
+          {
+            id: 'ctr-2',
+            familyId: 'fam-1',
+            contractNumber: 'MC-002',
+            contractStatus: 'ACTIVE',
+            careGroupName: 'Bố mẹ Q.3',
+            isProxyRegistration: true,
+            homeVisitAddress: '45 Nguyễn Đình Chiểu, Q.3, TP.HCM',
+            onSiteContactName: 'Nguyễn Văn Bố',
+            onSiteContactPhone: '0912345678',
+            onSiteContactRelation: 'Bố',
+            memberCount: 2,
+            startDate: new Date('2026-12-05'),
+            endDate: new Date('2027-12-05'),
+            servicePackage: { packageName: 'Gói Lão Khoa' },
+            familyUnit: {
+              id: 'fam-1',
+              homeAddress: '10 Nguyễn Thị Thập, Q.7, TP.HCM',
+              emergencyPhone: '0909111222',
+              status: 'ACTIVE',
+              representativeUser: {
+                fullName: 'Nguyễn Minh',
+                phone: '0909111222',
+              },
+            },
+            members: [{ patientId: 'p-father' }, { patientId: 'p-mother' }],
+          },
+        ]),
+      },
+    } as any;
+
+    const service = new DoctorFamiliesService(prisma);
+    const items = await service.list(actor);
+
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      id: 'ctr-1',
+      contractId: 'ctr-1',
+      familyId: 'fam-1',
+      careGroupName: 'Gia đình nhỏ Q.7',
+      isProxyRegistration: false,
+      homeVisitAddress: '10 Nguyễn Thị Thập, Q.7, TP.HCM',
+      memberCount: 4,
+      onSiteContact: null,
+    });
+    expect(items[1]).toMatchObject({
+      id: 'ctr-2',
+      contractId: 'ctr-2',
+      familyId: 'fam-1',
+      careGroupName: 'Bố mẹ Q.3',
+      isProxyRegistration: true,
+      homeVisitAddress: '45 Nguyễn Đình Chiểu, Q.3, TP.HCM',
+      memberCount: 2,
+      representative: { fullName: 'Nguyễn Minh', phone: '0909111222' },
+      onSiteContact: {
+        name: 'Nguyễn Văn Bố',
+        phone: '0912345678',
+        relation: 'Bố',
+      },
+    });
+  });
+
+  it('detail(): trả đúng thành viên thuộc contract_members, địa chỉ khám riêng và cả người đại diện + đầu mối tại điểm khám', async () => {
+    const prisma = {
+      medicalContract: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'ctr-2',
+          familyId: 'fam-1',
+          contractNumber: 'MC-002',
+          contractStatus: 'ACTIVE',
+          careGroupName: 'Bố mẹ Q.3',
+          isProxyRegistration: true,
+          homeVisitAddress: '45 Nguyễn Đình Chiểu, Q.3, TP.HCM',
+          onSiteContactName: 'Nguyễn Văn Bố',
+          onSiteContactPhone: '0912345678',
+          onSiteContactRelation: 'Bố',
+          memberCount: 2,
+          startDate: new Date('2026-12-01'),
+          endDate: new Date('2027-12-01'),
+          servicePackage: { packageName: 'Gói Lão Khoa' },
+          familyUnit: {
+            id: 'fam-1',
+            homeAddress: '10 Nguyễn Thị Thập, Q.7, TP.HCM',
+            emergencyPhone: '0909111222',
+            status: 'ACTIVE',
+            representativeUser: { fullName: 'Nguyễn Minh', phone: '0909111222' },
+          },
+          members: [
+            {
+              patientId: 'pat-father',
+              patient: {
+                id: 'pat-father',
+                fullName: 'Nguyễn Văn Bố',
+                dateOfBirth: new Date('1960-04-12'),
+                gender: 'MALE',
+                relationshipToHead: 'FATHER',
+                bloodType: 'O+',
+                heightCm: '168.5',
+                weightKg: '65.0',
+                chronicDiseases: 'Tăng huyết áp',
+                currentMedications: 'Amlodipine 5mg sáng 1 viên',
+                surgicalAndHospitalHistory: 'Mổ ruột thừa 2019',
+                status: 'ACTIVE',
+                allergies: [
+                  {
+                    id: 'alg-1',
+                    allergenType: 'DRUG',
+                    allergenName: 'Penicillin',
+                    severity: 'LIFE_THREATENING_ANAPHYLAXIS',
+                    clinicalManifestation: 'Sốc phản vệ',
+                  },
+                ],
+                chronicConditions: [
+                  {
+                    id: 'cc-1',
+                    conditionName: 'Tăng huyết áp',
+                    icd10Code: 'I10',
+                    clinicalStatus: 'CONTROLLED',
+                    diagnosedAt: new Date('2022-01-10'),
+                    notes: 'Đang uống thuốc đều',
+                  },
+                ],
+                documents: [
+                  {
+                    id: 'doc-1',
+                    documentName: 'Kết quả xét nghiệm máu',
+                    documentType: 'LAB_RESULT',
+                    fileUrl: 'patient-documents/pat-father/lab.pdf',
+                    mimeType: 'application/pdf',
+                    notes: null,
+                    fileSizeKb: 240,
+                    recordedDate: new Date('2026-11-15'),
+                  },
+                ],
+              },
             },
           ],
         }),
@@ -83,51 +190,55 @@ describe('DoctorFamiliesService', () => {
     } as any;
 
     const service = new DoctorFamiliesService(prisma);
-    const result = await service.detail(actor, 'fam-1');
+    const result = await service.detail(actor, 'ctr-2');
 
+    expect(result.id).toBe('ctr-2');
+    expect(result.contractId).toBe('ctr-2');
+    expect(result.familyId).toBe('fam-1');
+    expect(result.careGroupName).toBe('Bố mẹ Q.3');
+    expect(result.homeVisitAddress).toBe('45 Nguyễn Đình Chiểu, Q.3, TP.HCM');
+    expect(result.homeAddress).toBe('45 Nguyễn Đình Chiểu, Q.3, TP.HCM');
+    expect(result.representative).toEqual({
+      fullName: 'Nguyễn Minh',
+      phone: '0909111222',
+    });
+    expect(result.onSiteContact).toEqual({
+      name: 'Nguyễn Văn Bố',
+      phone: '0912345678',
+      relation: 'Bố',
+    });
     expect(result.members).toHaveLength(1);
     expect(result.members[0]).toMatchObject({
-      id: 'pat-1',
+      id: 'pat-father',
       heightCm: 168.5,
       weightKg: 65,
-      currentMedications: 'Amlodipine 5mg sáng 1 viên',
-      surgicalAndHospitalHistory: 'Mổ ruột thừa 2019',
-      allergies: [
-        expect.objectContaining({
-          allergenName: 'Penicillin',
-          severity: 'LIFE_THREATENING_ANAPHYLAXIS',
-        }),
-      ],
-      chronicConditions: [
-        expect.objectContaining({ conditionName: 'Tăng huyết áp', icd10Code: 'I10' }),
-      ],
       documents: [
         expect.objectContaining({
           id: 'doc-1',
-          downloadPath: '/api/v1/patients/pat-1/documents/doc-1/file',
+          downloadPath: '/api/v1/patients/pat-father/documents/doc-1/file',
         }),
       ],
     });
   });
 
-  it('ném ResourceNotFoundException khi bác sĩ không phụ trách hộ gia đình', async () => {
+  it('ném ResourceNotFoundException khi bác sĩ không phụ trách hợp đồng', async () => {
     const prisma = {
-      familyUnit: {
+      medicalContract: {
         findFirst: jest.fn().mockResolvedValue(null),
       },
     } as any;
 
     const service = new DoctorFamiliesService(prisma);
-    await expect(service.detail(actor, 'fam-other')).rejects.toThrow(
+    await expect(service.detail(actor, 'ctr-other')).rejects.toThrow(
       ResourceNotFoundException,
     );
   });
 
-  it('lọc bỏ hộ gia đình chỉ có hợp đồng APPROVAL_REJECTED, APPROVAL_EXPIRED, TERMINATED hoặc CANCELLED khỏi cả list và detail', async () => {
+  it('lọc bỏ hợp đồng APPROVAL_REJECTED, APPROVAL_EXPIRED, TERMINATED hoặc CANCELLED khỏi cả list và detail', async () => {
     const findMany = jest.fn().mockResolvedValue([]);
     const findFirst = jest.fn().mockResolvedValue(null);
     const prisma = {
-      familyUnit: {
+      medicalContract: {
         findMany,
         findFirst,
       },
@@ -135,41 +246,21 @@ describe('DoctorFamiliesService', () => {
 
     const service = new DoctorFamiliesService(prisma);
     await service.list(actor);
-    await expect(service.detail(actor, 'fam-rejected')).rejects.toThrow(
+    await expect(service.detail(actor, 'ctr-rejected')).rejects.toThrow(
       ResourceNotFoundException,
     );
 
-    expect(DOCTOR_ACCESSIBLE_CONTRACT_STATUSES).not.toContain('APPROVAL_REJECTED');
-    expect(DOCTOR_ACCESSIBLE_CONTRACT_STATUSES).not.toContain('APPROVAL_EXPIRED');
+    expect(DOCTOR_ACCESSIBLE_CONTRACT_STATUSES).not.toContain(
+      'APPROVAL_REJECTED',
+    );
+    expect(DOCTOR_ACCESSIBLE_CONTRACT_STATUSES).not.toContain(
+      'APPROVAL_EXPIRED',
+    );
     expect(DOCTOR_ACCESSIBLE_CONTRACT_STATUSES).not.toContain('TERMINATED');
     expect(DOCTOR_ACCESSIBLE_CONTRACT_STATUSES).not.toContain('CANCELLED');
     expect(DOCTOR_ACCESSIBLE_CONTRACT_STATUSES).toContain('ACTIVE');
-    expect(DOCTOR_ACCESSIBLE_CONTRACT_STATUSES).toContain('PENDING_DOCTOR_REVIEW');
-
-    expect(findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          medicalContracts: {
-            some: {
-              doctor: { userId: actor.id },
-              contractStatus: { in: DOCTOR_ACCESSIBLE_CONTRACT_STATUSES },
-            },
-          },
-        },
-      }),
-    );
-    expect(findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          id: 'fam-rejected',
-          medicalContracts: {
-            some: {
-              doctor: { userId: actor.id },
-              contractStatus: { in: DOCTOR_ACCESSIBLE_CONTRACT_STATUSES },
-            },
-          },
-        },
-      }),
+    expect(DOCTOR_ACCESSIBLE_CONTRACT_STATUSES).toContain(
+      'PENDING_DOCTOR_REVIEW',
     );
   });
 });

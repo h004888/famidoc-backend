@@ -73,7 +73,7 @@ export interface FacilityPackageInvoiceInput {
 }
 export interface FacilityBusinessInputs {
   doctors: { id: string; doctorName: string; specialty: string }[];
-  activeContracts: { familyId: string; doctorId: string | null }[];
+  activeContracts: { id?: string; familyId: string; doctorId: string | null }[];
   paidInvoices: FacilityPackageInvoiceInput[];
   packageInvoices?: FacilityPackageInvoiceInput[];
   staffingRates?: {

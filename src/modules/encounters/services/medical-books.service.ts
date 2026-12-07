@@ -415,20 +415,35 @@ export class MedicalBooksService {
       },
       select: {
         id: true,
+        contract: {
+          select: {
+            members: { select: { patientId: true } },
+          },
+        },
         participants: {
-          where: { patient: { familyId } },
+          where: { patient: { familyId, ...rosterScope(actor, familyId) } },
           select: { patientId: true },
         },
         clinicalEmrs: {
-          where: { patient: { familyId } },
+          where: { patient: { familyId, ...rosterScope(actor, familyId) } },
           select: { patientId: true },
         },
       },
       orderBy: [{ scheduledTime: 'desc' }, { id: 'asc' }],
     });
-    const visits = rows.flatMap(({ id, participants, clinicalEmrs }) => {
+    const visits = rows.flatMap(({ id, contract, participants, clinicalEmrs }) => {
+      const contractMemberIds = Array.isArray(contract?.members)
+        ? new Set(contract.members.map((m) => m.patientId))
+        : null;
       const patientIds = new Set(
-        [...participants, ...clinicalEmrs].map(({ patientId }) => patientId),
+        [...participants, ...clinicalEmrs]
+          .map(({ patientId }) => patientId)
+          .filter(
+            (pid) =>
+              !contractMemberIds ||
+              contractMemberIds.size === 0 ||
+              contractMemberIds.has(pid),
+          ),
       );
       return [...patientIds].map((patientId) =>
         this.visitDetail(actor, id, patientId),
@@ -975,7 +990,14 @@ export class MedicalBooksService {
         },
         contract: {
           select: {
+            id: true,
             familyId: true,
+            careGroupName: true,
+            homeVisitAddress: true,
+            onSiteContactName: true,
+            onSiteContactPhone: true,
+            onSiteContactRelation: true,
+            members: { select: { patientId: true } },
             familyUnit: {
               select: {
                 representativeUser: {
@@ -1074,11 +1096,30 @@ export class MedicalBooksService {
       visit.doctor.userId &&
       visit.doctor.userId !== actor.id &&
       !clinicalEmr?.isFinalized;
+    const contractMemberIds = Array.isArray(
+      (visit?.contract as { members?: Array<{ patientId: string }> } | undefined)
+        ?.members,
+    )
+      ? new Set(
+          (
+            visit!.contract as unknown as {
+              members: Array<{ patientId: string }>;
+            }
+          ).members.map((m) => m.patientId),
+        )
+      : null;
+    const isResolvedPatientInContract =
+      !resolvedPatient ||
+      !contractMemberIds ||
+      contractMemberIds.size === 0 ||
+      contractMemberIds.has(resolvedPatient.id) ||
+      Boolean(visit?.participants.some((p) => p.patient.id === resolvedPatient.id));
     if (
       !visit ||
       isOtherDoctorUnfinalized ||
       !resolvedPatient ||
-      resolvedPatient.familyId !== visit.contract.familyId
+      resolvedPatient.familyId !== visit.contract.familyId ||
+      !isResolvedPatientInContract
     ) {
       throw new NotFoundException(
         'Không tìm thấy trang khám trong phạm vi của bạn.',
@@ -1369,6 +1410,7 @@ export class MedicalBooksService {
   private async upsertHomeEnvironmentParticipants(
     tx: Prisma.TransactionClient,
     encounterId: string,
+    contractId: string,
     familyId: string,
     participantsInput: NonNullable<SaveHomeEnvironmentDto['participants']>,
   ) {
@@ -1384,13 +1426,18 @@ export class MedicalBooksService {
       where: {
         id: { in: patientIds },
         familyId,
+        ...(contractId
+          ? {
+              contractMembers: { some: { contractId } },
+            }
+          : {}),
       },
       select: { id: true },
     });
     const memberSet = new Set(members.map((m) => m.id));
     if (patientIds.some((pid) => !memberSet.has(pid))) {
       throw new NotFoundException(
-        'Không tìm thấy thành viên trong gia đình của buổi khám này.',
+        'Không tìm thấy thành viên thuộc hợp đồng của buổi khám này.',
       );
     }
 
@@ -1493,6 +1540,7 @@ export class MedicalBooksService {
       const savedParticipants = await this.upsertHomeEnvironmentParticipants(
         tx,
         encounterId,
+        visit.contractId,
         visit.contract.familyId,
         participantsInput,
       );

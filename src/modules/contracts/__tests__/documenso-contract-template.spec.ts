@@ -514,4 +514,26 @@ describe('Documenso Four-Party Master Contract Template (VN Legal Standard)', ()
       'tư vấn khám chữa bệnh từ xa (telemedicine)',
     );
   });
+
+  it('hiển thị vai trò đăng ký hộ của Bên A, nhóm chăm sóc, địa chỉ khám, đầu mối tại điểm khám và danh sách thụ hưởng', () => {
+    const htmlOutput = buildDocumensoContractHtml(
+      buildMinimalContractInput({
+        careGroupName: 'Bố mẹ Q.3',
+        isProxyRegistration: true,
+        homeVisitAddress: '45 Nguyễn Đình Chiểu, Quận 3, TP.HCM',
+        onSiteContactName: 'Nguyễn Văn Bố',
+        onSiteContactPhone: '0912345678',
+        onSiteContactRelation: 'Bố',
+        beneficiaryMembers: [
+          { fullName: 'Nguyễn Văn Bố', relationshipToHead: 'FATHER' },
+          { fullName: 'Trần Thị Mẹ', relationshipToHead: 'MOTHER' },
+        ],
+      }),
+    );
+    expect(htmlOutput).toContain('Đăng ký hộ cho người thân');
+    expect(htmlOutput).toContain('Bố mẹ Q.3');
+    expect(htmlOutput).toContain('45 Nguyễn Đình Chiểu, Quận 3, TP.HCM');
+    expect(htmlOutput).toContain('Nguyễn Văn Bố (Bố) — SĐT: 0912345678');
+    expect(htmlOutput).toContain('1. Nguyễn Văn Bố (Bố); 2. Trần Thị Mẹ (Mẹ)');
+  });
 });

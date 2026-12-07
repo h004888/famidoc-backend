@@ -100,12 +100,6 @@ export interface EncountersSession {
   findFirstPatientOfFamily(
     familyId: string,
   ): Promise<{ id: string; fullName: string } | null>;
-  ensureContractDefaultMembers?(
-    contractId: string,
-    familyId: string,
-    representativeFullName: string,
-    memberCount?: number,
-  ): Promise<EncounterDetail['contract']['members']>;
   findDoctorByUserId(
     userId: string,
   ): Promise<Prisma.DoctorGetPayload<{ include: { facility: true } }> | null>;

@@ -192,4 +192,99 @@ describe('PrismaPaymentsSession pre-demo hardening', () => {
       }),
     );
   });
+
+  it('phụ lục QUOTA_EXPANSION trên Gói 2 (2 thành viên) có familyCoverageComplete = true dù cả FamilyUnit có 6 hồ sơ ACTIVE', async () => {
+    const row = buildBaseContractRow({
+      id: 'ctr-2',
+      contractStatus: 'ACTIVE',
+      memberCount: 2,
+      members: [
+        { patientId: 'pat-father', patient: { status: 'ACTIVE' } },
+        { patientId: 'pat-mother', patient: { status: 'ACTIVE' } },
+      ],
+    });
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'ctr-2' }]),
+      medicalContract: {
+        findUnique: jest.fn().mockResolvedValue(row),
+        count: jest.fn().mockResolvedValue(2),
+      },
+      b2bStaffingContract: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'b2b-1' }),
+      },
+      contractAddendum: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'add-1',
+          contractId: 'ctr-2',
+          addendumType: 'QUOTA_EXPANSION',
+          status: 'PENDING_PAYMENT',
+          additionalAmount: 500000,
+          termsHash: 'hash-1',
+          termsSnapshot: {
+            familyId: 'fam-1',
+            facilityId: 'fac-1',
+            doctorId: 'doc-1',
+          },
+          signatures: [],
+        }),
+      },
+      patient: {
+        count: jest.fn().mockResolvedValue(6),
+      },
+    };
+    const session = new PrismaPaymentsSession(tx as any, 'LIVE');
+
+    const addendumContract = await session.findContract('ctr-2', 'add-1');
+    expect(addendumContract).not.toBeNull();
+    expect(addendumContract?.requirements.familyCoverageComplete).toBe(true);
+    expect(tx.patient.count).not.toHaveBeenCalled();
+  });
+
+  it('phụ lục MEMBER_EXTENSION trên Gói 2 (+1 thành viên mới) tính đúng theo contract.members thay vì tổng 6 hồ sơ FamilyUnit', async () => {
+    const row = buildBaseContractRow({
+      id: 'ctr-2',
+      contractStatus: 'ACTIVE',
+      memberCount: 2,
+      members: [
+        { patientId: 'pat-father', patient: { status: 'ACTIVE' } },
+        { patientId: 'pat-mother', patient: { status: 'ACTIVE' } },
+      ],
+    });
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'ctr-2' }]),
+      medicalContract: {
+        findUnique: jest.fn().mockResolvedValue(row),
+        count: jest.fn().mockResolvedValue(2),
+      },
+      b2bStaffingContract: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'b2b-1' }),
+      },
+      contractAddendum: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'add-2',
+          contractId: 'ctr-2',
+          addendumType: 'MEMBER_EXTENSION',
+          status: 'PENDING_PAYMENT',
+          additionalAmount: 600000,
+          termsHash: 'hash-2',
+          termsSnapshot: {
+            familyId: 'fam-1',
+            facilityId: 'fac-1',
+            doctorId: 'doc-1',
+            additionalMembers: 1,
+            memberIds: ['pat-grandma'],
+          },
+          signatures: [],
+        }),
+      },
+      patient: {
+        count: jest.fn().mockResolvedValue(6),
+      },
+    };
+    const session = new PrismaPaymentsSession(tx as any, 'LIVE');
+
+    const addendumContract = await session.findContract('ctr-2', 'add-2');
+    expect(addendumContract?.requirements.familyCoverageComplete).toBe(true);
+    expect(tx.patient.count).not.toHaveBeenCalled();
+  });
 });

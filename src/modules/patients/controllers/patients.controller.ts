@@ -141,12 +141,33 @@ export class PatientsController {
     status: 403,
     description: 'Không có quyền thao tác hồ sơ ngoài gia đình',
   })
-  @ApiResponse({ status: 404, description: 'Không tìm thấy hồ sơ bệnh nhân' })
+  @ApiResponse({
+    status: 404,
+    description: 'Không tìm thấy hồ sơ bệnh nhân',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'Không thể tách thành viên đang thuộc hợp đồng đang mở',
+  })
   detachPatient(
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
   ) {
     return this.service.detachPatient(req.user, id);
+  }
+
+  @Post(':id/attach-contract')
+  @ApiOperation({
+    summary:
+      'Gắn hồ sơ thành viên khả dụng vào suất trống của một hợp đồng ACTIVE cụ thể',
+  })
+  @ApiParam({ name: 'id', description: 'UUID của bệnh nhân' })
+  attachPatientToContract(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body('contractId', new ParseUUIDPipe({ version: '4' })) contractId: string,
+  ) {
+    return this.service.attachPatientToContract!(req.user, id, contractId);
   }
 
   @Post(':id/allergies')

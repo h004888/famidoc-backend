@@ -895,6 +895,7 @@ export class PublicServiceImpl implements IPublicService {
             select: {
               contract: {
                 select: {
+                  homeVisitAddress: true,
                   servicePackage: { select: { packageName: true } },
                 },
               },
@@ -1154,6 +1155,7 @@ export class PublicServiceImpl implements IPublicService {
     createdAt: Date;
     encounter?: {
       contract?: {
+        homeVisitAddress?: string | null;
         servicePackage?: { packageName: string } | null;
       } | null;
     } | null;
@@ -1170,7 +1172,10 @@ export class PublicServiceImpl implements IPublicService {
       ratingStars: row.ratingStars,
       comment: row.reviewComment,
       packageName: row.encounter?.contract?.servicePackage?.packageName ?? null,
-      district: this.extractDistrict(row.familyUnit?.homeAddress),
+      district: this.extractDistrict(
+        row.encounter?.contract?.homeVisitAddress ||
+          row.familyUnit?.homeAddress,
+      ),
       reviewedAt: row.createdAt,
     };
   }
@@ -1262,6 +1267,7 @@ export class PublicServiceImpl implements IPublicService {
             select: {
               contract: {
                 select: {
+                  homeVisitAddress: true,
                   servicePackage: { select: { packageName: true } },
                 },
               },
@@ -1285,7 +1291,10 @@ export class PublicServiceImpl implements IPublicService {
       ratingStars: r.ratingStars,
       comment: r.reviewComment,
       packageName: r.encounter?.contract?.servicePackage?.packageName ?? null,
-      district: this.extractDistrict(r.familyUnit?.homeAddress),
+      district: this.extractDistrict(
+        (r.encounter?.contract as { homeVisitAddress?: string | null } | null)
+          ?.homeVisitAddress || r.familyUnit?.homeAddress,
+      ),
       createdAt: r.createdAt,
     }));
 
