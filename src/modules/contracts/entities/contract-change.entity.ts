@@ -21,6 +21,12 @@ export interface ContractSummary {
   signingUrl?: string | null;
   additionalTerms?: string | null;
   holdExpiresAt?: Date | null;
+  homeVisitAddress?: string | null;
+  careGroupName?: string | null;
+  isProxyRegistration?: boolean;
+  onSiteContactName?: string | null;
+  onSiteContactPhone?: string | null;
+  onSiteContactRelation?: string | null;
 }
 
 export type RenewalCaseType = 'CASE_A' | 'CASE_B';

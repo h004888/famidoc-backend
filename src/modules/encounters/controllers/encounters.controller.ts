@@ -4,6 +4,7 @@ import {
   Get,
   Inject,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -337,7 +338,7 @@ export class EncountersController {
   @ResponseMessage('Chốt lịch xếp tay thành công')
   doctorManualSchedule(
     @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: DoctorManualScheduleDto,
   ) {
     return this.service.doctorManualSchedule(req.user, id, dto);

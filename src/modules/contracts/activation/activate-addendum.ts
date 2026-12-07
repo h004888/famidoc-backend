@@ -5,6 +5,7 @@ import {
   todayInVietnam,
 } from '../../../core/business/business-helpers';
 import { moneyToNumber } from '../../../core/database/prisma-transaction';
+import { OPEN_CONTRACT_STATUSES } from '../pricing/doctor-quota.helper';
 type AddendumTermsDetails = {
   additionalMembers?: number;
   previousMemberCount?: number;
@@ -98,6 +99,7 @@ function assertAddendumActivationPrerequisites(
 async function resolveActivatedMemberCount(
   tx: Prisma.TransactionClient,
   parent: {
+    id: string;
     memberCount: number;
     familyId: string;
     billingSnapshot: Prisma.JsonValue;
@@ -110,15 +112,73 @@ async function resolveActivatedMemberCount(
     const added = details.additionalMembers ?? details.memberIds?.length ?? 0;
     const expectedCount = details.previousMemberCount ?? parent.memberCount;
     const newCount = parent.memberCount + added;
-    const familyCount = await tx.patient.count({
-      where: { familyId: parent.familyId, status: 'ACTIVE' },
-    });
+    const requestedMemberIds = Array.isArray(details.memberIds)
+      ? Array.from(new Set(details.memberIds.filter(Boolean)))
+      : [];
+
+    if (requestedMemberIds.length > 0 && tx.contractMember?.findMany) {
+      await tx.$queryRaw`SELECT id FROM family_units WHERE id = ${parent.familyId}::uuid FOR UPDATE`;
+      if (tx.patient?.findMany) {
+        const activePatients = await tx.patient.findMany({
+          where: {
+            id: { in: requestedMemberIds },
+            familyId: parent.familyId,
+            status: 'ACTIVE',
+          },
+          select: { id: true },
+        });
+        if (activePatients.length !== requestedMemberIds.length) {
+          throw new ConflictException(
+            'Một hoặc nhiều thành viên bổ sung không còn ở trạng thái hoạt động trong gia đình',
+          );
+        }
+      }
+      const conflicts = await tx.contractMember.findMany({
+        where: {
+          patientId: { in: requestedMemberIds },
+          contractId: { not: parent.id },
+          contract: {
+            contractStatus: { in: [...OPEN_CONTRACT_STATUSES] },
+          },
+        },
+        select: {
+          patientId: true,
+          contract: { select: { contractNumber: true } },
+        },
+      });
+      if (conflicts.length > 0) {
+        throw new ConflictException(
+          'Thành viên bổ sung đang thuộc một hợp đồng chăm sóc khác đang mở',
+        );
+      }
+    }
+
+    const contractMembers = tx.contractMember?.findMany
+      ? await tx.contractMember.findMany({
+          where: {
+            contractId: parent.id,
+            patient: { status: 'ACTIVE' },
+          },
+          select: { patientId: true },
+        })
+      : [];
+    const enrolledIds = new Set(contractMembers.map((m) => m.patientId));
+    for (const pid of requestedMemberIds) {
+      enrolledIds.add(pid);
+    }
+    const effectiveMemberCount =
+      enrolledIds.size > 0
+        ? enrolledIds.size
+        : await tx.patient.count({
+            where: { familyId: parent.familyId, status: 'ACTIVE' },
+          });
+
     if (
       !Number.isSafeInteger(added) ||
       added < 1 ||
       expectedCount !== parent.memberCount ||
       newCount > (terms.members?.maxCount ?? 6) ||
-      newCount < familyCount ||
+      newCount < effectiveMemberCount ||
       (details.newMemberCount !== undefined &&
         details.newMemberCount !== newCount)
     )
@@ -176,6 +236,37 @@ export async function activateAddendumRights(
       remainingTelehealth: { increment: item.extraTelehealth },
     },
   });
+  if (
+    item.addendumType === 'MEMBER_EXTENSION' &&
+    Array.isArray(details.memberIds) &&
+    details.memberIds.length > 0 &&
+    tx.contractMember?.createMany
+  ) {
+    const uniqueAddedIds = Array.from(new Set(details.memberIds.filter(Boolean)));
+    await tx.contractMember.createMany({
+      data: uniqueAddedIds.map((patientId) => ({
+        contractId,
+        patientId,
+        addedByAddendumId: item.id,
+      })),
+      skipDuplicates: true,
+    });
+    if (tx.patient?.findFirst) {
+      const addedSelf = await tx.patient.findFirst({
+        where: {
+          id: { in: uniqueAddedIds },
+          relationshipToHead: { equals: 'SELF', mode: 'insensitive' },
+        },
+        select: { id: true },
+      });
+      if (addedSelf) {
+        await tx.medicalContract.update({
+          where: { id: contractId },
+          data: { isProxyRegistration: false },
+        });
+      }
+    }
+  }
   const updated = await tx.contractAddendum.update({
     where: { id: item.id },
     data: { status: 'ACTIVE', activatedAt: new Date() },

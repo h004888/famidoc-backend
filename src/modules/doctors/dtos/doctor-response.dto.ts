@@ -154,6 +154,24 @@ export class DoctorResponseDto {
   })
   onboardingStatus!: DoctorOnboardingStatus;
 
+  @ApiPropertyOptional({
+    example: true,
+    description: 'Bác sĩ có đang tiếp nhận hợp đồng mới hay không',
+  })
+  acceptingNewContracts?: boolean;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Lý do tạm ngừng tiếp nhận hợp đồng mới (nếu có)',
+  })
+  unavailableReason?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Thời điểm bắt đầu tạm ngừng tiếp nhận hợp đồng mới',
+  })
+  unavailableSince?: Date | null;
+
   @ApiPropertyOptional({ nullable: true })
   rejectionReason?: string | null;
 

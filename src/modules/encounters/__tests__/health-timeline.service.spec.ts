@@ -240,6 +240,57 @@ describe('MedicalBooksService.patientTimeline', () => {
     expect(rxOther.canOpenDetail).toBe(false);
   });
 
+  it('allows replacement doctor on ACTIVE contract to open finalized visits and prescriptions of prior doctor', async () => {
+    const { service, prisma } = makeService();
+    prisma.patient.findFirst.mockResolvedValue({ id: 'pat-1' });
+    prisma.encounter.findMany.mockResolvedValue([
+      {
+        id: 'enc-handover',
+        encounterType: 'HOME_VISIT',
+        scheduledDate: new Date('2026-11-18T00:00:00.000Z'),
+        scheduledTime: new Date('1970-01-01T08:30:00.000Z'),
+        doctor: { doctorName: 'BS. Cũ', userId: 'doc-old' },
+        contract: {
+          contractStatus: 'ACTIVE',
+          doctor: { userId: 'doc-user-1' },
+        },
+        clinicalEmrs: [{ isFinalized: true, icd10Diagnosis: 'Đái tháo đường' }],
+      },
+    ]);
+    prisma.prescription.findMany.mockResolvedValue([
+      {
+        id: 'rx-handover',
+        prescriptionCode: 'DT099',
+        createdAt: new Date('2026-11-18T09:00:00.000Z'),
+        clinicalEmr: {
+          encounterId: 'enc-handover',
+          encounter: {
+            doctor: { doctorName: 'BS. Cũ', userId: 'doc-old' },
+            contract: {
+              contractStatus: 'ACTIVE',
+              doctor: { userId: 'doc-user-1' },
+            },
+          },
+        },
+      },
+    ]);
+    prisma.patientDocument.findMany.mockResolvedValue([]);
+
+    const result = await service.patientTimeline(
+      doctorActor,
+      'fam-1',
+      'pat-1',
+      { limit: 20 },
+    );
+
+    const encHandover = result.items.find((i) => i.id === 'enc-handover')!;
+    const rxHandover = result.items.find((i) => i.id === 'rx-handover')!;
+    expect(encHandover.canOpenDetail).toBe(true);
+    expect(encHandover.actorName).toBe('BS. Cũ');
+    expect(rxHandover.canOpenDetail).toBe(true);
+    expect(rxHandover.actorName).toBe('BS. Cũ');
+  });
+
   it('paginates with cursor keysets and rejects invalid cursor', async () => {
     const { service, prisma } = makeService();
     prisma.patient.findFirst.mockResolvedValue({ id: 'pat-1' });

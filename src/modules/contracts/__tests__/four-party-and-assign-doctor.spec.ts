@@ -499,11 +499,28 @@ describe('Four-Party Contract & Doctor Assignment (UC-16, UC-23, SD-16, SD-23)',
       expect(sessionMock.refreshDoctorPanel).not.toHaveBeenCalled();
     });
 
-    it('should refresh panel counters for both old and new doctors if contract is ACTIVE (BR-03)', async () => {
+    it('should block direct doctor reassignment on ACTIVE contract that already has a doctor (requires family consent)', async () => {
       sessionMock.findContractForUpdate.mockResolvedValue({
         ...mockContract,
         contractStatus: 'ACTIVE',
         doctorId: 'doc-1',
+      });
+
+      await expect(
+        service.assignDoctorToPackage(
+          facilityUser,
+          'contract-uuid-1',
+          assignDto,
+          '127.0.0.1',
+        ),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('should refresh panel counter for new doctor if ACTIVE contract had no assigned doctor yet (BR-03)', async () => {
+      sessionMock.findContractForUpdate.mockResolvedValue({
+        ...mockContract,
+        contractStatus: 'ACTIVE',
+        doctorId: null,
       });
 
       await service.assignDoctorToPackage(
@@ -513,7 +530,6 @@ describe('Four-Party Contract & Doctor Assignment (UC-16, UC-23, SD-16, SD-23)',
         '127.0.0.1',
       );
 
-      expect(sessionMock.refreshDoctorPanel).toHaveBeenCalledWith('doc-1');
       expect(sessionMock.refreshDoctorPanel).toHaveBeenCalledWith('doc-2');
     });
 

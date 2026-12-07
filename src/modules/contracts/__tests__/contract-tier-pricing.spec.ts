@@ -112,9 +112,25 @@ function buildService(opts: {
   };
   const pricingPolicy = new PricingPolicyService(prisma as never);
 
+  const makePatients = (count: number) =>
+    Array.from({ length: count }, (_, idx) => ({
+      id: `p-${idx + 1}`,
+      familyId: 'fam-1',
+      fullName: `Thành viên ${idx + 1}`,
+      dateOfBirth: new Date('1990-01-01'),
+      gender: 'MALE',
+      relationshipToHead: idx === 0 ? 'SELF' : 'OTHER',
+      status: 'ACTIVE',
+      chronicDiseases: null,
+      allergies: [],
+      chronicConditions: [],
+      documents: [],
+    }));
+  const allPatients = makePatients(6);
   const slotLedger = {
     listOccupied: jest.fn().mockResolvedValue([]),
     listFamilyBusyDates: jest.fn().mockResolvedValue([]),
+    listContractBusyDates: jest.fn().mockResolvedValue([]),
     hold: jest.fn().mockResolvedValue(undefined),
   };
   const createMedicalContract = jest.fn().mockImplementation(async (data) => ({
@@ -134,6 +150,25 @@ function buildService(opts: {
     findFacilityById: jest.fn().mockResolvedValue(mockFacility),
     findActiveStaffingContract: jest.fn().mockResolvedValue({ id: 'staff-1', status: 'ACTIVE' }),
     findFamilyById: jest.fn().mockResolvedValue(mockFamily),
+    findPatientsByIdsAndFamilyId: jest
+      .fn()
+      .mockImplementation(async (ids: string[]) =>
+        allPatients
+          .filter((p) => ids.includes(p.id))
+          .map((p) => ({
+            id: p.id,
+            fullName: p.fullName,
+            relationshipToHead: p.relationshipToHead,
+          })),
+      ),
+    findPatientsWithClinicalProfile: jest
+      .fn()
+      .mockImplementation(async (ids: string[]) =>
+        allPatients.filter((p) => ids.includes(p.id)),
+      ),
+    findOpenContractsWithMembersForFamily: jest.fn().mockResolvedValue([]),
+    getMaxOpenContractsPerFamily: jest.fn().mockResolvedValue(3),
+    createContractMembers: jest.fn().mockResolvedValue(undefined),
     createMedicalContract,
     findOpenContractForFamily: jest.fn().mockResolvedValue(null),
     recordChange: jest.fn().mockResolvedValue(undefined),
@@ -171,6 +206,20 @@ function snapshotPricing(createMedicalContract: jest.Mock) {
   return createMedicalContract.mock.calls[0][0].billingSnapshot.pricing;
 }
 
+const intakeFor = (count: number) => {
+  const patientIds = Array.from({ length: count }, (_, idx) => `p-${idx + 1}`);
+  return {
+    memberCount: count,
+    patientIds,
+    memberHealthDeclarations: patientIds.map((patientId) => ({
+      patientId,
+      noKnownChronicConditions: true,
+      noKnownAllergies: true,
+    })),
+    homeVisitAddress: '12 Nguyễn Huệ, Quận 1, TP.HCM',
+  };
+};
+
 describe('Hợp đồng ban đầu – phụ thu theo hạng CSYT + trình độ bác sĩ', () => {
   beforeAll(() => {
     jest.useFakeTimers().setSystemTime(new Date('2026-12-01T03:00:00.000Z'));
@@ -184,7 +233,7 @@ describe('Hợp đồng ban đầu – phụ thu theo hạng CSYT + trình độ
     await service.createInitialMedicalContract(familyRep as any, {
       packageId: 'pkg-1',
       doctorId: 'doc-1',
-      memberCount: 4,
+      ...intakeFor(4),
     } as any);
 
     const pricing = snapshotPricing(createMedicalContract);
@@ -208,7 +257,7 @@ describe('Hợp đồng ban đầu – phụ thu theo hạng CSYT + trình độ
     await service.createInitialMedicalContract(familyRep as any, {
       packageId: 'pkg-1',
       doctorId: 'doc-1',
-      memberCount: 3,
+      ...intakeFor(3),
     } as any);
 
     expect(snapshotPricing(createMedicalContract)).toMatchObject({
@@ -226,7 +275,7 @@ describe('Hợp đồng ban đầu – phụ thu theo hạng CSYT + trình độ
     });
     await service.createInitialMedicalContract(familyRep as any, {
       matchingSessionId: 'sess-1',
-      memberCount: 3,
+      ...intakeFor(3),
     } as any);
 
     // Gia đình chọn nhóm 1: 3 × (100k + 50k) + 4 × (30k + 20k) = 650k
@@ -246,7 +295,7 @@ describe('Hợp đồng ban đầu – phụ thu theo hạng CSYT + trình độ
     await expect(
       service.createInitialMedicalContract(familyRep as any, {
         matchingSessionId: 'sess-1',
-        memberCount: 3,
+        ...intakeFor(3),
       } as any),
     ).rejects.toMatchObject({
       errorCode: 'PRICING_TIER_NOT_MET',
@@ -265,7 +314,7 @@ describe('Hợp đồng ban đầu – phụ thu theo hạng CSYT + trình độ
     });
     await service.createInitialMedicalContract(familyRep as any, {
       matchingSessionId: 'sess-1',
-      memberCount: 3,
+      ...intakeFor(3),
     } as any);
 
     expect(snapshotPricing(createMedicalContract)).toMatchObject({
@@ -283,7 +332,7 @@ describe('Hợp đồng ban đầu – phụ thu theo hạng CSYT + trình độ
     await service.createInitialMedicalContract(familyRep as any, {
       packageId: 'pkg-1',
       doctorId: 'doc-1',
-      memberCount: 3,
+      ...intakeFor(3),
     } as any);
 
     expect(snapshotPricing(createMedicalContract)).toMatchObject({

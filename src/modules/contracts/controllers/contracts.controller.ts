@@ -51,6 +51,10 @@ import {
   CreateMedicalContractDto,
   CreateFourPartyContractDto,
   CancelDraftContractDto,
+  AcceptClinicalReviewDto,
+  RejectEscrowContractDto,
+  ReplaceDoctorWithCreditDto,
+  CreateRefundRequestDto,
 } from '../dtos/create-medical-contract.dto';
 import { AssignDoctorToPackageDto } from '../dtos/assign-doctor.dto';
 import { ListMedicalContractsQueryDto } from '../dtos/list-medical-contracts-query.dto';
@@ -244,17 +248,50 @@ export class ContractsController {
     );
   }
 
+  @Post('four-party/:id/accept-clinical-review')
+  @UseGuards(RolesGuard)
+  @Roles('DOCTOR')
+  @ApiOperation({
+    summary:
+      'Bác sĩ chấp nhận tiếp nhận sau khi thẩm định hồ sơ sức khỏe ban đầu (PENDING_DOCTOR_REVIEW -> PENDING_APPROVAL)',
+    description:
+      'Chỉ bác sĩ được phân công phụ trách hợp đồng mới được chấp nhận tiếp nhận. Hệ thống sẽ kết xuất PDF, khởi tạo phong bì ký 4 bên Documenso và mở khóa giai đoạn ký hợp đồng.',
+  })
+  @ApiParam({ name: 'id', description: 'UUID của hợp đồng y tế' })
+  @ApiBody({ type: AcceptClinicalReviewDto, required: false })
+  @ApiResponse({
+    status: 201,
+    description:
+      'Chấp nhận tiếp nhận thành công và đã khởi tạo phiên ký hợp đồng 4 bên.',
+  })
+  @ApiResponse({
+    status: 403,
+    description: 'Bác sĩ không được phân công phụ trách hợp đồng này.',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'Hợp đồng không ở trạng thái PENDING_DOCTOR_REVIEW hoặc đã quá hạn.',
+  })
+  acceptClinicalReview(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto?: AcceptClinicalReviewDto,
+  ) {
+    return this.service.acceptClinicalReview(req.user, id, dto?.reviewNote);
+  }
+
   @Post('four-party/:id/reject')
   @UseGuards(RolesGuard)
   @Roles('HEALTHCARE_FACILITY', 'DOCTOR', 'ADMIN')
   @ApiOperation({
     summary:
-      'Từ chối tiếp nhận hợp đồng đang chờ duyệt (PAID_PENDING_APPROVAL)',
+      'Từ chối tiếp nhận hợp đồng đang chờ thẩm định (PENDING_DOCTOR_REVIEW hoặc PAID_PENDING_APPROVAL)',
   })
+  @ApiBody({ type: RejectEscrowContractDto })
   rejectEscrowContract(
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Body() body: { reason?: string },
+    @Body() body: RejectEscrowContractDto,
   ) {
     return this.service.rejectEscrowContract(req.user, id, body?.reason ?? '');
   }
@@ -266,10 +303,11 @@ export class ContractsController {
     summary:
       'Đổi bác sĩ thay thế & bảo lưu 100% tiền tạm giữ (credit transfer)',
   })
+  @ApiBody({ type: ReplaceDoctorWithCreditDto })
   replaceDoctorWithCredit(
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Body() body: { doctorId: string },
+    @Body() body: ReplaceDoctorWithCreditDto,
   ) {
     return this.service.replaceDoctorWithCredit(req.user, id, body.doctorId);
   }
@@ -281,11 +319,11 @@ export class ContractsController {
     summary:
       'Gửi yêu cầu hoàn tiền 100% cho hợp đồng bị từ chối hoặc quá hạn 24h',
   })
+  @ApiBody({ type: CreateRefundRequestDto })
   createRefundRequest(
     @Req() req: AuthenticatedRequest,
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Body()
-    body: { bankName: string; accountNumber: string; accountHolder: string },
+    @Body() body: CreateRefundRequestDto,
   ) {
     return this.service.createRefundRequest(req.user, id, body);
   }

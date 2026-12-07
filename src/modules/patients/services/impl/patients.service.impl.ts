@@ -51,6 +51,8 @@ const DUPLICATE_CONFLICT_MESSAGES: Record<DuplicatePatientConflict, string> = {
   SAME_PERSON: 'Thành viên này đã tồn tại trong hộ gia đình (trùng họ tên và ngày sinh)',
 };
 
+const PRE_ACTIVATION_MAX_PATIENTS = 10;
+
 @Injectable()
 export class PatientsServiceImpl implements IPatientsService {
   constructor(
@@ -148,6 +150,45 @@ export class PatientsServiceImpl implements IPatientsService {
     throw new ForbiddenException('Access denied');
   }
 
+  private async assertPatientDocumentReadAccess(
+    user: AuthenticatedUser,
+    patientId: string,
+  ): Promise<PatientDetail> {
+    if (user.role === 'ADMIN' || user.role === 'FAMILY_REP') {
+      return this.assertPatientAccess(user, patientId);
+    }
+
+    if (user.role === 'DOCTOR' || user.role === 'HEALTHCARE_FACILITY') {
+      const patient = await this.repository.findById(patientId);
+      if (!patient) {
+        throw new NotFoundException(`Patient with ID ${patientId} not found`);
+      }
+      if (patient.status === 'INACTIVE') {
+        throw new ForbiddenException(
+          'Không có quyền truy cập tài liệu y tế của thành viên không còn hoạt động trong hợp đồng',
+        );
+      }
+      const allowed = this.repository.hasContractAccessToFamily
+        ? await this.repository.hasContractAccessToFamily(
+            patient.familyId,
+            {
+              id: user.id,
+              role: user.role,
+            },
+            patient.id,
+          )
+        : false;
+      if (!allowed) {
+        throw new ForbiddenException(
+          'Không có quyền truy cập tài liệu y tế của bệnh nhân ngoài phạm vi hợp đồng phụ trách',
+        );
+      }
+      return patient;
+    }
+
+    throw new ForbiddenException('Access denied');
+  }
+
   private async assertNoFallbackDuplicate(
     familyId: string,
     dto: {
@@ -227,32 +268,20 @@ export class PatientsServiceImpl implements IPatientsService {
       return this.repository.createWithActiveContractLock(familyId, dto);
     }
 
-    if (this.repository.findActiveContractByFamilyId) {
-      const activeContract =
-        await this.repository.findActiveContractByFamilyId(familyId);
-      if (!activeContract) {
-        throw new ForbiddenException(
-          'Hộ gia đình cần đăng ký và kích hoạt gói dịch vụ (ACTIVE) trước khi thêm thành viên',
+    if (this.repository.countUnassignedPatientsByFamilyId) {
+      const unassignedCount =
+        await this.repository.countUnassignedPatientsByFamilyId(familyId);
+      if (unassignedCount >= PRE_ACTIVATION_MAX_PATIENTS) {
+        throw new BadRequestException(
+          `Hộ gia đình đã đạt giới hạn tối đa ${PRE_ACTIVATION_MAX_PATIENTS} hồ sơ thành viên khả dụng chưa gắn hợp đồng.`,
         );
       }
-
-      if (this.repository.countPatientsByFamilyId) {
-        const currentCount =
-          await this.repository.countPatientsByFamilyId(familyId);
-        if (currentCount >= activeContract.memberCount) {
-          throw new BadRequestException(
-            `Hộ gia đình đã đạt giới hạn tối đa ${activeContract.memberCount} thành viên của gói hiện tại. Vui lòng nâng cấp gói hoặc mua phụ lục bổ sung.`,
-          );
-        }
-      }
-
-      await this.assertNoFallbackDuplicate(familyId, dto);
-
-      if (this.repository.createAndAttachToContract) {
-        return this.repository.createAndAttachToContract(
-          familyId,
-          activeContract.id,
-          dto,
+    } else if (this.repository.countPatientsByFamilyId) {
+      const currentCount =
+        await this.repository.countPatientsByFamilyId(familyId);
+      if (currentCount >= PRE_ACTIVATION_MAX_PATIENTS) {
+        throw new BadRequestException(
+          `Hộ gia đình đã đạt giới hạn tối đa ${PRE_ACTIVATION_MAX_PATIENTS} hồ sơ thành viên khả dụng chưa gắn hợp đồng.`,
         );
       }
     }
@@ -283,16 +312,63 @@ export class PatientsServiceImpl implements IPatientsService {
     };
   }
 
+  private resolveMembershipState(patient: PatientDetail) {
+    const memberships = Array.isArray(patient.contractMembers)
+      ? patient.contractMembers
+      : [];
+    const activeMembership = memberships.find(
+      (m) => m.contract?.contractStatus === 'ACTIVE',
+    );
+    const chosen = activeMembership ?? memberships[0] ?? null;
+    if (!chosen?.contract) {
+      return {
+        membershipStatus: 'AVAILABLE' as const,
+        lockedContract: null,
+      };
+    }
+    const status = chosen.contract.contractStatus;
+    return {
+      membershipStatus:
+        status === 'ACTIVE'
+          ? ('LOCKED_ACTIVE' as const)
+          : ('LOCKED_PENDING' as const),
+      lockedContract: {
+        id: chosen.contract.id,
+        contractNumber: chosen.contract.contractNumber,
+        careGroupName: chosen.contract.careGroupName ?? null,
+        doctorName: chosen.contract.doctor?.doctorName ?? null,
+        status,
+      },
+    };
+  }
+
+  private serializePatientWithDocuments<T extends PatientDetail>(patient: T) {
+    const { contractMembers: _contractMembers, ...rest } = patient;
+    const serialized = this.withCompleteness(this.serializePatient(rest as T));
+    const membership = this.resolveMembershipState(patient);
+    return {
+      ...serialized,
+      ...membership,
+      ...(serialized.documents
+        ? {
+            documents: serialized.documents.map((doc) =>
+              this.serializeDocument(doc),
+            ),
+          }
+        : {}),
+    };
+  }
+
   async listFamilyMembers(user: AuthenticatedUser): Promise<Patient[]> {
     if (user.role === 'ADMIN') {
       const rows = await this.repository.findAll();
-      return rows.map((p) => this.withCompleteness(this.serializePatient(p)));
+      return rows.map((p) => this.serializePatientWithDocuments(p));
     }
 
     if (user.role === 'FAMILY_REP') {
       const familyId = await this.resolveFamilyId(user);
       const rows = await this.repository.findByFamilyId(familyId);
-      return rows.map((p) => this.withCompleteness(this.serializePatient(p)));
+      return rows.map((p) => this.serializePatientWithDocuments(p));
     }
 
     throw new ForbiddenException('Access denied');
@@ -303,12 +379,7 @@ export class PatientsServiceImpl implements IPatientsService {
     id: string,
   ): Promise<PatientDetail> {
     const patient = await this.assertPatientAccess(user, id);
-    const serialized = this.withCompleteness(this.serializePatient(patient));
-    if (!serialized.documents) return serialized;
-    return {
-      ...serialized,
-      documents: serialized.documents.map((doc) => this.serializeDocument(doc)),
-    };
+    return this.serializePatientWithDocuments(patient);
   }
 
   async updatePatient(
@@ -318,7 +389,7 @@ export class PatientsServiceImpl implements IPatientsService {
   ): Promise<Patient> {
     const existing = await this.assertPatientAccess(user, id);
 
-    // Chặn FAMILY_REP tự đổi status qua PUT (ngăn bypass memberCount và bypass bảo vệ SELF)
+    // Chặn FAMILY_REP tự đổi status qua PUT (ngăn bypass khóa hợp đồng và bypass bảo vệ SELF)
     if (dto.status !== undefined && user.role !== 'ADMIN') {
       throw new ForbiddenException(
         'Không được tự thay đổi trạng thái theo dõi qua cập nhật hồ sơ. Vui lòng dùng chức năng tách thành viên.',
@@ -334,7 +405,9 @@ export class PatientsServiceImpl implements IPatientsService {
     const incomingRelationship = (
       dto.relationshipToRepresentative ?? dto.relationshipToHead
     )?.trim();
-    const existingRelUpper = (existing.relationshipToHead || '').trim().toUpperCase();
+    const existingRelUpper = (existing.relationshipToHead || '')
+      .trim()
+      .toUpperCase();
     const incomingRelUpper = incomingRelationship?.toUpperCase();
 
     if (incomingRelationship !== undefined) {
@@ -357,32 +430,23 @@ export class PatientsServiceImpl implements IPatientsService {
       }
     }
 
-    // Bảo vệ trạng thái SELF không bị chuyển INACTIVE trực tiếp ngay cả với ADMIN
-    if (dto.status === 'INACTIVE' && existingRelUpper === 'SELF') {
-      throw new BadRequestException(
-        'Không thể tách chủ hộ khỏi sổ hộ tịch gia đình',
-      );
-    }
-
-    // Nếu ADMIN kích hoạt lại bệnh nhân INACTIVE -> ACTIVE, vẫn phải kiểm tra trần memberCount
-    if (
-      dto.status === 'ACTIVE' &&
-      existing.status === 'INACTIVE' &&
-      this.repository.findActiveContractByFamilyId &&
-      this.repository.countPatientsByFamilyId
-    ) {
-      const activeContract = await this.repository.findActiveContractByFamilyId(
-        existing.familyId,
-      );
-      if (activeContract) {
-        const currentCount = await this.repository.countPatientsByFamilyId(
-          existing.familyId,
+    // Bảo vệ trạng thái SELF và thành viên đang thuộc hợp đồng mở không bị chuyển INACTIVE trực tiếp ngay cả với ADMIN
+    if (dto.status === 'INACTIVE' && existing.status !== 'INACTIVE') {
+      if (existingRelUpper === 'SELF') {
+        throw new BadRequestException(
+          'Không thể tách chủ hộ khỏi sổ hộ tịch gia đình',
         );
-        if (currentCount >= activeContract.memberCount) {
-          throw new BadRequestException(
-            `Hộ gia đình đã đạt giới hạn tối đa ${activeContract.memberCount} thành viên của gói hiện tại.`,
-          );
-        }
+      }
+      const openContract = this.repository.findOpenContractForPatient
+        ? await this.repository.findOpenContractForPatient(id)
+        : null;
+      if (openContract) {
+        const label = openContract.careGroupName
+          ? `${openContract.careGroupName} (${openContract.contractNumber})`
+          : openContract.contractNumber;
+        throw new ConflictException(
+          `Không thể ngưng hoạt động thành viên đang thuộc hợp đồng ${label} đang hiệu lực hoặc đang chờ xử lý`,
+        );
       }
     }
 
@@ -395,7 +459,8 @@ export class PatientsServiceImpl implements IPatientsService {
       : null;
     const isIdentityChanged =
       (dto.fullName !== undefined &&
-        dto.fullName.trim().toLowerCase() !== existing.fullName.trim().toLowerCase()) ||
+        dto.fullName.trim().toLowerCase() !==
+          existing.fullName.trim().toLowerCase()) ||
       (incomingDobIso !== null && incomingDobIso !== existingDobIso) ||
       (dto.gender !== undefined && dto.gender !== existing.gender) ||
       (incomingRelUpper !== undefined && incomingRelUpper !== existingRelUpper);
@@ -499,7 +564,9 @@ export class PatientsServiceImpl implements IPatientsService {
     }
 
     if (!this.repository.verifyPatient) {
-      throw new BadRequestException('Hệ thống chưa hỗ trợ lưu trạng thái xác minh.');
+      throw new BadRequestException(
+        'Hệ thống chưa hỗ trợ lưu trạng thái xác minh.',
+      );
     }
 
     const verified = await this.repository.verifyPatient(id, {
@@ -523,10 +590,45 @@ export class PatientsServiceImpl implements IPatientsService {
         'Thành viên này đã được tách khỏi hộ gia đình',
       );
     }
+    const openContract = this.repository.findOpenContractForPatient
+      ? await this.repository.findOpenContractForPatient(id)
+      : null;
+    if (openContract) {
+      const label = openContract.careGroupName
+        ? `${openContract.careGroupName} (${openContract.contractNumber})`
+        : openContract.contractNumber;
+      throw new ConflictException(
+        `Không thể tách thành viên đang thuộc hợp đồng ${label} đang hiệu lực hoặc đang chờ xử lý`,
+      );
+    }
     if (this.repository.softDeactivate) {
       return this.repository.softDeactivate(id);
     }
     return this.repository.update(id, { status: 'INACTIVE' });
+  }
+
+  async attachPatientToContract(
+    user: AuthenticatedUser,
+    patientId: string,
+    contractId: string,
+  ): Promise<{ patientId: string; contractId: string }> {
+    const patient = await this.assertPatientAccess(user, patientId);
+    if (patient.status === 'INACTIVE') {
+      throw new BadRequestException(
+        'Không thể gắn hồ sơ thành viên đã ngưng hoạt động vào hợp đồng',
+      );
+    }
+    if (!this.repository.attachExistingPatientToContract) {
+      throw new BadRequestException(
+        'Tính năng gắn thành viên vào hợp đồng chưa khả dụng',
+      );
+    }
+    await this.repository.attachExistingPatientToContract(
+      patient.familyId,
+      contractId,
+      patientId,
+    );
+    return { patientId, contractId };
   }
 
   async addAllergy(
@@ -656,7 +758,7 @@ export class PatientsServiceImpl implements IPatientsService {
     patientId: string,
     documentId: string,
   ): Promise<{ storage: StorageService; document: PatientDocument }> {
-    await this.assertPatientAccess(user, patientId);
+    await this.assertPatientDocumentReadAccess(user, patientId);
     if (!this.repository.findDocumentById || !this.storage) {
       throw new NotFoundException('Chức năng tải tệp tài liệu chưa khả dụng');
     }

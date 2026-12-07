@@ -22,6 +22,7 @@ import {
   ForbiddenApiException,
 } from '../../../../core/exceptions/api.exception';
 import { todayInVietnam } from '../../../../core/business/business-helpers';
+import { DEFAULT_MAX_OPEN_CONTRACTS_PER_FAMILY } from '../../../contracts/pricing/doctor-quota.helper';
 import { moneyToNumber } from '../../../../core/database/prisma-transaction';
 import { randomUUID } from 'node:crypto';
 
@@ -406,11 +407,12 @@ export class PaymentsServiceImpl implements IPaymentsService {
         blockingReasons: missing,
       };
     }
-    if (await this.otherActiveContractExists(session, contract)) {
+    if (await this.activeContractLimitExceeded(session, contract)) {
       return {
         eligible: false,
-        message: 'Hộ gia đình đã có một hợp đồng khác đang hiệu lực.',
-        blockingReasons: [],
+        message:
+          'Hộ gia đình đã đạt giới hạn tối đa số hợp đồng chăm sóc đang hiệu lực.',
+        blockingReasons: ['FAMILY_MAX_ACTIVE_CONTRACTS_REACHED'],
       };
     }
     const requests = await session.listRequests(
@@ -1201,8 +1203,8 @@ export class PaymentsServiceImpl implements IPaymentsService {
       await session.listRequests(contract.id, contract.addendumId)
     ).some((item) => item.status === PaymentRequestStatus.PAID);
     if (!paid) reasons.push('VERIFIED_PAYMENT_REQUIRED');
-    if (await this.otherActiveContractExists(session, contract))
-      reasons.push('FAMILY_ALREADY_HAS_ACTIVE_CONTRACT');
+    if (await this.activeContractLimitExceeded(session, contract))
+      reasons.push('FAMILY_MAX_ACTIVE_CONTRACTS_REACHED');
     return { paid, blockingReasons: reasons };
   }
 
@@ -1356,18 +1358,22 @@ export class PaymentsServiceImpl implements IPaymentsService {
         'Không tìm thấy hợp đồng hoặc yêu cầu thanh toán.',
       );
   }
-  private async otherActiveContractExists(
+  private async activeContractLimitExceeded(
     session: PaymentsSession,
     contract: BillingContract,
   ): Promise<boolean> {
     if (contract.addendumId) return false;
-    return (await session.listContracts()).some(
+    const otherActiveCount = (await session.listContracts()).filter(
       (item) =>
         item.id !== contract.id &&
         item.id !== contract.upgradedFromId &&
         item.familyId === contract.familyId &&
         item.status === BillingContractStatus.ACTIVE,
-    );
+    ).length;
+    const maxActiveContracts =
+      (await session.getMaxOpenContractsPerFamily?.()) ??
+      DEFAULT_MAX_OPEN_CONTRACTS_PER_FAMILY;
+    return otherActiveCount >= maxActiveContracts;
   }
 
   private async requireContract(

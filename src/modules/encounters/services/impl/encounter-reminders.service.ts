@@ -76,13 +76,31 @@ export class EncounterRemindersService
       enc.participants.length > 0
         ? enc.participants.map((p: any) => p.patient.fullName).join(', ')
         : `hộ gia đình ${enc.contract.familyUnit.representativeUser.fullName}`;
+    const groupName =
+      (enc.contract as { careGroupName?: string | null })?.careGroupName?.trim() ||
+      '';
+    const contractCode =
+      (enc.contract as { contractNumber?: string | null })
+        ?.contractNumber?.trim() || '';
+    const careGroupLabel =
+      groupName && contractCode
+        ? `${groupName} · #${contractCode}`
+        : groupName || contractCode;
+    const contractPrefix = careGroupLabel ? `[${careGroupLabel}] ` : '';
+    const visitAddress =
+      (enc.contract as { homeVisitAddress?: string | null })
+        ?.homeVisitAddress?.trim() || '';
+    const addressSuffix =
+      enc.encounterType === 'HOME_VISIT' && visitAddress
+        ? ` Tại địa chỉ: ${visitAddress}.`
+        : '';
 
     // Check 24-hour reminder window (23.0h <= diff <= 25.0h)
     if (!enc.reminder24hSentAt && diffHours >= 23 && diffHours <= 25) {
       notificationsToCreate.push({
         userId: enc.contract.familyUnit.representativeUserId,
         title: 'Nhắc lịch khám trước 24 giờ',
-        content: `Bạn có lịch khám ${enc.encounterType} cho ${participantLabel} vào ngày mai lúc ${timeStr}. Vui lòng kiểm tra lại thời gian.`,
+        content: `${contractPrefix}Bạn có lịch khám ${enc.encounterType} cho ${participantLabel} vào ngày mai lúc ${timeStr}.${addressSuffix} Vui lòng kiểm tra lại thời gian.`,
         type: 'ENCOUNTER_REMINDER_24H',
         referenceId: enc.id,
       });
@@ -91,7 +109,7 @@ export class EncounterRemindersService
         notificationsToCreate.push({
           userId: enc.doctor.user.id,
           title: 'Nhắc lịch khám bệnh nhân trước 24 giờ',
-          content: `Bác sĩ có lịch khám ${enc.encounterType} cho ${participantLabel} vào ngày mai lúc ${timeStr}.`,
+          content: `${contractPrefix}Bác sĩ có lịch khám ${enc.encounterType} cho ${participantLabel} vào ngày mai lúc ${timeStr}.${addressSuffix}`,
           type: 'ENCOUNTER_REMINDER_24H',
           referenceId: enc.id,
         });
@@ -108,7 +126,7 @@ export class EncounterRemindersService
       notificationsToCreate.push({
         userId: enc.contract.familyUnit.representativeUserId,
         title: 'Nhắc lịch khám trước 2 giờ',
-        content: `Lịch khám ${enc.encounterType} của bạn sẽ bắt đầu sau 2 giờ nữa (${timeStr}). Xin chuẩn bị sẵn sàng.`,
+        content: `${contractPrefix}Lịch khám ${enc.encounterType} của bạn sẽ bắt đầu sau 2 giờ nữa (${timeStr}).${addressSuffix} Xin chuẩn bị sẵn sàng.`,
         type: 'ENCOUNTER_REMINDER_2H',
         referenceId: enc.id,
       });
@@ -117,7 +135,7 @@ export class EncounterRemindersService
         notificationsToCreate.push({
           userId: enc.doctor.user.id,
           title: 'Nhắc ca khám sắp diễn ra trong 2 giờ',
-          content: `Ca khám ${enc.encounterType} cho ${participantLabel} sẽ bắt đầu lúc ${timeStr}.`,
+          content: `${contractPrefix}Ca khám ${enc.encounterType} cho ${participantLabel} sẽ bắt đầu lúc ${timeStr}.${addressSuffix}`,
           type: 'ENCOUNTER_REMINDER_2H',
           referenceId: enc.id,
         });

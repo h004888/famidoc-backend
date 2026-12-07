@@ -1,5 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  ArrayMaxSize,
+  ArrayUnique,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -60,6 +63,18 @@ export class CreateContractAddendumDto {
   @Min(1)
   @Max(9)
   additionalMembers?: number;
+
+  @ApiPropertyOptional({
+    type: [String],
+    description:
+      'Danh sách ID thành viên khả dụng muốn gắn ngay vào hợp đồng khi phụ lục MEMBER_EXTENSION có hiệu lực (tùy chọn)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(9)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  patientIds?: string[];
 }
 
 export class CreatePackageUpgradeDto {

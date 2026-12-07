@@ -54,6 +54,8 @@ describe('PatientsServiceImpl', () => {
     heightCm: null,
     weightKg: null,
     chronicDiseases: null,
+    currentMedications: null,
+    surgicalAndHospitalHistory: null,
     status: 'ACTIVE' as const,
     verificationStatus: 'UNVERIFIED' as const,
     verifiedByUserId: null,
@@ -74,6 +76,8 @@ describe('PatientsServiceImpl', () => {
     heightCm: null,
     weightKg: null,
     chronicDiseases: null,
+    currentMedications: null,
+    surgicalAndHospitalHistory: null,
     status: 'ACTIVE' as const,
     verificationStatus: 'UNVERIFIED' as const,
     verifiedByUserId: null,
@@ -198,55 +202,173 @@ describe('PatientsServiceImpl', () => {
       expect(result.familyId).toBe('family-uuid-target');
     });
 
-    it('chặn tạo bệnh nhân với HTTP 403 khi hộ gia đình chưa có hợp đồng ACTIVE', async () => {
+    it('cho phép tạo bệnh nhân tiền-hợp-đồng khi hộ gia đình chưa có hợp đồng ACTIVE (chưa vượt trần 10 người)', async () => {
       repository.findActiveContractByFamilyId = jest
         .fn()
         .mockResolvedValue(null);
-      repository.countPatientsByFamilyId = jest.fn();
+      repository.countPatientsByFamilyId = jest.fn().mockResolvedValue(2);
       repository.createAndAttachToContract = jest.fn();
+      repository.create.mockResolvedValue(mockPatient);
 
-      await expect(service.createPatient(mockFamilyRep, dto)).rejects.toThrow(
-        ForbiddenException,
-      );
-      expect(repository.findActiveContractByFamilyId).toHaveBeenCalledWith(
-        'family-uuid-1',
-      );
+      const result = await service.createPatient(mockFamilyRep, dto);
+
+      expect(repository.create).toHaveBeenCalledWith('family-uuid-1', dto);
       expect(repository.createAndAttachToContract).not.toHaveBeenCalled();
+      expect(result).toEqual(mockPatient);
     });
 
-    it('chặn tạo bệnh nhân với HTTP 400 khi đã đạt trần memberCount của hợp đồng ACTIVE', async () => {
+    it('chặn tạo bệnh nhân tiền-hợp-đồng với HTTP 400 khi đạt trần 10 thành viên', async () => {
       repository.findActiveContractByFamilyId = jest
         .fn()
-        .mockResolvedValue({ id: 'contract-active-1', memberCount: 3 });
-      repository.countPatientsByFamilyId = jest.fn().mockResolvedValue(3);
-      repository.createAndAttachToContract = jest.fn();
+        .mockResolvedValue(null);
+      repository.countPatientsByFamilyId = jest.fn().mockResolvedValue(10);
 
       await expect(service.createPatient(mockFamilyRep, dto)).rejects.toThrow(
         BadRequestException,
       );
-      expect(repository.countPatientsByFamilyId).toHaveBeenCalledWith(
-        'family-uuid-1',
-      );
-      expect(repository.createAndAttachToContract).not.toHaveBeenCalled();
+      expect(repository.create).not.toHaveBeenCalled();
     });
 
-    it('tạo bệnh nhân thành công và gắn vào ContractMember khi còn suất trong hợp đồng ACTIVE', async () => {
+    it('DOCTOR được phân công hợp đồng có thể tải luồng tệp tài liệu của bệnh nhân, DOCTOR ngoài hợp đồng bị 403', async () => {
+      const doctorUser: AuthenticatedUser = {
+        id: 'doc-user-1',
+        role: 'DOCTOR',
+        familyUnitId: null,
+      };
+      repository.findById.mockResolvedValue(mockPatient);
+      (repository.findDocumentById as jest.Mock).mockResolvedValue({
+        id: 'doc-1',
+        patientId: mockPatient.id,
+        documentName: 'Xét nghiệm',
+        documentType: PatientDocumentType.LAB_RESULT,
+        fileUrl: 'patient-documents/patient-uuid-1/test.pdf',
+        mimeType: 'application/pdf',
+        notes: null,
+        fileSizeKb: 120,
+        recordedDate: new Date('2026-11-01'),
+        uploadedAt: new Date(),
+      });
+      storage.downloadFileStream.mockResolvedValue({
+        stream: Readable.from(['pdf-bytes']),
+        contentType: 'application/pdf',
+        contentLength: 9,
+      });
+
+      repository.hasContractAccessToFamily = jest.fn().mockResolvedValue(true);
+      const allowedStream = await service.getDocumentFileStream(
+        doctorUser,
+        mockPatient.id,
+        'doc-1',
+      );
+      expect(allowedStream.contentType).toBe('application/pdf');
+      expect(repository.hasContractAccessToFamily).toHaveBeenCalledWith(
+        'family-uuid-1',
+        { id: 'doc-user-1', role: 'DOCTOR' },
+        'patient-uuid-1',
+      );
+
+      repository.hasContractAccessToFamily = jest.fn().mockResolvedValue(false);
+      await expect(
+        service.getDocumentFileStream(doctorUser, mockPatient.id, 'doc-1'),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('cho phép tạo hồ sơ thành viên mới ở trạng thái AVAILABLE ngay cả khi gói hiện tại đã đủ suất (không tự gắn gói)', async () => {
       repository.findActiveContractByFamilyId = jest
         .fn()
-        .mockResolvedValue({ id: 'contract-active-1', memberCount: 4 });
-      repository.countPatientsByFamilyId = jest.fn().mockResolvedValue(2);
-      repository.createAndAttachToContract = jest
+        .mockResolvedValue({ id: 'contract-active-1', memberCount: 3 });
+      repository.countUnassignedPatientsByFamilyId = jest
         .fn()
-        .mockResolvedValue(mockPatient);
+        .mockResolvedValue(0);
+      repository.createAndAttachToContract = jest.fn();
+      repository.create.mockResolvedValue(mockPatient);
 
       const result = await service.createPatient(mockFamilyRep, dto);
 
-      expect(repository.createAndAttachToContract).toHaveBeenCalledWith(
-        'family-uuid-1',
-        'contract-active-1',
-        dto,
-      );
+      expect(repository.create).toHaveBeenCalledWith('family-uuid-1', dto);
+      expect(repository.createAndAttachToContract).not.toHaveBeenCalled();
       expect(result).toEqual(mockPatient);
+    });
+
+    it('chặn tạo bệnh nhân với HTTP 400 khi số hồ sơ khả dụng chưa gắn gói đạt trần 10', async () => {
+      repository.countUnassignedPatientsByFamilyId = jest
+        .fn()
+        .mockResolvedValue(10);
+
+      await expect(service.createPatient(mockFamilyRep, dto)).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(repository.create).not.toHaveBeenCalled();
+    });
+
+    it('listFamilyMembers trả kèm membershipStatus (AVAILABLE / LOCKED_ACTIVE / LOCKED_PENDING) và lockedContract', async () => {
+      repository.findByFamilyId.mockResolvedValue([
+        {
+          ...mockPatient,
+          id: 'p-1',
+          contractMembers: [
+            {
+              contractId: 'c-1',
+              contract: {
+                id: 'c-1',
+                contractNumber: 'MC-1',
+                careGroupName: 'Gia đình nhỏ Q.7',
+                contractStatus: 'ACTIVE',
+                doctor: { doctorName: 'BS A' },
+              },
+            },
+          ],
+        } as any,
+        {
+          ...mockPatient,
+          id: 'p-2',
+          contractMembers: [
+            {
+              contractId: 'c-2',
+              contract: {
+                id: 'c-2',
+                contractNumber: 'MC-2',
+                careGroupName: 'Bố mẹ Q.3',
+                contractStatus: 'PENDING_DOCTOR_REVIEW',
+                doctor: { doctorName: 'BS B' },
+              },
+            },
+          ],
+        } as any,
+        {
+          ...mockPatient,
+          id: 'p-3',
+          contractMembers: [],
+        } as any,
+      ]);
+
+      const result = (await service.listFamilyMembers(mockFamilyRep)) as any[];
+      expect(result[0].membershipStatus).toBe('LOCKED_ACTIVE');
+      expect(result[0].lockedContract).toEqual({
+        id: 'c-1',
+        contractNumber: 'MC-1',
+        careGroupName: 'Gia đình nhỏ Q.7',
+        doctorName: 'BS A',
+        status: 'ACTIVE',
+      });
+      expect(result[1].membershipStatus).toBe('LOCKED_PENDING');
+      expect(result[1].lockedContract?.id).toBe('c-2');
+      expect(result[2].membershipStatus).toBe('AVAILABLE');
+      expect(result[2].lockedContract).toBeNull();
+    });
+
+    it('detachPatient bị từ chối với ConflictException nếu thành viên đang thuộc hợp đồng đang mở', async () => {
+      repository.findById.mockResolvedValue(mockPatient);
+      repository.findOpenContractForPatient = jest.fn().mockResolvedValue({
+        id: 'c-1',
+        contractNumber: 'MC-1',
+        careGroupName: 'Gia đình nhỏ Q.7',
+        contractStatus: 'ACTIVE',
+      });
+
+      await expect(
+        service.detachPatient(mockFamilyRep, mockPatient.id),
+      ).rejects.toThrow(ConflictException);
     });
 
     it('ưu tiên dùng createWithActiveContractLock khi repository cung cấp cơ chế khóa transaction atomic', async () => {
@@ -304,6 +426,8 @@ describe('PatientsServiceImpl', () => {
       expect(result).toEqual([
         {
           ...mockPatient,
+          membershipStatus: 'AVAILABLE',
+          lockedContract: null,
           profileCompleteness: { isComplete: true, missing: [] },
         },
       ]);
@@ -334,6 +458,8 @@ describe('PatientsServiceImpl', () => {
       expect(repository.findById).toHaveBeenCalledWith('patient-uuid-1');
       expect(result).toEqual({
         ...mockPatient,
+        membershipStatus: 'AVAILABLE',
+        lockedContract: null,
         profileCompleteness: { isComplete: true, missing: [] },
       });
     });
@@ -360,6 +486,8 @@ describe('PatientsServiceImpl', () => {
       const result = await service.getPatientById(mockAdmin, 'patient-uuid-2');
       expect(result).toEqual({
         ...mockOtherFamilyPatient,
+        membershipStatus: 'AVAILABLE',
+        lockedContract: null,
         profileCompleteness: { isComplete: true, missing: [] },
       });
     });
@@ -1124,6 +1252,22 @@ describe('PatientsServiceImpl', () => {
         service.verifyPatient(mockDoctor, 'patient-uuid-1', {
           verificationStatus: 'NEEDS_CORRECTION',
           verificationNote: '   ',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('updatePatient validate ngày sinh tương lai/quá 120 tuổi', async () => {
+      repository.findById.mockResolvedValue(mockPatient);
+
+      await expect(
+        service.updatePatient(mockFamilyRep, 'patient-uuid-1', {
+          dateOfBirth: '2099-01-01',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.updatePatient(mockFamilyRep, 'patient-uuid-1', {
+          dateOfBirth: '1850-01-01',
         }),
       ).rejects.toThrow(BadRequestException);
     });

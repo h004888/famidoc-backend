@@ -37,27 +37,27 @@ export class DoctorFamiliesController {
   @Get()
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({
-    summary: 'Bác sĩ xem danh sách hộ gia đình mình phụ trách',
+    summary: 'Bác sĩ xem danh sách các nhóm chăm sóc (hợp đồng) mình phụ trách',
     description:
-      'Trả toàn bộ hộ gia đình có hợp đồng với bác sĩ, kèm hợp đồng mới nhất.',
+      'Trả toàn bộ hợp đồng chăm sóc gắn với bác sĩ (định danh theo contractId), kèm tên nhóm chăm sóc, địa chỉ khám tại nhà và đầu mối liên hệ.',
   })
   list(@Req() req: AuthenticatedRequest) {
     return this.service.list(req.user);
   }
 
-  @Get(':familyId')
+  @Get(':contractId')
   @Header('Cache-Control', 'private, no-store')
   @ApiOperation({
-    summary: 'Bác sĩ xem chi tiết thành viên của một hộ gia đình',
+    summary: 'Bác sĩ xem chi tiết thành viên của một hợp đồng chăm sóc',
   })
   detail(
     @Req() req: AuthenticatedRequest,
     @Param() params: DoctorFamilyParamsDto,
   ) {
-    return this.service.detail(req.user, params.familyId);
+    return this.service.detail(req.user, params.contractId);
   }
 
-  @Patch(':familyId/members/:patientId/verify')
+  @Patch(':contractId/members/:patientId/verify')
   @ApiOperation({
     summary: 'Bác sĩ xác minh thông tin thành viên trong hợp đồng chăm sóc',
   })
@@ -67,6 +67,11 @@ export class DoctorFamiliesController {
     @Param('patientId', new ParseUUIDPipe({ version: '4' })) patientId: string,
     @Body() dto: VerifyPatientDto,
   ) {
-    return this.service.verifyMember(req.user, params.familyId, patientId, dto);
+    return this.service.verifyMember(
+      req.user,
+      params.contractId,
+      patientId,
+      dto,
+    );
   }
 }

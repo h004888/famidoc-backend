@@ -70,9 +70,11 @@ function summarizeFacilityBusiness(
   const householdsByDoctor = new Map(
     doctors.map((doctor) => [doctor.id, new Set<string>()]),
   );
-  for (const { doctorId, familyId } of activeContracts) {
-    activeHouseholds.add(familyId);
-    if (doctorId) householdsByDoctor.get(doctorId)?.add(familyId);
+  for (const { id, doctorId, familyId } of activeContracts) {
+    // Đếm theo contractId để khớp 100% với activePanelCount khi 1 bác sĩ chăm nhiều gói của cùng tài khoản.
+    const careGroupKey = id ?? familyId;
+    activeHouseholds.add(careGroupKey);
+    if (doctorId) householdsByDoctor.get(doctorId)?.add(careGroupKey);
   }
 
   const purchases = aggregateFacilityPurchases(paidInvoices, staffingRates);

@@ -5,6 +5,7 @@ import {
   Get,
   Inject,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Put,
@@ -97,7 +98,10 @@ export class PatientsController {
     description: 'Không có quyền truy cập hồ sơ của gia đình khác',
   })
   @ApiResponse({ status: 404, description: 'Không tìm thấy hồ sơ bệnh nhân' })
-  getPatientById(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+  getPatientById(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
     return this.service.getPatientById(req.user, id);
   }
 
@@ -115,7 +119,7 @@ export class PatientsController {
   @ApiResponse({ status: 404, description: 'Không tìm thấy hồ sơ bệnh nhân' })
   updatePatient(
     @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: UpdatePatientDto,
   ) {
     return this.service.updatePatient(req.user, id, dto);
@@ -139,24 +143,59 @@ export class PatientsController {
     status: 403,
     description: 'Không có quyền thao tác hồ sơ ngoài gia đình',
   })
-  @ApiResponse({ status: 404, description: 'Không tìm thấy hồ sơ bệnh nhân' })
-  detachPatient(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+  @ApiResponse({
+    status: 404,
+    description: 'Không tìm thấy hồ sơ bệnh nhân',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'Không thể tách thành viên đang thuộc hợp đồng đang mở',
+  })
+  detachPatient(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
     return this.service.detachPatient(req.user, id);
+  }
+
+  @Post(':id/attach-contract')
+  @ApiOperation({
+    summary:
+      'Gắn hồ sơ thành viên khả dụng vào suất trống của một hợp đồng ACTIVE cụ thể',
+  })
+  @ApiParam({ name: 'id', description: 'UUID của bệnh nhân' })
+  attachPatientToContract(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body('contractId', new ParseUUIDPipe({ version: '4' })) contractId: string,
+  ) {
+    return this.service.attachPatientToContract!(req.user, id, contractId);
   }
 
   @Patch(':id/verify')
   @Roles('DOCTOR', 'ADMIN')
   @ApiOperation({
-    summary: 'Bác sĩ phụ trách hoặc Admin xác minh thông tin thành viên trong hợp đồng',
+    summary:
+      'Bác sĩ phụ trách hoặc Admin xác minh thông tin thành viên trong hợp đồng',
   })
   @ApiParam({ name: 'id', description: 'UUID của bệnh nhân' })
-  @ApiResponse({ status: 200, description: 'Cập nhật trạng thái xác minh thành viên thành công' })
-  @ApiResponse({ status: 400, description: 'Hồ sơ thành viên chưa đầy đủ hoặc thiếu ghi chú chỉnh sửa' })
-  @ApiResponse({ status: 403, description: 'Chỉ bác sĩ phụ trách hợp đồng hoặc quản trị viên mới có quyền xác minh' })
+  @ApiResponse({
+    status: 200,
+    description: 'Cập nhật trạng thái xác minh thành viên thành công',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Hồ sơ thành viên chưa đầy đủ hoặc thiếu ghi chú chỉnh sửa',
+  })
+  @ApiResponse({
+    status: 403,
+    description:
+      'Chỉ bác sĩ phụ trách hợp đồng hoặc quản trị viên mới có quyền xác minh',
+  })
   @ApiResponse({ status: 404, description: 'Không tìm thấy hồ sơ bệnh nhân' })
   verifyPatient(
     @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: VerifyPatientDto,
   ) {
     return this.service.verifyPatient(req.user, id, dto);
@@ -175,7 +214,7 @@ export class PatientsController {
   @ApiResponse({ status: 404, description: 'Không tìm thấy hồ sơ bệnh nhân' })
   addAllergy(
     @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: CreateAllergyDto,
   ) {
     return this.service.addAllergy(req.user, id, dto);
@@ -190,7 +229,10 @@ export class PatientsController {
     description: 'Không có quyền xem dị ứng ngoài gia đình',
   })
   @ApiResponse({ status: 404, description: 'Không tìm thấy hồ sơ bệnh nhân' })
-  listAllergies(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+  listAllergies(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
     return this.service.listAllergies(req.user, id);
   }
 
@@ -221,7 +263,7 @@ export class PatientsController {
   @ApiResponse({ status: 404, description: 'Không tìm thấy hồ sơ bệnh nhân' })
   addDocument(
     @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: CreatePatientDocumentDto,
     @UploadedFile() file?: Express.Multer.File,
   ) {
@@ -237,11 +279,15 @@ export class PatientsController {
     description: 'Không có quyền xem tài liệu ngoài gia đình',
   })
   @ApiResponse({ status: 404, description: 'Không tìm thấy hồ sơ bệnh nhân' })
-  listDocuments(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+  listDocuments(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
     return this.service.listDocuments(req.user, id);
   }
 
   @Get(':id/documents/:documentId/file')
+  @Roles('FAMILY_REP', 'ADMIN', 'DOCTOR', 'HEALTHCARE_FACILITY')
   @BypassTransform()
   @ApiOperation({
     summary:
@@ -260,8 +306,8 @@ export class PatientsController {
   })
   async getDocumentFile(
     @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
-    @Param('documentId') documentId: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('documentId', new ParseUUIDPipe({ version: '4' })) documentId: string,
     @Res({ passthrough: true }) res: Response,
   ): Promise<StreamableFile> {
     const { stream, contentType, contentLength } =
@@ -287,8 +333,8 @@ export class PatientsController {
   @ApiResponse({ status: 404, description: 'Không tìm thấy tài liệu' })
   deleteDocument(
     @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
-    @Param('documentId') documentId: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('documentId', new ParseUUIDPipe({ version: '4' })) documentId: string,
   ) {
     return this.service.deleteDocument(req.user, id, documentId);
   }
@@ -305,8 +351,8 @@ export class PatientsController {
   @ApiResponse({ status: 404, description: 'Không tìm thấy bản ghi dị ứng' })
   deleteAllergy(
     @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
-    @Param('allergyId') allergyId: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('allergyId', new ParseUUIDPipe({ version: '4' })) allergyId: string,
   ) {
     return this.service.deleteAllergy(req.user, id, allergyId);
   }
@@ -317,7 +363,7 @@ export class PatientsController {
   @ApiResponse({ status: 201, description: 'Thêm bệnh nền thành công' })
   addChronicCondition(
     @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: CreateChronicConditionDto,
   ) {
     return this.service.addChronicCondition(req.user, id, dto);
@@ -329,7 +375,7 @@ export class PatientsController {
   @ApiResponse({ status: 200, description: 'Danh sách bệnh nền' })
   listChronicConditions(
     @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
   ) {
     return this.service.listChronicConditions(req.user, id);
   }
@@ -341,8 +387,8 @@ export class PatientsController {
   @ApiResponse({ status: 200, description: 'Cập nhật bệnh nền thành công' })
   updateChronicCondition(
     @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
-    @Param('conditionId') conditionId: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('conditionId', new ParseUUIDPipe({ version: '4' })) conditionId: string,
     @Body() dto: UpdateChronicConditionDto,
   ) {
     return this.service.updateChronicCondition(req.user, id, conditionId, dto);
@@ -355,8 +401,8 @@ export class PatientsController {
   @ApiResponse({ status: 200, description: 'Đã xóa bệnh nền' })
   deleteChronicCondition(
     @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
-    @Param('conditionId') conditionId: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('conditionId', new ParseUUIDPipe({ version: '4' })) conditionId: string,
   ) {
     return this.service.deleteChronicCondition(req.user, id, conditionId);
   }
@@ -372,7 +418,7 @@ export class PatientsController {
   @ApiResponse({ status: 200, description: 'Danh sách chỉ số sinh tồn' })
   listVitalSigns(
     @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Query('days') days?: string,
   ) {
     const parsedDays = days !== undefined ? Number(days) : undefined;
@@ -387,7 +433,7 @@ export class PatientsController {
   @ApiResponse({ status: 201, description: 'Lưu chỉ số sinh tồn thành công' })
   addVitalSign(
     @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
     @Body() dto: CreateVitalSignDto,
   ) {
     return this.service.addVitalSign(req.user, id, dto);
@@ -408,8 +454,8 @@ export class PatientsController {
   })
   updateVitalSign(
     @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
-    @Param('vitalId') vitalId: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('vitalId', new ParseUUIDPipe({ version: '4' })) vitalId: string,
     @Body() dto: UpdateVitalSignDto,
   ) {
     return this.service.updateVitalSign(req.user, id, vitalId, dto);
@@ -425,8 +471,8 @@ export class PatientsController {
   @ApiResponse({ status: 200, description: 'Đã xóa chỉ số sinh tồn' })
   deleteVitalSign(
     @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
-    @Param('vitalId') vitalId: string,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('vitalId', new ParseUUIDPipe({ version: '4' })) vitalId: string,
   ) {
     return this.service.deleteVitalSign(req.user, id, vitalId);
   }

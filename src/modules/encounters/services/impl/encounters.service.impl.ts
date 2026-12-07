@@ -668,6 +668,24 @@ export class EncountersServiceImpl implements IEncountersService {
         }
       }
 
+      if (
+        tx &&
+        this.slotLedger &&
+        typeof this.slotLedger.listContractBusyDates === 'function'
+      ) {
+        const busyDates = await this.slotLedger.listContractBusyDates(
+          tx,
+          contract.id,
+          dto.desiredDate,
+          dto.desiredDate,
+        );
+        if (busyDates.includes(dto.desiredDate)) {
+          throw new ConflictException(
+            'Hợp đồng chăm sóc này đã có 1 lượt khám trong ngày này (quy tắc tối đa 1 lượt/ngày/hợp đồng)',
+          );
+        }
+      }
+
       const tagPrefix =
         dto.quickTags && dto.quickTags.length > 0
           ? `[${dto.quickTags.join(', ')}] `
@@ -1102,6 +1120,8 @@ export class EncountersServiceImpl implements IEncountersService {
 
       const updated = await session.updateEncounter(encounterId, {
         encounterStatus: EncounterStatus.CANCELLED,
+        needsReschedule: false,
+        rescheduleNotice: null,
         cancelReason: reason?.trim() || encounter.cancelReason,
       });
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
@@ -1215,12 +1235,27 @@ export class EncountersServiceImpl implements IEncountersService {
         encounter.id,
       );
       if (encounter.doctor.user?.id) {
+        const contractMeta = encounter.contract as {
+          careGroupName?: string | null;
+          contractNumber?: string | null;
+          homeVisitAddress?: string | null;
+        };
+        const groupName = contractMeta?.careGroupName?.trim() || '';
+        const contractCode = contractMeta?.contractNumber?.trim() || '';
+        const contractLabel =
+          groupName && contractCode
+            ? `${groupName} · #${contractCode}`
+            : groupName || contractCode;
+        const visitAddress = contractMeta?.homeVisitAddress?.trim() || '';
+        const addressSegment = visitAddress
+          ? ` (Địa chỉ: ${visitAddress})`
+          : '';
         await session.createNotification({
           userId: encounter.doctor.user.id,
-          title: 'Gia đình đã xác nhận bác sĩ có mặt',
+          title: `Gia đình đã xác nhận bác sĩ có mặt (${contractLabel})`,
           content: hasDoctorCompleted
-            ? 'Đại diện gia đình đã xác nhận bạn có mặt tại nhà và hồ sơ khám đã hoàn tất.'
-            : 'Đại diện gia đình đã xác nhận bạn có mặt tại nhà. Vui lòng hoàn tất ghi bệnh án và đơn thuốc.',
+            ? `[${contractLabel}] Đại diện gia đình đã xác nhận bạn có mặt tại nhà${addressSegment} và hồ sơ khám đã hoàn tất.`
+            : `[${contractLabel}] Đại diện gia đình đã xác nhận bạn có mặt tại nhà${addressSegment}. Vui lòng hoàn tất ghi bệnh án và đơn thuốc.`,
           type: 'ENCOUNTER_ARRIVAL_CONFIRMED',
           referenceId: encounter.id,
         });
@@ -1402,6 +1437,8 @@ export class EncountersServiceImpl implements IEncountersService {
       const updateData: Record<string, unknown> = {
         doctorCompletedAt: now,
         encounterStatus: nextStatus,
+        needsReschedule: false,
+        rescheduleNotice: null,
       };
       if (overdue) {
         updateData.lateCompletionReason = trimmedReason;
@@ -1464,21 +1501,53 @@ export class EncountersServiceImpl implements IEncountersService {
         );
       }
       assertHomeVisitArrivalConfirmed(encounter);
-      // Kiểm tra thành viên phải là thành viên ACTIVE thuộc đúng hợp đồng của ca khám
-      const inContract = await session.isPatientInContract(
-        patientId,
-        encounter.contractId,
-      );
-      if (!inContract) {
-        throw new BadRequestException(
-          'Thành viên không thuộc danh sách đang theo dõi trong hợp đồng của ca khám này.',
+      if (typeof session.isPatientInContract === 'function') {
+        const inContract = await session.isPatientInContract(
+          patientId,
+          encounter.contractId,
         );
+        if (!inContract) {
+          throw new BadRequestException(
+            'Thành viên không thuộc danh sách đang theo dõi trong hợp đồng của ca khám này.',
+          );
+        }
+      }
+      const txForAttendance = (
+        session as unknown as { tx?: Prisma.TransactionClient }
+      ).tx;
+      const existingParticipant = (encounter.participants ?? []).find(
+        (p: any) => p.patientId === patientId,
+      );
+      if (txForAttendance?.contractMember?.findFirst) {
+        const enrolled = await txForAttendance.contractMember.findFirst({
+          where: {
+            contractId: encounter.contractId,
+            patientId,
+          },
+          select: { patientId: true },
+        });
+        if (!enrolled) {
+          throw new NotFoundException(
+            'Thành viên không thuộc phạm vi hợp đồng của buổi khám này.',
+          );
+        }
+      } else {
+        const contractMembers = (
+          encounter.contract as {
+            members?: Array<{ patientId?: string }>;
+          }
+        )?.members;
+        if (
+          Array.isArray(contractMembers) &&
+          !contractMembers.some((m) => m.patientId === patientId)
+        ) {
+          throw new NotFoundException(
+            'Thành viên không thuộc phạm vi hợp đồng của buổi khám này.',
+          );
+        }
       }
       const existingEmr = (encounter.clinicalEmrs ?? []).find(
         (emr: any) => emr.patientId === patientId,
-      );
-      const existingParticipant = (encounter.participants ?? []).find(
-        (p: any) => p.patientId === patientId,
       );
       if (
         existingEmr?.isFinalized ||
@@ -1527,7 +1596,13 @@ export class EncountersServiceImpl implements IEncountersService {
     const encounter = await session.findEncounter(encounterId);
     if (!encounter) throw new NotFoundException('Encounter not found');
 
-    if (encounter.encounterStatus !== EncounterStatus.CONFIRMED) {
+    const canRescheduleConflictedRequested =
+      encounter.encounterStatus === EncounterStatus.REQUESTED &&
+      Boolean((encounter as { needsReschedule?: boolean }).needsReschedule);
+    if (
+      encounter.encounterStatus !== EncounterStatus.CONFIRMED &&
+      !canRescheduleConflictedRequested
+    ) {
       throw new BadRequestException(
         'Only CONFIRMED encounters can be rescheduled',
       );
@@ -1568,7 +1643,12 @@ export class EncountersServiceImpl implements IEncountersService {
     dto: RequestRescheduleDto,
     now: Date,
   ) {
-    // BR-1: Báo trước ít nhất 1 ngày (trước 20:00 tối hôm trước ngày khám cũ theo giờ VN UTC+7)
+    // BR-1: Báo trước ít nhất 1 ngày (trước 20:00 tối hôm trước ngày khám cũ theo giờ VN UTC+7).
+    // Miễn trừ hạn 20:00 đối với ngày khám cũ khi lịch đang gắn cờ needsReschedule=true
+    // do xung đột khung giờ phát sinh từ bàn giao bác sĩ thay thế bất khả kháng.
+    const isForcedReplacementReschedule = Boolean(
+      (encounter as { needsReschedule?: boolean }).needsReschedule,
+    );
     const deadlineUtc = new Date(
       Date.UTC(
         encounter.scheduledDate.getUTCFullYear(),
@@ -1581,7 +1661,10 @@ export class EncountersServiceImpl implements IEncountersService {
       ),
     );
 
-    if (now.getTime() > deadlineUtc.getTime()) {
+    if (
+      !isForcedReplacementReschedule &&
+      now.getTime() > deadlineUtc.getTime()
+    ) {
       await session.createAuditLog(
         actorId,
         'RESCHEDULE_REJECTED_PAST_DEADLINE',
@@ -1696,8 +1779,27 @@ export class EncountersServiceImpl implements IEncountersService {
       }
     }
 
+    if (
+      tx &&
+      this.slotLedger &&
+      typeof this.slotLedger.listContractBusyDates === 'function'
+    ) {
+      const contractBusyDates = await this.slotLedger.listContractBusyDates(
+        tx,
+        encounter.contractId,
+        dto.proposedDate,
+        dto.proposedDate,
+        { excludeEncounterId: encounter.id },
+      );
+      if (contractBusyDates.includes(dto.proposedDate)) {
+        throw new ConflictException(
+          'Hợp đồng chăm sóc này đã có 1 lượt khám khác trong ngày này (quy tắc tối đa 1 lượt/ngày/hợp đồng)',
+        );
+      }
+    }
+
     const isHomeVisit = encounter.encounterType === EncounterType.HOME_VISIT;
-    if (isHomeVisit && tx) {
+    if (tx) {
       // BR-2 (Soft-lock) & BR-5 (Cho phép đổi khung trong cùng 1 ngày bằng cách loại trừ encounter.id)
       const [dayEncounters, pendingSoftLocks] = await Promise.all([
         tx.encounter.findMany({
@@ -1707,6 +1809,7 @@ export class EncountersServiceImpl implements IEncountersService {
             id: { not: encounter.id },
             encounterStatus: {
               in: [
+                EncounterStatus.REQUESTED,
                 EncounterStatus.CONFIRMED,
                 EncounterStatus.ON_THE_WAY,
                 EncounterStatus.ARRIVED,
@@ -1715,6 +1818,7 @@ export class EncountersServiceImpl implements IEncountersService {
             },
           },
           select: {
+            contractId: true,
             encounterType: true,
             scheduledTime: true,
             contract: { select: { familyId: true } },
@@ -1736,22 +1840,17 @@ export class EncountersServiceImpl implements IEncountersService {
         }),
       ]);
 
-      const contractInfo = await tx.medicalContract.findUnique({
-        where: { id: encounter.contractId },
-        select: { familyId: true },
-      });
-      if (
-        contractInfo?.familyId &&
-        dayEncounters.some(
-          (e) => e.contract?.familyId === contractInfo.familyId,
-        )
-      ) {
+      // Kiểm tra trùng ngày theo từng hợp đồng (contractId), không chặn 2 hợp đồng độc lập cùng tài khoản khám cùng ngày.
+      const sameContractDayConflict = dayEncounters.some(
+        (e) => e.contractId === encounter.contractId,
+      );
+      if (sameContractDayConflict) {
         throw new ConflictException(
-          'Gia đình đã có 1 lượt khám khác trong ngày này (quy tắc tối đa 1 lượt/ngày)',
+          'Hợp đồng chăm sóc này đã có 1 lượt khám khác trong ngày này (quy tắc tối đa 1 lượt/ngày/hợp đồng)',
         );
       }
 
-      if (!this.slotLedger) {
+      if (isHomeVisit && !this.slotLedger) {
         const combinedSlots: SlotEncounterSummary[] = [
           ...dayEncounters.map((e) => ({
             encounterType: e.encounterType,
@@ -2174,6 +2273,8 @@ export class EncountersServiceImpl implements IEncountersService {
         scheduledTime: request.proposedTime,
         slotWindow: targetSlotWindow,
         rescheduleCount: { increment: 1 },
+        needsReschedule: false,
+        rescheduleNotice: null,
         reminder24hSentAt: null,
         reminder2hSentAt: null,
       });
@@ -2475,57 +2576,6 @@ export class EncountersServiceImpl implements IEncountersService {
           throw new ForbiddenException(
             'You are not authorized to view this encounter',
           );
-        }
-      }
-
-      if (
-        Array.isArray(encounter.contract.members) &&
-        session.ensureContractDefaultMembers
-      ) {
-        const currentMembers = encounter.contract.members;
-        const memberPatientIds = new Set(
-          currentMembers
-            .map((m) => m.patientId || m.patient?.id)
-            .filter(Boolean),
-        );
-        const contractMemberCount =
-          typeof encounter.contract.memberCount === 'number'
-            ? encounter.contract.memberCount
-            : 0;
-        const hasSelfMember = currentMembers.some(
-          (m) => m.patient?.relationshipToHead === 'SELF',
-        );
-        const hasMissingParticipant =
-          Array.isArray(encounter.participants) &&
-          encounter.participants.some((p) => {
-            const pid = p.patientId || p.patient?.id;
-            return Boolean(pid && !memberPatientIds.has(pid));
-          });
-        const needsMemberHeal =
-          currentMembers.length === 0 ||
-          (contractMemberCount > 0 &&
-            currentMembers.length < contractMemberCount) ||
-          !hasSelfMember ||
-          hasMissingParticipant;
-
-        if (needsMemberHeal) {
-          try {
-            const representativeFullName =
-              encounter.contract.familyUnit?.representativeUser?.fullName ??
-              'Chủ hộ';
-            encounter.contract.members =
-              await session.ensureContractDefaultMembers(
-                encounter.contract.id,
-                encounter.contract.familyId,
-                representativeFullName,
-                contractMemberCount > 0 ? contractMemberCount : undefined,
-              );
-          } catch (error) {
-            const prismaCode = (error as { code?: string } | null)?.code;
-            if (prismaCode !== 'P2034' && prismaCode !== 'P2002') {
-              throw error;
-            }
-          }
         }
       }
 
@@ -3173,7 +3223,7 @@ export class EncountersServiceImpl implements IEncountersService {
     doctorId: string,
     month: string,
     contractId?: string,
-    _excludeEncounterId?: string,
+    excludeEncounterId?: string,
   ) {
     if (!/^\d{4}-\d{2}$/.test(month)) {
       throw new BadRequestException('month must be in YYYY-MM format');
@@ -3228,8 +3278,27 @@ export class EncountersServiceImpl implements IEncountersService {
       const familyBusyDays = new Set<string>();
       for (const slot of occupied) {
         occupiedMap.set(`${slot.date}:${slot.slotWindow}`, slot);
-        if (contractId && slot.contractId === contractId) {
-          familyBusyDays.add(slot.date);
+      }
+      if (contractId) {
+        if (
+          tx &&
+          this.slotLedger &&
+          typeof this.slotLedger.listContractBusyDates === 'function'
+        ) {
+          const busy = await this.slotLedger.listContractBusyDates(
+            tx,
+            contractId,
+            firstDayIso,
+            lastDayIso,
+            excludeEncounterId ? { excludeEncounterId } : {},
+          );
+          for (const d of busy) familyBusyDays.add(d);
+        } else {
+          for (const slot of occupied) {
+            if (slot.contractId === contractId) {
+              familyBusyDays.add(slot.date);
+            }
+          }
         }
       }
 
@@ -3447,8 +3516,26 @@ export class EncountersServiceImpl implements IEncountersService {
       const familyBusyDays = new Set<string>();
       for (const slot of occupied) {
         occupiedMap.set(`${slot.date}:${slot.slotWindow}`, slot);
-        if (contractId && slot.contractId === contractId) {
-          familyBusyDays.add(slot.date);
+      }
+      if (contractId) {
+        if (
+          tx &&
+          this.slotLedger &&
+          typeof this.slotLedger.listContractBusyDates === 'function'
+        ) {
+          const busy = await this.slotLedger.listContractBusyDates(
+            tx,
+            contractId,
+            firstDayIso,
+            lastDayIso,
+          );
+          for (const d of busy) familyBusyDays.add(d);
+        } else {
+          for (const slot of occupied) {
+            if (slot.contractId === contractId) {
+              familyBusyDays.add(slot.date);
+            }
+          }
         }
       }
 
@@ -3478,6 +3565,14 @@ export class EncountersServiceImpl implements IEncountersService {
       const encounter = await session.findEncounter(encounterId);
       if (!encounter) {
         throw new NotFoundException('Encounter not found');
+      }
+      if (actor.role === 'DOCTOR') {
+        const doc = await session.findDoctorByUserId(actor.id);
+        if (!doc || doc.id !== encounter.doctorId) {
+          throw new ForbiddenException(
+            'Bạn không phải bác sĩ được phân công phụ trách lịch khám này',
+          );
+        }
       }
 
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
@@ -3534,6 +3629,8 @@ export class EncountersServiceImpl implements IEncountersService {
         scheduledTime,
         slotWindow: dto.slotWindow,
         encounterStatus: EncounterStatus.CONFIRMED,
+        needsReschedule: false,
+        rescheduleNotice: null,
         cancelReason: serializeEncounterScheduleMeta(
           {
             stage: 'DOCTOR_MANUAL_CONFIRMED',

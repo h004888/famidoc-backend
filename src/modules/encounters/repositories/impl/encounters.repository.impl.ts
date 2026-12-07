@@ -61,70 +61,6 @@ export class PrismaEncountersSession implements EncountersSession {
     });
   }
 
-  async ensureContractDefaultMembers(
-    contractId: string,
-    familyId: string,
-    representativeFullName: string,
-    memberCount?: number,
-  ): Promise<EncounterDetail['contract']['members']> {
-    let patients = await this.tx.patient.findMany({
-      where: { familyId, status: 'ACTIVE' },
-      orderBy: { createdAt: 'asc' },
-    });
-
-    if (patients.length === 0) {
-      const created = await this.tx.patient.create({
-        data: {
-          familyId,
-          fullName: representativeFullName || 'Chủ hộ',
-          relationshipToHead: 'SELF',
-          dateOfBirth: null,
-          gender: null,
-          status: 'ACTIVE',
-        },
-      });
-      patients = [created];
-    }
-
-    let resolvedCap =
-      typeof memberCount === 'number' && memberCount > 0 ? memberCount : 0;
-    if (
-      resolvedCap === 0 &&
-      typeof (this.tx as { medicalContract?: { findUnique?: unknown } })
-        .medicalContract?.findUnique === 'function'
-    ) {
-      const contractRow = await this.tx.medicalContract.findUnique({
-        where: { id: contractId },
-        select: { memberCount: true },
-      });
-      if (contractRow && contractRow.memberCount > 0) {
-        resolvedCap = contractRow.memberCount;
-      }
-    }
-
-    const orderedPatients = [
-      ...patients.filter((patient) => patient.relationshipToHead === 'SELF'),
-      ...patients.filter((patient) => patient.relationshipToHead !== 'SELF'),
-    ];
-    const targetPatients =
-      resolvedCap > 0 ? orderedPatients.slice(0, resolvedCap) : orderedPatients;
-
-    if (targetPatients.length > 0) {
-      await this.tx.contractMember.createMany({
-        data: targetPatients.map((patient) => ({
-          contractId,
-          patientId: patient.id,
-        })),
-        skipDuplicates: true,
-      });
-    }
-
-    return this.tx.contractMember.findMany({
-      where: { contractId, patient: { status: 'ACTIVE' } },
-      include: { patient: true },
-    });
-  }
-
   findDoctorByUserId(userId: string) {
     return this.tx.doctor.findUnique({
       where: { userId },
@@ -328,6 +264,12 @@ export class PrismaEncountersSession implements EncountersSession {
               select: {
                 id: true,
                 contractNumber: true,
+                careGroupName: true,
+                isProxyRegistration: true,
+                homeVisitAddress: true,
+                onSiteContactName: true,
+                onSiteContactPhone: true,
+                onSiteContactRelation: true,
                 familyUnit: {
                   select: {
                     id: true,

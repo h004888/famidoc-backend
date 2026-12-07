@@ -25,6 +25,18 @@ export type BookingRow = SlotRequest & {
   status: 'HELD' | 'BOOKED';
 };
 
+export type EncounterSlotTransferItem = {
+  encounterId: string;
+  date: string;
+  slotWindow: SlotWindowName;
+  visitType: SlotVisitType;
+};
+
+export type TransferContractBookingsResult = {
+  transferredEncounterIds: string[];
+  conflictEncounterIds: string[];
+};
+
 type Tx = Prisma.TransactionClient;
 
 /**
@@ -115,14 +127,40 @@ export class SlotLedgerService {
     }
   }
 
-  /** Ngày gia đình đã có lượt khám (booking/hold còn hiệu lực) ở bất kỳ hợp đồng nào khác. */
+  /** Ngày hợp đồng đã có lượt khám (booking/hold còn hiệu lực) — quy tắc tối đa 1 lượt/ngày/hợp đồng. */
+  async listContractBusyDates(
+    tx: Prisma.TransactionClient,
+    contractId: string,
+    from: string,
+    to: string,
+    opts: { excludeEncounterId?: string } = {},
+  ): Promise<string[]> {
+    const rows = await tx.$queryRawUnsafe<Array<{ d: string }>>(
+      `SELECT DISTINCT b.slot_date::text AS d
+         FROM doctor_slot_bookings b
+        WHERE b.contract_id = $1::uuid
+          AND b.slot_date >= $2::date AND b.slot_date <= $3::date
+          AND ($4::uuid IS NULL OR b.encounter_id IS NULL OR b.encounter_id <> $4::uuid)
+          AND (b.status = 'BOOKED' OR b.hold_expires_at > now())`,
+      contractId,
+      from,
+      to,
+      opts.excludeEncounterId ?? null,
+    );
+    return rows.map((r) => r.d);
+  }
+
+  /** @deprecated Dùng listContractBusyDates để cho phép 2 hợp đồng độc lập cùng tài khoản khám cùng ngày. */
   async listFamilyBusyDates(
     tx: Prisma.TransactionClient,
     familyId: string,
     from: string,
     to: string,
-    opts: { excludeContractId?: string } = {},
+    opts: { excludeContractId?: string; contractId?: string } = {},
   ): Promise<string[]> {
+    if (opts.contractId) {
+      return this.listContractBusyDates(tx, opts.contractId, from, to);
+    }
     const rows = await tx.$queryRawUnsafe<Array<{ d: string }>>(
       `SELECT DISTINCT b.slot_date::text AS d
          FROM doctor_slot_bookings b
@@ -284,6 +322,103 @@ export class SlotLedgerService {
       `DELETE FROM doctor_slot_bookings WHERE contract_id = $1::uuid AND status = 'HELD'`,
       contractId,
     );
+  }
+
+  async extendContractHolds(
+    tx: Tx,
+    contractId: string,
+    expiresAt: Date,
+  ): Promise<void> {
+    await tx.$executeRawUnsafe(
+      `UPDATE doctor_slot_bookings SET hold_expires_at = $2::timestamptz
+       WHERE contract_id = $1::uuid AND status = 'HELD'`,
+      contractId,
+      expiresAt,
+    );
+  }
+
+  /**
+   * Chuyển các slot tương lai của hợp đồng từ bác sĩ cũ sang bác sĩ thay thế.
+   * Xóa toàn bộ booking tương lai của bác sĩ cũ, sau đó đặt lại từng encounter cho bác sĩ mới:
+   * - Nếu bác sĩ mới trống ca -> BOOKED thành công.
+   * - Nếu trùng ca (SLOT_TAKEN) -> ghi nhận vào conflictEncounterIds mà không làm hủy transaction.
+   */
+  async transferContractFutureBookings(
+    tx: Tx,
+    input: {
+      contractId: string;
+      fromDoctorId: string;
+      toDoctorId: string;
+      fromDate: string;
+      encounters: EncounterSlotTransferItem[];
+    },
+  ): Promise<TransferContractBookingsResult> {
+    const encounterIds = input.encounters.map((item) => item.encounterId);
+    if (encounterIds.length > 0) {
+      await tx.$executeRawUnsafe(
+        `DELETE FROM doctor_slot_bookings
+         WHERE contract_id = $1::uuid
+           AND doctor_id = $2::uuid
+           AND (
+             encounter_id = ANY($3::uuid[])
+             OR (encounter_id IS NULL AND status = 'HELD' AND slot_date >= $4::date)
+           )`,
+        input.contractId,
+        input.fromDoctorId,
+        encounterIds,
+        input.fromDate,
+      );
+    } else {
+      await tx.$executeRawUnsafe(
+        `DELETE FROM doctor_slot_bookings
+         WHERE contract_id = $1::uuid
+           AND doctor_id = $2::uuid
+           AND encounter_id IS NULL
+           AND status = 'HELD'
+           AND slot_date >= $3::date`,
+        input.contractId,
+        input.fromDoctorId,
+        input.fromDate,
+      );
+    }
+
+    const transferredEncounterIds: string[] = [];
+    const conflictEncounterIds: string[] = [];
+
+    for (const item of input.encounters) {
+      await tx.$executeRawUnsafe(
+        `DELETE FROM doctor_slot_bookings
+         WHERE doctor_id = $1::uuid AND slot_date = $2::date AND slot_window = $3
+           AND status = 'HELD' AND hold_expires_at <= now()`,
+        input.toDoctorId,
+        item.date,
+        item.slotWindow,
+      );
+
+      try {
+        await this.insertRow(tx, {
+          doctorId: input.toDoctorId,
+          contractId: input.contractId,
+          slot: {
+            date: item.date,
+            slotWindow: item.slotWindow,
+            visitType: item.visitType,
+          },
+          status: 'BOOKED',
+          expiresAt: null,
+          encounterId: item.encounterId,
+        });
+        transferredEncounterIds.push(item.encounterId);
+      } catch (error) {
+        if (error instanceof ConflictException) {
+          conflictEncounterIds.push(item.encounterId);
+          continue;
+        }
+        throw error;
+      }
+    }
+
+    return { transferredEncounterIds, conflictEncounterIds };
   }
 
   private async insertRow(

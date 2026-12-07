@@ -1,10 +1,10 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Injectable,
 } from '@nestjs/common';
 import { PrismaService } from '../../../../core/database/prisma.service';
+import { OPEN_CONTRACT_STATUSES } from '../../../contracts/pricing/doctor-quota.helper';
 import type {
   CreatePatientDocumentRecordInput,
   DuplicatePatientConflict,
@@ -23,6 +23,7 @@ import type { CreateVitalSignDto } from '../../dtos/create-vital-sign.dto';
 import type { UpdateVitalSignDto } from '../../dtos/update-vital-sign.dto';
 import type {
   FamilyUnit,
+  MedicalContractStatus,
   Patient,
   PatientAllergy,
   PatientChronicCondition,
@@ -30,6 +31,18 @@ import type {
   Prisma,
   VitalSign,
 } from '@prisma/client';
+
+export const PRE_ACTIVATION_MAX_PATIENTS = 10;
+
+const DOCTOR_DOCUMENT_READ_CONTRACT_STATUSES: MedicalContractStatus[] = [
+  'PENDING_DOCTOR_REVIEW',
+  'PENDING_APPROVAL',
+  'PAID_PENDING_APPROVAL',
+  'PENDING_PAYMENT',
+  'PENDING_ACTIVATION',
+  'ACTIVE',
+  'EXPIRED',
+];
 
 const DUPLICATE_CONFLICT_MESSAGES: Record<DuplicatePatientConflict, string> = {
   SELF: 'Hộ gia đình đã có hồ sơ chủ hộ (SELF) đang hoạt động',
@@ -136,6 +149,9 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
       chronicDiseases: resolvedConditions
         ? this.buildChronicDiseasesSummary(resolvedConditions)
         : data.chronicDiseases?.trim() || null,
+      currentMedications: data.currentMedications?.trim() || null,
+      surgicalAndHospitalHistory:
+        data.surgicalAndHospitalHistory?.trim() || null,
       status: 'ACTIVE' as const,
     };
   }
@@ -193,31 +209,31 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
     data: CreatePatientDto,
   ): Promise<Patient> {
     return this.prisma.$transaction(async (tx) => {
-      const lockedContracts = await tx.$queryRaw<
-        Array<{ id: string; member_count: number }>
-      >`
-        SELECT id, member_count
-        FROM medical_contracts
-        WHERE family_id = ${familyId}::uuid
-          AND contract_status = 'ACTIVE'
-        ORDER BY created_at DESC
-        LIMIT 1
+      // Khóa dòng family_units để đảm bảo an toàn khi tạo hồ sơ vào kho danh bạ gia đình
+      // (tách khỏi giới hạn memberCount của bất kỳ gói ACTIVE nào để có thể tạo hồ sơ cho gói mới).
+      await tx.$queryRaw`
+        SELECT id
+        FROM family_units
+        WHERE id = ${familyId}::uuid
         FOR UPDATE
       `;
 
-      const activeContract = lockedContracts[0];
-      if (!activeContract) {
-        throw new ForbiddenException(
-          'Hộ gia đình cần đăng ký và kích hoạt gói dịch vụ (ACTIVE) trước khi thêm thành viên',
-        );
-      }
-
-      const currentCount = await tx.patient.count({
-        where: { familyId, status: 'ACTIVE' },
+      const unassignedCount = await tx.patient.count({
+        where: {
+          familyId,
+          status: 'ACTIVE',
+          contractMembers: {
+            none: {
+              contract: {
+                contractStatus: { in: [...OPEN_CONTRACT_STATUSES] },
+              },
+            },
+          },
+        },
       });
-      if (currentCount >= activeContract.member_count) {
+      if (unassignedCount >= PRE_ACTIVATION_MAX_PATIENTS) {
         throw new BadRequestException(
-          `Hộ gia đình đã đạt giới hạn tối đa ${activeContract.member_count} thành viên của gói hiện tại. Vui lòng nâng cấp gói hoặc mua phụ lục bổ sung.`,
+          `Hộ gia đình đã đạt giới hạn tối đa ${PRE_ACTIVATION_MAX_PATIENTS} hồ sơ thành viên khả dụng chưa gắn hợp đồng.`,
         );
       }
 
@@ -232,7 +248,7 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
       }
 
       const resolvedConditions = this.resolveChronicConditionInputs(data);
-      const patient = await tx.patient.create({
+      return tx.patient.create({
         data: {
           ...this.buildPatientCreateData(familyId, data),
           ...(resolvedConditions && resolvedConditions.length > 0
@@ -252,23 +268,27 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
         include: {
           allergies: { orderBy: { createdAt: 'desc' } },
           chronicConditions: { orderBy: { createdAt: 'desc' } },
+          documents: { orderBy: { recordedDate: 'desc' } },
+          contractMembers: {
+            where: {
+              contract: {
+                contractStatus: { in: [...OPEN_CONTRACT_STATUSES] },
+              },
+            },
+            select: {
+              contract: {
+                select: {
+                  id: true,
+                  contractNumber: true,
+                  careGroupName: true,
+                  contractStatus: true,
+                  doctor: { select: { doctorName: true } },
+                },
+              },
+            },
+          },
         },
       });
-      const attachedPatientIds =
-        await this.attachPatientAndEnsureHeadInContract(
-          tx,
-          familyId,
-          activeContract.id,
-          patient.id,
-        );
-      for (const attachedPatientId of attachedPatientIds) {
-        await this.syncPatientToUpcomingPeriodicEncounters(
-          tx,
-          activeContract.id,
-          attachedPatientId,
-        );
-      }
-      return patient;
     });
   }
 
@@ -288,6 +308,134 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
     });
   }
 
+  countUnassignedPatientsByFamilyId(familyId: string): Promise<number> {
+    return this.prisma.patient.count({
+      where: {
+        familyId,
+        status: 'ACTIVE',
+        contractMembers: {
+          none: {
+            contract: {
+              contractStatus: { in: [...OPEN_CONTRACT_STATUSES] },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  async findOpenContractForPatient(patientId: string) {
+    const row = await this.prisma.contractMember.findFirst({
+      where: {
+        patientId,
+        contract: {
+          contractStatus: { in: [...OPEN_CONTRACT_STATUSES] },
+        },
+      },
+      include: {
+        contract: {
+          select: {
+            id: true,
+            contractNumber: true,
+            careGroupName: true,
+            contractStatus: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    return row?.contract ?? null;
+  }
+
+  async attachExistingPatientToContract(
+    familyId: string,
+    contractId: string,
+    patientId: string,
+  ): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT id
+        FROM family_units
+        WHERE id = ${familyId}::uuid
+        FOR UPDATE
+      `;
+
+      const contract = await tx.medicalContract.findFirst({
+        where: {
+          id: contractId,
+          familyId,
+          contractStatus: 'ACTIVE',
+        },
+        select: {
+          id: true,
+          memberCount: true,
+          members: {
+            where: { patient: { status: 'ACTIVE' } },
+            select: { patientId: true },
+          },
+        },
+      });
+      if (!contract) {
+        throw new BadRequestException(
+          'Hợp đồng không tồn tại, không thuộc hộ gia đình hoặc chưa ở trạng thái ACTIVE',
+        );
+      }
+
+      if (contract.members.some((m) => m.patientId === patientId)) {
+        throw new ConflictException(
+          'Thành viên này đã có mặt trong hợp đồng đã chọn',
+        );
+      }
+
+      if (contract.members.length >= contract.memberCount) {
+        throw new BadRequestException(
+          `Hợp đồng đã đủ ${contract.memberCount}/${contract.memberCount} suất thành viên. Vui lòng mua phụ lục bổ sung thành viên trước khi gắn thêm.`,
+        );
+      }
+
+      const otherOpen = await tx.contractMember.findFirst({
+        where: {
+          patientId,
+          contractId: { not: contractId },
+          contract: {
+            contractStatus: { in: [...OPEN_CONTRACT_STATUSES] },
+          },
+        },
+        select: {
+          contract: { select: { contractNumber: true, careGroupName: true } },
+        },
+      });
+      if (otherOpen) {
+        const label = otherOpen.contract.careGroupName
+          ? `${otherOpen.contract.careGroupName} (${otherOpen.contract.contractNumber})`
+          : otherOpen.contract.contractNumber;
+        throw new ConflictException(
+          `Thành viên đang thuộc hợp đồng ${label}. Mỗi thành viên chỉ được thuộc tối đa 1 hợp đồng đang mở.`,
+        );
+      }
+
+      await this.attachPatientOnlyToContract(tx, contractId, patientId);
+      const attachedPatient = await tx.patient.findUnique({
+        where: { id: patientId },
+        select: { relationshipToHead: true },
+      });
+      if (
+        (attachedPatient?.relationshipToHead || '').trim().toUpperCase() ===
+        'SELF'
+      ) {
+        await tx.medicalContract.update({
+          where: { id: contractId },
+          data: { isProxyRegistration: false },
+        });
+      }
+      await this.syncPatientToUpcomingPeriodicEncounters(
+        tx,
+        contractId,
+        patientId,
+      );
+    });
+  }
+
   createAndAttachToContract(
     familyId: string,
     contractId: string,
@@ -297,71 +445,42 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
       const patient = await tx.patient.create({
         data: this.buildPatientCreateData(familyId, data),
       });
-      const attachedPatientIds =
-        await this.attachPatientAndEnsureHeadInContract(
-          tx,
-          familyId,
-          contractId,
-          patient.id,
-        );
-      for (const attachedPatientId of attachedPatientIds) {
-        await this.syncPatientToUpcomingPeriodicEncounters(
-          tx,
-          contractId,
-          attachedPatientId,
-        );
-      }
+      await this.attachPatientOnlyToContract(tx, contractId, patient.id);
+      await this.syncPatientToUpcomingPeriodicEncounters(
+        tx,
+        contractId,
+        patient.id,
+      );
       return patient;
     });
   }
 
-  private async attachPatientAndEnsureHeadInContract(
+  /**
+   * Chỉ gắn đúng patientId được chỉ định vào contract_members;
+   * KHÔNG tự động chèn hồ sơ SELF (tôn trọng mô hình gói đăng ký hộ).
+   */
+  private async attachPatientOnlyToContract(
     tx: Prisma.TransactionClient,
-    familyId: string,
     contractId: string,
     patientId: string,
-  ): Promise<string[]> {
-    const patientIdsToAttach: string[] = [patientId];
+  ): Promise<void> {
     const txAny = tx as unknown as {
-      patient?: { findFirst?: typeof tx.patient.findFirst };
       contractMember?: {
         createMany?: typeof tx.contractMember.createMany;
         create?: typeof tx.contractMember.create;
       };
     };
 
-    if (typeof txAny.patient?.findFirst === 'function') {
-      const headPatient = await tx.patient.findFirst({
-        where: {
-          familyId,
-          status: 'ACTIVE',
-          relationshipToHead: 'SELF',
-        },
-        select: { id: true },
-        orderBy: { createdAt: 'asc' },
-      });
-      if (headPatient && headPatient.id !== patientId) {
-        patientIdsToAttach.unshift(headPatient.id);
-      }
-    }
-
     if (typeof txAny.contractMember?.createMany === 'function') {
       await tx.contractMember.createMany({
-        data: patientIdsToAttach.map((pid) => ({
-          contractId,
-          patientId: pid,
-        })),
+        data: [{ contractId, patientId }],
         skipDuplicates: true,
       });
     } else if (typeof txAny.contractMember?.create === 'function') {
-      for (const pid of patientIdsToAttach) {
-        await tx.contractMember.create({
-          data: { contractId, patientId: pid },
-        });
-      }
+      await tx.contractMember.create({
+        data: { contractId, patientId },
+      });
     }
-
-    return patientIdsToAttach;
   }
 
   private async syncPatientToUpcomingPeriodicEncounters(
@@ -415,6 +534,25 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
         documents: {
           orderBy: { recordedDate: 'desc' },
         },
+        contractMembers: {
+          where: {
+            contract: {
+              contractStatus: { in: [...OPEN_CONTRACT_STATUSES] },
+            },
+          },
+          include: {
+            contract: {
+              select: {
+                id: true,
+                contractNumber: true,
+                careGroupName: true,
+                contractStatus: true,
+                doctor: { select: { doctorName: true } },
+              },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+        },
       },
     });
   }
@@ -427,6 +565,28 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
           orderBy: { createdAt: 'desc' },
         },
         chronicConditions: {
+          orderBy: { createdAt: 'desc' },
+        },
+        documents: {
+          orderBy: { recordedDate: 'desc' },
+        },
+        contractMembers: {
+          where: {
+            contract: {
+              contractStatus: { in: [...OPEN_CONTRACT_STATUSES] },
+            },
+          },
+          include: {
+            contract: {
+              select: {
+                id: true,
+                contractNumber: true,
+                careGroupName: true,
+                contractStatus: true,
+                doctor: { select: { doctorName: true } },
+              },
+            },
+          },
           orderBy: { createdAt: 'desc' },
         },
       },
@@ -442,9 +602,11 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
 
   update(id: string, data: UpdatePatientRecordInput): Promise<Patient> {
     const rawRelationship =
-      data.relationshipToRepresentative || data.relationshipToHead;
+      data.relationshipToRepresentative ?? data.relationshipToHead;
     const relationship =
-      rawRelationship !== undefined ? rawRelationship.trim() : undefined;
+      typeof rawRelationship === 'string'
+        ? rawRelationship.trim() || undefined
+        : undefined;
     const resolvedConditions = this.resolveChronicConditionInputs(data);
 
     return this.prisma.$transaction(async (tx) => {
@@ -470,7 +632,9 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
         where: { id },
         data: {
           fullName:
-            data.fullName !== undefined ? data.fullName.trim() : undefined,
+            typeof data.fullName === 'string'
+              ? data.fullName.trim() || undefined
+              : undefined,
           dateOfBirth: data.dateOfBirth
             ? new Date(data.dateOfBirth)
             : undefined,
@@ -485,6 +649,14 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
           chronicDiseases:
             resolvedConditions !== undefined
               ? this.buildChronicDiseasesSummary(resolvedConditions)
+              : undefined,
+          currentMedications:
+            data.currentMedications !== undefined
+              ? data.currentMedications?.trim() || null
+              : undefined,
+          surgicalAndHospitalHistory:
+            data.surgicalAndHospitalHistory !== undefined
+              ? data.surgicalAndHospitalHistory?.trim() || null
               : undefined,
           status: data.status,
           ...(data.verificationStatus !== undefined
@@ -501,6 +673,25 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
         include: {
           allergies: { orderBy: { createdAt: 'desc' } },
           chronicConditions: { orderBy: { createdAt: 'desc' } },
+          documents: { orderBy: { recordedDate: 'desc' } },
+          contractMembers: {
+            where: {
+              contract: {
+                contractStatus: { in: [...OPEN_CONTRACT_STATUSES] },
+              },
+            },
+            select: {
+              contract: {
+                select: {
+                  id: true,
+                  contractNumber: true,
+                  careGroupName: true,
+                  contractStatus: true,
+                  doctor: { select: { doctorName: true } },
+                },
+              },
+            },
+          },
         },
       });
     });
@@ -589,6 +780,56 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
     });
   }
 
+  async hasContractAccessToFamily(
+    familyId: string,
+    actor: { id: string; role: 'DOCTOR' | 'HEALTHCARE_FACILITY' },
+    patientId?: string,
+  ): Promise<boolean> {
+    // Khóa chặt quyền đọc PHI: khi có patientId, bắt buộc tồn tại bản ghi tường minh trong contract_members.
+    const memberScope = patientId
+      ? {
+          members: { some: { patientId } },
+        }
+      : {};
+
+    const match = await this.prisma.medicalContract.findFirst({
+      where: {
+        familyId,
+        contractStatus: { in: DOCTOR_DOCUMENT_READ_CONTRACT_STATUSES },
+        ...memberScope,
+        ...(actor.role === 'DOCTOR'
+          ? { doctor: { userId: actor.id } }
+          : { facility: { userId: actor.id } }),
+      },
+      select: { id: true },
+    });
+    if (match) return true;
+
+    // Cho phép bác sĩ đang được đề xuất thay thế (PENDING_DOCTOR_ACCEPT) xem tài liệu y tế
+    // của thành viên thuộc hợp đồng liên quan trước khi quyết định nhận bàn giao.
+    if (
+      actor.role === 'DOCTOR' &&
+      this.prisma.doctorContinuityIncident?.findFirst
+    ) {
+      const handoverMatch =
+        await this.prisma.doctorContinuityIncident.findFirst({
+          where: {
+            status: 'PENDING_DOCTOR_ACCEPT',
+            proposedDoctor: { userId: actor.id },
+            contract: {
+              familyId,
+              contractStatus: 'ACTIVE',
+              ...memberScope,
+            },
+          },
+          select: { id: true },
+        });
+      return Boolean(handoverMatch);
+    }
+
+    return false;
+  }
+
   addAllergy(
     patientId: string,
     data: CreateAllergyDto,
@@ -597,9 +838,9 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
       data: {
         patientId,
         allergenType: data.allergenType,
-        allergenName: data.allergenName,
+        allergenName: data.allergenName.trim(),
         severity: data.severity,
-        clinicalManifestation: data.clinicalManifestation || null,
+        clinicalManifestation: data.clinicalManifestation?.trim() || null,
       },
     });
   }

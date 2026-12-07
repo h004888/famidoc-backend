@@ -51,7 +51,7 @@ Dùng alt cho hợp đồng/phụ lục; thiếu xác nhận trả 409. Mã còn
 | 4 | `PrismaPaymentsSession.findContract` | `src/modules/payments/repositories/impl/payments.repository.impl.ts:218` |
 | 5 | `PrismaPaymentsSession.contractEntity` | `src/modules/payments/repositories/impl/payments.repository.impl.ts:124` |
 | 6 | `missingActivationRequirements` | `src/modules/payments/activation/contract-activation.ts:4` |
-| 7 | `PaymentsServiceImpl.otherActiveContractExists` | `src/modules/payments/services/impl/payments.service.impl.ts:428` |
+| 7 | `PaymentsServiceImpl.activeContractLimitExceeded` | `src/modules/payments/services/impl/payments.service.impl.ts:1361` |
 | 8 | `PrismaPaymentsSession.listRequests` | `src/modules/payments/repositories/impl/payments.repository.impl.ts:380` |
 | 9 | `PrismaPaymentsSession.nextPaymentNumber` | `src/modules/payments/repositories/impl/payments.repository.impl.ts:118` |
 | 10 | `createPaymentCode` | `src/modules/payments/sepay/sepay-transaction.helpers.ts:8` |

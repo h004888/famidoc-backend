@@ -365,6 +365,7 @@ export async function seedDemo(prisma: PrismaClient, password: string) {
         ['PLATFORM_COMMISSION_RATE', '15'],
         ['FACILITY_REVENUE_RATE', '85'],
         ['PAYMENT_TTL_MINUTES', '15'],
+        ['MAX_OPEN_CONTRACTS_PER_FAMILY', '3'],
       ]) {
         await tx.systemConfiguration.upsert({
           where: { configKey },

@@ -483,9 +483,12 @@ describe('Contract Renewal Workflow (R1–R9)', () => {
       medicalContract: {
         findUnique: jest.fn().mockResolvedValue({
           id: 'ren-pending-act',
+          familyId: 'fam-1',
           contractStatus: 'CANCELLED',
           upgradedFromId: 'old-ctr-1',
           totalAmount: 3_500_000,
+          familyUnit: { representativeUserId: 'user-family-1' },
+          invoices: [{ id: 'inv-paid-ren-1' }],
           creditTransferTarget: null,
           refundRequest: null,
         }),
@@ -510,5 +513,49 @@ describe('Contract Renewal Workflow (R1–R9)', () => {
       },
     );
     expect(refund.amountVnd).toBe(3_500_000);
+  });
+
+  it('chặn gia hạn với DOCTOR_INACTIVE khi bác sĩ tạm ngừng tiếp nhận (acceptingNewContracts=false) hoặc tài khoản user bị SUSPENDED', async () => {
+    session.lockDoctorAndCountActiveAndHeld.mockResolvedValueOnce({
+      doctor: {
+        id: 'doc-1',
+        onboardingStatus: 'ACTIVE',
+        acceptingNewContracts: false,
+        maxPanelCapacity: 5,
+        user: { status: 'ACTIVE' },
+      },
+      activeAndHeldCount: 1,
+    });
+    const pausedEligibility = await service.getRenewalPreview(
+      actor,
+      'old-ctr-1',
+    );
+    expect(pausedEligibility.eligible).toBe(false);
+    expect(
+      pausedEligibility.blockingReasons.some(
+        (r: { code: string }) => r.code === 'DOCTOR_INACTIVE',
+      ),
+    ).toBe(true);
+
+    session.lockDoctorAndCountActiveAndHeld.mockResolvedValueOnce({
+      doctor: {
+        id: 'doc-1',
+        onboardingStatus: 'ACTIVE',
+        acceptingNewContracts: true,
+        maxPanelCapacity: 5,
+        user: { status: 'SUSPENDED' },
+      },
+      activeAndHeldCount: 1,
+    });
+    const suspendedEligibility = await service.getRenewalPreview(
+      actor,
+      'old-ctr-1',
+    );
+    expect(suspendedEligibility.eligible).toBe(false);
+    expect(
+      suspendedEligibility.blockingReasons.some(
+        (r: { code: string }) => r.code === 'DOCTOR_INACTIVE',
+      ),
+    ).toBe(true);
   });
 });

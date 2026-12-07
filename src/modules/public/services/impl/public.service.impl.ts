@@ -632,6 +632,7 @@ export class PublicServiceImpl implements IPublicService {
   ): Record<string, any> {
     const where: Record<string, any> = {
       onboardingStatus: 'ACTIVE',
+      acceptingNewContracts: true,
     };
 
     if (dto.search?.trim()) {
@@ -773,7 +774,10 @@ export class PublicServiceImpl implements IPublicService {
       bio: doctor.bio,
       isVerified:
         doctor.onboardingStatus === 'ACTIVE' && doctor.credentials.length > 0,
-      isAvailable: !quota.isQuotaFull && hasActiveFacility,
+      isAvailable:
+        !quota.isQuotaFull &&
+        hasActiveFacility &&
+        (doctor as any).acceptingNewContracts !== false,
       clinicalTier,
       ...doctorPricingTierView(doctor),
       remainingSlots: quota.remainingSlots,
@@ -840,6 +844,7 @@ export class PublicServiceImpl implements IPublicService {
           activePanelCount: true,
           maxPanelCapacity: true,
           onboardingStatus: true,
+          acceptingNewContracts: true,
           user: { select: { avatarUrl: true } },
           facility: {
             select: {
@@ -909,6 +914,7 @@ export class PublicServiceImpl implements IPublicService {
             select: {
               contract: {
                 select: {
+                  homeVisitAddress: true,
                   servicePackage: { select: { packageName: true } },
                 },
               },
@@ -980,6 +986,7 @@ export class PublicServiceImpl implements IPublicService {
       where: {
         id: { not: doctor.id },
         onboardingStatus: 'ACTIVE',
+        acceptingNewContracts: true,
         clinicalTier: 'JUNIOR',
         facility: { verificationStatus: 'ACTIVE' },
       },
@@ -1175,6 +1182,7 @@ export class PublicServiceImpl implements IPublicService {
     createdAt: Date;
     encounter?: {
       contract?: {
+        homeVisitAddress?: string | null;
         servicePackage?: { packageName: string } | null;
       } | null;
     } | null;
@@ -1191,7 +1199,10 @@ export class PublicServiceImpl implements IPublicService {
       ratingStars: row.ratingStars,
       comment: row.reviewComment,
       packageName: row.encounter?.contract?.servicePackage?.packageName ?? null,
-      district: this.extractDistrict(row.familyUnit?.homeAddress),
+      district: this.extractDistrict(
+        row.encounter?.contract?.homeVisitAddress ||
+          row.familyUnit?.homeAddress,
+      ),
       reviewedAt: row.createdAt,
     };
   }
@@ -1283,6 +1294,7 @@ export class PublicServiceImpl implements IPublicService {
             select: {
               contract: {
                 select: {
+                  homeVisitAddress: true,
                   servicePackage: { select: { packageName: true } },
                 },
               },
@@ -1306,7 +1318,10 @@ export class PublicServiceImpl implements IPublicService {
       ratingStars: r.ratingStars,
       comment: r.reviewComment,
       packageName: r.encounter?.contract?.servicePackage?.packageName ?? null,
-      district: this.extractDistrict(r.familyUnit?.homeAddress),
+      district: this.extractDistrict(
+        (r.encounter?.contract as { homeVisitAddress?: string | null } | null)
+          ?.homeVisitAddress || r.familyUnit?.homeAddress,
+      ),
       createdAt: r.createdAt,
     }));
 

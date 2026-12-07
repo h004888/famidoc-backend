@@ -133,7 +133,21 @@ export interface ContractsSession {
   findPackage(id: string): Promise<ServicePackage | null>;
   countFamilyMembers(familyId: string): Promise<number>;
   hasOtherActiveContract(familyId: string, exceptId: string): Promise<boolean>;
-  /** Khóa dòng gia đình rồi tìm hợp đồng đang mở (ACTIVE/PENDING_*) — luật 1 gia đình chỉ 1 gói. */
+  /** Khóa dòng gia đình rồi trả danh sách hợp đồng đang mở kèm danh sách patientId thuộc từng hợp đồng. */
+  findOpenContractsWithMembersForFamily?(
+    familyId: string,
+    exceptId?: string,
+  ): Promise<
+    Array<{
+      id: string;
+      contractNumber: string;
+      contractStatus: string;
+      careGroupName: string | null;
+      upgradedFromId: string | null;
+      members: Array<{ patientId: string; fullName?: string | null }>;
+    }>
+  >;
+  /** @deprecated Giữ để tương thích mock cũ; ưu tiên findOpenContractsWithMembersForFamily. */
   findOpenContractForFamily?(
     familyId: string,
     exceptId?: string,
@@ -158,17 +172,29 @@ export interface ContractsSession {
       | 'EXPIRED'
       | 'TERMINATED'
       | 'CANCELLED'
+      | 'PENDING_APPROVAL'
+      | 'APPROVAL_REJECTED'
       | 'PENDING_PAYMENT'
       | 'PENDING_ACTIVATION'
       | 'ACTIVE',
     reason?: string,
-    renewHold?: boolean,
+    renewHold?: boolean | Date,
   ): Promise<void>;
   getRenewalGraceDays?(): Promise<number>;
+  getMaxOpenContractsPerFamily?(): Promise<number>;
   findActivePackageByLineage?(
     lineageCode: string,
   ): Promise<ServicePackage | null>;
   findActivePatientsByFamilyId?(familyId: string): Promise<
+    Array<{
+      id: string;
+      fullName: string;
+      dateOfBirth: Date | null;
+      gender: string | null;
+      relationshipToRep: string;
+    }>
+  >;
+  findContractMembers?(contractId: string): Promise<
     Array<{
       id: string;
       fullName: string;
@@ -239,7 +265,7 @@ export interface ContractsSession {
   findPatientsByIdsAndFamilyId(
     patientIds: string[],
     familyId: string,
-  ): Promise<Array<{ id: string }>>;
+  ): Promise<Array<{ id: string; fullName?: string; relationshipToHead?: string }>>;
   createMedicalContract(
     data: Prisma.MedicalContractUncheckedCreateInput,
   ): Promise<ChangeContract>;
@@ -329,13 +355,36 @@ export interface ContractsSession {
     documensoEnvelopeId: string,
     documensoItemId: string,
   ): Promise<boolean | void>;
+  acceptClinicalReviewUpdate?(
+    contractId: string,
+    data: {
+      doctorReviewedAt: Date;
+      doctorReviewNote: string | null;
+      signingDeadlineAt: Date;
+      holdExpiresAt: Date;
+      documensoEnvelopeId: string | null;
+      documensoItemId: string | null;
+    },
+  ): Promise<ChangeContract>;
+  rejectClinicalReviewUpdate?(
+    contractId: string,
+    reason: string,
+  ): Promise<ChangeContract>;
   clearLegacyNonDocumensoSignatures?(contractId: string): Promise<void>;
   clearDocumensoState?(contractId: string): Promise<void>;
   findFamilyGateStatus?(familyId: string): Promise<{
     activeContract: {
       id: string;
       contractNumber: string;
+      careGroupName?: string | null;
+      isProxyRegistration?: boolean;
+      homeVisitAddress?: string | null;
+      onSiteContactName?: string | null;
+      onSiteContactPhone?: string | null;
+      onSiteContactRelation?: string | null;
       memberCount: number;
+      enrolledMemberCount?: number;
+      memberIds?: string[];
       endDate: Date;
       packageName?: string | null;
       packageDescription?: string | null;
@@ -349,11 +398,59 @@ export interface ContractsSession {
         experienceYears: number;
       } | null;
     } | null;
+    activeContracts?: Array<{
+      id: string;
+      contractNumber: string;
+      careGroupName?: string | null;
+      isProxyRegistration?: boolean;
+      homeVisitAddress?: string | null;
+      onSiteContactName?: string | null;
+      onSiteContactPhone?: string | null;
+      onSiteContactRelation?: string | null;
+      memberCount: number;
+      enrolledMemberCount?: number;
+      memberIds?: string[];
+      endDate: Date;
+      packageName?: string | null;
+      packageDescription?: string | null;
+      doctor?: {
+        id: string;
+        fullName: string;
+        title: string;
+        hospitalName: string;
+        avatarUrl: string | null;
+        phone: string | null;
+        experienceYears: number;
+      } | null;
+    }>;
     pendingContract: {
       id: string;
       contractNumber: string;
       contractStatus: string;
+      careGroupName?: string | null;
+      isProxyRegistration?: boolean;
+      homeVisitAddress?: string | null;
+      memberCount?: number;
+      approvalDeadlineAt?: Date | null;
+      upgradedFromId?: string | null;
+      packageName?: string | null;
+      doctorName?: string | null;
     } | null;
+    pendingContracts?: Array<{
+      id: string;
+      contractNumber: string;
+      contractStatus: string;
+      careGroupName?: string | null;
+      isProxyRegistration?: boolean;
+      homeVisitAddress?: string | null;
+      memberCount?: number;
+      approvalDeadlineAt?: Date | null;
+      upgradedFromId?: string | null;
+      packageName?: string | null;
+      doctorName?: string | null;
+    }>;
+    openContractCount?: number;
+    maxOpenContracts?: number;
     familyUnit?: {
       id: string;
       homeAddress: string;

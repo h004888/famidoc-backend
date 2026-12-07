@@ -398,7 +398,7 @@ describe('PublicServiceImpl', () => {
       expect(result.items[0].facility!.facilityName).toBe('Phòng khám Hà Nội');
 
       expect(prismaService.doctor.findMany).toHaveBeenCalledWith({
-        where: { onboardingStatus: 'ACTIVE' },
+        where: { onboardingStatus: 'ACTIVE', acceptingNewContracts: true },
         skip: 0,
         take: 10,
         select: expect.any(Object),
@@ -422,6 +422,7 @@ describe('PublicServiceImpl', () => {
       expect(prismaService.doctor.findMany).toHaveBeenCalledWith({
         where: {
           onboardingStatus: 'ACTIVE',
+          acceptingNewContracts: true,
           OR: [
             { doctorName: { contains: 'Nguyễn', mode: 'insensitive' } },
             { specialty: { contains: 'Nguyễn', mode: 'insensitive' } },

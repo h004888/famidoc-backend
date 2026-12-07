@@ -115,17 +115,50 @@ export class ContractDocumentRendererService {
       contract.termsHash || signatures?.[0]?.termsHash || 'CHƯA XÁC ĐỊNH';
     const termsHashShort = this.shortenHash(termsHash);
 
-    const familyName =
-      contract.familyUnit?.familyName ||
-      contract.familyUnit?.familyCode ||
-      contract.familyId;
-    const facilityName = contract.facility?.facilityName || contract.facilityId;
-    const doctorName =
-      contract.doctor?.doctorName || contract.doctorId || 'Chưa phân công';
-    const packageName =
+    const escapeHtml = (val: unknown): string =>
+      String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+    const familyName = escapeHtml(
+      contract.familyUnit?.representativeUser?.fullName ||
+        contract.familyUnit?.familyName ||
+        contract.familyUnit?.familyCode ||
+        contract.familyId,
+    );
+    const careGroupName = escapeHtml(
+      contract.careGroupName?.trim() ||
+        contract.servicePackage?.packageName ||
+        'Nhóm chăm sóc gia đình',
+    );
+    const registrationRoleLabel = contract.isProxyRegistration
+      ? 'Đăng ký hộ cho người thân & chịu trách nhiệm pháp lý'
+      : 'Trực tiếp tham gia thụ hưởng dịch vụ';
+    const homeVisitAddress = escapeHtml(
+      contract.homeVisitAddress?.trim() ||
+        contract.familyUnit?.homeAddress ||
+        'Theo hồ sơ hộ gia đình',
+    );
+    const onSiteContactLabel =
+      contract.onSiteContactName && contract.onSiteContactPhone
+        ? escapeHtml(
+            `${contract.onSiteContactName}${contract.onSiteContactRelation ? ` (${contract.onSiteContactRelation})` : ''} — ${contract.onSiteContactPhone}`,
+          )
+        : `Chính Bên A (${familyName})`;
+    const facilityName = escapeHtml(
+      contract.facility?.facilityName || contract.facilityId,
+    );
+    const doctorName = escapeHtml(
+      contract.doctor?.doctorName || contract.doctorId || 'Chưa phân công',
+    );
+    const packageName = escapeHtml(
       contract.servicePackage?.packageName ||
-      contract.billingSnapshot?.packageName ||
-      'Gói chăm sóc y tế gia đình';
+        contract.billingSnapshot?.packageName ||
+        'Gói chăm sóc y tế gia đình',
+    );
 
     const membersHtml = this.renderMembersRowsHtml(contract.members || []);
     const signaturesHtml = this.renderSignaturesRowsHtml(formattedSignatures);
@@ -150,13 +183,15 @@ export class ContractDocumentRendererService {
 </head>
 <body>
   <h1>HỢP ĐỒNG DỊCH VỤ CHĂM SÓC SỨC KHỎE GIA ĐÌNH 4 BÊN</h1>
-  <div class="subtitle">Mã hợp đồng: <strong>${contract.contractNumber}</strong> | Trạng thái: <span class="badge">${contract.contractStatus}</span></div>
+  <div class="subtitle">Mã hợp đồng: <strong>${contract.contractNumber}</strong> | Nhóm chăm sóc: <strong>${careGroupName}</strong> | Trạng thái: <span class="badge">${contract.contractStatus}</span></div>
 
   <div class="section-title">1. CÁC BÊN THAM GIA HỢP ĐỒNG</div>
   <div class="info-grid">
     <div class="info-box">
-      <strong>Bên A (Hộ gia đình):</strong> ${familyName}<br/>
-      Mã định danh: ${contract.familyId}
+      <strong>Bên A (Đại diện pháp lý):</strong> ${familyName}<br/>
+      <strong>Vai trò:</strong> ${registrationRoleLabel}<br/>
+      <strong>Địa chỉ khám tại nhà:</strong> ${homeVisitAddress}<br/>
+      <strong>Đầu mối tại điểm khám:</strong> ${onSiteContactLabel}
     </div>
     <div class="info-box">
       <strong>Bên B (Cơ sở y tế):</strong> ${facilityName}<br/>

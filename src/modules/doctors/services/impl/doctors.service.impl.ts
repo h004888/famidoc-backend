@@ -1821,6 +1821,14 @@ export class DoctorsServiceImpl implements IDoctorsService {
       ratingAvg: Number(doctor.ratingAvg),
       totalReviews: doctor.totalReviews,
       onboardingStatus: doctor.onboardingStatus,
+      acceptingNewContracts:
+        (doctor as { acceptingNewContracts?: boolean }).acceptingNewContracts ??
+        true,
+      unavailableReason:
+        (doctor as { unavailableReason?: string | null }).unavailableReason ??
+        null,
+      unavailableSince:
+        (doctor as { unavailableSince?: Date | null }).unavailableSince ?? null,
       rejectionReason: doctor.rejectionReason ?? null,
       credentialsSubmittedAt: doctor.credentialsSubmittedAt ?? null,
       createdAt: doctor.createdAt,

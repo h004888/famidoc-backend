@@ -3,6 +3,47 @@ import type { Prisma } from '@prisma/client';
 const DEFAULT_CONTRACT_HOLD_TTL_HOURS = 24;
 export const DEFAULT_MAX_PANEL_CAPACITY = 5;
 export const DEFAULT_RENEWAL_GRACE_DAYS = 7;
+export const MAX_OPEN_CONTRACTS_CONFIG_KEY = 'MAX_OPEN_CONTRACTS_PER_FAMILY';
+export const DEFAULT_MAX_OPEN_CONTRACTS_PER_FAMILY = 3;
+export const OPEN_CONTRACT_STATUSES = [
+  'PENDING_DOCTOR_REVIEW',
+  'PENDING_APPROVAL',
+  'PENDING_PAYMENT',
+  'PAID_PENDING_APPROVAL',
+  'PENDING_ACTIVATION',
+  'ACTIVE',
+] as const;
+
+/**
+ * Chuẩn hóa số hợp đồng đang mở tối đa trên mỗi tài khoản gia đình (mặc định 3).
+ */
+export function clampMaxOpenContractsPerFamily(raw: unknown): number {
+  if (raw === null || raw === undefined || String(raw).trim() === '') {
+    return DEFAULT_MAX_OPEN_CONTRACTS_PER_FAMILY;
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    return DEFAULT_MAX_OPEN_CONTRACTS_PER_FAMILY;
+  }
+  return Math.floor(parsed);
+}
+
+export async function resolveMaxOpenContractsPerFamily(db?: {
+  systemConfiguration?: {
+    findUnique?: (args: {
+      where: { configKey: string };
+      select: { configValue: true };
+    }) => Promise<{ configValue: string } | null>;
+  };
+} | null): Promise<number> {
+  const row = await db?.systemConfiguration?.findUnique?.({
+    where: { configKey: MAX_OPEN_CONTRACTS_CONFIG_KEY },
+    select: { configValue: true },
+  });
+  return clampMaxOpenContractsPerFamily(
+    row?.configValue ?? process.env.MAX_OPEN_CONTRACTS_PER_FAMILY,
+  );
+}
 
 /**
  * Chuẩn hóa số ngày ân hạn gia hạn hợp đồng: luôn ép tối thiểu 7 ngày (R3).
@@ -57,7 +98,9 @@ export function buildActiveAndHeldWhere(
       },
       { contractStatus: 'PENDING_APPROVAL', signingDeadlineAt: { not: null } },
       {
-        contractStatus: { in: ['PENDING_APPROVAL', 'PENDING_PAYMENT'] },
+        contractStatus: {
+          in: ['PENDING_DOCTOR_REVIEW', 'PENDING_APPROVAL', 'PENDING_PAYMENT'],
+        },
         AND: [
           { OR: [{ holdExpiresAt: null }, { holdExpiresAt: { gt: now } }] },
           notSequentialRenewalOfActiveSource,

@@ -464,6 +464,7 @@ export class DoctorMatchingService
     const activeDoctors = await this.prisma.doctor.findMany({
       where: {
         onboardingStatus: 'ACTIVE',
+        acceptingNewContracts: true,
         facility: { verificationStatus: 'ACTIVE' },
       },
       select: {
@@ -596,6 +597,7 @@ export class DoctorMatchingService
       where: {
         AND: pricingTierWhere,
         onboardingStatus: 'ACTIVE',
+        acceptingNewContracts: true,
         facility: { verificationStatus: 'ACTIVE' },
         ...(dto.requestedTier ? { clinicalTier: dto.requestedTier } : {}),
         ...(requestedAcademicTitle
@@ -622,6 +624,7 @@ export class DoctorMatchingService
         where: {
           AND: pricingTierWhere,
           onboardingStatus: 'ACTIVE',
+          acceptingNewContracts: true,
           facility: { verificationStatus: 'ACTIVE' },
           ...(tier1Ids.size > 0 ? { id: { notIn: Array.from(tier1Ids) } } : {}),
         },
@@ -1119,6 +1122,11 @@ export class DoctorMatchingService
       id: session.id,
       status: session.status,
       memberCount: session.memberCount,
+      ageGroups: Array.isArray(session.ageGroups) ? session.ageGroups : [],
+      careCategories: Array.isArray(session.careCategories)
+        ? session.careCategories
+        : [],
+      sanitizedDescription: session.sanitizedDescription ?? null,
       rationale: session.rationale,
       jevModelVersion: session.jevModelVersion,
       jevFitScore: session.jevFitScore ? Number(session.jevFitScore) : null,
@@ -1558,6 +1566,12 @@ export class DoctorMatchingService
     ) {
       throw new BadRequestException(
         'Bác sĩ hoặc cơ sở y tế chưa ở trạng thái ACTIVE',
+      );
+    }
+
+    if ((doctor as any).acceptingNewContracts === false) {
+      throw new ConflictException(
+        `Bác sĩ ${doctor.doctorName} hiện đang tạm ngừng tiếp nhận hợp đồng mới. Vui lòng chọn bác sĩ khác.`,
       );
     }
 

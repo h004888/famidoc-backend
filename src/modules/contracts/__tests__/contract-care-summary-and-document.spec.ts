@@ -381,6 +381,94 @@ describe('Care Needs Summary & Document API (Task 6)', () => {
         gender: 'MALE',
       });
     });
+
+    it('returns familyAddress prioritizing homeVisitAddress over familyUnit.homeAddress and keeps null snapshot fields immutable', async () => {
+      sessionMock.findPatientsWithClinicalProfile.mockResolvedValueOnce([
+        {
+          ...mockPatientsWithProfile[0],
+          currentMedications: 'Ibuprofen 400mg (cập nhật sau khi gửi)',
+          surgicalAndHospitalHistory: 'Mổ mới năm 2026',
+          bloodType: 'AB+',
+        },
+      ]);
+      sessionMock.findMedicalContractById.mockResolvedValueOnce({
+        ...mockContractDetail,
+        homeVisitAddress: 'Số 12 Nguyễn Trãi, Phường Thanh Xuân Trung, Hà Nội',
+        familyUnit: {
+          ...mockFamily,
+          homeAddress: 'Địa chỉ mặc định cũ',
+        },
+        initialHealthSnapshot: {
+          capturedAt: '2026-12-04T08:00:00.000Z',
+          memberCount: 1,
+          householdScreening: {
+            specialConditions: ['RECENT_SURGERY_RECOVERY'],
+            careGoals: 'Theo dõi tại nhà',
+            additionalNotes: null,
+            ageGroups: [],
+            careCategories: [],
+          },
+          clinicalAlerts: [],
+          members: [
+            {
+              patientId: 'patient-child',
+              fullName: 'Nguyễn Văn Con',
+              dateOfBirth: '2020-01-15T00:00:00.000Z',
+              gender: 'MALE',
+              relationshipToHead: 'CHILD',
+              bloodType: null,
+              heightCm: 115,
+              weightKg: 21,
+              chronicDiseases: null,
+              currentMedications: null,
+              surgicalAndHospitalHistory: null,
+              noKnownChronicConditions: true,
+              noKnownAllergies: true,
+              allergies: [],
+              chronicConditions: [],
+              documents: [],
+            },
+          ],
+        },
+        members: [
+          { patientId: 'patient-child', patient: mockPatientsWithProfile[0] },
+        ],
+      });
+
+      const summary = await service.getCareNeedsSummary(
+        assignedDoctorUser,
+        'contract-uuid-1',
+      );
+
+      expect(summary.familyAddress).toBe(
+        'Số 12 Nguyễn Trãi, Phường Thanh Xuân Trung, Hà Nội',
+      );
+      expect(summary.members[0]).toMatchObject({
+        patientId: 'patient-child',
+        bloodType: null,
+        currentMedications: null,
+        surgicalAndHospitalHistory: null,
+        chronicDiseases: null,
+        allergies: [],
+      });
+    });
+
+    it('falls back familyAddress to familyUnit.homeAddress when homeVisitAddress is empty', async () => {
+      sessionMock.findMedicalContractById.mockResolvedValueOnce({
+        ...mockContractDetail,
+        homeVisitAddress: null,
+        familyUnit: {
+          ...mockFamily,
+          homeAddress: 'Số 88 Phố Huế, Hai Bà Trưng, Hà Nội',
+        },
+      });
+
+      const summary = await service.getCareNeedsSummary(
+        assignedDoctorUser,
+        'contract-uuid-1',
+      );
+      expect(summary.familyAddress).toBe('Số 88 Phố Huế, Hai Bà Trưng, Hà Nội');
+    });
   });
 
   describe('getContractDocument & ContractDocumentRendererService', () => {

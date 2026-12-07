@@ -121,6 +121,7 @@ enum PatientDocumentType {
 }
 
 enum MedicalContractStatus {
+  PENDING_DOCTOR_REVIEW
   PENDING_APPROVAL
   PENDING_PAYMENT
   PAID_PENDING_APPROVAL
@@ -151,6 +152,24 @@ enum AddendumType {
   QUOTA_EXPANSION
   TERM_EXTENSION
   MEMBER_EXTENSION
+  DOCTOR_REPLACEMENT
+}
+
+enum DoctorIncidentReason {
+  ILLNESS
+  ACCIDENT
+  LONG_LEAVE
+  SUSPENSION
+  OTHER_FORCE_MAJEURE
+}
+
+enum DoctorContinuityIncidentStatus {
+  OPEN
+  PENDING_DOCTOR_ACCEPT
+  PENDING_FAMILY_CONSENT
+  RESOLVED_REPLACED
+  ESCALATED_NO_REPLACEMENT
+  CANCELLED
 }
 
 enum AddendumStatus {
@@ -393,6 +412,8 @@ model User {
   familySupportCases                SupportCase[]         @relation("SupportCaseFamilyUser")
   resolvedSupportCases              SupportCase[]         @relation("SupportCaseResolver")
   supportMessages                   SupportMessage[]      @relation("SupportMessageSender")
+  reportedDoctorIncidents           DoctorContinuityIncident[] @relation("IncidentReporter")
+  proposedDoctorIncidents           DoctorContinuityIncident[] @relation("IncidentProposer")
 
   @@map("users")
 }
@@ -494,6 +515,7 @@ model HealthcareFacility {
   quotaProposals      DoctorQuotaProposal[]
   matchingSessions    MatchingSession[]
   assignedQueueItems  MatchingQueueRequest[] @relation("QueueAssignedFacility")
+  continuityIncidents DoctorContinuityIncident[]
 
   @@map("healthcare_facilities")
 }
@@ -514,6 +536,9 @@ model Doctor {
   ratingAvg              Decimal                @default(5.00) @map("rating_avg") @db.Decimal(3, 2)
   totalReviews           Int                    @default(0) @map("total_reviews")
   onboardingStatus       DoctorOnboardingStatus @default(PENDING_SUBMISSION) @map("onboarding_status")
+  acceptingNewContracts  Boolean                @default(true) @map("accepting_new_contracts")
+  unavailableReason      String?                @map("unavailable_reason") @db.Text
+  unavailableSince       DateTime?              @map("unavailable_since") @db.Timestamptz()
   rejectionReason        String?                @map("rejection_reason") @db.Text
   credentialsSubmittedAt DateTime?              @map("credentials_submitted_at") @db.Timestamptz()
   createdAt              DateTime               @default(now()) @map("created_at") @db.Timestamptz()
@@ -531,6 +556,9 @@ model Doctor {
   quotaProposals     DoctorQuotaProposal[]
   matchingSessions   MatchingSession[]
   assignedQueueItems MatchingQueueRequest[] @relation("QueueAssignedDoctor")
+  originalIncidents    DoctorContinuityIncident[] @relation("IncidentOriginalDoctor")
+  proposedIncidents    DoctorContinuityIncident[] @relation("IncidentProposedDoctor")
+  replacementIncidents DoctorContinuityIncident[] @relation("IncidentReplacementDoctor")
 
   @@index([clinicalTier, onboardingStatus], map: "idx_doctors_tier_status")
   @@map("doctors")
@@ -722,13 +750,15 @@ model Patient {
   bloodType          String?       @map("blood_type") @db.VarChar(10)
   heightCm           Decimal?      @map("height_cm") @db.Decimal(5, 1)
   weightKg           Decimal?      @map("weight_kg") @db.Decimal(5, 1)
-  chronicDiseases    String?       @map("chronic_diseases") @db.Text
-  status                PatientStatus             @default(ACTIVE)
-  verificationStatus    PatientVerificationStatus @default(UNVERIFIED) @map("verification_status")
-  verifiedByUserId      String?                   @map("verified_by_user_id") @db.Uuid
-  verifiedAt            DateTime?                 @map("verified_at") @db.Timestamptz()
-  verificationNote      String?                   @map("verification_note") @db.VarChar(500)
-  createdAt             DateTime                  @default(now()) @map("created_at") @db.Timestamptz()
+  chronicDiseases            String?                   @map("chronic_diseases") @db.Text
+  currentMedications         String?                   @map("current_medications") @db.Text
+  surgicalAndHospitalHistory String?                   @map("surgical_and_hospital_history") @db.Text
+  status                     PatientStatus             @default(ACTIVE)
+  verificationStatus         PatientVerificationStatus @default(UNVERIFIED) @map("verification_status")
+  verifiedByUserId           String?                   @map("verified_by_user_id") @db.Uuid
+  verifiedAt                 DateTime?                 @map("verified_at") @db.Timestamptz()
+  verificationNote           String?                   @map("verification_note") @db.VarChar(500)
+  createdAt                  DateTime                  @default(now()) @map("created_at") @db.Timestamptz()
   updatedAt             DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   // Relations
@@ -842,8 +872,16 @@ model MedicalContract {
   documensoSignedAt    DateTime? @map("documenso_signed_at") @db.Timestamptz()
   additionalTerms      String?  @map("additional_terms") @db.Text
   homeVisitAddress     String?  @map("home_visit_address") @db.VarChar(500)
+  careGroupName        String?  @map("care_group_name") @db.VarChar(120)
+  isProxyRegistration  Boolean  @default(false) @map("is_proxy_registration")
+  onSiteContactName    String?  @map("on_site_contact_name") @db.VarChar(100)
+  onSiteContactPhone   String?  @map("on_site_contact_phone") @db.VarChar(15)
+  onSiteContactRelation String? @map("on_site_contact_relation") @db.VarChar(50)
   approvalDeadlineAt   DateTime? @map("approval_deadline_at") @db.Timestamptz()
   rejectionReason      String?  @map("rejection_reason") @db.Text
+  initialHealthSnapshot Json?   @map("initial_health_snapshot") @db.JsonB
+  doctorReviewedAt     DateTime? @map("doctor_reviewed_at") @db.Timestamptz()
+  doctorReviewNote     String?  @map("doctor_review_note") @db.Text
   creditSourceContractId String? @unique @map("credit_source_contract_id") @db.Uuid
   creditSourceContract MedicalContract? @relation("ContractCreditTransfer", fields: [creditSourceContractId], references: [id], onDelete: Restrict)
   creditTransferTarget MedicalContract? @relation("ContractCreditTransfer")
@@ -867,10 +905,10 @@ model MedicalContract {
   matchingSession      MatchingSession?
   matchingQueueRequest MatchingQueueRequest?
   refundRequest        ContractRefundRequest?
+  continuityIncidents  DoctorContinuityIncident[]
 
-  // BR-06 & GB-19: Mỗi hộ gia đình chỉ có duy nhất 1 hợp đồng ACTIVE
-  // Lưu ý: Chỉ mục UNIQUE có điều kiện WHERE contract_status = 'ACTIVE' được tạo ở tầng PostgreSQL migration:
-  // CREATE UNIQUE INDEX idx_unique_active_contract_per_family ON medical_contracts (family_id) WHERE contract_status = 'ACTIVE';
+  // Đa hợp đồng chăm sóc: 1 FamilyUnit có tối đa MAX_OPEN_CONTRACTS_PER_FAMILY (mặc định 3) hợp đồng đang mở,
+  // mỗi Patient thuộc tối đa 1 hợp đồng đang mở (kiểm soát dưới khóa FOR UPDATE trên family_units).
   @@index([familyId], map: "idx_medical_contracts_family_id")
   @@index([doctorId, contractStatus, holdExpiresAt], map: "idx_medical_contracts_doctor_quota")
   @@index([contractStatus, signingDeadlineAt], map: "idx_medical_contracts_signing_deadline")
@@ -982,9 +1020,57 @@ model ContractAddendum {
   // Relations
   contract MedicalContract @relation(fields: [contractId], references: [id], onDelete: Cascade)
   invoices Invoice[]
+  continuityIncident DoctorContinuityIncident?
 
   @@unique([id, contractId])
   @@map("contract_addenda")
+}
+
+model DoctorContinuityIncident {
+  id                  String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  incidentCode        String                         @unique @map("incident_code") @db.VarChar(50)
+  contractId          String                         @map("contract_id") @db.Uuid
+  facilityId          String                         @map("facility_id") @db.Uuid
+  originalDoctorId    String                         @map("original_doctor_id") @db.Uuid
+  proposedDoctorId    String?                        @map("proposed_doctor_id") @db.Uuid
+  replacementDoctorId String?                        @map("replacement_doctor_id") @db.Uuid
+  reportedByUserId    String                         @map("reported_by_user_id") @db.Uuid
+  reportedByRole      UserRole                       @map("reported_by_role")
+  reasonCategory      DoctorIncidentReason           @map("reason_category")
+  reasonDetail        String                         @map("reason_detail") @db.Text
+  evidenceNote        String?                        @map("evidence_note") @db.Text
+  status              DoctorContinuityIncidentStatus @default(OPEN)
+  slaDeadlineAt       DateTime                       @map("sla_deadline_at") @db.Timestamptz()
+  proposedByUserId    String?                        @map("proposed_by_user_id") @db.Uuid
+  proposedAt          DateTime?                      @map("proposed_at") @db.Timestamptz()
+  doctorAcceptedAt    DateTime?                      @map("doctor_accepted_at") @db.Timestamptz()
+  doctorAcceptNote    String?                        @map("doctor_accept_note") @db.Text
+  familyTermsHash     String?                        @map("family_terms_hash") @db.VarChar(64)
+  familyDecidedAt     DateTime?                      @map("family_decided_at") @db.Timestamptz()
+  familyDecisionNote  String?                        @map("family_decision_note") @db.Text
+  addendumId          String?                        @unique @map("addendum_id") @db.Uuid
+  proposalHistory     Json                           @default("[]") @map("proposal_history") @db.JsonB
+  scheduleSyncSummary Json?                          @map("schedule_sync_summary") @db.JsonB
+  resolvedAt          DateTime?                      @map("resolved_at") @db.Timestamptz()
+  createdAt           DateTime                       @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt           DateTime                       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  // Relations
+  contract          MedicalContract    @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  facility          HealthcareFacility @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  originalDoctor    Doctor             @relation("IncidentOriginalDoctor", fields: [originalDoctorId], references: [id], onDelete: Restrict)
+  proposedDoctor    Doctor?            @relation("IncidentProposedDoctor", fields: [proposedDoctorId], references: [id], onDelete: SetNull)
+  replacementDoctor Doctor?            @relation("IncidentReplacementDoctor", fields: [replacementDoctorId], references: [id], onDelete: SetNull)
+  reportedByUser    User               @relation("IncidentReporter", fields: [reportedByUserId], references: [id], onDelete: Restrict)
+  proposedByUser    User?              @relation("IncidentProposer", fields: [proposedByUserId], references: [id], onDelete: SetNull)
+  addendum          ContractAddendum?  @relation(fields: [addendumId], references: [id], onDelete: SetNull)
+
+  @@index([contractId, status], map: "idx_doctor_continuity_incidents_contract_status")
+  @@index([facilityId, status], map: "idx_doctor_continuity_incidents_facility_status")
+  @@index([originalDoctorId, status], map: "idx_doctor_continuity_incidents_orig_doc_status")
+  @@index([proposedDoctorId, status], map: "idx_doctor_continuity_incidents_prop_doc_status")
+  @@index([status, slaDeadlineAt], map: "idx_doctor_continuity_incidents_status_sla")
+  @@map("doctor_continuity_incidents")
 }
 
 // =========================================================================
@@ -1018,6 +1104,8 @@ model Encounter {
   confirmedAt        DateTime?           @map("confirmed_at") @db.Timestamptz()
   quickTags          String[]            @default([]) @map("quick_tags")
   graceRescheduleUsed Boolean            @default(false) @map("grace_reschedule_used")
+  needsReschedule    Boolean             @default(false) @map("needs_reschedule")
+  rescheduleNotice   String?             @map("reschedule_notice") @db.Text
   createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz()
   updatedAt          DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 

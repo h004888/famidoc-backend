@@ -12,6 +12,7 @@ import { calculateContractTermsHash } from '../pricing/contract-terms-hash';
 import { ContractPaymentNoticeService } from './contract-payment-notice.service';
 import { DocumensoClientService } from './documenso-client.service';
 import { computeContractHoldExpiresAt } from '../pricing/doctor-quota.helper';
+import { SlotLedgerService } from '../../scheduling/slot-ledger.service';
 import { queueSigningNotices } from './signing-deadline';
 import {
   hasAllFourSignatures,
@@ -81,6 +82,8 @@ export class DocumensoSyncService {
     private readonly documensoClient: DocumensoClientService,
     @Optional()
     private readonly paymentNotice?: ContractPaymentNoticeService,
+    @Optional()
+    private readonly slotLedger?: SlotLedgerService,
   ) {}
 
   async handleWebhook(
@@ -120,7 +123,16 @@ export class DocumensoSyncService {
     }));
 
     if (contract) {
-      if (['TERMINATED', 'EXPIRED'].includes(contract.contractStatus)) {
+      if (
+        [
+          'TERMINATED',
+          'EXPIRED',
+          'APPROVAL_REJECTED',
+          'APPROVAL_EXPIRED',
+          'CANCELLED',
+          'PENDING_DOCTOR_REVIEW',
+        ].includes(contract.contractStatus)
+      ) {
         return { ok: true, ignored: true };
       }
       await this.applySignedRecipients(contract.id, recipients, ipAddress);
@@ -172,7 +184,14 @@ export class DocumensoSyncService {
 
     if (
       !contract.documensoEnvelopeId ||
-      ['TERMINATED', 'EXPIRED'].includes(contract.contractStatus)
+      [
+        'TERMINATED',
+        'EXPIRED',
+        'APPROVAL_REJECTED',
+        'APPROVAL_EXPIRED',
+        'CANCELLED',
+        'PENDING_DOCTOR_REVIEW',
+      ].includes(contract.contractStatus)
     ) {
       return {
         synced: false,
@@ -443,8 +462,17 @@ export class DocumensoSyncService {
         finalStatus = 'PAID_PENDING_APPROVAL';
       } else {
         updateData.contractStatus = 'PENDING_PAYMENT';
-        if (contract.signingDeadlineAt)
-          updateData.holdExpiresAt = computeContractHoldExpiresAt();
+        if (contract.signingDeadlineAt) {
+          const nextHoldExpiresAt = computeContractHoldExpiresAt();
+          updateData.holdExpiresAt = nextHoldExpiresAt;
+          if (this.slotLedger?.extendContractHolds) {
+            await this.slotLedger.extendContractHolds(
+              tx,
+              contract.id,
+              nextHoldExpiresAt,
+            );
+          }
+        }
         finalStatus = 'PENDING_PAYMENT';
         shouldSendPaymentNotice = true;
       }
@@ -499,7 +527,16 @@ export class DocumensoSyncService {
         throw new NotFoundException('Không tìm thấy hợp đồng y tế');
       }
 
-      if (['TERMINATED', 'EXPIRED'].includes(contract.contractStatus)) {
+      if (
+        [
+          'TERMINATED',
+          'EXPIRED',
+          'APPROVAL_REJECTED',
+          'APPROVAL_EXPIRED',
+          'CANCELLED',
+          'PENDING_DOCTOR_REVIEW',
+        ].includes(contract.contractStatus)
+      ) {
         return {
           shouldSendPaymentNotice: false,
           result: {

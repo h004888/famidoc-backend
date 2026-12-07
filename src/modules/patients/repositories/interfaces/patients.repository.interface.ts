@@ -31,10 +31,35 @@ export type SerializedPatientDocument = PatientDocument & {
   downloadPath?: string;
 };
 
+export type PatientMembershipStatus =
+  | 'AVAILABLE'
+  | 'LOCKED_ACTIVE'
+  | 'LOCKED_PENDING';
+
+export interface PatientLockedContractInfo {
+  id: string;
+  contractNumber: string;
+  careGroupName: string | null;
+  doctorName: string | null;
+  status: string;
+}
+
 export type PatientDetail = Patient & {
   allergies?: PatientAllergy[];
   chronicConditions?: PatientChronicCondition[];
   documents?: SerializedPatientDocument[];
+  contractMembers?: Array<{
+    contractId: string;
+    contract: {
+      id: string;
+      contractNumber: string;
+      careGroupName: string | null;
+      contractStatus: string;
+      doctor?: { doctorName?: string | null } | null;
+    };
+  }>;
+  membershipStatus?: PatientMembershipStatus;
+  lockedContract?: PatientLockedContractInfo | null;
 };
 
 export type SerializedVitalSign = Omit<
@@ -89,6 +114,18 @@ export interface IPatientsRepository {
     familyId: string,
   ): Promise<{ id: string; memberCount: number } | null>;
   countPatientsByFamilyId?(familyId: string): Promise<number>;
+  countUnassignedPatientsByFamilyId?(familyId: string): Promise<number>;
+  findOpenContractForPatient?(patientId: string): Promise<{
+    id: string;
+    contractNumber: string;
+    careGroupName: string | null;
+    contractStatus: string;
+  } | null>;
+  attachExistingPatientToContract?(
+    familyId: string,
+    contractId: string,
+    patientId: string,
+  ): Promise<void>;
   findById(id: string): Promise<PatientDetail | null>;
   findByFamilyId(familyId: string): Promise<Patient[]>;
   findAll(): Promise<Patient[]>;
@@ -103,6 +140,11 @@ export interface IPatientsRepository {
     representativeUserId: string,
   ): Promise<FamilyUnit | null>;
   findFamilyUnitById(id: string): Promise<FamilyUnit | null>;
+  hasContractAccessToFamily?(
+    familyId: string,
+    actor: { id: string; role: 'DOCTOR' | 'HEALTHCARE_FACILITY' },
+    patientId?: string,
+  ): Promise<boolean>;
   addAllergy(
     patientId: string,
     data: CreateAllergyDto,

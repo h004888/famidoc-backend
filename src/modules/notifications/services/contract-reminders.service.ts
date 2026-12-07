@@ -47,19 +47,33 @@ export class ContractRemindersService
       },
       select: {
         id: true,
+        contractNumber: true,
+        careGroupName: true,
         endDate: true,
         familyUnit: { select: { representativeUserId: true } },
       },
     });
     if (!contracts.length) return { created: 0 };
     const result = await this.prisma.notification.createMany({
-      data: contracts.map((c) => ({
-        userId: c.familyUnit.representativeUserId,
-        title: 'Hợp đồng sắp hết hạn – Gia hạn ngay',
-        content: `Hợp đồng hết hạn ngày ${c.endDate.toISOString().slice(0, 10)}. Vui lòng gia hạn để duy trì dịch vụ không gián đoạn.`,
-        type: 'CONTRACT_EXPIRY_7D',
-        referenceId: c.id,
-      })),
+      data: contracts.map((c) => {
+        const groupName = c.careGroupName?.trim() || '';
+        const contractCode = c.contractNumber?.trim() || '';
+        const label =
+          groupName && contractCode
+            ? `${groupName} (${contractCode})`
+            : groupName || contractCode;
+        return {
+          userId: c.familyUnit.representativeUserId,
+          title: label
+            ? `Hợp đồng sắp hết hạn (${label}) – Gia hạn ngay`
+            : 'Hợp đồng sắp hết hạn – Gia hạn ngay',
+          content: label
+            ? `[${label}] Hợp đồng hết hạn ngày ${c.endDate.toISOString().slice(0, 10)}. Vui lòng gia hạn để duy trì dịch vụ không gián đoạn.`
+            : `Hợp đồng hết hạn ngày ${c.endDate.toISOString().slice(0, 10)}. Vui lòng gia hạn để duy trì dịch vụ không gián đoạn.`,
+          type: 'CONTRACT_EXPIRY_7D',
+          referenceId: c.id,
+        };
+      }),
       skipDuplicates: true,
     });
     return { created: result.count };
