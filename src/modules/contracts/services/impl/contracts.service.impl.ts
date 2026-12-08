@@ -2176,6 +2176,11 @@ export class ContractsServiceImpl
   ): Promise<ContractSignature> {
     const result = await this.repository.transaction(async (session) => {
       const contract = await this.requirePartyContract(session, id, actor);
+      if ((contract as any).documensoEnvelopeId) {
+        throw new ConflictException(
+          'Hợp đồng đã được phát hành qua Documenso, vui lòng thực hiện ký số trực tiếp trên Documenso',
+        );
+      }
       if (contract.contractStatus === 'PENDING_DOCTOR_REVIEW') {
         throw new ConflictException(
           'Hợp đồng đang chờ bác sĩ thẩm định hồ sơ sức khỏe ban đầu trước khi mở ký',
@@ -3799,6 +3804,12 @@ export class ContractsServiceImpl
     contract: any,
   ): void {
     if (actor.role === 'ADMIN') return;
+    const closedStatuses = [
+      'APPROVAL_REJECTED',
+      'APPROVAL_EXPIRED',
+      'TERMINATED',
+      'CANCELLED',
+    ];
     if (actor.role === 'DOCTOR') {
       if (
         !contract.doctor ||
@@ -3807,6 +3818,11 @@ export class ContractsServiceImpl
       ) {
         throw new ForbiddenException(
           'Bác sĩ không được phân công cho hợp đồng này',
+        );
+      }
+      if (closedStatuses.includes(String(contract.contractStatus))) {
+        throw new ForbiddenException(
+          'Hợp đồng đã đóng hoặc hết hiệu lực, không thể truy cập thông tin sức khỏe',
         );
       }
       return;
@@ -3818,6 +3834,11 @@ export class ContractsServiceImpl
       ) {
         throw new ForbiddenException(
           'Bạn không có quyền truy cập thông tin chăm sóc của hợp đồng này',
+        );
+      }
+      if (closedStatuses.includes(String(contract.contractStatus))) {
+        throw new ForbiddenException(
+          'Hợp đồng đã đóng hoặc hết hiệu lực, không thể truy cập thông tin sức khỏe',
         );
       }
       return;
@@ -4031,6 +4052,12 @@ export class ContractsServiceImpl
           (contract.billingSnapshot as any)?.packageName ||
           'Gói Chăm Sóc Sức Khỏe Gia Đình',
         familyAddress,
+        careGroupName: (contract as any).careGroupName ?? null,
+        isProxyRegistration: Boolean((contract as any).isProxyRegistration),
+        homeVisitAddress: (contract as any).homeVisitAddress ?? null,
+        onSiteContactName: (contract as any).onSiteContactName ?? null,
+        onSiteContactPhone: (contract as any).onSiteContactPhone ?? null,
+        onSiteContactRelation: (contract as any).onSiteContactRelation ?? null,
         contractStatus: contract.contractStatus,
         approvalDeadlineAt: (contract as any).approvalDeadlineAt ?? null,
         doctorReviewedAt: (contract as any).doctorReviewedAt ?? null,
@@ -5908,21 +5935,29 @@ export class ContractsServiceImpl
       snapshot.pricing?.totalPriceVnd ?? moneyToNumber(contract.totalAmount);
     const basePriceVnd =
       snapshot.pricing?.basePriceVnd ?? moneyToNumber(pkg.basePrice);
+    const tierSurcharge =
+      (snapshot.pricing as any)?.tierSurcharge ??
+      (snapshot as any).tierSurcharge ??
+      undefined;
+    const tierSurchargeTotalVnd = tierSurcharge?.totalVnd ?? 0;
     const additionalMemberTotalVnd =
       snapshot.pricing?.additionalMembersTotalVnd ??
       snapshot.pricing?.additionalMemberTotalVnd ??
-      Math.max(0, totalPriceVnd - basePriceVnd);
+      Math.max(0, totalPriceVnd - basePriceVnd - tierSurchargeTotalVnd);
+    const durationMonths = pkg.durationMonths || 1;
+    const additionalMemberUnitPriceVnd =
+      moneyToNumber(pkg.additionalMemberMonthlyPrice) * durationMonths;
 
     return {
       contractNumber: contract.contractNumber,
       durationMonths: pkg.durationMonths,
+      createdAt: contract.createdAt,
       pkg,
       pricing: {
         basePriceVnd,
         additionalMemberTotalVnd,
-        additionalMemberUnitPriceVnd: moneyToNumber(
-          pkg.additionalMemberMonthlyPrice,
-        ),
+        additionalMemberUnitPriceVnd,
+        ...(tierSurcharge ? { tierSurcharge } : {}),
         totalPriceVnd,
       },
       memberCount: contract.memberCount,

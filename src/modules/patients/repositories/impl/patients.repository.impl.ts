@@ -749,6 +749,7 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
           medicalContracts: {
             some: {
               doctor: { userId: doctorUserId },
+              members: { some: { patientId } },
               contractStatus: {
                 in: [
                   'ACTIVE',

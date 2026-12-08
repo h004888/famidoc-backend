@@ -53,6 +53,7 @@ import { PaymentsClock } from '../../payments.clock';
 import { PaymentsConfig } from '../../payments.config';
 import { PaymentSettingsService } from '../../settings/payment-settings.service';
 import { PaymentConfigurationTestService } from '../../settings/payment-configuration-test.service';
+import { PaymentSuccessNoticeService } from '../payment-success-notice.service';
 import {
   PAYMENTS_REPOSITORY_TOKEN,
   type PaymentsRepository,
@@ -102,6 +103,8 @@ export class PaymentsServiceImpl implements IPaymentsService {
     @Optional() private readonly settings?: PaymentSettingsService,
     @Optional()
     private readonly configurationTests?: PaymentConfigurationTestService,
+    @Optional()
+    private readonly paymentSuccessNotice?: PaymentSuccessNoticeService,
   ) {}
 
   private buildFamilyInvoiceInclude() {
@@ -880,7 +883,7 @@ export class PaymentsServiceImpl implements IPaymentsService {
         referenceCode: incoming.referenceCode,
         subAccount: incoming.subAccount,
       });
-    return this.repository.transaction(async (session) => {
+    const result = await this.repository.transaction(async (session) => {
       const reference = incoming.referenceCode?.trim() ?? '';
       const bankReferenceKey = reference
         ? JSON.stringify([
@@ -968,6 +971,21 @@ export class PaymentsServiceImpl implements IPaymentsService {
         activation,
       };
     });
+    if (
+      !result.duplicate &&
+      result.transaction.outcome === TransactionOutcome.MATCHED &&
+      result.transaction.paymentRequestId
+    ) {
+      await this.paymentSuccessNotice?.sendPaymentSuccessNotice({
+        paymentRequestId: result.transaction.paymentRequestId,
+        amountVnd: result.transaction.amountVnd,
+        gateway: result.transaction.gateway,
+        referenceCode: result.transaction.referenceCode,
+        paidAt: result.transaction.transactionAt,
+        activated: Boolean(result.activation?.activated),
+      });
+    }
+    return result;
   }
 
   private async findOrLinkExistingTransaction(

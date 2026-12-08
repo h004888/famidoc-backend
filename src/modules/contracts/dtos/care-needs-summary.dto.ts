@@ -167,6 +167,24 @@ export class CareNeedsSummaryDto {
   })
   familyAddress?: string | null;
 
+  @ApiPropertyOptional({ nullable: true })
+  careGroupName?: string | null;
+
+  @ApiPropertyOptional()
+  isProxyRegistration?: boolean;
+
+  @ApiPropertyOptional({ nullable: true })
+  homeVisitAddress?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  onSiteContactName?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  onSiteContactPhone?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  onSiteContactRelation?: string | null;
+
   @ApiPropertyOptional({ example: 'PENDING_DOCTOR_REVIEW' })
   contractStatus?: string;
 
