@@ -826,6 +826,14 @@ export class PatientsServiceImpl implements IPatientsService {
     if (!existing || existing.patientId !== patientId) {
       throw new NotFoundException('Không tìm thấy tài liệu y tế');
     }
+    const openContract = this.repository.findOpenContractForPatient
+      ? await this.repository.findOpenContractForPatient(patientId)
+      : null;
+    if (openContract) {
+      throw new ConflictException(
+        'Không thể xóa tài liệu y tế của thành viên đang thuộc hợp đồng đang mở',
+      );
+    }
     const deleted = await this.repository.deleteDocument(documentId);
     if (this.storage && !/^https?:\/\//i.test(existing.fileUrl)) {
       await this.storage.deleteFile(existing.fileUrl);

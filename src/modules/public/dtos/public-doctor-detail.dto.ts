@@ -210,7 +210,7 @@ export class DoctorCarePackageItemDto {
   periodicVisitsQuota: number;
 
   @ApiProperty({
-    description: 'Hạn mức lượt tư vấn trực tuyến Telehealth 24/7',
+    description: 'Hạn mức lượt tư vấn trực tuyến Telehealth ',
     example: 4,
   })
   telehealthQuota: number;

@@ -6,6 +6,7 @@ import { PaymentSettingsService } from './settings/payment-settings.service';
 import { PaymentSettingsBootstrapService } from './settings/payment-settings-bootstrap.service';
 import { PaymentSettingsCheckService } from './settings/payment-settings-check.service';
 import { PaymentConfigurationTestService } from './settings/payment-configuration-test.service';
+import { PaymentSuccessNoticeService } from './services/payment-success-notice.service';
 import { PaymentSettingsController } from './settings/payment-settings.controller';
 import { EncountersModule } from '../encounters/encounters.module';
 import { Module } from '@nestjs/common';
@@ -38,6 +39,7 @@ import {
     PaymentSettingsBootstrapService,
     PaymentSettingsCheckService,
     PaymentConfigurationTestService,
+    PaymentSuccessNoticeService,
     PaymentsServiceImpl,
     { provide: PAYMENTS_SERVICE_TOKEN, useExisting: PaymentsServiceImpl },
     PaymentsClock,
@@ -54,6 +56,7 @@ import {
     PaymentSettingsService,
     PaymentSettingsRepository,
     PaymentConfigurationTestService,
+    PaymentSuccessNoticeService,
     PaymentsServiceImpl,
     PAYMENTS_SERVICE_TOKEN,
     PaymentsConfig,

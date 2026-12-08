@@ -68,7 +68,7 @@ export class CreateChronicConditionDto {
     example: '2022-03-15',
   })
   @IsOptional()
-  @IsDateString()
+  @IsDateString({ strict: true })
   @IsNotFutureDiagnosedDate({
     message: 'Ngày phát hiện bệnh nền không được ở tương lai',
   })

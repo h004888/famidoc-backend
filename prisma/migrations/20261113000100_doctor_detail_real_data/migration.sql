@@ -39,10 +39,10 @@ CREATE INDEX idx_platform_care_items_order ON platform_care_items(category, is_a
 -- Nội dung khởi tạo lấy từ phần hardcode trước đây của trang chi tiết bác sĩ.
 INSERT INTO platform_care_items (category, title, description, icon, sort_order) VALUES
   ('SERVICE_MODE', 'Khám tận nhà', 'Khám lâm sàng tại nhà, đo điện tim ECG và theo dõi định kỳ.', 'home', 1),
-  ('SERVICE_MODE', 'Telehealth 24/7', 'Tư vấn video trực tiếp với bác sĩ phụ trách khi có triệu chứng bất thường.', 'videocam', 2),
+  ('SERVICE_MODE', 'Telehealth ', 'Tư vấn video trực tiếp với bác sĩ phụ trách khi có triệu chứng bất thường.', 'videocam', 2),
   ('SERVICE_MODE', 'Khám tại cơ sở y tế', 'Thăm khám tại cơ sở y tế đối tác, ưu tiên đặt lịch cùng bác sĩ phụ trách.', 'local_hospital', 3),
   ('COMMITMENT', 'Hồ sơ bệnh án điện tử trọn đời', 'Toàn bộ kết quả khám, xét nghiệm và phác đồ được lưu trữ điện tử.', 'folder_shared', 1),
   ('COMMITMENT', 'Bác sĩ phụ trách lập phác đồ gia đình', 'Một bác sĩ theo dõi xuyên suốt và điều chỉnh phác đồ cho từng thành viên.', 'clinical_notes', 2),
-  ('COMMITMENT', 'Điều phối chuyển tuyến', 'Bảo lãnh viện phí và phối hợp chuyển tuyến khi cần thiết.', 'verified_user', 3);
+  ('COMMITMENT', 'Điều phối chuyển tuyến', 'Phối hợp chuyển tuyến khi cần thiết.', 'verified_user', 3);
 
 COMMIT;
