@@ -396,6 +396,21 @@ export class EncountersController {
     );
   }
 
+  @Get('admin/:id/detail')
+  @Roles('ADMIN')
+  @ApiOperation({
+    summary:
+      'Quản trị viên xem hồ sơ chi tiết toàn diện một buổi khám (gói, thời hạn, bác sĩ/CSYT, nội dung khám, đơn thuốc)',
+  })
+  @ApiParam({ name: 'id', description: 'ID của buổi khám' })
+  @ResponseMessage('Lấy hồ sơ chi tiết buổi khám cho quản trị viên thành công')
+  getAdminEncounterDetail(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    return this.service.getAdminEncounterDetail(req.user, id);
+  }
+
   @Get(':id')
   @Roles('DOCTOR', 'FAMILY_REP', 'HEALTHCARE_FACILITY', 'ADMIN')
   @ApiOperation({ summary: 'Xem thông tin chi tiết một buổi khám' })

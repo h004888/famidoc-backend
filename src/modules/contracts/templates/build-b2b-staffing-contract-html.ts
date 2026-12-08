@@ -320,7 +320,7 @@ function buildB2bClausesAndSignaturesHtml(
       </tr>
       <tr>
         <th>Chu kỳ đối soát &amp; Giải ngân</th>
-        <td>Định kỳ hằng tháng (đối soát dự kiến từ ngày 01 đến ngày 05 tháng kế tiếp)</td>
+        <td>Định kỳ hằng tháng — chốt quyết toán và chi trả từ <strong>ngày 15 tháng kế tiếp</strong> cho doanh thu trọn tháng dương lịch trước đó</td>
       </tr>
     </table>
 
@@ -331,7 +331,7 @@ function buildB2bClausesAndSignaturesHtml(
       <div class="clause-item sub"><strong>1.1. Nền tảng FamiDoc:</strong> Hệ thống phần mềm quản lý bác sĩ gia đình, hồ sơ sức khỏe điện tử, ký kết điện tử và đối soát thanh toán do Bên A vận hành.</div>
       <div class="clause-item sub"><strong>1.2. Hợp đồng Dịch vụ 4 bên (MedicalContract):</strong> Hợp đồng cung cấp dịch vụ chăm sóc sức khỏe gia đình giao kết giữa Hộ gia đình, Bên B, Bác sĩ trực thuộc Bên B và Bên A trên cơ sở Hợp đồng B2B này.</div>
       <div class="clause-item sub"><strong>1.3. Thẩm định 2 cấp:</strong> Quy trình kiểm duyệt hồ sơ Bác sĩ gồm Cấp 1 do Bên B xác thực và Cấp 2 do Bên A hậu kiểm kích hoạt trước khi đạt trạng thái ACTIVE.</div>
-      <div class="clause-item sub"><strong>1.4. Định biên hộ gia đình (Panel Capacity):</strong> Số lượng hộ gia đình tối đa mỗi Bác sĩ được phụ trách đồng thời (tối đa <strong>30 hộ gia đình/bác sĩ</strong>) nhằm bảo đảm an toàn chuyên môn.</div>
+      <div class="clause-item sub"><strong>1.4. Định biên hộ gia đình (Panel Capacity):</strong> Số lượng hộ gia đình tối đa mỗi Bác sĩ được phụ trách đồng thời (tối đa <strong>5 hộ gia đình/bác sĩ</strong>) nhằm bảo đảm an toàn chuyên môn.</div>
     </div>
 
     <div class="clause-item">
@@ -352,14 +352,14 @@ function buildB2bClausesAndSignaturesHtml(
       <strong>Điều 4. Tỷ lệ phân chia doanh thu, Cơ chế đối soát &amp; Nghĩa vụ thuế:</strong>
       <div class="clause-item sub"><strong>4.1.</strong> Hai Bên áp dụng tỷ lệ phân chia doanh thu thuần là <strong>${input.facilityRevenueRate}% cho Bên B</strong> và <strong>${input.platformCommissionRate}% phí vận hành nền tảng cho Bên A</strong> đối với các Hợp đồng 4 bên và Phụ lục phát sinh hợp lệ thuộc phạm vi Bên B.</div>
       <div class="clause-item sub"><strong>4.2.</strong> Doanh thu thuần làm căn cứ quyết toán là tổng giá trị hóa đơn đã thanh toán thành công (PAID) trong kỳ đối soát, trừ đi các khoản hoàn trả cho Hộ gia đình (nếu có theo Hợp đồng 4 bên hoặc giải quyết khiếu nại).</div>
-      <div class="clause-item sub"><strong>4.3.</strong> Kỳ đối soát được chốt định kỳ hằng tháng qua Bảng quyết toán điện tử (FacilitySettlement) trên Nền tảng FamiDoc; sau khi Bên B xác nhận, Bên A giải ngân về tài khoản thụ hưởng nêu tại Mục I. Trường hợp có sai lệch, Bên B có quyền gửi yêu cầu đối soát lại kèm chứng từ trước khi chốt chi trả.</div>
+      <div class="clause-item sub"><strong>4.3.</strong> Ngay khi hóa đơn thanh toán thành công (PAID), hệ thống chốt tỷ lệ <strong>${input.facilityRevenueRate}% quỹ chi trả Bên B / ${input.platformCommissionRate}% phí nền tảng Bên A</strong>, chia đều quỹ Bên B theo số tháng hiệu lực của gói và chốt giải ngân định kỳ từ <strong>ngày 15 tháng kế tiếp</strong> qua Bảng quyết toán điện tử (FacilitySettlement) trên Nền tảng FamiDoc (hợp đồng mua trong tháng nào thì Kỳ 1 giải ngân vào ngày 15 tháng sau). Sau khi Bên B xác nhận, Bên A giải ngân về tài khoản thụ hưởng nêu tại Mục I; trường hợp có sai lệch, Bên B có quyền gửi yêu cầu đối soát lại kèm chứng từ trước khi chốt chi trả.</div>
       <div class="clause-item sub"><strong>4.4.</strong> Mỗi Bên tự kê khai, xuất hóa đơn và thực hiện đầy đủ nghĩa vụ thuế, phí phát sinh từ phần doanh thu/hoa hồng mình được hưởng theo quy định pháp luật thuế Việt Nam.</div>
     </div>
 
     <div class="clause-item">
       <strong>Điều 5. Quyền và Nghĩa vụ của Các Bên:</strong>
-      <div class="clause-item sub"><strong>5.1. Bên A (FamiDoc):</strong> Bảo đảm vận hành hạ tầng công nghệ ổn định, bảo mật bệnh án điện tử và đối soát minh bạch; không can thiệp chuyên môn y khoa độc lập; thanh toán đúng hạn cho Bên B; có quyền tạm khóa Bác sĩ hoặc từ chối ký Hợp đồng 4 bên nếu phát hiện vi phạm định biên 30 hộ hoặc hồ sơ pháp lý hết hiệu lực.</div>
-      <div class="clause-item sub"><strong>5.2. Bên B (Cơ sở Y tế):</strong> Chịu trách nhiệm pháp lý cơ sở chủ quản đối với GPHĐ KBCB, hạ tầng khám chữa bệnh từ xa và chất lượng chuyên môn của Bác sĩ trực thuộc; cam kết duy trì <strong>Bảo hiểm trách nhiệm nghề nghiệp khám bệnh, chữa bệnh</strong> còn hiệu lực trong suốt thời hạn Hợp đồng và chịu trách nhiệm liên đới bồi thường thiệt hại phát sinh từ lỗi chuyên môn của Bác sĩ trực thuộc; bảo đảm Bác sĩ tiếp nhận hồ sơ thành viên trong 24 giờ, ghi nhận tức thời dữ liệu lâm sàng lên hệ thống và tuân thủ giới hạn tối đa 30 hộ gia đình/bác sĩ.</div>
+      <div class="clause-item sub"><strong>5.1. Bên A (FamiDoc):</strong> Bảo đảm vận hành hạ tầng công nghệ ổn định, bảo mật bệnh án điện tử và đối soát minh bạch; không can thiệp chuyên môn y khoa độc lập; thanh toán đúng hạn cho Bên B; có quyền tạm khóa Bác sĩ hoặc từ chối ký Hợp đồng 4 bên nếu phát hiện vi phạm định biên 5 hộ hoặc hồ sơ pháp lý hết hiệu lực.</div>
+      <div class="clause-item sub"><strong>5.2. Bên B (Cơ sở Y tế):</strong> Chịu trách nhiệm pháp lý cơ sở chủ quản đối với GPHĐ KBCB, hạ tầng khám chữa bệnh từ xa và chất lượng chuyên môn của Bác sĩ trực thuộc; cam kết duy trì <strong>Bảo hiểm trách nhiệm nghề nghiệp khám bệnh, chữa bệnh</strong> còn hiệu lực trong suốt thời hạn Hợp đồng và chịu trách nhiệm liên đới bồi thường thiệt hại phát sinh từ lỗi chuyên môn của Bác sĩ trực thuộc; bảo đảm Bác sĩ tiếp nhận hồ sơ thành viên trong 24 giờ, ghi nhận tức thời dữ liệu lâm sàng lên hệ thống và tuân thủ giới hạn tối đa 5 hộ gia đình/bác sĩ.</div>
     </div>
 
     <div class="clause-item">

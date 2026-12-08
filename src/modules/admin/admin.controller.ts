@@ -67,6 +67,14 @@ export class AdminController {
     return this.service.listUsers(query);
   }
 
+  @Get('families')
+  @ApiOperation({
+    summary: 'Danh sách hộ gia đình và thành viên để Admin khởi tạo hợp đồng 4 bên',
+  })
+  listFamilies(@Query('q') q?: string) {
+    return this.service.listFamilies(q);
+  }
+
   @Patch('users/:id/status')
   @ApiOperation({
     summary: 'Tạm khóa hoặc khôi phục quyền truy cập của tài khoản',

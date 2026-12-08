@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  NotFoundException,
 } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 import type { StorageService } from '../../../core/services/storage.service';
@@ -174,5 +175,224 @@ describe('ComplaintsServiceImpl', () => {
         notes: 'Cần xác minh từ CSYT trước khi ra phán quyết.',
       }),
     ).rejects.toThrow(ConflictException);
+  });
+
+  it('cho phép Admin xem/tải tệp bằng chứng thuộc hồ sơ khiếu nại và chặn khóa lạ hoặc người ngoài', async () => {
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00]);
+    const evidenceKey = `${familyUser.id}/complaints/1796712599071-556843188.png`;
+    const complaint = {
+      id: '99999999-9999-4999-8999-999999999999',
+      complaintCode: 'CP-NGUYENVANA-001',
+      status: 'INVESTIGATING',
+      evidenceAttachments: [evidenceKey],
+      contract: baseContract,
+    } as unknown as ComplaintDetail;
+
+    const session = {
+      findComplaint: async () => complaint,
+    } as unknown as ComplaintsSession;
+    const repo: IComplaintsRepository = {
+      transaction: (work) => work(session),
+    };
+    const storage = {
+      downloadFile: async () => ({ bytes: pngBytes, contentType: 'image/png' }),
+    } as unknown as StorageService;
+
+    const service = new ComplaintsServiceImpl(repo, storage);
+
+    const downloaded = await service.downloadComplaintEvidence(
+      adminUser,
+      complaint.id,
+      evidenceKey,
+    );
+    expect(downloaded.mimeType).toBe('image/png');
+    expect(downloaded.fileName).toBe('1796712599071-556843188.png');
+    expect(downloaded.buffer.equals(pngBytes)).toBe(true);
+
+    await expect(
+      service.downloadComplaintEvidence(
+        adminUser,
+        complaint.id,
+        `${familyUser.id}/complaints/other.png`,
+      ),
+    ).rejects.toThrow(NotFoundException);
+
+    const outsider: AuthenticatedUser = {
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+      role: 'FAMILY_REP',
+      familyUnitId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    };
+    await expect(
+      service.downloadComplaintEvidence(outsider, complaint.id, evidenceKey),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('cho phép Bác sĩ gửi giải trình kèm bằng chứng ở bước INVESTIGATING và Gia đình xác nhận đóng hồ sơ khi RESOLVED', async () => {
+    const doctorUser: AuthenticatedUser = {
+      id: '88888888-8888-4888-8888-888888888888',
+      role: 'DOCTOR',
+      familyUnitId: null,
+    };
+    const doctorEvidenceKey = `${doctorUser.id}/complaints/check-in.png`;
+    let currentComplaint = {
+      id: '99999999-9999-4999-8999-999999999998',
+      complaintCode: 'CP-NGUYENVANA-003',
+      status: 'INVESTIGATING',
+      evidenceAttachments: [],
+      doctorResponse: null,
+      doctorEvidenceAttachments: null,
+      doctorRespondedAt: null,
+      facilityReviewedAt: null,
+      resolutionOutcome: null,
+      contract: baseContract,
+    } as unknown as ComplaintDetail;
+
+    const events: string[] = [];
+    const session = {
+      findComplaint: async () => currentComplaint,
+      updateComplaint: async (_id: string, data: Record<string, unknown>) => {
+        currentComplaint = { ...currentComplaint, ...data } as ComplaintDetail;
+        return currentComplaint;
+      },
+      recordComplaintEvent: async (
+        _actorId: string,
+        _id: string,
+        action: string,
+      ) => {
+        events.push(action);
+      },
+    } as unknown as ComplaintsSession;
+    const repo: IComplaintsRepository = {
+      transaction: (work) => work(session),
+    };
+    const storage = {
+      objectExists: async (key: string) => key === doctorEvidenceKey,
+    } as unknown as StorageService;
+
+    const service = new ComplaintsServiceImpl(repo, storage);
+
+    const explained = await service.resolveComplaint(
+      doctorUser,
+      currentComplaint.id,
+      {
+        action: 'DOCTOR_RESPONSE',
+        notes: 'Bác sĩ đã đến đúng giờ nhưng không liên lạc được qua điện thoại.',
+        evidenceKeys: [doctorEvidenceKey],
+      },
+    );
+    expect(explained.doctorResponse).toContain('đến đúng giờ');
+    expect(explained.doctorEvidenceAttachments).toEqual([doctorEvidenceKey]);
+    expect(events).toContain('COMPLAINT_DOCTOR_RESPONSE');
+
+    // Chuyển sang RESOLVED rồi để Gia đình tự xác nhận đóng hồ sơ
+    currentComplaint = {
+      ...currentComplaint,
+      status: 'RESOLVED',
+      resolutionOutcome: 'NO_VIOLATION',
+    } as ComplaintDetail;
+
+    const closed = await service.resolveComplaint(
+      familyUser,
+      currentComplaint.id,
+      { action: 'CLOSE' },
+    );
+    expect(closed.status).toBe('CLOSED');
+    expect(events).toContain('FAMILY_CONFIRM_CLOSE_COMPLAINT');
+  });
+
+  it('chiều Bác sĩ phản ánh Gia đình: CSYT chỉ nắm bắt (không gửi biên bản), Gia đình giải trình, Admin phán quyết trực tiếp và Bác sĩ xác nhận đóng', async () => {
+    const doctorUser: AuthenticatedUser = {
+      id: '88888888-8888-4888-8888-888888888888',
+      role: 'DOCTOR',
+      familyUnitId: null,
+    };
+    const familyEvidenceKey = `${familyUser.id}/complaints/family-proof.png`;
+    let currentComplaint = {
+      id: '99999999-9999-4999-8999-999999999997',
+      complaintCode: 'CP-NGUYENVANA-004',
+      status: 'INVESTIGATING',
+      complainantUserId: doctorUser.id,
+      complainantUser: {
+        id: doctorUser.id,
+        fullName: 'BS. Nguyễn Văn B',
+        role: 'DOCTOR',
+      },
+      evidenceAttachments: [],
+      familyResponse: null,
+      familyEvidenceAttachments: null,
+      familyRespondedAt: null,
+      facilityReviewedAt: null,
+      resolutionOutcome: null,
+      contract: baseContract,
+    } as unknown as ComplaintDetail;
+
+    const events: string[] = [];
+    const session = {
+      findComplaint: async () => currentComplaint,
+      updateComplaint: async (_id: string, data: Record<string, unknown>) => {
+        currentComplaint = { ...currentComplaint, ...data } as ComplaintDetail;
+        return currentComplaint;
+      },
+      recordComplaintEvent: async (
+        _actorId: string,
+        _id: string,
+        action: string,
+      ) => {
+        events.push(action);
+      },
+    } as unknown as ComplaintsSession;
+    const repo: IComplaintsRepository = {
+      transaction: (work) => work(session),
+    };
+    const storage = {
+      objectExists: async (key: string) => key === familyEvidenceKey,
+    } as unknown as StorageService;
+
+    const service = new ComplaintsServiceImpl(repo, storage);
+
+    // 1. CSYT không thể gửi biên bản xác minh cho đơn do bác sĩ gửi (chỉ xem để nắm bắt)
+    await expect(
+      service.resolveComplaint(facilityUser, currentComplaint.id, {
+        action: 'FACILITY_RESPONSE',
+        notes: 'CSYT thử gửi xác minh cho đơn bác sĩ phản ánh gia đình.',
+      }),
+    ).rejects.toThrow(ConflictException);
+
+    // 2. Gia đình gửi giải trình + bằng chứng trực tiếp cho Admin
+    const withFamilyExplanation = await service.resolveComplaint(
+      familyUser,
+      currentComplaint.id,
+      {
+        action: 'FAMILY_RESPONSE',
+        notes: 'Gia đình có việc đột xuất đã nhắn báo bác sĩ xin dời lịch khám.',
+        evidenceKeys: [familyEvidenceKey],
+      },
+    );
+    expect(withFamilyExplanation.familyResponse).toContain('việc đột xuất');
+    expect(withFamilyExplanation.familyEvidenceAttachments).toEqual([
+      familyEvidenceKey,
+    ]);
+    expect(events).toContain('COMPLAINT_FAMILY_RESPONSE');
+
+    // 3. Admin ra phán quyết trực tiếp KHÔNG cần facilityReviewedAt
+    const resolved = await service.resolveComplaint(
+      adminUser,
+      currentComplaint.id,
+      {
+        action: 'RESOLVE',
+        outcome: 'NO_VIOLATION',
+        notes: 'Hai bên hiểu lầm lịch hẹn, đã thống nhất lại khung giờ khám mới.',
+      },
+    );
+    expect(resolved.status).toBe('RESOLVED');
+
+    // 4. Bác sĩ (người gửi phản ánh) xác nhận đồng ý & đóng hồ sơ
+    const closed = await service.resolveComplaint(
+      doctorUser,
+      currentComplaint.id,
+      { action: 'CLOSE' },
+    );
+    expect(closed.status).toBe('CLOSED');
+    expect(events).toContain('DOCTOR_CONFIRM_CLOSE_COMPLAINT');
   });
 });

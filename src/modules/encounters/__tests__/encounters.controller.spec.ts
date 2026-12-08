@@ -38,6 +38,7 @@ describe('EncountersController', () => {
         .fn()
         .mockResolvedValue({ encounters: [], pendingRescheduleRequests: [] }),
       getEncounterDetail: jest.fn().mockResolvedValue({ id: 'enc-1' }),
+      getAdminEncounterDetail: jest.fn().mockResolvedValue({ id: 'enc-1' }),
       generateContractPeriodicCadence: jest
         .fn()
         .mockResolvedValue({ generatedCount: 4, encounters: [] }),

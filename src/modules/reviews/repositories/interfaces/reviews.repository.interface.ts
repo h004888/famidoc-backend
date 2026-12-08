@@ -13,11 +13,16 @@ export interface ReviewsSession {
   createReview(
     data: Prisma.DoctorReviewUncheckedCreateInput,
   ): Promise<DoctorReview>;
+  updateReview(
+    encounterId: string,
+    data: { ratingStars: number; reviewComment?: string | null },
+  ): Promise<DoctorReview>;
   updateDoctorRating(doctorId: string): Promise<void>;
   recordReviewAudit(
     actorId: string,
     reviewId: string,
     doctorUserId: string,
+    action?: 'SUBMIT_DOCTOR_REVIEW' | 'UPDATE_DOCTOR_REVIEW',
   ): Promise<void>;
 }
 export interface IReviewsRepository {

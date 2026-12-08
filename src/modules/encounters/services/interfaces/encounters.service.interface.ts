@@ -76,6 +76,10 @@ export interface IEncountersService {
     actor: AuthenticatedUser,
     encounterId: string,
   ): Promise<unknown>;
+  getAdminEncounterDetail(
+    actor: AuthenticatedUser,
+    encounterId: string,
+  ): Promise<unknown>;
   generateContractPeriodicCadence(
     contractId: string,
     options?: { triggeredBy?: string; force?: boolean },

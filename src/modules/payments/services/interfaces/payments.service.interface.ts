@@ -26,6 +26,23 @@ export interface FamilyPaymentRequestItem {
   contractStatus: string;
   packageName: string;
   facilityName: string;
+  doctorName?: string | null;
+  careGroupName?: string | null;
+  packageDetails?: {
+    packageCode: string;
+    packageName: string;
+    description: string;
+    durationMonths: number;
+    basePriceVnd: number;
+    periodicVisitsQuota: number;
+    telehealthQuota: number;
+    videoQuotaPolicy: string;
+    homeVisitUnitPriceVnd: number | null;
+    includedMembers: number;
+    maxMembers: number;
+    additionalMemberMonthlyPriceVnd: number;
+    quotaPeriod: string;
+  };
   paymentCode: string;
   transferContent: string;
   amountVnd: number;
@@ -35,6 +52,15 @@ export interface FamilyPaymentRequestItem {
   addendumId?: string | null;
   addendumNumber?: string | null;
   addendumType?: string | null;
+  addendumDetails?: {
+    addendumNumber: string;
+    addendumType: string;
+    extraHomeVisits: number;
+    extraTelehealth: number;
+    extendedEndDate: string | null;
+    additionalAmountVnd: number;
+    status: string;
+  } | null;
   contractStartDate?: string | null;
   contractEndDate?: string | null;
   memberCount?: number;

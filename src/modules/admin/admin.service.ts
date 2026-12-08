@@ -6,7 +6,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { buildActiveAndHeldWhere } from '../contracts/pricing/doctor-quota.helper';
+import {
+  buildActiveAndHeldWhere,
+  MAX_PANEL_CAPACITY,
+  MIN_PANEL_CAPACITY,
+} from '../contracts/pricing/doctor-quota.helper';
 import { Prisma } from '@prisma/client';
 import {
   getVietnamMonthWindow,
@@ -45,16 +49,31 @@ const complaintFields = {
   id: true,
   complaintCode: true,
   contractId: true,
+  encounterId: true,
   complaintCategory: true,
   description: true,
+  evidenceAttachments: true,
+  doctorResponse: true,
+  doctorEvidenceAttachments: true,
+  doctorRespondedAt: true,
+  familyResponse: true,
+  familyEvidenceAttachments: true,
+  familyRespondedAt: true,
   status: true,
   createdAt: true,
   facilityReviewedAt: true,
-  complainantUser: { select: { fullName: true } },
+  complainantUser: { select: { id: true, fullName: true, role: true } },
   contract: {
     select: {
       contractNumber: true,
+      careGroupName: true,
       facility: { select: { facilityName: true } },
+      doctor: { select: { doctorName: true } },
+      familyUnit: {
+        select: {
+          representativeUser: { select: { id: true, fullName: true } },
+        },
+      },
     },
   },
 } satisfies Prisma.ComplaintSelect;
@@ -326,9 +345,10 @@ export class AdminService {
   }
 
   async complaints(
-    { status, page, limit, complainantRole }: AdminComplaintsQuery,
+    { status, page, limit, complainantRole, sort, q }: AdminComplaintsQuery,
     facilityUserId?: string,
   ) {
+    const keyword = q?.trim();
     const where: Prisma.ComplaintWhereInput = {
       status,
       ...(complainantRole
@@ -337,12 +357,43 @@ export class AdminService {
       ...(facilityUserId
         ? { contract: { facility: { userId: facilityUserId } } }
         : {}),
+      ...(keyword
+        ? {
+            OR: [
+              { complaintCode: { contains: keyword, mode: 'insensitive' } },
+              {
+                complainantUser: {
+                  fullName: { contains: keyword, mode: 'insensitive' },
+                },
+              },
+              {
+                contract: {
+                  familyUnit: {
+                    representativeUser: {
+                      fullName: { contains: keyword, mode: 'insensitive' },
+                    },
+                  },
+                },
+              },
+            ],
+          }
+        : {}),
     };
+    const orderBy: Prisma.ComplaintOrderByWithRelationInput[] =
+      sort === 'oldest'
+        ? [{ createdAt: 'asc' }, { id: 'asc' }]
+        : sort === 'code_asc'
+          ? [{ complaintCode: 'asc' }, { createdAt: 'desc' }]
+          : sort === 'code_desc'
+            ? [{ complaintCode: 'desc' }, { createdAt: 'desc' }]
+            : sort === 'status'
+              ? [{ status: 'asc' }, { createdAt: 'desc' }]
+              : [{ createdAt: 'desc' }, { id: 'asc' }];
     const [items, total] = await Promise.all([
       this.db.complaint.findMany({
         where,
         select: complaintFields,
-        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        orderBy,
         skip: (page - 1) * limit,
         take: limit,
       }),
@@ -591,6 +642,16 @@ export class AdminService {
     dto: { maxPanelCapacity: number; reason: string },
     ip?: string,
   ) {
+    if (
+      !Number.isInteger(dto.maxPanelCapacity) ||
+      dto.maxPanelCapacity < MIN_PANEL_CAPACITY ||
+      dto.maxPanelCapacity > MAX_PANEL_CAPACITY
+    ) {
+      throw new BadRequestException(
+        `Hạn mức hộ gia đình của bác sĩ phải là số nguyên từ ${MIN_PANEL_CAPACITY} đến ${MAX_PANEL_CAPACITY} hộ`,
+      );
+    }
+
     return this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${doctorId}::uuid FOR UPDATE`;
       const doctor = await tx.doctor.findUnique({
@@ -638,6 +699,60 @@ export class AdminService {
 
       return updated;
     });
+  }
+
+  async listFamilies(q?: string) {
+    const trimmed = q?.trim();
+    const families = await this.prisma.familyUnit.findMany({
+      where: {
+        representativeUser: {
+          status: 'ACTIVE',
+          ...(trimmed
+            ? {
+                OR: [
+                  { fullName: { contains: trimmed, mode: 'insensitive' } },
+                  { phone: { contains: trimmed, mode: 'insensitive' } },
+                  { email: { contains: trimmed, mode: 'insensitive' } },
+                ],
+              }
+            : {}),
+        },
+      },
+      select: {
+        id: true,
+        homeAddress: true,
+        representativeUser: {
+          select: {
+            id: true,
+            fullName: true,
+            phone: true,
+            email: true,
+          },
+        },
+        patients: {
+          where: { status: 'ACTIVE' },
+          select: {
+            id: true,
+            fullName: true,
+            relationship: true,
+          },
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+
+    return {
+      items: families.map((family) => ({
+        id: family.id,
+        homeAddress: family.homeAddress,
+        representativeName: family.representativeUser.fullName,
+        representativePhone: family.representativeUser.phone,
+        representativeEmail: family.representativeUser.email,
+        patients: family.patients,
+      })),
+    };
   }
 }
 

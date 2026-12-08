@@ -119,6 +119,9 @@ export async function seedCuratedDoctors() {
         doc.academicTitle,
       );
 
+      const boundedMaxPanel = Math.min(5, Math.max(1, doc.maxPanelCapacity ?? 5));
+      const boundedActivePanel = Math.min(boundedMaxPanel, Math.max(0, doc.activePanelCount ?? 0));
+
       const upsertedDoctor = await tx.doctor.upsert({
         where: { userId: doc.userId },
         update: {
@@ -130,8 +133,8 @@ export async function seedCuratedDoctors() {
           bio: doc.bio,
           ratingAvg: doc.ratingAvg,
           totalReviews: doc.totalReviews,
-          activePanelCount: doc.activePanelCount,
-          maxPanelCapacity: doc.maxPanelCapacity,
+          activePanelCount: boundedActivePanel,
+          maxPanelCapacity: boundedMaxPanel,
           onboardingStatus: DoctorOnboardingStatus.ACTIVE,
           facilityId: doc.facilityId,
         },
@@ -147,8 +150,8 @@ export async function seedCuratedDoctors() {
           bio: doc.bio,
           ratingAvg: doc.ratingAvg,
           totalReviews: doc.totalReviews,
-          activePanelCount: doc.activePanelCount,
-          maxPanelCapacity: doc.maxPanelCapacity,
+          activePanelCount: boundedActivePanel,
+          maxPanelCapacity: boundedMaxPanel,
           onboardingStatus: DoctorOnboardingStatus.ACTIVE,
         },
       });

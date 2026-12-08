@@ -166,4 +166,33 @@ describe('ComplaintsServiceImpl – giải phóng ca DISPUTED (B8)', () => {
     });
     expect(settleDisputedEncounter).not.toHaveBeenCalled();
   });
+
+  it('chặn báo DOCTOR_ABSENT cho ca TELEHEALTH đã hủy/kết thúc để tránh ghi đè DISPUTED và hoàn lượt lặp', async () => {
+    const familyUser: AuthenticatedUser = {
+      id: 'family',
+      role: 'FAMILY_REP',
+      familyUnitId: 'fam-1',
+    };
+    session.findContract.mockResolvedValue(complaint().contract);
+    session.encounterBelongsToContract.mockResolvedValue(true);
+    session.findEncounterForNoShowCheck = jest.fn().mockResolvedValue({
+      id: encounterId,
+      encounterType: 'TELEHEALTH',
+      encounterStatus: 'CANCELLED',
+      scheduledDate: new Date('2026-12-01T00:00:00Z'),
+      scheduledTime: new Date('1970-01-01T09:00:00Z'),
+      slotWindow: null,
+      familyConfirmedArrivalAt: null,
+    });
+
+    await expect(
+      service.submitIncidentComplaint(familyUser, {
+        contractId,
+        encounterId,
+        category: 'DOCTOR_ABSENT' as any,
+        description: 'Bác sĩ không tham gia buổi tư vấn trực tuyến.',
+      }),
+    ).rejects.toThrow(/Chỉ có thể báo bác sĩ không đến cho ca tư vấn/);
+    expect(session.markEncounterDisputed).not.toHaveBeenCalled();
+  });
 });

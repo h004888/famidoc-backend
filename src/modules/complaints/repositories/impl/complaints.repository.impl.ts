@@ -23,6 +23,73 @@ export class ComplaintsRepositoryImpl implements IComplaintsRepository {
     );
   }
 }
+function buildComplaintNotificationCopy(
+  action: string,
+  contract: ComplaintContract,
+): { title: string; content: string } {
+  const familyName =
+    contract.familyUnit?.representativeUser?.fullName?.trim() ||
+    contract.careGroupName?.trim() ||
+    'Hộ gia đình';
+  const doctorName = contract.doctor?.doctorName?.trim() || 'Bác sĩ phụ trách';
+  const facilityName =
+    contract.facility?.facilityName?.trim() || 'Cơ sở y tế phụ trách';
+  const parties = `Gia đình: ${familyName} • Bác sĩ: ${doctorName} (${facilityName}) • HĐ #${contract.contractNumber}.`;
+
+  switch (action) {
+    case 'SUBMIT_INCIDENT_COMPLAINT':
+      return {
+        title: 'Có khiếu nại / phản ánh dịch vụ mới',
+        content: `Hồ sơ mới chờ Ban quản trị tiếp nhận thụ lý. ${parties}`,
+      };
+    case 'COMPLAINT_DOCTOR_RESPONSE':
+      return {
+        title: 'Bác sĩ đã gửi giải trình khiếu nại',
+        content: `Bác sĩ ${doctorName} đã bổ sung giải trình đối chất. ${parties}`,
+      };
+    case 'COMPLAINT_FAMILY_RESPONSE':
+      return {
+        title: 'Hộ gia đình đã gửi giải trình phản ánh',
+        content: `Đại diện ${familyName} đã gửi giải trình đối chất. ${parties}`,
+      };
+    case 'COMPLAINT_FACILITY_RESPONSE':
+      return {
+        title: 'Cơ sở y tế đã hoàn tất xác minh khiếu nại',
+        content: `${facilityName} đã gửi biên bản xác minh, sẵn sàng để Ban quản trị ra phán quyết. ${parties}`,
+      };
+    case 'INVESTIGATE_COMPLAINT':
+      return {
+        title: 'Ban quản trị đã thụ lý hồ sơ khiếu nại',
+        content: `Hồ sơ đã chuyển sang bước xác minh & giải trình. ${parties}`,
+      };
+    case 'RESOLVE_COMPLAINT':
+      return {
+        title: 'Ban quản trị đã ban hành phán quyết khiếu nại',
+        content: `Đã có kết luận xử lý khiếu nại, chờ xác nhận đóng hồ sơ. ${parties}`,
+      };
+    case 'FAMILY_CONFIRM_CLOSE_COMPLAINT':
+      return {
+        title: 'Gia đình đã xác nhận đồng ý & đóng hồ sơ khiếu nại',
+        content: `Đại diện ${familyName} đã xác nhận hoàn tất kết quả giải quyết. ${parties}`,
+      };
+    case 'DOCTOR_CONFIRM_CLOSE_COMPLAINT':
+      return {
+        title: 'Bác sĩ đã xác nhận đồng ý & đóng hồ sơ phản ánh',
+        content: `Bác sĩ ${doctorName} đã xác nhận hoàn tất kết quả giải quyết. ${parties}`,
+      };
+    case 'CLOSE_COMPLAINT':
+      return {
+        title: 'Hồ sơ khiếu nại đã được đóng',
+        content: `Hồ sơ khiếu nại đã hoàn tất và chuyển sang lưu trữ kiểm toán. ${parties}`,
+      };
+    default:
+      return {
+        title: 'Cập nhật phản ánh dịch vụ',
+        content: `Phản ánh dịch vụ có cập nhật mới. ${parties}`,
+      };
+  }
+}
+
 class PrismaComplaintsSession implements ComplaintsSession {
   constructor(private readonly tx: Prisma.TransactionClient) {}
   findContract(id: string) {
@@ -52,8 +119,12 @@ class PrismaComplaintsSession implements ComplaintsSession {
     });
   }
   async markEncounterDisputed(encounterId: string) {
-    await this.tx.encounter.update({
-      where: { id: encounterId },
+    // Chỉ đưa vào DISPUTED khi ca đang ở trạng thái hợp lệ, tránh ghi đè ca đã hủy/hoàn tất/vắng mặt gây hoàn lượt sai.
+    await this.tx.encounter.updateMany({
+      where: {
+        id: encounterId,
+        encounterStatus: { in: ['CONFIRMED', 'IN_PROGRESS'] },
+      },
       data: { encounterStatus: 'DISPUTED' },
     });
   }
@@ -99,6 +170,13 @@ class PrismaComplaintsSession implements ComplaintsSession {
     }
     return true;
   }
+  async findComplaintCodesByPrefix(prefix: string) {
+    const rows = await this.tx.complaint.findMany({
+      where: { complaintCode: { startsWith: prefix } },
+      select: { complaintCode: true },
+    });
+    return rows.map((row) => row.complaintCode);
+  }
   createComplaint(data: Prisma.ComplaintUncheckedCreateInput) {
     return this.tx.complaint.create({ data });
   }
@@ -141,25 +219,28 @@ class PrismaComplaintsSession implements ComplaintsSession {
       'complaints',
       complaintId,
     );
+    const copy = buildComplaintNotificationCopy(action, contract);
     await notifyContractParties(
       this.tx,
       contract,
-      'Cập nhật phản ánh dịch vụ',
-      'Phản ánh dịch vụ có cập nhật mới. Mở chi tiết để xem phần được phân quyền.',
+      copy.title,
+      copy.content,
       'COMPLAINT',
     );
     const admins = await this.tx.user.findMany({
-      where: { role: 'ADMIN', status: 'ACTIVE' },
+      where: { role: 'ADMIN', status: 'ACTIVE', id: { not: actorId } },
       select: { id: true },
     });
-    await this.tx.notification.createMany({
-      data: admins.map((a) => ({
-        userId: a.id,
-        title: 'Cập nhật phản ánh dịch vụ',
-        content: 'Có phản ánh dịch vụ cần theo dõi.',
-        type: 'COMPLAINT',
-        referenceId: complaintId,
-      })),
-    });
+    if (admins.length > 0) {
+      await this.tx.notification.createMany({
+        data: admins.map((a) => ({
+          userId: a.id,
+          title: copy.title,
+          content: copy.content,
+          type: 'COMPLAINT',
+          referenceId: complaintId,
+        })),
+      });
+    }
   }
 }
