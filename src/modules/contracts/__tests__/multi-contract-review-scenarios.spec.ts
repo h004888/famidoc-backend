@@ -453,7 +453,6 @@ describe('Multi-Contract Family Care Groups — 7 Mandatory Pre-Review Scenarios
     // 2A: AutoScheduleFirstVisitService.resolveContractParticipantIds chỉ lấy đúng contract.members (không chèn SELF)
     const autoSchedule = new AutoScheduleFirstVisitService(
       {} as any,
-      {} as any,
     );
     const participants = (autoSchedule as any).resolveContractParticipantIds({
       id: 'ctr-2',
@@ -662,14 +661,12 @@ describe('Multi-Contract Family Care Groups — 7 Mandatory Pre-Review Scenarios
     const rxService = new PrescriptionsService(
       { $transaction: jest.fn((cb: any) => cb(txRx)) } as any,
       {} as any,
-      {} as any,
     );
     await expect(
       rxService.updateVisitPatientProfile(
         doctorAActor as any,
         'enc-c1-1',
-        'p-father',
-        { fullName: 'Bố Bị Sửa Chéo' } as any,
+        { patientId: 'p-father', fullName: 'Bố Bị Sửa Chéo' } as any,
       ),
     ).rejects.toThrow(BaseApiException);
   });

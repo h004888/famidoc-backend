@@ -157,7 +157,10 @@ export class CreatePatientDto {
   })
   @Transform(trimString)
   @IsNotEmpty({ message: 'Vui lòng cung cấp ngày sinh thành viên.' })
-  @IsDateString({}, { message: 'Ngày sinh không đúng định dạng YYYY-MM-DD.' })
+  @IsDateString(
+    { strict: true },
+    { message: 'Ngày sinh không đúng định dạng YYYY-MM-DD.' },
+  )
   @IsNotFutureDate({ message: 'Ngày sinh không được ở tương lai.' })
   @IsNotTooOldDate({ message: 'Ngày sinh không hợp lệ (tuổi vượt quá 120 năm).' })
   dateOfBirth!: string;
@@ -180,7 +183,8 @@ export class CreatePatientDto {
   @ValidateIf(
     (o: CreatePatientDto) =>
       o.relationshipToRepresentative !== undefined ||
-      !o.relationshipToHead?.trim(),
+      typeof o.relationshipToHead !== 'string' ||
+      !o.relationshipToHead.trim(),
   )
   @Transform(trimString)
   @IsNotEmpty({
@@ -198,7 +202,8 @@ export class CreatePatientDto {
   @ValidateIf(
     (o: CreatePatientDto) =>
       o.relationshipToHead !== undefined ||
-      !o.relationshipToRepresentative?.trim(),
+      typeof o.relationshipToRepresentative !== 'string' ||
+      !o.relationshipToRepresentative.trim(),
   )
   @Transform(trimString)
   @IsNotEmpty({

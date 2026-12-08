@@ -12897,7 +12897,7 @@
           },
           "telehealthQuota": {
             "type": "number",
-            "description": "Hạn mức lượt tư vấn trực tuyến Telehealth 24/7",
+            "description": "Hạn mức lượt tư vấn trực tuyến Telehealth ",
             "example": 4
           },
           "highlight": {

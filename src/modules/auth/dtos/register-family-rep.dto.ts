@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsEmail,
@@ -7,6 +8,7 @@ import {
   IsString,
   Length,
   Matches,
+  MaxLength,
 } from 'class-validator';
 
 export class RegisterFamilyRepDto {
@@ -14,8 +16,10 @@ export class RegisterFamilyRepDto {
     example: 'Nguyễn Văn Đại Diện',
     description: 'Họ và tên người đại diện gia đình',
   })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
   @IsNotEmpty()
+  @MaxLength(100)
   fullName!: string;
 
   @ApiProperty({
@@ -36,6 +40,7 @@ export class RegisterFamilyRepDto {
   })
   @IsEmail({}, { message: 'Email must be a valid email address' })
   @IsNotEmpty()
+  @MaxLength(150)
   email!: string;
 
   @ApiProperty({

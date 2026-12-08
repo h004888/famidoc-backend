@@ -74,6 +74,6 @@ export class CreatePatientDocumentDto {
     example: '2026-11-01',
   })
   @IsNotEmpty()
-  @IsDateString()
+  @IsDateString({ strict: true })
   recordedDate!: string;
 }

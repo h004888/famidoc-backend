@@ -692,14 +692,20 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       // 0/4 chữ ký: chưa được trả URL PDF đã ký.
       expect(familySession.signedPdfUrl).toBeNull();
 
-      // Bên A ký xong
+      // Bên A ký trực tiếp trên Documenso (endpoint ký tay bị chặn 409 khi đã có documensoEnvelopeId)
       const hash = calculateContractTermsHash(contract);
-      await service.signInitialMedicalContract(
-        familyUser,
-        contract.id,
-        { acceptedTerms: true, termsHash: hash },
-        '127.0.0.1',
-      );
+      await expect(
+        service.signInitialMedicalContract(
+          familyUser,
+          contract.id,
+          { acceptedTerms: true, termsHash: hash },
+          '127.0.0.1',
+        ),
+      ).rejects.toThrow(ConflictException);
+      signatures.push({
+        signerRole: 'FAMILY_REP',
+        signerUserId: familyUser.id,
+      });
 
       // Sau khi Bên A ký: cả B, C, D mở khóa song song
       const docSession = await service.getSigningSession(
@@ -721,17 +727,10 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       // 1/4 chữ ký: vẫn chưa có URL PDF đã ký.
       expect(docSession.signedPdfUrl).toBeNull();
 
-      await service.signInitialMedicalContract(
-        doctorUser,
-        contract.id,
-        { acceptedTerms: true, termsHash: hash },
-        '127.0.0.1',
-      );
-      await service.signInitialMedicalContract(
-        facilityUser,
-        contract.id,
-        { acceptedTerms: true, termsHash: hash },
-        '127.0.0.1',
+      // Bên C và Bên B hoàn tất ký trên Documenso (3/4 chữ ký)
+      signatures.push(
+        { signerRole: 'ASSIGNED_DOCTOR', signerUserId: doctorUser.id },
+        { signerRole: 'HEALTHCARE_FACILITY', signerUserId: facilityUser.id },
       );
 
       // 3/4 chữ ký: vẫn chưa có URL PDF đã ký.
@@ -742,17 +741,12 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
       expect(sessionAtThreeOfFour.signedRoles).toHaveLength(3);
       expect(sessionAtThreeOfFour.signedPdfUrl).toBeNull();
 
-      await service.signInitialMedicalContract(
-        adminUser,
-        contract.id,
-        { acceptedTerms: true, termsHash: hash },
-        '127.0.0.1',
-      );
-
-      expect(sessionMock.updateContractStatus).toHaveBeenCalledWith(
-        contract.id,
-        'PENDING_PAYMENT',
-      );
+      // Bên D hoàn tất chữ ký thứ 4 trên Documenso -> hợp đồng chuyển PENDING_PAYMENT
+      signatures.push({
+        signerRole: 'ADMIN',
+        signerUserId: adminUser.id,
+      });
+      contract.contractStatus = 'PENDING_PAYMENT';
 
       // 4/4 chữ ký: mở khóa URL PDF đã ký.
       const sessionAtFourOfFour = await service.getSigningSession(

@@ -282,7 +282,13 @@ export class AutoScheduleFirstVisitService {
         doctor: { include: { user: true } },
         facility: { select: { userId: true } },
         servicePackage: true,
-        members: true,
+        members: {
+          include: {
+            patient: {
+              select: { status: true },
+            },
+          },
+        },
       },
     });
     if (!contract) return [];
