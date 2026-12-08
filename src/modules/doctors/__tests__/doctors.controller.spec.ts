@@ -519,6 +519,58 @@ describe('Doctors & Facilities Controllers', () => {
     });
   });
 
+  describe('AdminFacilitiesController - create & list (plan 08-12-2026)', () => {
+    it('passes idempotency-key header down to service.createFacilityByAdmin (BR-CREATE-04)', async () => {
+      const { AdminFacilitiesController } = await import(
+        '../controllers/admin-facilities.controller'
+      );
+      const adminFacilitiesController = new AdminFacilitiesController(service);
+      const dto = {
+        facilityName: 'Bệnh viện An Sinh',
+        representativeName: 'Nguyễn Văn Tuấn',
+        email: 'contact@ansinhhospital.vn',
+        phone: '0987654321',
+      };
+
+      await adminFacilitiesController.createFacility(
+        mockAdminReq,
+        dto,
+        'test-key-123',
+      );
+
+      expect(service.createFacilityByAdmin).toHaveBeenCalledWith(
+        mockAdminReq.user,
+        dto,
+        '127.0.0.1',
+        'test-key-123',
+      );
+    });
+
+    it('passes ListAdminFacilitiesQueryDto object straight to service.listFacilitiesForAdmin (DEC-05/07)', async () => {
+      const { AdminFacilitiesController } = await import(
+        '../controllers/admin-facilities.controller'
+      );
+      const adminFacilitiesController = new AdminFacilitiesController(service);
+      const query = {
+        onboardingStatus: 'LEGAL_SUBMITTED',
+        search: 'An Sinh',
+        sort: 'WAIT_LONGEST',
+        page: '2',
+        limit: '20',
+      };
+
+      await adminFacilitiesController.listFacilities(
+        mockAdminReq,
+        query as any,
+      );
+
+      expect(service.listFacilitiesForAdmin).toHaveBeenCalledWith(
+        mockAdminReq.user,
+        query,
+      );
+    });
+  });
+
   describe('FacilitiesDoctorsController - Excel bulk import endpoints', () => {
     it('delegates template download as StreamableFile', async () => {
       const stream =

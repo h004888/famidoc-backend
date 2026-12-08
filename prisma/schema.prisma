@@ -373,9 +373,11 @@ enum PrescriptionLineChange {
 
 model User {
   id                  String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  phone               String     @unique @db.VarChar(15)
+  phone               String?    @unique @db.VarChar(15)
   email               String     @unique @db.VarChar(150)
-  passwordHash        String     @map("password_hash") @db.VarChar(255)
+  passwordHash        String?    @map("password_hash") @db.VarChar(255)
+  authProvider        String     @default("LOCAL") @map("auth_provider") @db.VarChar(20)
+  googleId            String?    @unique @map("google_id") @db.VarChar(128)
   role                UserRole
   fullName            String     @map("full_name") @db.VarChar(100)
   avatarUrl           String?    @map("avatar_url") @db.VarChar(255)
@@ -414,6 +416,7 @@ model User {
   supportMessages                   SupportMessage[]      @relation("SupportMessageSender")
   reportedDoctorIncidents           DoctorContinuityIncident[] @relation("IncidentReporter")
   proposedDoctorIncidents           DoctorContinuityIncident[] @relation("IncidentProposer")
+  paymentSettingsRevisions          PaymentSettingsRevision[]  @relation("PaymentSettingsRevisionActor")
 
   @@map("users")
 }
@@ -499,6 +502,7 @@ model HealthcareFacility {
   licenseIssuer        String?                    @map("license_issuer") @db.VarChar(255)
   licenseDate          DateTime?                  @map("license_date") @db.Date
   legalRejectionReason String?                    @map("legal_rejection_reason") @db.Text
+  legalSubmittedAt     DateTime?                  @map("legal_submitted_at") @db.Timestamptz()
   verificationStatus   FacilityVerificationStatus @default(PENDING) @map("verification_status")
   facilityTier         FacilityTier               @default(STANDARD_CLINIC) @map("facility_tier")
   facilityTierVerifiedAt DateTime?                @map("facility_tier_verified_at") @db.Timestamptz()
@@ -1975,12 +1979,15 @@ model PaymentSettingsRevision {
   authMethod String @db.VarChar(10)
   encryptedSecrets Json @db.JsonB
   createdBy String? @db.Uuid
+  changeSummary String? @db.Text
   createdAt DateTime @default(now()) @db.Timestamptz()
+  actor User? @relation("PaymentSettingsRevisionActor", fields: [createdBy], references: [id], onDelete: SetNull)
   account PaymentMonitoredAccount @relation(fields: [monitoredAccountId], references: [id])
   head PaymentSettingsHead?
   credentials PaymentWebhookCredentialWindow[]
   sessions PaymentConfigurationTestSession[]
   @@unique([environment, version])
+  @@index([environment, createdAt(sort: Desc)])
 }
 
 model PaymentMonitoredAccount {
@@ -2054,6 +2061,7 @@ model PaymentConfigurationTestSession {
   status String @db.VarChar(25)
   webhookMatchedAt DateTime? @db.Timestamptz()
   apiSeenAt DateTime? @db.Timestamptz()
+  confirmRealMoney Boolean @default(false)
   revision PaymentSettingsRevision @relation(fields: [revisionId], references: [id])
   deliveries PaymentConfigurationTestDelivery[]
   @@unique([actorId, requestId])

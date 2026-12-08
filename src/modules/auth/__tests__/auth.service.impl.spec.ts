@@ -24,6 +24,8 @@ describe('AuthServiceImpl', () => {
   let jwtService: any;
 
   beforeEach(async () => {
+    process.env.OTP_HASH_SECRET =
+      process.env.OTP_HASH_SECRET || 'test-otp-hash-secret-32-chars-minimum';
     repository = {
       findAll: jest.fn(),
       findById: jest.fn(),
@@ -32,6 +34,9 @@ describe('AuthServiceImpl', () => {
       delete: jest.fn(),
       findByEmail: jest.fn(),
       findByPhone: jest.fn(),
+      findByGoogleId: jest.fn(),
+      createGoogleFamilyRepWithProfile: jest.fn(),
+      linkGoogleAccount: jest.fn(),
       createFamilyRepWithProfile: jest.fn(),
       completeFamilyRepRegistration: jest.fn(),
       findOtpChallenge: jest.fn(),
@@ -671,7 +676,7 @@ describe('AuthServiceImpl', () => {
       jwtService.sign.mockReturnValue('jwt_token_remember');
     });
 
-    it('[UT-S-26] rememberMe = true -> ký JWT với expiresIn 7 ngày', async () => {
+    it('[UT-S-26] rememberMe = true -> ký JWT với expiresIn 15 phút', async () => {
       await service.login({
         email: 'user@famidoc.vn',
         password: 'Password@123',
@@ -679,11 +684,11 @@ describe('AuthServiceImpl', () => {
       });
 
       expect(jwtService.sign).toHaveBeenCalledWith(expect.any(Object), {
-        expiresIn: '7d',
+        expiresIn: '15m',
       });
     });
 
-    it('[UT-S-27] rememberMe = false -> ký JWT với expiresIn 1 giờ', async () => {
+    it('[UT-S-27] rememberMe = false -> ký JWT với expiresIn 15 phút', async () => {
       await service.login({
         email: 'user@famidoc.vn',
         password: 'Password@123',
@@ -691,18 +696,18 @@ describe('AuthServiceImpl', () => {
       });
 
       expect(jwtService.sign).toHaveBeenCalledWith(expect.any(Object), {
-        expiresIn: '1h',
+        expiresIn: '15m',
       });
     });
 
-    it('[UT-S-28] Không truyền rememberMe -> fallback session mặc định 1 giờ', async () => {
+    it('[UT-S-28] Không truyền rememberMe -> fallback session mặc định 15 phút', async () => {
       await service.login({
         email: 'user@famidoc.vn',
         password: 'Password@123',
       });
 
       expect(jwtService.sign).toHaveBeenCalledWith(expect.any(Object), {
-        expiresIn: '1h',
+        expiresIn: '15m',
       });
     });
   });
@@ -847,6 +852,7 @@ describe('AuthServiceImpl', () => {
 
     expect(res.success).toBe(true);
     expect(repository.updatePassword).toHaveBeenCalled();
+    expect(repository.revokeAllUserAuthSessions).toHaveBeenCalledWith('u-1');
     expect(repository.deleteOtpChallenge).toHaveBeenCalledWith(
       'RESET_PASSWORD',
       'a@famidoc.vn',
@@ -969,6 +975,7 @@ describe('AuthServiceImpl', () => {
     });
     expect(res.success).toBe(true);
     expect(repository.updatePassword).toHaveBeenCalled();
+    expect(repository.revokeAllUserAuthSessions).toHaveBeenCalledWith('u-1');
     expect(redisService.set).toHaveBeenCalledWith(
       'token:revoked:u-1',
       expect.any(String),
@@ -1156,7 +1163,7 @@ describe('AuthServiceImpl', () => {
       expect(res.accessToken).toBe('access-jwt');
       expect(typeof res.refreshToken).toBe('string');
       expect(res.refreshToken.length).toBeGreaterThan(20);
-      expect(res.expiresInSeconds).toBe(3600);
+      expect(res.expiresInSeconds).toBe(900);
       expect(repository.createAuthSession).toHaveBeenCalledTimes(1);
     });
 

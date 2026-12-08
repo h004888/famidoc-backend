@@ -14,6 +14,7 @@ import {
   UseGuards,
   UsePipes,
   ValidationPipe,
+  Headers,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -29,7 +30,10 @@ import { Roles, RolesGuard } from '../../../core/auth/roles.guard';
 import type { AuthenticatedRequest } from '../../../core/auth/authenticated-request';
 import { BypassTransform } from '../../../core/decorators/bypass-transform.decorator';
 import { ResponseMessage } from '../../../core/decorators/response-message.decorator';
+import { ValidationException } from '../../../core/exceptions/api.exception';
+import { ValidationIssue } from '../../../core/constants/error-codes.constant';
 import { CreateFacilityDto } from '../dtos/create-facility.dto';
+import { ListAdminFacilitiesQueryDto } from '../dtos/list-admin-facilities-query.dto';
 import { VerifyFacilityLegalDto } from '../dtos/verify-facility-legal.dto';
 import { FacilityResponseDto } from '../dtos/facility-response.dto';
 import {
@@ -41,18 +45,47 @@ import {
   type IDoctorsService,
 } from '../services/interfaces/doctors.service.interface';
 
+/** Chuyển lỗi class-validator thành ValidationException (HTTP 422) chuẩn envelope. */
+function toValidationException(
+  errors: Array<{
+    property: string;
+    constraints?: Record<string, string>;
+  }>,
+): ValidationException {
+  return new ValidationException(
+    errors.map((err) => ({
+      field: err.property,
+      message:
+        err.constraints && Object.values(err.constraints).length > 0
+          ? Object.values(err.constraints).join(' ')
+          : 'Trường dữ liệu không hợp lệ',
+      issue: ValidationIssue.INVALID_FORMAT,
+    })),
+  );
+}
+
+/** Pipe dùng chung cho controller Admin Facilities (rule SEC-GLOBAL-BE-02). */
+function createAdminFacilitiesValidationPipe(): ValidationPipe {
+  return new ValidationPipe({
+    whitelist: true,
+    transform: true,
+    forbidNonWhitelisted: true,
+    exceptionFactory: (errors) =>
+      toValidationException(
+        errors as unknown as Array<{
+          property: string;
+          constraints?: Record<string, string>;
+        }>,
+      ),
+  });
+}
+
 @ApiTags('Healthcare Facilities Management (Admin)')
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/admin/facilities')
 @Roles('ADMIN')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@UsePipes(
-  new ValidationPipe({
-    whitelist: true,
-    transform: true,
-    forbidNonWhitelisted: true,
-  }),
-)
+@UsePipes(createAdminFacilitiesValidationPipe())
 export class AdminFacilitiesController {
   constructor(
     @Inject(DOCTORS_SERVICE_TOKEN)
@@ -82,11 +115,13 @@ export class AdminFacilitiesController {
   createFacility(
     @Req() req: AuthenticatedRequest,
     @Body() dto: CreateFacilityDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ): Promise<FacilityResponseDto> {
     return this.service.createFacilityByAdmin(
       req.user,
       dto,
       req.ip ?? 'unknown',
+      idempotencyKey,
     );
   }
 
@@ -97,25 +132,47 @@ export class AdminFacilitiesController {
   @ApiQuery({
     name: 'status',
     required: false,
-    description: 'Lọc theo trạng thái PENDING/ACTIVE/SUSPENDED',
+    description: 'Lọc theo verificationStatus gốc PENDING/ACTIVE/SUSPENDED (tương thích ngược)',
+  })
+  @ApiQuery({
+    name: 'onboardingStatus',
+    required: false,
+    enum: [
+      'ALL',
+      'LEGAL_SUBMITTED',
+      'PENDING_LEGAL',
+      'ACTIVE',
+      'REJECTED',
+      'SUSPENDED',
+    ],
+    example: 'LEGAL_SUBMITTED',
+    description: 'Lọc theo trạng thái vòng đời CSYT (phân biệt hoa/thường)',
+  })
+  @ApiQuery({
+    name: 'search',
+    required: false,
+    maxLength: 100,
+    example: 'An Sinh',
+    description: 'Tìm theo tên CSYT / người đại diện / email / SĐT / hotline',
+  })
+  @ApiQuery({
+    name: 'sort',
+    required: false,
+    enum: ['WAIT_LONGEST', 'NEWEST', 'NAME_ASC'],
+    example: 'WAIT_LONGEST',
   })
   @ApiQuery({ name: 'page', required: false, example: 1 })
   @ApiQuery({ name: 'limit', required: false, example: 10 })
   @ApiResponse({
     status: 200,
-    description: 'Danh sách các cơ sở y tế kèm phân trang.',
+    description:
+      'Danh sách CSYT kèm phân trang, bộ đếm 5 trạng thái server-side.',
   })
   listFacilities(
     @Req() req: AuthenticatedRequest,
-    @Query('status') status?: string,
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
+    @Query() query: ListAdminFacilitiesQueryDto,
   ) {
-    return this.service.listFacilitiesForAdmin(req.user, {
-      status,
-      page: page ? parseInt(page, 10) : 1,
-      limit: limit ? parseInt(limit, 10) : 10,
-    });
+    return this.service.listFacilitiesForAdmin(req.user, query);
   }
 
   @Get(':id')

@@ -8,6 +8,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpStatus,
   Inject,
   Injectable,
   Logger,
@@ -48,6 +49,25 @@ import type { CreateFacilityDto } from '../../dtos/create-facility.dto';
 import type { SubmitFacilityLegalProfileDto } from '../../dtos/submit-facility-legal-profile.dto';
 import type { VerifyFacilityLegalDto } from '../../dtos/verify-facility-legal.dto';
 import type { FacilityResponseDto } from '../../dtos/facility-response.dto';
+import type { AdminFacilityListResponseDto } from '../../dtos/facility-response.dto';
+import type {
+  AdminFacilityOnboardingStatusFilter,
+  AdminFacilitySortOption,
+  ListAdminFacilitiesQueryDto,
+} from '../../dtos/list-admin-facilities-query.dto';
+import {
+  ADMIN_FACILITY_ONBOARDING_STATUSES,
+  ADMIN_FACILITY_SORT_OPTIONS,
+} from '../../dtos/list-admin-facilities-query.dto';
+import {
+  BaseApiException,
+  BusinessConflictException,
+  ValidationException,
+} from '../../../../core/exceptions/api.exception';
+import {
+  DoctorErrorCode,
+  ValidationIssue,
+} from '../../../../core/constants/error-codes.constant';
 import type { FacilityOverviewResponseDto } from '../../dtos/facility-overview-response.dto';
 import { DoctorClinicalTier } from '@prisma/client';
 import {
@@ -1950,6 +1970,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
     actor: AuthenticatedUser,
     dto: CreateFacilityDto,
     ip: string,
+    idempotencyKey?: string,
   ): Promise<FacilityResponseDto> {
     if (actor.role !== 'ADMIN') {
       throw new ForbiddenException(
@@ -1957,10 +1978,28 @@ export class DoctorsServiceImpl implements IDoctorsService {
       );
     }
 
+    // BR-CREATE-04 / ERR-CREATE-BE-01: Idempotency-Key chống double-submit
+    // (cache trong bộ nhớ, TTL 10 phút, khóa theo `${actor.id}:${idempotencyKey}`).
+    if (idempotencyKey) {
+      const cacheKey = `${actor.id}:${idempotencyKey}`;
+      const cached = this.facilityIdempotencyCache.get(cacheKey);
+      if (cached && Date.now() - cached.createdAt.getTime() < 10 * 60 * 1000) {
+        return cached.response;
+      }
+    }
+
     const email = normalizeEmailValue(dto.email);
     const phone = normalizeVietnameseMobilePhone(dto.phone);
     if (!VN_MOBILE_PHONE_REGEX.test(phone)) {
-      throw new BadRequestException(
+      throw new ValidationException(
+        [
+          {
+            field: 'phone',
+            message:
+              'Số điện thoại phải là số di động Việt Nam 10 chữ số (đầu 03, 05, 07, 08, 09)',
+            issue: ValidationIssue.INVALID_FORMAT,
+          },
+        ],
         'Số điện thoại không đúng định dạng di động Việt Nam',
       );
     }
@@ -1968,25 +2007,62 @@ export class DoctorsServiceImpl implements IDoctorsService {
     const representativeName = dto.representativeName.trim();
     const address = dto.address?.trim() || 'Chưa cập nhật địa chỉ';
 
+    // ERR-EMAIL-BE-02 / ERR-PHONE-BE-02: kiểm tra trùng theo thứ tự email → phone
+    // và tách biệt rõ từng field để FE gắn lỗi inline đúng ô.
     const existingUser = await this.prisma.user.findFirst({
       where: {
-        OR: [{ email }, { phone: { in: getVietnamesePhoneVariants(phone) } }],
+        OR: [
+          { email: { equals: email, mode: 'insensitive' } },
+          { phone: { in: getVietnamesePhoneVariants(phone) } },
+        ],
       },
     });
 
     if (existingUser) {
-      throw new ConflictException(
-        'Email hoặc số điện thoại của người đại diện đã tồn tại trên hệ thống',
+      const emailTaken =
+        typeof existingUser.email === 'string' &&
+        existingUser.email.toLowerCase() === email.toLowerCase();
+      const field = emailTaken ? 'email' : 'phone';
+      const message = emailTaken
+        ? 'Email của người đại diện đã tồn tại trên hệ thống'
+        : 'Số điện thoại của người đại diện đã tồn tại trên hệ thống';
+      throw new BusinessConflictException(
+        emailTaken
+          ? DoctorErrorCode.EMAIL_ALREADY_EXISTS
+          : DoctorErrorCode.PHONE_ALREADY_EXISTS,
+        message,
+        message,
+        {
+          invalidParams: [
+            {
+              field,
+              message,
+              issue: ValidationIssue.DUPLICATE,
+            },
+          ],
+        },
       );
     }
 
+    // ERR-FACNAME-BE-02: trùng tên CSYT không phân biệt hoa/thường (VAL-FACNAME-BE-02)
     const existingFacility = await this.prisma.healthcareFacility.findFirst({
-      where: { facilityName },
+      where: { facilityName: { equals: facilityName, mode: 'insensitive' } },
     });
 
     if (existingFacility) {
-      throw new ConflictException(
+      throw new BusinessConflictException(
+        DoctorErrorCode.FACILITY_NAME_ALREADY_EXISTS,
         'Tên cơ sở y tế này đã được đăng ký trên hệ thống',
+        'Tên cơ sở y tế này đã được đăng ký trên hệ thống',
+        {
+          invalidParams: [
+            {
+              field: 'facilityName',
+              message: 'Tên cơ sở y tế này đã được đăng ký trên hệ thống',
+              issue: ValidationIssue.DUPLICATE,
+            },
+          ],
+        },
       );
     }
 
@@ -1994,39 +2070,110 @@ export class DoctorsServiceImpl implements IDoctorsService {
     const passwordHash = hashSync(initialPassword, 10);
     const randomSuffix = randomUUID().substring(0, 8).toUpperCase();
 
-    const created = await this.prisma.$transaction((tx) =>
-      this.createFacilityRecordsInTx(tx, {
-        actorId: actor.id,
-        email,
-        phone,
-        facilityName,
-        representativeName,
-        address,
-        passwordHash,
-        randomSuffix,
-        ip,
-      }),
-    );
-
-    if (this.mailerService?.sendMail) {
-      try {
-        await this.mailerService.sendMail({
-          to: email,
-          ...buildFacilityProvisioningEmail({
-            recipientName: representativeName,
-            facilityName,
-            email,
-            initialPassword,
-            loginUrl: resolveAppPublicUrl('/login'),
-          }),
-        });
-      } catch {
-        // Silently ignore mail errors in dev
+    let created: any;
+    try {
+      created = await this.prisma.$transaction((tx) =>
+        this.createFacilityRecordsInTx(tx, {
+          actorId: actor.id,
+          email,
+          phone,
+          facilityName,
+          representativeName,
+          address,
+          passwordHash,
+          randomSuffix,
+          ip,
+        }),
+      );
+    } catch (err: any) {
+      // Chặn race-condition trùng unique ở mức DB (rule VAL-FACNAME-BE-02, P2002)
+      if (err?.code === 'P2002') {
+        const target = Array.isArray(err?.meta?.target)
+          ? err.meta.target.join(',')
+          : String(err?.meta?.target ?? '');
+        const conflictField = target.includes('facility_name')
+          ? 'facilityName'
+          : target.includes('phone')
+            ? 'phone'
+            : 'email';
+        throw new BusinessConflictException(
+          target.includes('facility_name')
+            ? DoctorErrorCode.FACILITY_NAME_LOWER_UNIQUE_VIOLATION
+            : target.includes('phone')
+              ? DoctorErrorCode.PHONE_ALREADY_EXISTS
+              : DoctorErrorCode.EMAIL_ALREADY_EXISTS,
+          'Dữ liệu đã tồn tại trên hệ thống',
+          'Dữ liệu đã tồn tại trên hệ thống',
+          {
+            invalidParams: [
+              {
+                field: conflictField,
+                message: 'Giá trị này đã được đăng ký trên hệ thống',
+                issue: ValidationIssue.DUPLICATE,
+              },
+            ],
+          },
+        );
       }
+      throw err;
     }
 
-    return this.formatFacility(created);
+    let emailDeliveryStatus: 'SENT' | 'FAILED' = 'SENT';
+    if (this.mailerService?.sendMail) {
+      try {
+        // SEC-EMAIL-BE-01 / DEC-08: timeout 10s, không rollback DB khi mail lỗi
+        await Promise.race([
+          this.mailerService.sendMail({
+            to: email,
+            ...buildFacilityProvisioningEmail({
+              recipientName: representativeName,
+              facilityName,
+              email,
+              initialPassword,
+              loginUrl: resolveAppPublicUrl('/login'),
+            }),
+          }),
+          new Promise<never>((_, reject) =>
+            setTimeout(
+              () =>
+                reject(
+                  new Error('Mail delivery timeout after 10 seconds'),
+                ),
+              10000,
+            ),
+          ),
+        ]);
+      } catch (mailErr: any) {
+        emailDeliveryStatus = 'FAILED';
+        // SEC-EMAIL-BE-01: log đã che PII (email/SĐT), không log mật khẩu
+        this.logger.warn(
+          `Gửi email khởi tạo CSYT thất bại (${maskEmailForLog(email)}, ${maskPhoneForLog(phone)}): ${
+            mailErr?.message || mailErr
+          }`,
+        );
+      }
+    } else {
+      emailDeliveryStatus = 'FAILED';
+    }
+
+    const result = this.formatFacility(created);
+    result.emailDeliveryStatus = emailDeliveryStatus;
+
+    if (idempotencyKey) {
+      const cacheKey = `${actor.id}:${idempotencyKey}`;
+      this.facilityIdempotencyCache.set(cacheKey, {
+        createdAt: new Date(),
+        response: result,
+      });
+    }
+
+    return result;
   }
+
+  private readonly facilityIdempotencyCache = new Map<
+    string,
+    { createdAt: Date; response: FacilityResponseDto }
+  >();
 
   private resolveFacilityLegalFiles(
     filesOrSingle?: Express.Multer.File | UploadedFacilityLegalFiles,
@@ -2158,6 +2305,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
         licenseDate: parsedLicenseDate,
         legalRejectionReason: null,
         verificationStatus: 'PENDING',
+        legalSubmittedAt: new Date(),
         updatedAt: new Date(),
       },
       include: { user: true },
@@ -2879,38 +3027,303 @@ export class DoctorsServiceImpl implements IDoctorsService {
 
   async listFacilitiesForAdmin(
     actor: AuthenticatedUser,
-    query?: { status?: string; page?: number; limit?: number },
-  ): Promise<{ items: FacilityResponseDto[]; total: number }> {
+    query?: ListAdminFacilitiesQueryDto,
+  ): Promise<AdminFacilityListResponseDto> {
     if (actor.role !== 'ADMIN') {
       throw new ForbiddenException(
         'Chỉ Quản trị viên mới có quyền xem danh sách CSYT',
       );
     }
 
-    const page = Math.max(1, query?.page || 1);
-    const limit = Math.min(50, Math.max(1, query?.limit || 10));
-    const skip = (page - 1) * limit;
+    // VAL-PAGE-BE-01 / VAL-LIMIT-BE-01: validate strict page/limit (không ép kiểu âm thầm)
+    const rawPage = query?.page;
+    const rawLimit = query?.limit;
+    const page =
+      rawPage === undefined || rawPage === null || rawPage === ''
+        ? 1
+        : Number(rawPage);
+    const limit =
+      rawLimit === undefined || rawLimit === null || rawLimit === ''
+        ? 10
+        : Number(rawLimit);
 
-    const where: any = {};
-    if (query?.status) {
-      where.verificationStatus = query.status;
+    if (!Number.isInteger(page) || page < 1) {
+      throw new ValidationException(
+        [
+          {
+            field: 'page',
+            message: 'Trang phải là số nguyên dương (>= 1)',
+            issue: ValidationIssue.MIN_VALUE,
+          },
+        ],
+        'Tham số phân trang không hợp lệ',
+      );
+    }
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+      throw new ValidationException(
+        [
+          {
+            field: 'limit',
+            message: 'Số bản ghi mỗi trang phải trong khoảng 1..50',
+            issue: ValidationIssue.MAX_VALUE,
+          },
+        ],
+        'Tham số phân trang không hợp lệ',
+      );
     }
 
-    const [items, total] = await Promise.all([
+    // VAL-STATUSFILTER-BE-01: onboardingStatus nằm trong whitelist,
+    // phân biệt hoa/thường (sai hoa/thường như "active" → 422).
+    const onboardingStatusRaw = query?.onboardingStatus;
+    let onboardingStatus: AdminFacilityOnboardingStatusFilter | undefined;
+    if (
+      onboardingStatusRaw !== undefined &&
+      onboardingStatusRaw !== null &&
+      String(onboardingStatusRaw) !== ''
+    ) {
+      if (
+        !(ADMIN_FACILITY_ONBOARDING_STATUSES as readonly string[]).includes(
+          onboardingStatusRaw,
+        )
+      ) {
+        throw new ValidationException(
+          [
+            {
+              field: 'onboardingStatus',
+              message:
+                'Trạng thái lọc không hợp lệ (chỉ nhận ALL, LEGAL_SUBMITTED, PENDING_LEGAL, ACTIVE, REJECTED, SUSPENDED)',
+              issue: ValidationIssue.INVALID_FORMAT,
+            },
+          ],
+          'Tham số lọc trạng thái/sắp xếp không hợp lệ',
+        );
+      }
+      onboardingStatus =
+        onboardingStatusRaw as AdminFacilityOnboardingStatusFilter;
+    }
+
+    // VAL-SORT-BE-01: sort whitelist, mặc định theo trạng thái lọc
+    const sortRaw = query?.sort;
+    let sort: AdminFacilitySortOption;
+    if (sortRaw !== undefined && sortRaw !== null && String(sortRaw) !== '') {
+      if (
+        !(ADMIN_FACILITY_SORT_OPTIONS as readonly string[]).includes(sortRaw)
+      ) {
+        throw new ValidationException(
+          [
+            {
+              field: 'sort',
+              message:
+                'Tiêu chí sắp xếp không hợp lệ (chỉ nhận WAIT_LONGEST, NEWEST, NAME_ASC)',
+              issue: ValidationIssue.INVALID_FORMAT,
+            },
+          ],
+          'Tham số lọc trạng thái/sắp xếp không hợp lệ',
+        );
+      }
+      sort = sortRaw as AdminFacilitySortOption;
+    } else {
+      sort =
+        onboardingStatus === 'LEGAL_SUBMITTED' ? 'WAIT_LONGEST' : 'NEWEST';
+    }
+
+    // VAL-SEARCH-BE-01: escape %, _, \ trước khi đưa vào filter contains
+    const rawSearch = query?.search;
+    const search =
+      typeof rawSearch === 'string' && rawSearch.trim().length > 0
+        ? rawSearch.trim()
+        : undefined;
+    const escapedSearch = search
+      ? search.replace(/[\\%_]/g, (ch) => `\\${ch}`)
+      : undefined;
+
+    const where: Prisma.HealthcareFacilityWhereInput = {};
+    if (escapedSearch) {
+      where.OR = [
+        {
+          facilityName: {
+            contains: escapedSearch,
+            mode: 'insensitive',
+          },
+        },
+        { representativeName: { contains: escapedSearch, mode: 'insensitive' } },
+        { hotline: { contains: escapedSearch, mode: 'insensitive' } },
+        {
+          user: {
+            is: {
+              OR: [
+                { fullName: { contains: escapedSearch, mode: 'insensitive' } },
+                { email: { contains: escapedSearch, mode: 'insensitive' } },
+                { phone: { contains: escapedSearch, mode: 'insensitive' } },
+              ],
+            },
+          },
+        },
+      ];
+    }
+    if (onboardingStatus && onboardingStatus !== 'ALL') {
+      Object.assign(
+        where,
+        this.buildOnboardingStatusWhere(onboardingStatus),
+      );
+    }
+
+    const skip = (page - 1) * limit;
+
+    // BR-FILTER-01: summaryCounts đếm trên TOÀN BỘ bảng (không theo where của trang)
+    const summaryStatuses: AdminFacilityOnboardingStatusFilter[] = [
+      'ALL',
+      'LEGAL_SUBMITTED',
+      'PENDING_LEGAL',
+      'ACTIVE',
+      'REJECTED',
+      'SUSPENDED',
+    ];
+    const [items, total, ...summaryResults] = await Promise.all([
       this.prisma.healthcareFacility.findMany({
         where,
         skip,
         take: limit,
-        orderBy: { createdAt: 'desc' },
+        orderBy: this.buildFacilityOrderBy(sort),
         include: { user: true },
       }),
       this.prisma.healthcareFacility.count({ where }),
+      ...summaryStatuses.map((status) =>
+        this.prisma.healthcareFacility.count({
+          where: this.buildOnboardingStatusWhere(status),
+        }),
+      ),
     ]);
+
+    const [allCount, legalSubmittedCount, pendingLegalCount, activeCount, rejectedCount, suspendedCount] =
+      summaryResults;
+
+    const summaryCounts = {
+      all: allCount,
+      legalSubmitted: legalSubmittedCount,
+      pendingLegal: pendingLegalCount,
+      active: activeCount,
+      rejected: rejectedCount,
+      suspended: suspendedCount,
+    };
 
     return {
       items: items.map((f) => this.formatFacility(f)),
       total,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+      summaryCounts,
+      fetchedAt: new Date().toISOString(),
     };
+  }
+
+  /** Sắp xếp whitelist 3 mức kèm tie-breaker id (rule VAL-SORT-BE-01). */
+  private buildFacilityOrderBy(sort: AdminFacilitySortOption): Prisma.HealthcareFacilityOrderByWithRelationInput[] {
+    switch (sort) {
+      case 'WAIT_LONGEST':
+        return [
+          { legalSubmittedAt: { sort: 'asc', nulls: 'last' } },
+          { createdAt: 'asc' },
+          { id: 'asc' },
+        ] as Prisma.HealthcareFacilityOrderByWithRelationInput[];
+      case 'NAME_ASC':
+        return [{ facilityName: 'asc' }, { id: 'asc' }];
+      case 'NEWEST':
+      default:
+        return [{ createdAt: 'desc' }, { id: 'desc' }];
+    }
+  }
+
+  /** where builder cho 5 trạng thái vòng đời + ALL (rule VAL-STATUSFILTER-BE-02). */
+  private buildOnboardingStatusWhere(
+    status: AdminFacilityOnboardingStatusFilter,
+  ): Prisma.HealthcareFacilityWhereInput {
+    if (status === 'ALL') {
+      return {};
+    }
+    if (status === 'SUSPENDED') {
+      return { user: { is: { status: 'SUSPENDED' } } };
+    }
+    if (status === 'ACTIVE') {
+      return { verificationStatus: 'ACTIVE', user: { is: { status: { not: 'SUSPENDED' } } } };
+    }
+    if (status === 'REJECTED') {
+      return {
+        AND: [
+          { legalRejectionReason: { not: null } },
+          { user: { is: { status: { not: 'SUSPENDED' } } } },
+          { verificationStatus: { not: 'ACTIVE' } },
+        ],
+      };
+    }
+    if (status === 'LEGAL_SUBMITTED') {
+      return {
+        AND: [
+          {
+            verificationStatus: 'PENDING',
+            legalRejectionReason: null,
+            licenseNumber: { not: { startsWith: 'PENDING_' } },
+            taxCode: { not: { startsWith: 'PENDING_' } },
+            bankName: { not: 'CHƯA_CẬP_NHẬT' },
+          },
+          { user: { is: { status: { not: 'SUSPENDED' } } } },
+        ],
+      };
+    }
+    // PENDING_LEGAL: chưa nộp hồ sơ pháp lý
+    return {
+      AND: [
+        {
+          verificationStatus: 'PENDING',
+          OR: [
+            { legalRejectionReason: { not: null } },
+            { licenseNumber: { startsWith: 'PENDING_' } },
+            { taxCode: { startsWith: 'PENDING_' } },
+            { bankName: 'CHƯA_CẬP_NHẬT' },
+          ],
+        },
+        { user: { is: { status: { not: 'SUSPENDED' } } } },
+      ],
+    };
+  }
+
+  /**
+   * Phân loại 5 trạng thái vòng lifecycle CSYT (VAL-STATUSFILTER-BE-02, BR-FILTER-02).
+   * Thứ tự ưu tiên bất biến:
+   * 1. user SUSPENDED → 'SUSPENDED' (tách độc lập khỏi REJECTED)
+   * 2. verificationStatus ACTIVE → 'ACTIVE'
+   * 3. verificationStatus REJECTED hoặc legalRejectionReason → 'REJECTED'
+   * 4. đã nộp hồ sơ pháp lý đầy đủ → 'LEGAL_SUBMITTED'
+   * 5. còn lại → 'PENDING_LEGAL'
+   */
+  private resolveFacilityOnboardingStatus(facility: {
+    verificationStatus: string;
+    legalRejectionReason?: string | null;
+    licenseNumber: string;
+    taxCode: string;
+    bankName: string;
+    user?: { status?: string | null } | null;
+  }): 'PENDING_LEGAL' | 'LEGAL_SUBMITTED' | 'ACTIVE' | 'REJECTED' | 'SUSPENDED' {
+    if (facility.user?.status === 'SUSPENDED') return 'SUSPENDED';
+    if (facility.verificationStatus === 'ACTIVE') return 'ACTIVE';
+    if (
+      facility.verificationStatus === 'REJECTED' ||
+      Boolean(facility.legalRejectionReason)
+    ) {
+      return 'REJECTED';
+    }
+    if (
+      !facility.licenseNumber.startsWith('PENDING_') &&
+      !facility.taxCode.startsWith('PENDING_') &&
+      facility.bankName !== 'CHƯA_CẬP_NHẬT'
+    ) {
+      return 'LEGAL_SUBMITTED';
+    }
+    return 'PENDING_LEGAL';
   }
 
   async getFacilityDetailForAdmin(
@@ -2963,6 +3376,10 @@ export class DoctorsServiceImpl implements IDoctorsService {
       licenseIssuer: facility.licenseIssuer ?? null,
       licenseDate: facility.licenseDate ?? null,
       legalRejectionReason: facility.legalRejectionReason ?? null,
+      onboardingStatus: this.resolveFacilityOnboardingStatus(facility),
+      legalSubmittedAt: facility.legalSubmittedAt
+        ? facility.legalSubmittedAt.toISOString()
+        : null,
       ...(staffingFlags
         ? {
             hasActiveStaffingContract: staffingFlags.hasActiveStaffingContract,
@@ -2986,4 +3403,20 @@ export class DoctorsServiceImpl implements IDoctorsService {
         : {}),
     };
   }
+}
+
+/** Che PII email cho log (SEC-EMAIL-BE-01): co***@domain.com */
+export function maskEmailForLog(email: string): string {
+  const at = email.indexOf('@');
+  if (at <= 0) return '***';
+  const local = email.slice(0, at);
+  const domain = email.slice(at + 1);
+  return `${local.slice(0, 2)}***@${domain}`;
+}
+
+/** Che PII SĐT cho log (SEC-PHONE-BE-01): 091***5678 */
+export function maskPhoneForLog(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length < 7) return '***';
+  return `${digits.slice(0, 3)}***${digits.slice(-4)}`;
 }

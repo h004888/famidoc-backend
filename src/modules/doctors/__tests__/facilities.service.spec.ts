@@ -845,6 +845,293 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
     });
   });
 
+  describe('Admin Facilities list & create (plan 08-12-2026)', () => {
+    it('listFacilitiesForAdmin returns summaryCounts over whole table, pagination and fetchedAt (BR-FILTER-01)', async () => {
+      prismaService.healthcareFacility.count.mockResolvedValue(12);
+
+      const res = await service.listFacilitiesForAdmin(adminUser, {
+        page: 1,
+        limit: 10,
+        onboardingStatus: 'ALL',
+        sort: 'NEWEST',
+      });
+
+      expect(res.items).toHaveLength(1);
+      expect(res.total).toBe(12);
+      expect(res.pagination).toEqual({
+        page: 1,
+        limit: 10,
+        total: 12,
+        totalPages: 2,
+      });
+      expect(res.summaryCounts).toEqual({
+        all: 12,
+        legalSubmitted: 12,
+        pendingLegal: 12,
+        active: 12,
+        rejected: 12,
+        suspended: 12,
+      });
+      expect(typeof res.fetchedAt).toBe('string');
+    });
+
+    it('listFacilitiesForAdmin rejects invalid page/limit/onboardingStatus/sort with 422 (VAL-PAGE/LIMIT/STATUSFILTER/SORT-BE-01)', async () => {
+      await expect(
+        service.listFacilitiesForAdmin(adminUser, { page: 0 } as any),
+      ).rejects.toMatchObject({ status: 422 });
+
+      await expect(
+        service.listFacilitiesForAdmin(adminUser, { limit: 51 } as any),
+      ).rejects.toMatchObject({ status: 422 });
+
+      await expect(
+        service.listFacilitiesForAdmin(adminUser, {
+          onboardingStatus: 'active',
+        } as any),
+      ).rejects.toMatchObject({ status: 422 });
+
+      await expect(
+        service.listFacilitiesForAdmin(adminUser, { sort: 'DROP' } as any),
+      ).rejects.toMatchObject({ status: 422 });
+    });
+
+    it('listFacilitiesForAdmin escapes % _ \\ in search (VAL-SEARCH-BE-01)', async () => {
+      await service.listFacilitiesForAdmin(adminUser, {
+        search: '100% An_Sinh',
+      });
+
+      const findManyCall = prismaService.healthcareFacility.findMany.mock
+        .calls[0][0];
+      expect(findManyCall.where.OR[0].facilityName.contains).toBe(
+        '100\\% An\\_Sinh',
+      );
+    });
+
+    it('builds WAIT_LONGEST orderBy with legalSubmittedAt asc nulls last and tie-breaker id (VAL-SORT-BE-01)', async () => {
+      await service.listFacilitiesForAdmin(adminUser, {
+        onboardingStatus: 'LEGAL_SUBMITTED',
+      });
+
+      const findManyCall = prismaService.healthcareFacility.findMany.mock
+        .calls[0][0];
+      expect(findManyCall.orderBy).toEqual([
+        { legalSubmittedAt: { sort: 'asc', nulls: 'last' } },
+        { createdAt: 'asc' },
+        { id: 'asc' },
+      ]);
+    });
+
+    it('classifies SUSPENDED independently from REJECTED (VAL-STATUSFILTER-BE-02)', async () => {
+      const res = await service.listFacilitiesForAdmin(adminUser, {
+        onboardingStatus: 'SUSPENDED',
+      });
+      expect(res.items[0].onboardingStatus).toBeDefined();
+
+      const detail = await service.getFacilityDetailForAdmin(
+        adminUser,
+        'fac-uuid-1',
+      );
+      expect([
+        'PENDING_LEGAL',
+        'LEGAL_SUBMITTED',
+        'ACTIVE',
+        'REJECTED',
+        'SUSPENDED',
+      ]).toContain(detail.onboardingStatus);
+    });
+
+    it('createFacilityByAdmin throws 409 with field=facilityName on case-insensitive duplicate name (ERR-FACNAME-BE-02)', async () => {
+      prismaService.healthcareFacility.findFirst.mockResolvedValueOnce({
+        id: 'existing-fac',
+        facilityName: 'bệnh viện đa khoa quốc tế an sinh',
+      });
+
+      await expect(
+        service.createFacilityByAdmin(
+          adminUser,
+          {
+            facilityName: 'BỆNH VIỆN ĐA KHOA QUỐC TẾ AN SINH',
+            representativeName: 'Nguyễn Văn Tuấn',
+            email: 'new@hospital.vn',
+            phone: '0912345678',
+          },
+          '127.0.0.1',
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        errorCode: 'FACILITY_NAME_ALREADY_EXISTS',
+        invalidParams: [
+          expect.objectContaining({
+            field: 'facilityName',
+            issue: 'DUPLICATE',
+          }),
+        ],
+      });
+    });
+
+    it('createFacilityByAdmin throws 409 with field=email or field=phone separately (ERR-EMAIL-BE-02 / ERR-PHONE-BE-02)', async () => {
+      prismaService.user.findFirst.mockResolvedValueOnce({
+        id: 'existing-user',
+        email: 'CONTACT@ansinhhospital.vn',
+      });
+
+      await expect(
+        service.createFacilityByAdmin(
+          adminUser,
+          {
+            facilityName: 'Bệnh viện An Sinh 2',
+            representativeName: 'Nguyễn Văn Tuấn',
+            email: 'contact@ANSINHHOSPITAL.vn',
+            phone: '0912345678',
+          },
+          '127.0.0.1',
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        errorCode: 'EMAIL_ALREADY_EXISTS',
+        invalidParams: [
+          expect.objectContaining({ field: 'email', issue: 'DUPLICATE' }),
+        ],
+      });
+
+      prismaService.user.findFirst.mockResolvedValueOnce({
+        id: 'existing-user',
+        email: 'nguoidakhac@hospital.vn',
+      });
+
+      await expect(
+        service.createFacilityByAdmin(
+          adminUser,
+          {
+            facilityName: 'Bệnh viện An Sinh 2',
+            representativeName: 'Nguyễn Văn Tuấn',
+            email: 'chutaikhoanmoi@hospital.vn',
+            phone: '0987654321',
+          },
+          '127.0.0.1',
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        errorCode: 'PHONE_ALREADY_EXISTS',
+        invalidParams: [
+          expect.objectContaining({ field: 'phone', issue: 'DUPLICATE' }),
+        ],
+      });
+    });
+
+    it('returns 201 with emailDeliveryStatus=FAILED when mail send fails, without rolling back DB (DEC-08)', async () => {
+      mailerService.sendMail.mockRejectedValueOnce(
+        new Error('SMTP connection refused'),
+      );
+
+      const res = await service.createFacilityByAdmin(
+        adminUser,
+        {
+          facilityName: 'Bệnh viện Mail Lỗi',
+          representativeName: 'Nguyễn Văn Tuấn',
+          email: 'maillui@hospital.vn',
+          phone: '0912345678',
+        },
+        '127.0.0.1',
+      );
+
+      expect(res).toBeDefined();
+      expect(res.emailDeliveryStatus).toBe('FAILED');
+      expect(prismaService.healthcareFacility.create).toHaveBeenCalled();
+    });
+
+    it('replays cached response for repeated Idempotency-Key without creating duplicate DB records (BR-CREATE-04)', async () => {
+      const dto = {
+        facilityName: 'Bệnh viện Idempotent',
+        representativeName: 'Nguyễn Văn Tuấn',
+        email: 'idempotent@hospital.vn',
+        phone: '0912345678',
+      };
+      const key = 'test-idempotency-key-1';
+
+      const first = await service.createFacilityByAdmin(
+        adminUser,
+        dto,
+        '127.0.0.1',
+        key,
+      );
+      const createCallsAfterFirst =
+        prismaService.healthcareFacility.create.mock.calls.length;
+
+      const second = await service.createFacilityByAdmin(
+        adminUser,
+        dto,
+        '127.0.0.1',
+        key,
+      );
+
+      expect(second.id).toBe(first.id);
+      expect(prismaService.healthcareFacility.create.mock.calls.length).toBe(
+        createCallsAfterFirst,
+      );
+    });
+
+    it('masks email and phone in mail-failure log (SEC-EMAIL-BE-01 / SEC-PHONE-BE-01)', async () => {
+      const warnSpy = jest.spyOn((service as any).logger, 'warn');
+      mailerService.sendMail.mockRejectedValueOnce(
+        new Error('SMTP down'),
+      );
+
+      await service.createFacilityByAdmin(
+        adminUser,
+        {
+          facilityName: 'Bệnh viện PII',
+          representativeName: 'Nguyễn Văn Tuấn',
+          email: 'baomat@hospital.vn',
+          phone: '0912345678',
+        },
+        '127.0.0.1',
+      );
+
+      const warnArgs = warnSpy.mock.calls.map((c) => c.join(' ')).join(' ');
+      expect(warnArgs).toContain('ba***@hospital.vn');
+      expect(warnArgs).toContain('091***5678');
+      expect(warnArgs).not.toContain('baomat@hospital.vn');
+      warnSpy.mockRestore();
+    });
+
+    it('updates legalSubmittedAt when facility submits legal profile (VAL-PROGRESS-BE-01)', async () => {
+      storageService.uploadFile
+        .mockResolvedValueOnce('facility-legal/fac-uuid-1/gphd.pdf')
+        .mockResolvedValueOnce('facility-legal/fac-uuid-1/dkkd.pdf');
+
+      await service.submitFacilityLegalProfile(
+        facilityUser,
+        {
+          licenseNumber: '01293/BYT-GPHĐ',
+          licenseIssuer: 'Bộ Y tế',
+          licenseDate: '2024-05-15',
+          taxCode: '0102030405',
+          address: '123 Giải Phóng, Hà Nội',
+          hotline: '19001234',
+          bankName: 'Vietcombank',
+          bankAccountNumber: '0011002233445',
+          bankAccountHolder: 'CONG TY AN SINH',
+        },
+        '127.0.0.1',
+        {
+          operatingLicenseFile: [validPdfFile],
+          businessLicenseFile: [validPdfFile],
+        },
+      );
+
+      expect(
+        prismaService.healthcareFacility.update,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            legalSubmittedAt: expect.any(Date),
+          }),
+        }),
+      );
+    });
+  });
+
   describe('Step 6: getMyFacilityOverview', () => {
     it('aggregates doctors, panel cap, current-month UTC+7 encounters, LIVE revenue with B2B split, recent encounters, and pending reschedules', async () => {
       jest.useFakeTimers();

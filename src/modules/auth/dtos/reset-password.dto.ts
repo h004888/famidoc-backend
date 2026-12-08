@@ -33,5 +33,9 @@ export class ResetPasswordDto {
   })
   @IsString()
   @Length(8, 64, { message: 'Password must be between 8 and 64 characters' })
+  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,64}$/, {
+    message:
+      'Password must contain uppercase, lowercase, number, and special character',
+  })
   newPassword!: string;
 }

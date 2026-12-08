@@ -13,6 +13,11 @@ import type { FacilityResponseDto } from '../../dtos/facility-response.dto';
 import type { FacilityOverviewResponseDto } from '../../dtos/facility-overview-response.dto';
 import type { ListDoctorsQueryDto } from '../../dtos/list-doctors-query.dto';
 import type {
+  ListAdminFacilitiesQueryDto,
+  AdminFacilitySortOption,
+} from '../../dtos/list-admin-facilities-query.dto';
+import type { AdminFacilityListResponseDto } from '../../dtos/facility-response.dto';
+import type {
   BulkImportDoctorsPreviewResponseDto,
   ConfirmBulkImportDoctorsDto,
   ConfirmBulkImportDoctorsResponseDto,
@@ -43,6 +48,7 @@ export interface IDoctorsService {
     actor: AuthenticatedUser,
     dto: CreateFacilityDto,
     ip: string,
+    idempotencyKey?: string,
   ): Promise<FacilityResponseDto>;
 
   submitFacilityLegalProfile(
@@ -73,8 +79,8 @@ export interface IDoctorsService {
 
   listFacilitiesForAdmin(
     actor: AuthenticatedUser,
-    query?: { status?: string; page?: number; limit?: number },
-  ): Promise<{ items: FacilityResponseDto[]; total: number }>;
+    query?: ListAdminFacilitiesQueryDto,
+  ): Promise<AdminFacilityListResponseDto>;
 
   getFacilityDetailForAdmin(
     actor: AuthenticatedUser,

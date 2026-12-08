@@ -1,8 +1,8 @@
 import {
-  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { Prisma, type PaymentConfigurationTestSession } from '@prisma/client';
 import { createHash, randomBytes } from 'node:crypto';
@@ -70,11 +70,31 @@ export class PaymentConfigurationTestService {
       dto.amountVnd < 1000 ||
       dto.amountVnd > 100000
     )
-      throw new BadRequestException('INVALID_TEST_AMOUNT');
+      throw new UnprocessableEntityException({
+        errorCode: 'INVALID_TEST_AMOUNT',
+        message: 'Nhập số nguyên từ 1.000 đến 100.000 VND.',
+        fieldErrors: [
+          {
+            field: 'amountVnd',
+            code: 'INVALID_TEST_AMOUNT',
+            message: 'Nhập số nguyên từ 1.000 đến 100.000 VND.',
+          },
+        ],
+      });
     if (dto.environment !== this.settings.config.getEnvironment())
       throw new ConflictException('INACTIVE_PAYMENT_ENVIRONMENT');
     if (dto.environment === 'LIVE' && dto.confirmRealMoney !== true)
-      throw new BadRequestException('REAL_MONEY_CONFIRMATION_REQUIRED');
+      throw new UnprocessableEntityException({
+        errorCode: 'REAL_MONEY_CONFIRMATION_REQUIRED',
+        message: 'Cần xác nhận chuyển tiền thật trên môi trường LIVE.',
+        fieldErrors: [
+          {
+            field: 'confirmRealMoney',
+            code: 'REAL_MONEY_CONFIRMATION_REQUIRED',
+            message: 'Cần xác nhận chuyển tiền thật trên môi trường LIVE.',
+          },
+        ],
+      });
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`payment-settings:${dto.environment}`}))`;
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`payment-test:${actorId}`}))`;
@@ -133,8 +153,9 @@ export class PaymentConfigurationTestService {
           },
           createdAt: now,
           expiresAt,
-          finalizeAt: new Date(expiresAt.getTime() + 86_400_000),
+          finalizeAt: new Date(expiresAt.getTime() + 900_000),
           status: 'PENDING',
+          confirmRealMoney: dto.environment === 'LIVE',
         },
       });
       return this.view(row);
