@@ -1047,10 +1047,12 @@ export class PrescriptionsService {
           ? await this.resolveDiagnosesCatalog(dto.exam.diagnoses)
           : undefined;
 
-      const icd10Code =
-        resolvedDiagnoses?.primary.icd10Code ?? dto.exam?.icd10Code;
-      const icd10Diagnosis =
-        resolvedDiagnoses?.primary.nameSnapshot ?? dto.exam?.icd10Diagnosis;
+      const icd10Code = resolvedDiagnoses
+        ? (resolvedDiagnoses.primary?.icd10Code ?? '')
+        : dto.exam?.icd10Code;
+      const icd10Diagnosis = resolvedDiagnoses
+        ? (resolvedDiagnoses.primary?.nameSnapshot ?? '')
+        : dto.exam?.icd10Diagnosis;
 
       const examPatch = this.buildExamWriteData(
         dto.exam,
@@ -1183,18 +1185,12 @@ export class PrescriptionsService {
       dto.exam?.diagnoses !== undefined
         ? await this.resolveDiagnosesCatalog(dto.exam.diagnoses)
         : undefined;
-    const icd10Code =
-      resolvedDiagnoses?.primary.icd10Code ?? dto.exam?.icd10Code;
-    const icd10Diagnosis =
-      resolvedDiagnoses?.primary.nameSnapshot ?? dto.exam?.icd10Diagnosis;
-
-    if (!(icd10Code ?? existingEmr?.icd10Code)?.trim()) {
-      throw new BaseApiException({
-        errorCode: EncounterRecordErrorCode.ICD10_PRIMARY_REQUIRED,
-        status: HttpStatus.UNPROCESSABLE_ENTITY,
-        message: 'Phải chọn đúng 1 bệnh chính trong danh sách chẩn đoán.',
-      });
-    }
+    const icd10Code = resolvedDiagnoses
+      ? (resolvedDiagnoses.primary?.icd10Code ?? '')
+      : dto.exam?.icd10Code;
+    const icd10Diagnosis = resolvedDiagnoses
+      ? (resolvedDiagnoses.primary?.nameSnapshot ?? '')
+      : dto.exam?.icd10Diagnosis;
 
     const examPatch = this.buildExamWriteData(
       dto.exam,
@@ -1454,16 +1450,11 @@ export class PrescriptionsService {
         ValidationIssue.INVALID_STATE,
         'Mẫu kê đơn tại nhà và từ xa chỉ hỗ trợ điều trị ngoại trú.',
       );
-    if (
-      ageMonths < 72 &&
-      (!context.weightKg || !context.caregiverName?.trim())
-    ) {
+    if (ageMonths < 72 && !context.weightKg) {
       throw visitFieldError(
-        !context.weightKg
-          ? 'prescription.clinicalContext.weightKg'
-          : 'prescription.clinicalContext.caregiverName',
+        'prescription.clinicalContext.weightKg',
         ValidationIssue.REQUIRED,
-        'Trẻ dưới 72 tháng tuổi cần có cân nặng và họ tên người đưa trẻ đến khám.',
+        'Trẻ dưới 72 tháng tuổi cần có cân nặng.',
       );
     }
     return {
