@@ -47,6 +47,7 @@ export interface IAuthService {
   ): Promise<ApiResponseMessage>;
   forgotPassword(dto: ForgotPasswordDto): Promise<ApiResponseMessage>;
   requestForgotPassword(dto: ForgotPasswordDto): Promise<ApiResponseMessage>;
+  verifyResetOtp(dto: VerifyEmailOtpDto): Promise<ApiResponseMessage>;
   resetPassword(dto: ResetPasswordDto): Promise<ApiResponseMessage>;
   changePassword(
     userId: string,

@@ -7,6 +7,7 @@ import type {
 } from '../../dtos/verify-credentials.dto';
 import type { DoctorResponseDto } from '../../dtos/doctor-response.dto';
 import type { CreateFacilityDto } from '../../dtos/create-facility.dto';
+import type { DeleteFacilityDto } from '../../dtos/delete-facility.dto';
 import type { SubmitFacilityLegalProfileDto } from '../../dtos/submit-facility-legal-profile.dto';
 import type { VerifyFacilityLegalDto } from '../../dtos/verify-facility-legal.dto';
 import type { FacilityResponseDto } from '../../dtos/facility-response.dto';
@@ -42,6 +43,15 @@ export interface UploadedDoctorCredentialFiles {
 
 export const DOCTORS_SERVICE_TOKEN = Symbol('IDoctorsService');
 
+export type DoctorStatusCounts = {
+  ALL: number;
+  FACILITY_VERIFIED: number;
+  PENDING_FACILITY_REVIEW: number;
+  ACTIVE: number;
+  PENDING_SUBMISSION: number;
+  SUSPENDED: number;
+};
+
 export interface IDoctorsService {
   // Facility Onboarding
   createFacilityByAdmin(
@@ -50,6 +60,19 @@ export interface IDoctorsService {
     ip: string,
     idempotencyKey?: string,
   ): Promise<FacilityResponseDto>;
+
+  resendFacilityCredentials(
+    actor: AuthenticatedUser,
+    facilityId: string,
+    ip: string,
+  ): Promise<{ emailDeliveryStatus: 'SENT' | 'FAILED' }>;
+
+  deleteFacilityByAdmin(
+    actor: AuthenticatedUser,
+    facilityId: string,
+    dto: DeleteFacilityDto,
+    ip: string,
+  ): Promise<{ id: string; deleted: boolean }>;
 
   submitFacilityLegalProfile(
     actor: AuthenticatedUser,
@@ -148,6 +171,7 @@ export interface IDoctorsService {
     total: number;
     page: number;
     limit: number;
+    statusCounts?: DoctorStatusCounts;
   }>;
 
   listFacilityDoctors(

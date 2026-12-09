@@ -93,6 +93,18 @@ export class FacilityResponseDto {
   legalRejectionReason?: string | null;
 
   @ApiPropertyOptional({
+    description: 'Lý do tạm ngưng hoạt động (từ nhật ký kiểm toán gần nhất khi user bị SUSPENDED)',
+    nullable: true,
+  })
+  suspensionReason?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Thời điểm tạm ngưng hoạt động gần nhất',
+    nullable: true,
+  })
+  suspendedAt?: string | null;
+
+  @ApiPropertyOptional({
     description:
       'Trạng thái vòng đời CSYT (phân loại 5 trạng thái tách SUSPENDED khỏi REJECTED)',
     enum: ['PENDING_LEGAL', 'LEGAL_SUBMITTED', 'ACTIVE', 'REJECTED', 'SUSPENDED'],
@@ -112,6 +124,31 @@ export class FacilityResponseDto {
   legalSubmittedAt?: string | null;
 
   @ApiPropertyOptional({
+    description: 'ID hạng cơ sở y tế chuẩn Việt Nam (FK -> facility_tiers.id)',
+    nullable: true,
+  })
+  facilityTierId?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Cấp chuyên môn kỹ thuật theo Luật KBCB 2023 (INITIAL | BASIC | SPECIALIZED)',
+    nullable: true,
+  })
+  technicalLevel?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Chi tiết danh mục hạng cơ sở y tế chuẩn Việt Nam',
+    nullable: true,
+  })
+  facilityTierCatalog?: {
+    id: string;
+    code: string;
+    nameVi: string;
+    hospitalGrade: string;
+    technicalLevel: string;
+    pricingTier: string;
+  } | null;
+
+  @ApiPropertyOptional({
     description:
       'Kết quả gửi email khởi tạo khi Admin tạo CSYT mới (SENT/FAILED, chỉ trả ở POST tạo mới)',
     enum: ['SENT', 'FAILED'],
@@ -129,6 +166,18 @@ export class FacilityResponseDto {
       'Cơ sở y tế đã từng có hợp đồng B2B đã kích hoạt/hết hạn/chấm dứt hay chưa',
   })
   hasHistoricalStaffingContract?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Cờ báo hệ thống đã tự động phát hành & gửi hợp đồng B2B ngay sau khi duyệt pháp lý hay chưa',
+  })
+  autoB2bContractSent?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Cảnh báo nếu duyệt pháp lý thành công nhưng chưa thể tự động gửi hợp đồng B2B',
+  })
+  autoB2bContractWarning?: string;
 
   @ApiProperty({ example: '2026-11-12T07:00:00.000Z' })
   createdAt!: string;

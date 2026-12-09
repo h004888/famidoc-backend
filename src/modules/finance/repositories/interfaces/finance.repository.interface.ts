@@ -105,6 +105,7 @@ export interface FinanceSession {
     }[];
   }>;
   findFacilityForUser(userId: string): Promise<{ id: string } | null>;
+  hasOperationalStaffingContract(facilityId: string): Promise<boolean>;
   getFacilityBusinessInputs(
     filter: RevenueFilter & { facilityId: string },
   ): Promise<FacilityBusinessInputs>;

@@ -87,6 +87,14 @@ export class FacilityPricingTierController {
 export class AdminFacilityTierController {
   constructor(private readonly service: PricingPolicyService) {}
 
+  @Get()
+  @ApiOperation({
+    summary: 'Danh mục hạng và cấp chuyên môn kỹ thuật CSYT đang áp dụng',
+  })
+  listCatalog() {
+    return this.service.listActiveFacilityTierCatalog();
+  }
+
   @Get('pending')
   @ApiOperation({ summary: 'CSYT khai hạng cao, đang chờ xác nhận' })
   pending() {

@@ -65,6 +65,16 @@ class PrismaFinanceSession implements FinanceSession {
       select: { id: true },
     });
   }
+  async hasOperationalStaffingContract(facilityId: string): Promise<boolean> {
+    const contract = await this.tx.b2bStaffingContract.findFirst({
+      where: {
+        facilityId,
+        status: { in: ['ACTIVE', 'EXPIRED', 'TERMINATED'] },
+      },
+      select: { id: true },
+    });
+    return Boolean(contract);
+  }
   async getFacilityBusinessInputs(
     filter: RevenueFilter & { facilityId: string },
   ) {

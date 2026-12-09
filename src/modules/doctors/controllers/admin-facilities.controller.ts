@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -33,6 +34,7 @@ import { ResponseMessage } from '../../../core/decorators/response-message.decor
 import { ValidationException } from '../../../core/exceptions/api.exception';
 import { ValidationIssue } from '../../../core/constants/error-codes.constant';
 import { CreateFacilityDto } from '../dtos/create-facility.dto';
+import { DeleteFacilityDto } from '../dtos/delete-facility.dto';
 import { ListAdminFacilitiesQueryDto } from '../dtos/list-admin-facilities-query.dto';
 import { VerifyFacilityLegalDto } from '../dtos/verify-facility-legal.dto';
 import { FacilityResponseDto } from '../dtos/facility-response.dto';
@@ -236,6 +238,53 @@ export class AdminFacilitiesController {
     @Body() dto: VerifyFacilityLegalDto,
   ): Promise<FacilityResponseDto> {
     return this.service.verifyFacilityLegal(
+      req.user,
+      id,
+      dto,
+      req.ip ?? 'unknown',
+    );
+  }
+
+  @Post(':id/resend-credentials')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Đã xử lý yêu cầu gửi lại email thông tin đăng nhập.')
+  @ApiOperation({
+    summary: 'Quản trị viên gửi lại email thông tin đăng nhập cho CSYT chưa đổi mật khẩu',
+  })
+  @ApiParam({ name: 'id', description: 'UUID của cơ sở y tế' })
+  @ApiResponse({
+    status: 200,
+    description: 'Kết quả gửi lại email (SENT hoặc FAILED).',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'Tài khoản đã được kích hoạt hoặc đã đổi mật khẩu.',
+  })
+  resendFacilityCredentials(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ): Promise<{ emailDeliveryStatus: 'SENT' | 'FAILED' }> {
+    return this.service.resendFacilityCredentials(
+      req.user,
+      id,
+      req.ip ?? 'unknown',
+    );
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.OK)
+  @ResponseMessage('Đã hủy và xóa tài khoản Cơ sở Y tế thành công.')
+  @ApiOperation({
+    summary: 'Quản trị viên hủy/xóa CSYT tạo nhầm (chỉ PENDING_LEGAL/REJECTED, chưa phát sinh dữ liệu)',
+  })
+  @ApiParam({ name: 'id', description: 'UUID của cơ sở y tế' })
+  @ApiBody({ type: DeleteFacilityDto })
+  deleteFacility(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: DeleteFacilityDto,
+  ): Promise<{ id: string; deleted: boolean }> {
+    return this.service.deleteFacilityByAdmin(
       req.user,
       id,
       dto,

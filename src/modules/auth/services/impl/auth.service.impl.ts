@@ -7,6 +7,7 @@ import {
   Inject,
   Injectable,
   InternalServerErrorException,
+  Logger,
   Optional,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -64,6 +65,8 @@ const REFRESH_REMEMBER_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class AuthServiceImpl implements IAuthService {
+  private readonly logger = new Logger(AuthServiceImpl.name);
+
   constructor(
     @Inject(AUTH_REPOSITORY_TOKEN)
     private readonly authRepository: IAuthRepository,
@@ -664,6 +667,9 @@ export class AuthServiceImpl implements IAuthService {
 
     const user = await this.authRepository.findByEmail(email);
     if (!user) {
+      this.logger.warn(
+        `[forgot_password] event=email_not_found email=${email}`,
+      );
       return {
         message: `A confirmation email has been sent to ${email}`,
         success: true,
@@ -692,6 +698,9 @@ export class AuthServiceImpl implements IAuthService {
         html: emailContent.html,
       });
     } catch (err: any) {
+      this.logger.error(
+        `[forgot_password] event=mailer_error email=${email} reason=${err?.message || 'unknown'}`,
+      );
       await this.authRepository
         .deleteOtpChallenge('RESET_PASSWORD', email)
         .catch(() => undefined);
@@ -714,27 +723,48 @@ export class AuthServiceImpl implements IAuthService {
     return this.requestForgotPassword(dto);
   }
 
-  async resetPassword(dto: ResetPasswordDto): Promise<ApiResponseMessage> {
-    const email = dto.email.trim().toLowerCase();
+  private async validateResetOtpChallenge(
+    email: string,
+    otp: string,
+    eventPrefix: string,
+  ): Promise<OtpChallengeRecord> {
     const challenge = await this.authRepository.findOtpChallenge(
       'RESET_PASSWORD',
       email,
     );
     if (!challenge || new Date(challenge.expiresAt).getTime() <= Date.now()) {
+      this.logger.warn(`[${eventPrefix}] event=otp_expired email=${email}`);
       throw new UnauthorizedException('Invalid or expired OTP');
     }
     if (challenge.attempts >= challenge.maxAttempts) {
+      this.logger.warn(`[${eventPrefix}] event=otp_max_attempts email=${email}`);
       throw new UnauthorizedException('Invalid or expired OTP');
     }
-    if (
-      !this.verifyOtpHash('RESET_PASSWORD', email, dto.otp, challenge.otpHash)
-    ) {
+    if (!this.verifyOtpHash('RESET_PASSWORD', email, otp, challenge.otpHash)) {
+      this.logger.warn(`[${eventPrefix}] event=otp_invalid email=${email}`);
       await this.authRepository.incrementOtpChallengeAttempts(challenge.id);
       throw new UnauthorizedException('Invalid or expired OTP');
     }
+    return challenge;
+  }
+
+  async verifyResetOtp(dto: VerifyEmailOtpDto): Promise<ApiResponseMessage> {
+    const email = dto.email.trim().toLowerCase();
+    await this.validateResetOtpChallenge(email, dto.otp, 'verify_reset_otp');
+    this.logger.log(`[verify_reset_otp] event=otp_verified email=${email}`);
+    return {
+      message: 'OTP verified successfully',
+      success: true,
+    };
+  }
+
+  async resetPassword(dto: ResetPasswordDto): Promise<ApiResponseMessage> {
+    const email = dto.email.trim().toLowerCase();
+    await this.validateResetOtpChallenge(email, dto.otp, 'reset_password');
 
     const user = await this.authRepository.findByEmail(email);
     if (!user) {
+      this.logger.warn(`[reset_password] event=user_not_found email=${email}`);
       throw new BadRequestException('User not found');
     }
 
@@ -742,6 +772,7 @@ export class AuthServiceImpl implements IAuthService {
     await this.authRepository.updatePassword(user.id, newHash);
     await this.authRepository.revokeAllUserAuthSessions(user.id);
     await this.authRepository.deleteOtpChallenge('RESET_PASSWORD', email);
+    this.logger.log(`[reset_password] event=reset_password_success userId=${user.id}`);
 
     if (this.redisClient) {
       await this.redisClient.set?.(

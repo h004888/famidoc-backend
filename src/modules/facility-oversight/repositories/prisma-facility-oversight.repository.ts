@@ -50,6 +50,17 @@ export class PrismaFacilityOversightRepository implements IFacilityOversightRepo
     return facility?.id ?? null;
   }
 
+  async hasOperationalStaffingContract(facilityId: string): Promise<boolean> {
+    const contract = await this.prisma.b2bStaffingContract.findFirst({
+      where: {
+        facilityId,
+        status: { in: ['ACTIVE', 'EXPIRED', 'TERMINATED'] },
+      },
+      select: { id: true },
+    });
+    return Boolean(contract);
+  }
+
   listDoctors(facilityId: string) {
     return this.prisma.doctor.findMany({
       where: { facilityId },

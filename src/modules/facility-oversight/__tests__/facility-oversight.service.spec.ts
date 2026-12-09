@@ -50,6 +50,7 @@ function buildEncounter(overrides: Partial<OperationalEncounterRecord> = {}): Op
 function buildRepository(overrides: Partial<IFacilityOversightRepository> = {}) {
   const repo: jest.Mocked<IFacilityOversightRepository> = {
     findFacilityIdByUserId: jest.fn().mockResolvedValue('fac-1'),
+    hasOperationalStaffingContract: jest.fn().mockResolvedValue(true),
     listDoctors: jest.fn().mockResolvedValue([]),
     findDoctorInFacility: jest
       .fn()
@@ -72,6 +73,16 @@ describe('FacilityOversightService', () => {
       await expect(
         service.listEncounters({ ...facilityActor, role: 'DOCTOR' }, { page: 1, limit: 20 }),
       ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('CSYT chưa có hợp đồng B2B hiệu lực hoặc lịch sử bị từ chối 403 AUTH_FORBIDDEN', async () => {
+      const repo = buildRepository({
+        hasOperationalStaffingContract: jest.fn().mockResolvedValue(false),
+      });
+      const service = new FacilityOversightService(repo);
+      await expect(
+        service.listEncounters(facilityActor, { page: 1, limit: 20 }),
+      ).rejects.toMatchObject({ errorCode: 'AUTH_FORBIDDEN', status: 403 });
     });
 
     it('lọc cứng theo CSYT đăng nhập và phân trang', async () => {

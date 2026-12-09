@@ -1,12 +1,15 @@
 import {
   BadRequestException,
   ForbiddenException,
+  HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { EncounterStatus, EncounterType } from '@prisma/client';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
+import { BaseApiException } from '../../../core/exceptions/api.exception';
+import { AuthErrorCode } from '../../../core/constants/error-codes.constant';
 import type {
   ClinicalAccessDto,
   DoctorActivityQuery,
@@ -159,6 +162,14 @@ export class FacilityOversightService {
     }
     const facilityId = await this.repository.findFacilityIdByUserId(actor.id);
     if (!facilityId) throw new NotFoundException('Không tìm thấy hồ sơ Cơ sở y tế.');
+    const hasContract = await this.repository.hasOperationalStaffingContract(facilityId);
+    if (!hasContract) {
+      throw new BaseApiException({
+        errorCode: AuthErrorCode.AUTH_FORBIDDEN,
+        status: HttpStatus.FORBIDDEN,
+        message: 'Cơ sở y tế chưa có hợp đồng B2B hiệu lực để truy cập phân hệ giám sát.',
+      });
+    }
     return facilityId;
   }
 

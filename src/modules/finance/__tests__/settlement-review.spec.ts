@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import type { FacilitySettlement } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
@@ -23,6 +24,7 @@ const statementId = '10000000-0000-4000-8000-000000000099';
 const reason = 'Số tiền trên bảng chưa khớp với hóa đơn.';
 
 describe('Facility settlement review and transfer evidence', () => {
+  let hasOperationalStaffingContract: jest.Mock;
   let service: FinanceServiceImpl;
   let current: FacilitySettlement;
   const updateSettlement = jest.fn();
@@ -80,10 +82,12 @@ describe('Facility settlement review and transfer evidence', () => {
         return current;
       },
     );
+    hasOperationalStaffingContract = jest.fn().mockResolvedValue(true);
     const session = {
       findFacilityForUser: async (userId: string) => ({
         id: userId === facility.id ? 'own-facility' : 'other-facility',
       }),
+      hasOperationalStaffingContract,
       findSettlement: async (id: string) =>
         id === current.id ? current : null,
       findEligibleInvoices,
@@ -497,5 +501,25 @@ describe('Facility settlement review and transfer evidence', () => {
         },
       }),
     );
+  });
+
+  it('rejects HEALTHCARE_FACILITY without active or historical B2B contract on getRevenueAnalytics and reviewSettlement', async () => {
+    hasOperationalStaffingContract.mockResolvedValueOnce(false);
+    await expect(
+      service.getRevenueAnalytics(facility, {
+        year: 2026,
+        month: 10,
+        environment: 'LIVE',
+      }),
+    ).rejects.toMatchObject({ errorCode: 'AUTH_FORBIDDEN', status: 403 });
+
+    hasOperationalStaffingContract.mockResolvedValueOnce(false);
+    await expect(
+      service.reviewSettlement(facility, 'settlement-1', {
+        action: 'CONFIRM',
+        reviewVersion: 1,
+        environment: 'LIVE',
+      }),
+    ).rejects.toMatchObject({ errorCode: 'AUTH_FORBIDDEN', status: 403 });
   });
 });

@@ -5,6 +5,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   MaxLength,
   MinLength,
@@ -37,12 +38,30 @@ export class CreateFacilityDto {
   @Transform(({ value }) => cleanFacilityText(value))
   @IsNotEmpty({ message: 'Tên cơ sở y tế không được để trống' })
   @IsString()
-  @MinLength(3, { message: 'Tên cơ sở y tế tối thiểu 3 ký tự' })
-  @MaxLength(255, { message: 'Tên cơ sở y tế tối đa 255 ký tự' })
+  @MinLength(5, { message: 'Tên cơ sở y tế tối thiểu 5 ký tự' })
+  @MaxLength(100, { message: 'Tên cơ sở y tế tối đa 100 ký tự' })
   @Matches(/^[\p{L}\p{M}\p{N}\s.,'&()/-]+$/u, {
     message: 'Tên cơ sở y tế chứa ký tự không được phép',
   })
+  @Matches(/^(?!\p{N})(?=.*\p{L}).+$/u, {
+    message: 'Tên cơ sở y tế không được bắt đầu bằng số và phải chứa chữ cái',
+  })
   facilityName!: string;
+
+  @ApiProperty({
+    description:
+      'ID hạng cơ sở y tế từ danh mục facility_tiers (bắt buộc UUID v4)',
+    example: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
+  })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
+  @IsNotEmpty({ message: 'Vui lòng chọn hạng cơ sở y tế' })
+  @IsString({ message: 'Hạng cơ sở y tế phải là chuỗi UUID' })
+  @IsUUID('4', {
+    message: 'Hạng cơ sở y tế không tồn tại hoặc đã ngừng áp dụng',
+  })
+  facilityTierId!: string;
 
   @ApiProperty({
     description: 'Họ và tên người đại diện pháp luật / liên hệ của cơ sở y tế',
@@ -51,10 +70,11 @@ export class CreateFacilityDto {
   @Transform(({ value }) => cleanFacilityText(value))
   @IsNotEmpty({ message: 'Tên người đại diện không được để trống' })
   @IsString()
-  @MinLength(2, { message: 'Tên người đại diện tối thiểu 2 ký tự' })
+  @MinLength(5, { message: 'Tên người đại diện tối thiểu 5 ký tự' })
   @MaxLength(100, { message: 'Tên người đại diện tối đa 100 ký tự' })
-  @Matches(/^[\p{L}\p{M}\s'.-]+$/u, {
-    message: 'Tên người đại diện chỉ gồm chữ cái, khoảng trắng và dấu . \' -',
+  @Matches(/^(?=.*\p{L})[\p{L}\p{M}\s'.-]+$/u, {
+    message:
+      "Tên người đại diện chỉ gồm chữ cái, khoảng trắng và dấu . ' -",
   })
   representativeName!: string;
 
@@ -70,7 +90,7 @@ export class CreateFacilityDto {
   @IsNotEmpty({ message: 'Email không được để trống' })
   @IsString()
   @MaxLength(254, { message: 'Email tối đa 254 ký tự' })
-  @IsEmail({}, { message: 'Định dạng email không hợp lệ' })
+  @IsEmail({}, { message: 'Email không đúng định dạng (vd: contact@hospital.vn)' })
   email!: string;
 
   @ApiProperty({
@@ -89,21 +109,17 @@ export class CreateFacilityDto {
   })
   phone!: string;
 
-  @ApiPropertyOptional({
-    description: 'Địa chỉ trụ sở của cơ sở y tế (tùy chọn khi tạo tài khoản)',
+  @ApiProperty({
+    description: 'Địa chỉ trụ sở của cơ sở y tế (bắt buộc)',
     example: '123 Giải Phóng, Phường Đồng Tâm, Quận Hai Bà Trưng, Hà Nội',
   })
-  @IsOptional()
-  @Transform(({ value }) => {
-    if (typeof value !== 'string') return value;
-    const cleaned = value
-      .normalize('NFC')
-      .replace(/[\u200B\u00A0]/g, ' ')
-      .trim()
-      .replace(/\s+/g, ' ');
-    return cleaned.length > 0 ? cleaned : undefined;
-  })
+  @Transform(({ value }) => cleanFacilityText(value))
+  @IsNotEmpty({ message: 'Địa chỉ trụ sở không được để trống' })
   @IsString({ message: 'Địa chỉ phải là chuỗi ký tự' })
-  @MaxLength(500, { message: 'Địa chỉ tối đa 500 ký tự' })
-  address?: string;
+  @MaxLength(500, { message: 'Địa chỉ trụ sở tối đa 500 ký tự' })
+  @Matches(/\p{L}/u, {
+    message:
+      'Địa chỉ trụ sở không được chỉ gồm chữ số (phải có tên đường/khu vực)',
+  })
+  address!: string;
 }

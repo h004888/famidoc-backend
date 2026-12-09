@@ -353,6 +353,26 @@ export class PricingPolicyService {
     return this.facilityTierView({ id: facilityId });
   }
 
+  /** Danh mục hạng và cấp chuyên môn kỹ thuật CSYT đang áp dụng (chuẩn Việt Nam). */
+  async listActiveFacilityTierCatalog() {
+    return this.prisma.facilityTierCatalog.findMany({
+      where: { isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
+      select: {
+        id: true,
+        code: true,
+        nameVi: true,
+        hospitalGrade: true,
+        technicalLevel: true,
+        facilityCategory: true,
+        ownershipType: true,
+        pricingTier: true,
+        sortOrder: true,
+        description: true,
+      },
+    });
+  }
+
   /** CSYT khai hạng cao hơn phòng khám thường đang chờ Admin xác nhận. */
   async listPendingFacilityTiers() {
     const rows = await this.prisma.healthcareFacility.findMany({

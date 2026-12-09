@@ -197,6 +197,16 @@ export class AuthController {
     return this.authService.requestForgotPassword(dto);
   }
 
+  @Post('verify-reset-otp')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Xác thực mã OTP đặt lại mật khẩu trước khi nhập mật khẩu mới' })
+  @ApiBody({ type: VerifyEmailOtpDto })
+  @ApiResponse({ status: 200, description: 'Mã OTP hợp lệ' })
+  @ApiResponse({ status: 401, description: 'OTP không hợp lệ hoặc đã hết hạn' })
+  verifyResetOtp(@Body() dto: VerifyEmailOtpDto) {
+    return this.authService.verifyResetOtp(dto);
+  }
+
   @Post('reset-password')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Đặt lại mật khẩu mới bằng OTP' })

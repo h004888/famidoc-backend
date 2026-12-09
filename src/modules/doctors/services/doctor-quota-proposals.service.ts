@@ -43,6 +43,21 @@ export class DoctorQuotaProposalsService {
       );
     }
 
+    if (this.prisma.b2bStaffingContract?.findFirst) {
+      const b2bContract = await this.prisma.b2bStaffingContract.findFirst({
+        where: {
+          facilityId: facility.id,
+          status: { in: ['ACTIVE', 'EXPIRED', 'TERMINATED'] },
+        },
+        select: { id: true },
+      });
+      if (!b2bContract) {
+        throw new ForbiddenException(
+          'Cơ sở y tế chưa có hợp đồng B2B hiệu lực để đề xuất điều chỉnh quota bác sĩ',
+        );
+      }
+    }
+
     const doctor = await this.prisma.doctor.findUnique({
       where: { id: doctorId },
     });

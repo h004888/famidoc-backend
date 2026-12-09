@@ -88,6 +88,9 @@ const FIELD_LABELS: Record<string, string> = {
   email: 'Email',
   phone: 'Số điện thoại',
   password: 'Mật khẩu',
+  newPassword: 'Mật khẩu mới',
+  oldPassword: 'Mật khẩu hiện tại',
+  otp: 'Mã OTP',
   fullName: 'Họ và tên',
   page: 'Trang',
   limit: 'Số lượng mỗi trang',
@@ -151,7 +154,24 @@ export class StandardApiResponseFilter implements ExceptionFilter {
           : HttpStatus.BAD_REQUEST;
       const problem: ProblemDetails = ex.toProblemDetails(instance);
       delete (problem as any).type;
-      problem.detail = this.ensureVietnameseDetail(problem.detail, status);
+      if (Array.isArray(problem.invalidParams) && problem.invalidParams.length > 0) {
+        // Lỗi validation DTO (422): đảm bảo 100% invalidParams[].message là tiếng Việt
+        // (AGENTS.md) kể cả khi exceptionFactory đưa message class-validator tiếng Anh thô.
+        const translatedParams = this.translateInvalidParamMessages(
+          problem.invalidParams,
+        );
+        problem.invalidParams = translatedParams;
+        if (
+          !VIETNAMESE_CHAR_REGEX.test(problem.detail ?? '') &&
+          translatedParams.length > 0
+        ) {
+          problem.detail = translatedParams
+            .map((item) => item.message)
+            .join(' ');
+        }
+      } else {
+        problem.detail = this.ensureVietnameseDetail(problem.detail, status);
+      }
 
       response
         .status(status)
@@ -564,6 +584,30 @@ export class StandardApiResponseFilter implements ExceptionFilter {
     return 'unknown';
   }
 
+  /**
+   * Đảm bảo 100% invalidParams[].message là tiếng Việt cho lỗi 422 sinh từ
+   * ValidationException (exceptionFactory của ValidationPipe toàn cục).
+   * Message đã tiếng Việt đi qua nguyên vẹn; message tiếng Anh được dịch
+   * qua cùng bộ rule với đường dẫn ValidationPipe message-array (Case 2).
+   */
+  private translateInvalidParamMessages(
+    invalidParams: InvalidParamItem[],
+  ): InvalidParamItem[] {
+    return invalidParams.map((param) => {
+      const rawMessage = String(param?.message ?? '').trim();
+      if (VIETNAMESE_CHAR_REGEX.test(rawMessage)) {
+        return param;
+      }
+      const field = typeof param?.field === 'string' ? param.field : '';
+      const translated = this.translateValidationMessage(field, rawMessage);
+      let issue = param?.issue;
+      if (typeof issue !== 'string' || !issue.trim()) {
+        issue = ValidationIssue.INVALID_FORMAT;
+      }
+      return { ...param, issue, message: translated };
+    });
+  }
+
   private translateValidationMessage(field: string, msgStr: string): string {
     if (VIETNAMESE_CHAR_REGEX.test(msgStr)) {
       return msgStr;
@@ -595,6 +639,39 @@ export class StandardApiResponseFilter implements ExceptionFilter {
     );
     if (maxLenMatch) {
       return `${label} không được vượt quá ${maxLenMatch[1]} ký tự.`;
+    }
+
+    // Custom password strength messages (class-validator @Length/@Matches trong auth DTOs).
+    // ValidationPipe có thể gộp nhiều constraint của cùng property bằng dấu cách,
+    // nên dịch từng segment khớp rồi ghép lại thay vì trả sớm.
+    const pwdSegments: string[] = [];
+    const pwdRangeMatch =
+      /password must be between (\d+) and (\d+) characters/i.exec(msgStr);
+    if (pwdRangeMatch) {
+      pwdSegments.push(
+        `${label} phải có từ ${pwdRangeMatch[1]} đến ${pwdRangeMatch[2]} ký tự.`,
+      );
+    }
+    if (
+      /password/i.test(msgStr) &&
+      lower.includes('uppercase') &&
+      lower.includes('lowercase')
+    ) {
+      pwdSegments.push(
+        `${label} phải chứa chữ hoa, chữ thường, chữ số và ký tự đặc biệt.`,
+      );
+    }
+    if (pwdSegments.length > 0) {
+      return pwdSegments.join(' ');
+    }
+    if (lower.includes('must be exactly 6 digits')) {
+      return `${label} phải gồm đúng 6 chữ số.`;
+    }
+    if (lower.includes('must contain only numbers')) {
+      return `${label} chỉ được chứa chữ số.`;
+    }
+    if (lower.includes('must be a valid email address')) {
+      return `${label} không đúng định dạng email.`;
     }
 
     const minValMatch = /must not be less than (-?\d+(?:\.\d+)?)/i.exec(msgStr);

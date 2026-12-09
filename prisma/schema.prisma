@@ -288,6 +288,38 @@ enum FacilityTier {
   CENTRAL
 }
 
+/// Xếp hạng bệnh viện theo quy định Bộ Y tế Việt Nam.
+enum HospitalGrade {
+  SPECIAL
+  GRADE_1
+  GRADE_2
+  GRADE_3
+  GRADE_4
+  UNRANKED
+}
+
+/// 3 cấp chuyên môn kỹ thuật theo Luật Khám bệnh, chữa bệnh 15/2023/QH15 & NĐ 96/2023/NĐ-CP.
+enum FacilityTechnicalLevel {
+  INITIAL
+  BASIC
+  SPECIALIZED
+}
+
+/// Loại hình cơ sở khám bệnh, chữa bệnh.
+enum FacilityCategory {
+  HOSPITAL
+  POLYCLINIC
+  SPECIALTY_CLINIC
+  HEALTH_STATION
+}
+
+/// Hình thức sở hữu cơ sở y tế.
+enum FacilityOwnershipType {
+  PUBLIC
+  PRIVATE
+  ANY
+}
+
 /// Trình độ chuyên môn chuẩn hóa của bác sĩ (thay cho academicTitle tự do khi tính giá).
 enum DoctorDegree {
   BS
@@ -504,24 +536,52 @@ model HealthcareFacility {
   legalRejectionReason String?                    @map("legal_rejection_reason") @db.Text
   legalSubmittedAt     DateTime?                  @map("legal_submitted_at") @db.Timestamptz()
   verificationStatus   FacilityVerificationStatus @default(PENDING) @map("verification_status")
-  facilityTier         FacilityTier               @default(STANDARD_CLINIC) @map("facility_tier")
-  facilityTierVerifiedAt DateTime?                @map("facility_tier_verified_at") @db.Timestamptz()
-  facilityTierVerifiedBy String?                  @map("facility_tier_verified_by") @db.Uuid
-  createdAt          DateTime                   @default(now()) @map("created_at") @db.Timestamptz()
-  updatedAt          DateTime                   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+  facilityTier           FacilityTier            @default(STANDARD_CLINIC) @map("facility_tier")
+  facilityTierId         String?                 @map("facility_tier_id") @db.Uuid
+  technicalLevel         FacilityTechnicalLevel? @map("technical_level")
+  tierEvidenceNote       String?                 @map("tier_evidence_note") @db.Text
+  facilityTierVerifiedAt DateTime?               @map("facility_tier_verified_at") @db.Timestamptz()
+  facilityTierVerifiedBy String?                 @map("facility_tier_verified_by") @db.Uuid
+  createdAt              DateTime                @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt              DateTime                @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   // Relations
-  user                User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  user                User                       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  facilityTierCatalog FacilityTierCatalog?       @relation(fields: [facilityTierId], references: [id], onDelete: SetNull)
   doctors             Doctor[]
   staffingContracts   B2bStaffingContract[]
   medicalContracts    MedicalContract[]
   facilitySettlements FacilitySettlement[]
   quotaProposals      DoctorQuotaProposal[]
   matchingSessions    MatchingSession[]
-  assignedQueueItems  MatchingQueueRequest[] @relation("QueueAssignedFacility")
+  assignedQueueItems  MatchingQueueRequest[]     @relation("QueueAssignedFacility")
   continuityIncidents DoctorContinuityIncident[]
 
+  @@index([facilityTierId])
   @@map("healthcare_facilities")
+}
+
+/// Danh mục Hạng & Cấp chuyên môn kỹ thuật Cơ sở Y tế tại Việt Nam
+/// (Luật KBCB 15/2023/QH15, NĐ 96/2023/NĐ-CP & xếp hạng bệnh viện).
+model FacilityTierCatalog {
+  id               String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code             String                 @unique @db.VarChar(40)
+  nameVi           String                 @map("name_vi") @db.VarChar(120)
+  hospitalGrade    HospitalGrade          @map("hospital_grade")
+  technicalLevel   FacilityTechnicalLevel @map("technical_level")
+  facilityCategory FacilityCategory       @map("facility_category")
+  ownershipType    FacilityOwnershipType  @default(ANY) @map("ownership_type")
+  pricingTier      FacilityTier           @default(STANDARD_CLINIC) @map("pricing_tier")
+  sortOrder        Int                    @default(0) @map("sort_order") @db.SmallInt
+  isActive         Boolean                @default(true) @map("is_active")
+  description      String?                @db.Text
+  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt        DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  facilities HealthcareFacility[]
+
+  @@index([isActive, sortOrder])
+  @@map("facility_tiers")
 }
 
 model Doctor {

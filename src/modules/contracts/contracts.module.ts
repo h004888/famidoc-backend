@@ -39,6 +39,7 @@ import { SigningDeadlineWorker } from './services/signing-deadline-worker.servic
     SigningDeadlineWorker,
   ],
   exports: [
+    CONTRACTS_SERVICE_TOKEN,
     ContractDocumentRendererService,
     ContractPdfRendererService,
     DoctorContinuityService,

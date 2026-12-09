@@ -33,6 +33,7 @@ import {
   type Prisma,
 } from '@prisma/client';
 import type {
+  DoctorStatusCounts,
   FacilityLegalDocumentType,
   IDoctorsService,
   UploadedDoctorCredentialFiles,
@@ -46,6 +47,7 @@ import type {
 } from '../../dtos/verify-credentials.dto';
 import type { DoctorResponseDto } from '../../dtos/doctor-response.dto';
 import type { CreateFacilityDto } from '../../dtos/create-facility.dto';
+import type { DeleteFacilityDto } from '../../dtos/delete-facility.dto';
 import type { SubmitFacilityLegalProfileDto } from '../../dtos/submit-facility-legal-profile.dto';
 import type { VerifyFacilityLegalDto } from '../../dtos/verify-facility-legal.dto';
 import type { FacilityResponseDto } from '../../dtos/facility-response.dto';
@@ -74,6 +76,10 @@ import {
   computeQuotaMetrics,
   countActiveAndHeldMap,
 } from '../../../contracts/pricing/doctor-quota.helper';
+import {
+  CONTRACTS_SERVICE_TOKEN,
+  type IContractsService,
+} from '../../../contracts/services/interfaces/contracts.service.interface';
 import { inferDoctorClinicalTier } from '../../utils/doctor-clinical-tier.util';
 import { resolveAppPublicUrl } from '../../../../core/mailer/templates/famidoc-email-layout';
 import {
@@ -121,6 +127,9 @@ export class DoctorsServiceImpl implements IDoctorsService {
     @Inject('MAILER_SERVICE')
     private readonly mailerService?: any,
     private readonly storage?: StorageService,
+    @Optional()
+    @Inject(CONTRACTS_SERVICE_TOKEN)
+    private readonly contractsService?: IContractsService,
   ) {}
 
   private async assertActiveFacilityWithB2bContract(actor: AuthenticatedUser) {
@@ -1153,11 +1162,31 @@ export class DoctorsServiceImpl implements IDoctorsService {
     return this.storage.downloadFile(credential.fileKey);
   }
 
-  private validateFacilityCredentialReview(
+  private async assertFacilityOperationalB2bContract(
+    facilityId: string,
+  ): Promise<void> {
+    if (!this.prisma.b2bStaffingContract?.findFirst) {
+      return;
+    }
+    const contract = await this.prisma.b2bStaffingContract.findFirst({
+      where: {
+        facilityId,
+        status: { in: ['ACTIVE', 'EXPIRED', 'TERMINATED'] },
+      },
+      select: { id: true },
+    });
+    if (!contract) {
+      throw new ForbiddenException(
+        'Cơ sở y tế chưa có hợp đồng B2B hiệu lực để thực hiện thao tác này.',
+      );
+    }
+  }
+
+  private async validateFacilityCredentialReview(
     actor: AuthenticatedUser,
     doctor: any,
     dto: FacilityVerifyCredentialsDto,
-  ): void {
+  ): Promise<void> {
     if (actor.role === 'HEALTHCARE_FACILITY') {
       if (doctor.facility.userId !== actor.id) {
         throw new ForbiddenException(
@@ -1169,6 +1198,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
           'Cơ sở y tế chưa hoàn tất thẩm định pháp lý (ACTIVE).',
         );
       }
+      await this.assertFacilityOperationalB2bContract(doctor.facility.id);
     } else if (actor.role !== 'ADMIN') {
       throw new ForbiddenException('Bạn không có quyền thẩm định hồ sơ bác sĩ');
     }
@@ -1344,7 +1374,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
       throw new NotFoundException('Không tìm thấy thông tin bác sĩ');
     }
 
-    this.validateFacilityCredentialReview(actor, doctor, dto);
+    await this.validateFacilityCredentialReview(actor, doctor, dto);
 
     const updated = await this.prisma.$transaction((tx) =>
       this.applyFacilityCredentialDecisionInTx(
@@ -1616,6 +1646,27 @@ export class DoctorsServiceImpl implements IDoctorsService {
       );
     }
 
+    if (dto.approved) {
+      const requiredDefs: Array<{ type: string; label: string }> = [
+        { type: 'PRACTICE_LICENSE_CCHN', label: 'Chứng chỉ / Giấy phép hành nghề (CCHN/GPHN)' },
+        { type: 'DEGREE', label: 'Bằng chuyên môn' },
+        { type: 'FAMILY_MEDICINE_CERT', label: 'Chứng chỉ Y học gia đình' },
+      ];
+      const creds = Array.isArray(doctor.credentials) ? doctor.credentials : [];
+      const missingLabels = requiredDefs
+        .filter((def) => {
+          const found = creds.find((c: any) => c.credentialType === def.type);
+          return !found || !String(found.fileUrl ?? '').trim();
+        })
+        .map((def) => def.label);
+
+      if (missingLabels.length > 0) {
+        throw new BadRequestException(
+          `Hồ sơ chưa đủ 3 loại văn bằng/chứng chỉ bắt buộc kèm bản scan để kích hoạt (thiếu: ${missingLabels.join(', ')}).`,
+        );
+      }
+    }
+
     if (
       !dto.approved &&
       (!dto.rejectionReason || !dto.rejectionReason.trim())
@@ -1703,12 +1754,13 @@ export class DoctorsServiceImpl implements IDoctorsService {
     total: number;
     page: number;
     limit: number;
+    statusCounts: DoctorStatusCounts;
   }> {
     const page = Math.max(1, query.page || 1);
     const limit = Math.min(50, Math.max(1, query.limit || 10));
     const skip = (page - 1) * limit;
 
-    const where: any = {};
+    const baseWhere: any = {};
 
     if (actor.role === 'HEALTHCARE_FACILITY') {
       const facility = await this.prisma.healthcareFacility.findUnique({
@@ -1719,10 +1771,11 @@ export class DoctorsServiceImpl implements IDoctorsService {
           'Cơ sở y tế chưa hoàn tất thẩm định pháp lý (ACTIVE).',
         );
       }
-      where.facilityId = facility.id;
+      await this.assertFacilityOperationalB2bContract(facility.id);
+      baseWhere.facilityId = facility.id;
     } else if (actor.role === 'ADMIN') {
       if (query.facilityId) {
-        where.facilityId = query.facilityId;
+        baseWhere.facilityId = query.facilityId;
       }
     } else {
       throw new ForbiddenException(
@@ -1730,18 +1783,32 @@ export class DoctorsServiceImpl implements IDoctorsService {
       );
     }
 
+    const trimmedSearch = query.search?.trim();
+    if (trimmedSearch) {
+      baseWhere.OR = [
+        { doctorName: { contains: trimmedSearch, mode: 'insensitive' } },
+        { specialty: { contains: trimmedSearch, mode: 'insensitive' } },
+        {
+          credentials: {
+            some: {
+              certificateNumber: { contains: trimmedSearch, mode: 'insensitive' },
+            },
+          },
+        },
+      ];
+    }
+
+    const where: any = { ...baseWhere };
     if (query.onboardingStatus) {
       where.onboardingStatus = query.onboardingStatus;
     }
 
-    if (query.search) {
-      where.OR = [
-        { doctorName: { contains: query.search, mode: 'insensitive' } },
-        { specialty: { contains: query.search, mode: 'insensitive' } },
-      ];
-    }
+    const orderBy =
+      query.onboardingStatus === 'FACILITY_VERIFIED'
+        ? [{ credentialsSubmittedAt: 'asc' as const }, { createdAt: 'asc' as const }]
+        : [{ createdAt: 'desc' as const }];
 
-    const [total, items] = await Promise.all([
+    const [total, items, groupedCounts] = await Promise.all([
       this.prisma.doctor.count({ where }),
       this.prisma.doctor.findMany({
         where,
@@ -1752,9 +1819,40 @@ export class DoctorsServiceImpl implements IDoctorsService {
           credentials: true,
           user: { select: { email: true, phone: true } },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy,
       }),
+      typeof this.prisma.doctor.groupBy === 'function'
+        ? this.prisma.doctor.groupBy({
+            by: ['onboardingStatus'],
+            where: baseWhere,
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
     ]);
+
+    const statusCounts: DoctorStatusCounts = {
+      ALL: 0,
+      FACILITY_VERIFIED: 0,
+      PENDING_FACILITY_REVIEW: 0,
+      ACTIVE: 0,
+      PENDING_SUBMISSION: 0,
+      SUSPENDED: 0,
+    };
+
+    if (Array.isArray(groupedCounts) && groupedCounts.length > 0) {
+      for (const row of groupedCounts as Array<{
+        onboardingStatus: keyof Omit<DoctorStatusCounts, 'ALL'>;
+        _count: { _all: number };
+      }>) {
+        const count = row._count?._all ?? 0;
+        if (row.onboardingStatus in statusCounts) {
+          statusCounts[row.onboardingStatus] = count;
+        }
+        statusCounts.ALL += count;
+      }
+    } else if (!query.onboardingStatus) {
+      statusCounts.ALL = total;
+    }
 
     const doctorIds = items.map((doc) => doc.id);
     const activeHeldMap =
@@ -1772,6 +1870,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
       total,
       page,
       limit,
+      statusCounts,
     };
   }
 
@@ -1908,6 +2007,9 @@ export class DoctorsServiceImpl implements IDoctorsService {
       facilityName: string;
       representativeName: string;
       address: string;
+      facilityTierId: string;
+      facilityTier: 'STANDARD_CLINIC' | 'PREMIUM_PRIVATE' | 'PROVINCIAL' | 'CENTRAL';
+      technicalLevel: 'INITIAL' | 'BASIC' | 'SPECIALIZED';
       passwordHash: string;
       randomSuffix: string;
       ip: string;
@@ -1931,6 +2033,9 @@ export class DoctorsServiceImpl implements IDoctorsService {
         facilityName: params.facilityName,
         address: params.address,
         hotline: params.phone,
+        facilityTierId: params.facilityTierId,
+        facilityTier: params.facilityTier,
+        technicalLevel: params.technicalLevel,
         licenseNumber: `PENDING_LICENSE_${params.randomSuffix}`,
         taxCode: `PENDING_TAX_${params.randomSuffix}`,
         bankName: 'CHƯA_CẬP_NHẬT',
@@ -1938,7 +2043,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
         bankAccountHolder: 'CHƯA_CẬP_NHẬT',
         verificationStatus: 'PENDING',
       },
-      include: { user: true },
+      include: { user: true, facilityTierCatalog: true },
     });
 
     await tx.auditLog.create({
@@ -2005,7 +2110,27 @@ export class DoctorsServiceImpl implements IDoctorsService {
     }
     const facilityName = dto.facilityName.trim();
     const representativeName = dto.representativeName.trim();
-    const address = dto.address?.trim() || 'Chưa cập nhật địa chỉ';
+    const address = dto.address.trim();
+
+    // VAL-FACTIER-BE-02 / DEC-01: kiểm tra hạng CSYT tồn tại và đang hoạt động trong facility_tiers.
+    const tierCatalog = await this.prisma.facilityTierCatalog.findFirst({
+      where: {
+        id: dto.facilityTierId,
+        isActive: true,
+      },
+    });
+    if (!tierCatalog) {
+      throw new ValidationException(
+        [
+          {
+            field: 'facilityTierId',
+            message: 'Hạng cơ sở y tế không tồn tại hoặc đã ngừng áp dụng',
+            issue: ValidationIssue.INVALID_FORMAT,
+          },
+        ],
+        'Hạng cơ sở y tế không tồn tại hoặc đã ngừng áp dụng',
+      );
+    }
 
     // ERR-EMAIL-BE-02 / ERR-PHONE-BE-02: kiểm tra trùng theo thứ tự email → phone
     // và tách biệt rõ từng field để FE gắn lỗi inline đúng ô.
@@ -2080,6 +2205,9 @@ export class DoctorsServiceImpl implements IDoctorsService {
           facilityName,
           representativeName,
           address,
+          facilityTierId: tierCatalog.id,
+          facilityTier: tierCatalog.pricingTier,
+          technicalLevel: tierCatalog.technicalLevel,
           passwordHash,
           randomSuffix,
           ip,
@@ -2168,6 +2296,201 @@ export class DoctorsServiceImpl implements IDoctorsService {
     }
 
     return result;
+  }
+
+  /** BR-RESEND-01..02 / DEC-02: sinh mật khẩu tạm mới & gửi lại email đăng nhập cho CSYT chưa đổi mật khẩu. */
+  async resendFacilityCredentials(
+    actor: AuthenticatedUser,
+    facilityId: string,
+    ip: string,
+  ): Promise<{ emailDeliveryStatus: 'SENT' | 'FAILED' }> {
+    if (actor.role !== 'ADMIN') {
+      throw new ForbiddenException(
+        'Chỉ Quản trị viên mới có quyền gửi lại thông tin đăng nhập Cơ sở y tế',
+      );
+    }
+
+    const facility = await this.prisma.healthcareFacility.findUnique({
+      where: { id: facilityId },
+      include: { user: true },
+    });
+
+    if (!facility || !facility.user) {
+      throw new NotFoundException('Không tìm thấy thông tin cơ sở y tế');
+    }
+
+    if (
+      facility.verificationStatus !== 'PENDING' ||
+      !facility.user.mustChangePassword
+    ) {
+      throw new BusinessConflictException(
+        DoctorErrorCode.FACILITY_CREDENTIALS_ALREADY_ACTIVATED,
+        'Tài khoản cơ sở y tế đã được kích hoạt hoặc đã đổi mật khẩu, không thể gửi lại mật khẩu khởi tạo',
+        'Tài khoản cơ sở y tế đã được kích hoạt hoặc đã đổi mật khẩu, không thể gửi lại mật khẩu khởi tạo',
+      );
+    }
+
+    const initialPassword = this.generateRandomInitialPassword();
+    const passwordHash = hashSync(initialPassword, 10);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: facility.userId },
+        data: {
+          passwordHash,
+          mustChangePassword: true,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          actorUserId: actor.id,
+          action: 'FACILITY_CREDENTIALS_RESENT_BY_ADMIN',
+          resourceName: 'HealthcareFacility',
+          resourceId: facility.id,
+          clientIp: ip || '127.0.0.1',
+          timestamp: new Date(),
+        },
+      });
+    });
+
+    let emailDeliveryStatus: 'SENT' | 'FAILED' = 'SENT';
+    if (this.mailerService?.sendMail) {
+      try {
+        await Promise.race([
+          this.mailerService.sendMail({
+            to: facility.user.email,
+            ...buildFacilityProvisioningEmail({
+              recipientName:
+                facility.user.fullName || facility.facilityName,
+              facilityName: facility.facilityName,
+              email: facility.user.email,
+              initialPassword,
+              loginUrl: resolveAppPublicUrl('/login'),
+            }),
+          }),
+          new Promise<never>((_, reject) =>
+            setTimeout(
+              () =>
+                reject(
+                  new Error('Mail delivery timeout after 10 seconds'),
+                ),
+              10000,
+            ),
+          ),
+        ]);
+      } catch (mailErr: any) {
+        emailDeliveryStatus = 'FAILED';
+        this.logger.warn(
+          `Gửi lại email khởi tạo CSYT thất bại (${maskEmailForLog(facility.user.email)}, ${maskPhoneForLog(facility.user.phone ?? '')}): ${
+            mailErr?.message || mailErr
+          }`,
+        );
+      }
+    } else {
+      emailDeliveryStatus = 'FAILED';
+    }
+
+    return { emailDeliveryStatus };
+  }
+
+  /**
+   * Hủy / xóa vĩnh viễn CSYT tạo nhầm ở trạng thái PENDING_LEGAL hoặc REJECTED
+   * khi chưa phát sinh bác sĩ, hợp đồng hay lịch khám; giữ lại audit log hệ thống.
+   */
+  async deleteFacilityByAdmin(
+    actor: AuthenticatedUser,
+    facilityId: string,
+    dto: DeleteFacilityDto,
+    ip: string,
+  ): Promise<{ id: string; deleted: boolean }> {
+    if (actor.role !== 'ADMIN') {
+      throw new ForbiddenException(
+        'Chỉ Quản trị viên mới có quyền hủy Cơ sở y tế',
+      );
+    }
+
+    const facility = await this.prisma.healthcareFacility.findUnique({
+      where: { id: facilityId },
+      include: {
+        user: true,
+        _count: {
+          select: {
+            doctors: true,
+            staffingContracts: true,
+            medicalContracts: true,
+            facilitySettlements: true,
+            quotaProposals: true,
+            matchingSessions: true,
+            assignedQueueItems: true,
+            continuityIncidents: true,
+          },
+        },
+      },
+    });
+
+    if (!facility || !facility.user) {
+      throw new NotFoundException('Không tìm thấy thông tin cơ sở y tế');
+    }
+
+    const onboardingStatus = this.resolveFacilityOnboardingStatus(facility);
+    if (onboardingStatus !== 'PENDING_LEGAL' && onboardingStatus !== 'REJECTED') {
+      throw new BusinessConflictException(
+        DoctorErrorCode.FACILITY_DELETE_BLOCKED,
+        'Chỉ được hủy cơ sở y tế ở trạng thái Chờ nộp hồ sơ hoặc Hồ sơ bị từ chối',
+        'Chỉ được hủy cơ sở y tế ở trạng thái Chờ nộp hồ sơ hoặc Hồ sơ bị từ chối',
+      );
+    }
+
+    const c = facility._count ?? {};
+    const totalLinked =
+      (c.doctors ?? 0) +
+      (c.staffingContracts ?? 0) +
+      (c.medicalContracts ?? 0) +
+      (c.facilitySettlements ?? 0) +
+      (c.quotaProposals ?? 0) +
+      (c.matchingSessions ?? 0) +
+      (c.assignedQueueItems ?? 0) +
+      (c.continuityIncidents ?? 0);
+
+    if (totalLinked > 0) {
+      throw new BusinessConflictException(
+        DoctorErrorCode.FACILITY_DELETE_BLOCKED,
+        'Không thể hủy cơ sở y tế đã phát sinh bác sĩ, hợp đồng hoặc dữ liệu vận hành',
+        'Không thể hủy cơ sở y tế đã phát sinh bác sĩ, hợp đồng hoặc dữ liệu vận hành',
+      );
+    }
+
+    const reason = dto.reason.trim();
+    await this.prisma.$transaction(async (tx) => {
+      if ((tx as any).notification?.deleteMany) {
+        await (tx as any).notification.deleteMany({
+          where: { userId: facility.userId },
+        });
+      }
+      if ((tx as any).authSession?.deleteMany) {
+        await (tx as any).authSession.deleteMany({
+          where: { userId: facility.userId },
+        });
+      }
+      await tx.healthcareFacility.delete({ where: { id: facility.id } });
+      await tx.user.delete({ where: { id: facility.userId } });
+      await tx.auditLog.create({
+        data: {
+          actorUserId: actor.id,
+          action: 'FACILITY_CANCELLED_AND_DELETED_BY_ADMIN',
+          resourceName: 'HealthcareFacility',
+          resourceId: facility.id,
+          clientIp: ip || '127.0.0.1',
+          details: {
+            facilityName: facility.facilityName,
+            reason,
+          },
+          timestamp: new Date(),
+        },
+      });
+    });
+
+    return { id: facility.id, deleted: true };
   }
 
   private readonly facilityIdempotencyCache = new Map<
@@ -2284,6 +2607,16 @@ export class DoctorsServiceImpl implements IDoctorsService {
     businessDocumentKey: string | undefined,
     ip: string,
   ) {
+    const hasProvisionedFacilityName = Boolean(
+      typeof facility.facilityName === 'string' &&
+        facility.facilityName.trim().length > 0,
+    );
+    const hasProvisionedAddress = Boolean(
+      typeof facility.address === 'string' &&
+        facility.address.trim().length > 0 &&
+        facility.address.trim() !== 'Chưa cập nhật địa chỉ',
+    );
+
     const fac = await tx.healthcareFacility.update({
       where: { id: facility.id, verificationStatus: { not: 'ACTIVE' } },
       data: {
@@ -2295,8 +2628,10 @@ export class DoctorsServiceImpl implements IDoctorsService {
         bankCode: dto.bankCode?.trim().toUpperCase() || null,
         bankAccountNumber: dto.bankAccountNumber.trim(),
         bankAccountHolder: dto.bankAccountHolder.trim(),
-        facilityName: dto.facilityName?.trim() || facility.facilityName,
-        address: dto.address.trim(),
+        facilityName: hasProvisionedFacilityName
+          ? facility.facilityName
+          : dto.facilityName.trim(),
+        address: hasProvisionedAddress ? facility.address : dto.address.trim(),
         legalDocumentsUrl: null,
         legalDocumentKey: operatingDocumentKey ?? facility.legalDocumentKey,
         businessLicenseKey:
@@ -2477,7 +2812,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
     ip: string,
   ) {
     if (dto.approved) {
-      const fac = await tx.healthcareFacility.update({
+      return tx.healthcareFacility.update({
         where: { id: facilityId, updatedAt: facility.updatedAt },
         data: {
           verificationStatus: 'ACTIVE',
@@ -2486,44 +2821,6 @@ export class DoctorsServiceImpl implements IDoctorsService {
         },
         include: { user: true },
       });
-
-      await tx.auditLog.create({
-        data: {
-          actorUserId: actorId,
-          action: 'FACILITY_LEGAL_VERIFIED',
-          resourceName: 'HealthcareFacility',
-          resourceId: facilityId,
-          clientIp: ip || '127.0.0.1',
-          timestamp: new Date(),
-        },
-      });
-
-      await tx.notification.create({
-        data: {
-          userId: facility.userId,
-          title: 'Hồ sơ pháp lý cơ sở y tế đã được Quản trị viên phê duyệt',
-          content: `Chúc mừng! Cơ sở y tế ${fac.facilityName} đã hoàn tất thẩm định pháp lý (ACTIVE). Quý cơ sở hiện đã đủ điều kiện ký hợp đồng cung ứng nhân lực và tiếp nhận bác sĩ gia đình.`,
-          type: 'FACILITY_LEGAL_VERIFIED',
-          referenceId: fac.id,
-        },
-      });
-
-      if (this.mailerService?.sendMail && facility.user?.email) {
-        try {
-          await this.mailerService.sendMail({
-            to: facility.user.email,
-            ...buildFacilityLegalApprovedEmail({
-              recipientName: facility.user.fullName,
-              facilityName: facility.facilityName,
-              loginUrl: resolveAppPublicUrl('/login'),
-            }),
-          });
-        } catch {
-          // Silently ignore mail errors in dev
-        }
-      }
-
-      return fac;
     }
 
     const reason = dto.rejectionReason!.trim();
@@ -2644,7 +2941,165 @@ export class DoctorsServiceImpl implements IDoctorsService {
       ),
     );
 
-    return this.formatFacility(updated!);
+    const formatted = this.formatFacility(updated!);
+    if (!dto.approved) {
+      return formatted;
+    }
+
+    const autoB2bOutcome = await this.autoSendB2bContractAfterLegalApproval(
+      actor,
+      updated!.id,
+      ip,
+    );
+    await this.emitFacilityLegalApprovedSideEffects(
+      actor.id,
+      updated!,
+      ip,
+    );
+    return {
+      ...formatted,
+      ...autoB2bOutcome,
+    };
+  }
+
+  private async emitFacilityLegalApprovedSideEffects(
+    actorId: string,
+    fac: any,
+    ip: string,
+  ): Promise<void> {
+    await this.prisma.auditLog.create({
+      data: {
+        actorUserId: actorId,
+        action: 'FACILITY_LEGAL_VERIFIED',
+        resourceName: 'HealthcareFacility',
+        resourceId: fac.id,
+        clientIp: ip || '127.0.0.1',
+        timestamp: new Date(),
+      },
+    });
+
+    await this.prisma.notification.create({
+      data: {
+        userId: fac.userId,
+        title: 'Hồ sơ pháp lý cơ sở y tế đã được Quản trị viên phê duyệt',
+        content: `Chúc mừng! Cơ sở y tế ${fac.facilityName} đã hoàn tất thẩm định pháp lý (ACTIVE). Quý cơ sở hiện đã đủ điều kiện ký hợp đồng cung ứng nhân lực và tiếp nhận bác sĩ gia đình.`,
+        type: 'FACILITY_LEGAL_VERIFIED',
+        referenceId: fac.id,
+      },
+    });
+
+    if (this.mailerService?.sendMail && fac.user?.email) {
+      try {
+        await this.mailerService.sendMail({
+          to: fac.user.email,
+          ...buildFacilityLegalApprovedEmail({
+            recipientName: fac.user.fullName,
+            facilityName: fac.facilityName,
+            loginUrl: resolveAppPublicUrl('/login'),
+          }),
+        });
+      } catch {
+        // Silently ignore mail errors in dev
+      }
+    }
+  }
+
+  private async resolveDefaultB2bRevenueRates(): Promise<{
+    facilityRevenueRate: number;
+    platformCommissionRate: number;
+  }> {
+    try {
+      const rows = await this.prisma.systemConfiguration?.findMany?.({
+        where: {
+          configKey: { in: ['FACILITY_REVENUE_RATE', 'PLATFORM_COMMISSION_RATE'] },
+        },
+      });
+      if (Array.isArray(rows) && rows.length > 0) {
+        const fac = Number(
+          rows.find((r) => r.configKey === 'FACILITY_REVENUE_RATE')?.configValue,
+        );
+        const plat = Number(
+          rows.find((r) => r.configKey === 'PLATFORM_COMMISSION_RATE')
+            ?.configValue,
+        );
+        if (
+          Number.isInteger(fac) &&
+          Number.isInteger(plat) &&
+          fac + plat === 100
+        ) {
+          return { facilityRevenueRate: fac, platformCommissionRate: plat };
+        }
+      }
+    } catch {
+      // Fallback to 85/15 if systemConfig read fails
+    }
+    return { facilityRevenueRate: 85, platformCommissionRate: 15 };
+  }
+
+  private async autoSendB2bContractAfterLegalApproval(
+    actor: AuthenticatedUser,
+    facilityId: string,
+    ip: string,
+  ): Promise<{
+    autoB2bContractSent?: boolean;
+    autoB2bContractWarning?: string;
+  }> {
+    if (!this.contractsService) {
+      return {};
+    }
+
+    const start = todayInVietnam();
+    const end = new Date(
+      Date.UTC(
+        start.getUTCFullYear() + 2,
+        start.getUTCMonth(),
+        start.getUTCDate(),
+      ),
+    );
+    const startDate = start.toISOString().slice(0, 10);
+    const endDate = end.toISOString().slice(0, 10);
+    const { facilityRevenueRate, platformCommissionRate } =
+      await this.resolveDefaultB2bRevenueRates();
+
+    try {
+      await this.contractsService.createStaffingContract(
+        actor,
+        {
+          facilityId,
+          startDate,
+          endDate,
+          facilityRevenueRate,
+          platformCommissionRate,
+        },
+        ip,
+      );
+      return { autoB2bContractSent: true };
+    } catch (err) {
+      if (err instanceof ConflictException) {
+        return { autoB2bContractSent: false };
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.warn(
+        `Tạm dừng duyệt pháp lý cho CSYT ${facilityId} do tự động gửi hợp đồng B2B thất bại: ${message}`,
+      );
+      try {
+        await this.prisma.healthcareFacility.update({
+          where: { id: facilityId },
+          data: { verificationStatus: 'PENDING', updatedAt: new Date() },
+        });
+      } catch (rollbackErr) {
+        const rollbackMsg =
+          rollbackErr instanceof Error
+            ? rollbackErr.message
+            : String(rollbackErr);
+        this.logger.error(
+          `Không thể hoàn tác verificationStatus về PENDING cho CSYT ${facilityId}: ${rollbackMsg}`,
+        );
+      }
+      throw new ServiceUnavailableException(
+        'Không thể khởi tạo/gửi hợp đồng B2B qua Documenso. Quá trình duyệt pháp lý đã được tạm dừng để bạn thử lại sau.',
+      );
+    }
   }
 
   async getMyFacility(actor: AuthenticatedUser): Promise<FacilityResponseDto> {
@@ -3207,8 +3662,20 @@ export class DoctorsServiceImpl implements IDoctorsService {
       suspended: suspendedCount,
     };
 
+    const staffingFlagsMap = await this.getStaffingFlagsMap(
+      items.map((f) => f.id),
+    );
+
     return {
-      items: items.map((f) => this.formatFacility(f)),
+      items: items.map((f) =>
+        this.formatFacility(
+          f,
+          staffingFlagsMap.get(f.id) ?? {
+            hasActiveStaffingContract: false,
+            hasHistoricalStaffingContract: false,
+          },
+        ),
+      ),
       total,
       pagination: {
         page,
@@ -3345,7 +3812,82 @@ export class DoctorsServiceImpl implements IDoctorsService {
       throw new NotFoundException('Không tìm thấy thông tin cơ sở y tế');
     }
 
-    return this.formatFacility(facility);
+    let suspensionInfo: { reason: string | null; suspendedAt: string | null } | undefined;
+    if (facility.user?.status === 'SUSPENDED' && this.prisma.auditLog?.findFirst) {
+      const lastSuspendLog = await this.prisma.auditLog.findFirst({
+        where: {
+          resourceName: 'users',
+          resourceId: facility.userId,
+          action: 'ADMIN_SUSPEND_USER',
+        },
+        orderBy: { id: 'desc' },
+      });
+      const details = lastSuspendLog?.details as Record<string, unknown> | null | undefined;
+      suspensionInfo = {
+        reason: typeof details?.reason === 'string' ? details.reason : null,
+        suspendedAt: lastSuspendLog?.timestamp ? lastSuspendLog.timestamp.toISOString() : null,
+      };
+    }
+
+    const staffingFlagsMap = await this.getStaffingFlagsMap([facility.id]);
+    return this.formatFacility(
+      facility,
+      staffingFlagsMap.get(facility.id) ?? {
+        hasActiveStaffingContract: false,
+        hasHistoricalStaffingContract: false,
+      },
+      suspensionInfo,
+    );
+  }
+
+  private async getStaffingFlagsMap(facilityIds: string[]): Promise<
+    Map<
+      string,
+      {
+        hasActiveStaffingContract: boolean;
+        hasHistoricalStaffingContract: boolean;
+      }
+    >
+  > {
+    const map = new Map<
+      string,
+      {
+        hasActiveStaffingContract: boolean;
+        hasHistoricalStaffingContract: boolean;
+      }
+    >();
+    if (!facilityIds.length || !this.prisma.b2bStaffingContract?.findMany) {
+      return map;
+    }
+    const today = todayInVietnam();
+    const contracts = await this.prisma.b2bStaffingContract.findMany({
+      where: {
+        facilityId: { in: facilityIds },
+        status: { in: ['ACTIVE', 'EXPIRED', 'TERMINATED'] },
+      },
+      select: {
+        facilityId: true,
+        status: true,
+        startDate: true,
+        endDate: true,
+      },
+    });
+    for (const row of contracts) {
+      const prev = map.get(row.facilityId) ?? {
+        hasActiveStaffingContract: false,
+        hasHistoricalStaffingContract: false,
+      };
+      const isActiveToday =
+        row.status === 'ACTIVE' &&
+        row.startDate <= today &&
+        row.endDate >= today;
+      map.set(row.facilityId, {
+        hasActiveStaffingContract:
+          prev.hasActiveStaffingContract || isActiveToday,
+        hasHistoricalStaffingContract: true,
+      });
+    }
+    return map;
   }
 
   private formatFacility(
@@ -3353,6 +3895,10 @@ export class DoctorsServiceImpl implements IDoctorsService {
     staffingFlags?: {
       hasActiveStaffingContract: boolean;
       hasHistoricalStaffingContract: boolean;
+    },
+    suspensionInfo?: {
+      reason: string | null;
+      suspendedAt: string | null;
     },
   ): FacilityResponseDto {
     return {
@@ -3369,6 +3915,18 @@ export class DoctorsServiceImpl implements IDoctorsService {
       bankAccountNumber: facility.bankAccountNumber,
       bankAccountHolder: facility.bankAccountHolder,
       verificationStatus: facility.verificationStatus,
+      facilityTierId: facility.facilityTierId ?? null,
+      technicalLevel: facility.technicalLevel ?? null,
+      facilityTierCatalog: facility.facilityTierCatalog
+        ? {
+            id: facility.facilityTierCatalog.id,
+            code: facility.facilityTierCatalog.code,
+            nameVi: facility.facilityTierCatalog.nameVi,
+            hospitalGrade: facility.facilityTierCatalog.hospitalGrade,
+            technicalLevel: facility.facilityTierCatalog.technicalLevel,
+            pricingTier: facility.facilityTierCatalog.pricingTier,
+          }
+        : null,
       legalDocumentsUrl: facility.legalDocumentsUrl ?? null,
       hasLegalDocument: Boolean(facility.legalDocumentKey),
       hasOperatingLicense: Boolean(facility.legalDocumentKey),
@@ -3376,6 +3934,8 @@ export class DoctorsServiceImpl implements IDoctorsService {
       licenseIssuer: facility.licenseIssuer ?? null,
       licenseDate: facility.licenseDate ?? null,
       legalRejectionReason: facility.legalRejectionReason ?? null,
+      suspensionReason: suspensionInfo?.reason ?? null,
+      suspendedAt: suspensionInfo?.suspendedAt ?? null,
       onboardingStatus: this.resolveFacilityOnboardingStatus(facility),
       legalSubmittedAt: facility.legalSubmittedAt
         ? facility.legalSubmittedAt.toISOString()

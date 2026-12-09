@@ -33,7 +33,8 @@ export class ListDoctorsQueryDto {
   onboardingStatus?: DoctorOnboardingStatus;
 
   @ApiPropertyOptional({
-    description: 'Từ khóa tìm kiếm theo họ tên hoặc chuyên khoa của bác sĩ',
+    description:
+      'Từ khóa tìm kiếm theo họ tên, chuyên khoa hoặc số CCHN của bác sĩ',
     example: 'Nguyễn Văn An',
   })
   @IsOptional()

@@ -109,6 +109,7 @@ export interface EncountersSession {
   findFacilityByUserId(
     userId: string,
   ): Promise<Prisma.HealthcareFacilityGetPayload<Record<string, never>> | null>;
+  hasOperationalStaffingContract(facilityId: string): Promise<boolean>;
 
   createEncounter(
     data: Prisma.EncounterUncheckedCreateInput,
