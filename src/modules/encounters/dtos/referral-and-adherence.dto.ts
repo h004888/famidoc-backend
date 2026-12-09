@@ -4,6 +4,7 @@ import {
   PatientDocumentType,
   ReferralPatientProgress,
 } from '@prisma/client';
+import { Transform } from 'class-transformer';
 import {
   IsDateString,
   IsEnum,
@@ -11,18 +12,30 @@ import {
   IsOptional,
   IsString,
   MaxLength,
+  MinLength,
 } from 'class-validator';
+
+const trimString = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
 
 export class UpsertReferralOrderDto {
   @ApiProperty({ example: 'Khoa Tim mạch - Bệnh viện Bạch Mai' })
+  @Transform(trimString)
   @IsString()
   @IsNotEmpty({ message: 'Vui lòng nhập cơ sở y tế hoặc chuyên khoa gợi ý.' })
+  @MinLength(5, {
+    message: 'Cơ sở y tế / chuyên khoa gợi ý phải có ít nhất 5 ký tự.',
+  })
   @MaxLength(255)
   targetFacilityName!: string;
 
   @ApiProperty({ example: 'Siêu âm tim, điện tâm đồ để loại trừ thiếu máu cơ tim.' })
+  @Transform(trimString)
   @IsString()
   @IsNotEmpty({ message: 'Vui lòng nhập lý do và nội dung cần kiểm tra.' })
+  @MinLength(5, {
+    message: 'Lý do & nội dung cần kiểm tra phải có ít nhất 5 ký tự.',
+  })
   @MaxLength(2000)
   reasonForReferral!: string;
 

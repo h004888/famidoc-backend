@@ -88,7 +88,19 @@ export class SlotLedgerService {
          AND slot_date >= $2::date AND slot_date <= $3::date
          AND ($4::uuid IS NULL OR contract_id <> $4::uuid)
          AND (status = 'BOOKED' OR hold_expires_at > now())
-       ORDER BY slot_date, slot_window`,
+       UNION ALL
+       SELECT r.proposed_date::text AS date,
+              CASE WHEN EXTRACT(HOUR FROM r.proposed_time) < 12 THEN 'MORNING' ELSE 'AFTERNOON' END AS "slotWindow",
+              e.contract_id AS "contractId",
+              'HELD' AS status
+       FROM encounter_reschedule_requests r
+       JOIN encounters e ON e.id = r.encounter_id
+       WHERE r.status = 'PENDING'
+         AND r.created_at > now() - interval '24 hours'
+         AND e.doctor_id = $1::uuid
+         AND r.proposed_date >= $2::date AND r.proposed_date <= $3::date
+         AND ($4::uuid IS NULL OR e.contract_id <> $4::uuid)
+       ORDER BY 1, 2`,
       doctorId,
       from,
       to,
@@ -136,12 +148,23 @@ export class SlotLedgerService {
     opts: { excludeEncounterId?: string } = {},
   ): Promise<string[]> {
     const rows = await tx.$queryRawUnsafe<Array<{ d: string }>>(
-      `SELECT DISTINCT b.slot_date::text AS d
-         FROM doctor_slot_bookings b
-        WHERE b.contract_id = $1::uuid
-          AND b.slot_date >= $2::date AND b.slot_date <= $3::date
-          AND ($4::uuid IS NULL OR b.encounter_id IS NULL OR b.encounter_id <> $4::uuid)
-          AND (b.status = 'BOOKED' OR b.hold_expires_at > now())`,
+      `SELECT DISTINCT d FROM (
+         SELECT b.slot_date::text AS d
+           FROM doctor_slot_bookings b
+          WHERE b.contract_id = $1::uuid
+            AND b.slot_date >= $2::date AND b.slot_date <= $3::date
+            AND ($4::uuid IS NULL OR b.encounter_id IS NULL OR b.encounter_id <> $4::uuid)
+            AND (b.status = 'BOOKED' OR b.hold_expires_at > now())
+         UNION
+         SELECT r.proposed_date::text AS d
+           FROM encounter_reschedule_requests r
+           JOIN encounters e ON e.id = r.encounter_id
+          WHERE r.status = 'PENDING'
+            AND r.created_at > now() - interval '24 hours'
+            AND e.contract_id = $1::uuid
+            AND r.proposed_date >= $2::date AND r.proposed_date <= $3::date
+            AND ($4::uuid IS NULL OR e.id <> $4::uuid)
+       ) busy`,
       contractId,
       from,
       to,
@@ -252,6 +275,30 @@ export class SlotLedgerService {
       encounterId?: string | null;
     },
   ): Promise<void> {
+    const pendingRescheduleHold = await tx.$queryRawUnsafe<Array<{ id: string }>>(
+      `SELECT r.id
+       FROM encounter_reschedule_requests r
+       JOIN encounters e ON e.id = r.encounter_id
+       WHERE r.status = 'PENDING'
+         AND r.created_at > now() - interval '24 hours'
+         AND e.doctor_id = $1::uuid
+         AND r.proposed_date = $2::date
+         AND (CASE WHEN EXTRACT(HOUR FROM r.proposed_time) < 12 THEN 'MORNING' ELSE 'AFTERNOON' END) = $3
+         AND ($4::uuid IS NULL OR r.encounter_id <> $4::uuid)
+       LIMIT 1`,
+      input.doctorId,
+      input.date,
+      input.slotWindow,
+      input.encounterId ?? null,
+    );
+    if (pendingRescheduleHold.length > 0) {
+      throw new ConflictException({
+        code: 'SLOT_TAKEN',
+        message: 'Ca này đang được tạm giữ chờ xác nhận đổi lịch, vui lòng chọn ca khác',
+        date: input.date,
+        slotWindow: input.slotWindow,
+      });
+    }
     // Chỉ dọn HELD hết hạn đang chiếm ca này; BOOKED / HELD còn hạn vẫn chặn bằng UNIQUE.
     await tx.$executeRawUnsafe(
       `DELETE FROM doctor_slot_bookings

@@ -1,4 +1,7 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { UpsertReferralOrderDto } from '../dtos/referral-and-adherence.dto';
 import { MedicalBooksService } from '../services/medical-books.service';
 
 jest.mock('../../../core/business/business-helpers', () => ({
@@ -237,5 +240,26 @@ describe('MedicalBooksService — ReferralOrder & Patient Adherence', () => {
         data: expect.not.objectContaining({ medicationAdherence: expect.anything() }),
       }),
     );
+  });
+
+  it('UpsertReferralOrderDto yêu cầu tối thiểu 5 ký tự sau trim cho cơ sở và lý do chỉ định', async () => {
+    const shortDto = plainToInstance(UpsertReferralOrderDto, {
+      targetFacilityName: '  BV  ',
+      reasonForReferral: '  XN  ',
+      clinicalSummary: 'Đau ngực trái khi gắng sức',
+    });
+    const shortErrors = await validate(shortDto);
+    expect(shortErrors.map((e) => e.property).sort()).toEqual([
+      'reasonForReferral',
+      'targetFacilityName',
+    ]);
+
+    const validDto = plainToInstance(UpsertReferralOrderDto, {
+      targetFacilityName: 'BV Bạch Mai',
+      reasonForReferral: 'Siêu âm tim',
+      clinicalSummary: 'Đau ngực trái khi gắng sức',
+    });
+    const validErrors = await validate(validDto);
+    expect(validErrors).toHaveLength(0);
   });
 });

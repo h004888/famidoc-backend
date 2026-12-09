@@ -11,9 +11,16 @@ describe('timelineVisitScope', () => {
     expect(andClauses).toHaveLength(2);
     expect(andClauses[0]).toEqual(
       expect.objectContaining({
-        clinicalEmrs: {
-          some: expect.objectContaining({ isFinalized: true }),
-        },
+        OR: expect.arrayContaining([
+          expect.objectContaining({
+            clinicalEmrs: {
+              some: expect.objectContaining({ isFinalized: true }),
+            },
+          }),
+          expect.objectContaining({
+            encounterType: 'TELEHEALTH',
+          }),
+        ]),
       }),
     );
     expect(andClauses[1]).toEqual({
@@ -39,16 +46,44 @@ describe('timelineVisitScope', () => {
     });
     expect(scope.AND[0].AND[1]).toEqual({
       OR: [
-        { encounterType: 'TELEHEALTH' },
-        { encounterType: 'HOME_VISIT', doctorCompletedAt: { not: null } },
-        { encounterStatus: 'COMPLETED' },
-      ],
-      clinicalEmrs: {
-        some: {
-          isFinalized: true,
-          patientId: 'pat-1',
+        {
+          OR: [
+            { encounterType: 'TELEHEALTH' },
+            { encounterType: 'HOME_VISIT', doctorCompletedAt: { not: null } },
+            { encounterStatus: 'COMPLETED' },
+          ],
+          clinicalEmrs: {
+            some: {
+              isFinalized: true,
+              patientId: 'pat-1',
+            },
+          },
         },
-      },
+        {
+          encounterType: 'TELEHEALTH',
+          AND: [
+            {
+              OR: [
+                { encounterStatus: 'COMPLETED' },
+                { doctorCompletedAt: { not: null } },
+              ],
+            },
+            {
+              OR: [
+                { consultNotes: { some: { patientId: 'pat-1' } } },
+                {
+                  participants: {
+                    some: {
+                      patientId: 'pat-1',
+                      attendanceStatus: { not: 'ABSENT' },
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
     });
     expect(scope.AND[1]).toEqual({
       contract: { familyId: 'fam-1' },
