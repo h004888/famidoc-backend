@@ -3,7 +3,6 @@ import {
   HttpStatus,
   Inject,
   Injectable,
-  Optional,
 } from '@nestjs/common';
 import { DoctorPriceGroup, FacilityTier } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -58,31 +57,61 @@ export class CarePackagesServiceImpl {
   constructor(
     @Inject(CARE_PACKAGES_REPOSITORY_TOKEN)
     private readonly repository: CarePackagesRepository,
-    @Optional()
     private readonly pricingPolicy?: PricingPolicyService,
   ) {}
 
-  /** Phụ thu theo hạng: chọn thẳng bác sĩ → hạng thực tế; không thì theo lựa chọn (mặc định mức cơ bản). */
   /**
-   * Cùng quy tắc với lúc tạo hợp đồng: phiên ghép/hàng chờ có chọn hạng → dùng hạng đã chọn;
-   * chọn thẳng bác sĩ → hạng thực tế của bác sĩ; chỉ chọn CSYT → hạng CSYT + bác sĩ đa khoa;
-   * còn lại → lựa chọn của gia đình (mặc định mức cơ bản).
+   * Cùng quy tắc với lúc tạo hợp đồng:
+   * - Chọn thẳng bác sĩ → hạng thực tế của bác sĩ.
+   * - Phiên ghép/hàng chờ có chọn hạng → hạng gia đình đã chọn, bác sĩ ghép phải đạt hạng đó.
+   * - Chỉ có CSYT hoặc chỉ có hạng → chưa có bác sĩ nên chưa cộng phụ thu.
    */
   private async resolveTierSurcharge(dto: QuoteCarePackageDto) {
+    if (dto.doctorId && (dto.matchingSessionId || dto.queueRequestId)) {
+      throw new BaseApiException({
+        errorCode: CarePackageErrorCode.QUOTE_CONTEXT_CONFLICT,
+        status: HttpStatus.BAD_REQUEST,
+        message:
+          'Không thể báo giá khi vừa chọn bác sĩ vừa dùng phiên ghép bác sĩ. Vui lòng chọn một cách duy nhất.',
+      });
+    }
     if (!this.pricingPolicy) return undefined;
     const policy = await this.pricingPolicy.getActive();
     const requested = await this.pricingPolicy.requestedTiersFor({
       matchingSessionId: dto.matchingSessionId,
       queueRequestId: dto.queueRequestId,
     });
-    if (requested.facilityTier || requested.doctorGroup) {
+    const doctorId = dto.doctorId ?? requested.doctorId;
+
+    if (dto.matchingSessionId || dto.queueRequestId) {
+      // Phiên ghép/hàng chờ: giá theo hạng gia đình đã chọn, bác sĩ đã ghép phải đạt hạng đó.
+      if (!doctorId) return undefined;
+      const profile = await this.pricingPolicy.doctorPricingProfile(doctorId);
+      if (!profile) {
+        throw new ResourceNotFoundException(
+          CarePackageErrorCode.CARE_PACKAGE_NOT_FOUND,
+          'Không tìm thấy bác sĩ để tính giá.',
+        );
+      }
+      if (requested.facilityTier || requested.doctorGroup) {
+        this.pricingPolicy.assertMeetsRequest(profile, {
+          facilityTier: requested.facilityTier,
+          doctorGroup: requested.doctorGroup,
+        });
+        return this.pricingPolicy.resolve(
+          policy,
+          requested.facilityTier ?? FacilityTier.STANDARD_CLINIC,
+          requested.doctorGroup ?? DoctorPriceGroup.BASIC,
+        );
+      }
+      // Phiên ghép cũ không chọn hạng → tính theo hạng thực tế của bác sĩ đã ghép.
       return this.pricingPolicy.resolve(
         policy,
-        requested.facilityTier ?? FacilityTier.STANDARD_CLINIC,
-        requested.doctorGroup ?? DoctorPriceGroup.BASIC,
+        profile.facilityTier,
+        profile.doctorGroup,
       );
     }
-    const doctorId = dto.doctorId ?? requested.doctorId;
+
     if (doctorId) {
       const profile = await this.pricingPolicy.doctorPricingProfile(doctorId);
       if (!profile) {
@@ -93,18 +122,10 @@ export class CarePackagesServiceImpl {
       }
       return this.pricingPolicy.resolve(policy, profile.facilityTier, profile.doctorGroup);
     }
-    if (dto.facilityId) {
-      return this.pricingPolicy.resolve(
-        policy,
-        await this.pricingPolicy.facilityEffectiveTier(dto.facilityId),
-        DoctorPriceGroup.BASIC,
-      );
-    }
-    return this.pricingPolicy.resolve(
-      policy,
-      dto.facilityTier ?? FacilityTier.STANDARD_CLINIC,
-      dto.doctorGroup ?? DoctorPriceGroup.BASIC,
-    );
+
+    // Chỉ chọn CSYT / chỉ chọn hạng / không có ngữ cảnh: chưa xác định được bác sĩ
+    // nên không tự cộng phụ thu (BE-P04) — tránh hiển thị giá thiếu/thừa so với hợp đồng.
+    return undefined;
   }
 
   listPublic(query: ListCarePackagesDto) {
@@ -287,6 +308,23 @@ export class CarePackagesServiceImpl {
       merged,
       current.status === CarePackageStatus.ACTIVE,
     );
+
+    // BE-P09: gói đang bán mà đổi giá/hạn mức → tạo phiên bản mới (DRAFT),
+    // giữ nguyên dòng cũ để hợp đồng đã ký vẫn tham chiếu giá cũ.
+    const affectsPrice =
+      changes.priceVnd !== undefined ||
+      changes.additionalMemberMonthlyPriceVnd !== undefined ||
+      changes.quotas !== undefined;
+    if (current.status === CarePackageStatus.ACTIVE && affectsPrice) {
+      const latest = await this.repository.findLatestByCode(current.code);
+      return this.insertPackage(
+        current.code,
+        (latest?.version ?? current.version) + 1,
+        merged,
+        CarePackageStatus.DRAFT,
+      );
+    }
+
     return this.repository.updateDraft(id, {
       ...changes,
       quotaPeriod: QuotaPeriod.PER_TERM,

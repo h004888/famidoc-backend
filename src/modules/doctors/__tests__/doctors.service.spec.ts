@@ -1525,4 +1525,42 @@ describe('DoctorsServiceImpl', () => {
       expect(confirm.summary.failedCount).toBe(1);
     });
   });
+
+  describe('createFacilityByAdmin – xác nhận hạng CSYT (BE-P11)', () => {
+    const dto = {
+      facilityName: 'Bệnh viện Tỉnh Mới',
+      facilityTierId: '11111111-1111-4111-8111-111111111111',
+      representativeName: 'Nguyễn Văn Đại Diện',
+      email: 'daily@benhvienmoi.vn',
+      phone: '0987654321',
+      address: '15 Lê Lợi, Phường Bến Nghé, Quận 1, TP.HCM',
+    };
+
+    it('Admin tạo CSYT có chọn hạng → ghi nhận hạng đã xác nhận (verifiedAt/verifiedBy)', async () => {
+      prismaService.facilityTierCatalog = {
+        findFirst: jest.fn().mockResolvedValue({
+          id: '11111111-1111-4111-8111-111111111111',
+          pricingTier: 'PROVINCIAL',
+          technicalLevel: 'SPECIALIZED',
+        }),
+      };
+      prismaService.healthcareFacility.findFirst = jest
+        .fn()
+        .mockResolvedValue(null);
+      prismaService.healthcareFacility.create = jest
+        .fn()
+        .mockImplementation(async ({ data }: any) => ({
+          id: 'fac-new-1',
+          ...data,
+        }));
+
+      await service.createFacilityByAdmin(adminUser, dto as any, '127.0.0.1');
+
+      const createArg =
+        prismaService.healthcareFacility.create.mock.calls[0][0].data;
+      expect(createArg.facilityTier).toBe('PROVINCIAL');
+      expect(createArg.facilityTierVerifiedAt).toBeInstanceOf(Date);
+      expect(createArg.facilityTierVerifiedBy).toBe(adminUser.id);
+    });
+  });
 });

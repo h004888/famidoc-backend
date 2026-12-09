@@ -13,7 +13,10 @@ const paths = tsconfig?.compilerOptions?.paths ?? {};
 const config: Config = {
   moduleFileExtensions: ['js', 'json', 'ts'],
   rootDir: '.',
-  testMatch: ['<rootDir>/src/**/__tests__/**/*.spec.ts'],
+  testMatch: [
+    '<rootDir>/src/**/__tests__/**/*.spec.ts',
+    '<rootDir>/prisma/**/__tests__/**/*.spec.ts',
+  ],
   transform: {
     '^.+\\.(t|j)s$': 'ts-jest',
   },

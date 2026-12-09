@@ -4,6 +4,7 @@ import {
   ArgumentsHost,
   HttpException,
   HttpStatus,
+  Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { randomUUID } from 'crypto';
@@ -134,6 +135,8 @@ const VIETNAMESE_CHAR_REGEX =
 
 @Catch()
 export class StandardApiResponseFilter implements ExceptionFilter {
+  private readonly logger = new Logger(StandardApiResponseFilter.name);
+
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
@@ -205,6 +208,11 @@ export class StandardApiResponseFilter implements ExceptionFilter {
 
     // Trường hợp 4: Lỗi hệ thống ngoài dự kiến (500 Unhandled Exception)
     const status = HttpStatus.INTERNAL_SERVER_ERROR;
+    // E1-A: log đầy đủ để chẩn đoán (client chỉ nhận message chung).
+    this.logger.error(
+      `Unhandled exception at ${request?.method ?? '?'} ${instance} (requestId=${rawRequestId})`,
+      exception instanceof Error ? exception.stack : String(exception),
+    );
     const problem: ProblemDetails = {
       title: 'Internal Server Error',
       errorCode: SystemErrorCode.INTERNAL_SERVER_ERROR,

@@ -88,8 +88,7 @@ describe('ContractPaymentNoticeService', () => {
     expect(payload.html).toContain('&lt;img src=x onerror=alert(1)&gt;');
   });
 
-  it('dùng giá đã chốt trong hợp đồng thay vì đọc lại bảng giá', async () => {
-    prisma.medicalContract.findUnique.mockResolvedValue({
+  it('dùng giá đã chốt trong hợp đồng thay vì đọc lại bảng giá', async () => {    prisma.medicalContract.findUnique.mockResolvedValue({
       ...contractRow,
       billingSnapshot: {
         package: { name: 'Gói Cũ' },
@@ -103,6 +102,35 @@ describe('ContractPaymentNoticeService', () => {
     const payload = mailer.sendMail.mock.calls[0][0];
     expect(payload.text).toContain('5.000.000 đ');
     expect(payload.text).not.toContain('9.600.000 đ');
+  });
+
+  it('hiển thị breakdown phụ thu theo hạng từ snapshot trong email (BE-P07)', async () => {
+    prisma.medicalContract.findUnique.mockResolvedValue({
+      ...contractRow,
+      billingSnapshot: {
+        package: { name: 'Gói Toàn Diện Gia Đình (12 Tháng)' },
+        pricing: {
+          totalPriceVnd: 19_440_000,
+          facilityTier: 'CENTRAL',
+          doctorGroup: 'GROUP_3',
+          doctorSurchargePerVisitVnd: 400_000,
+          tierSurchargePerVideoVnd: 140_000,
+          doctorSurchargeTotalVnd: 19_440_000,
+        },
+        benefits: { quotas: { homeVisits: 15, videoConsultations: 96 } },
+      },
+      totalAmount: 19_440_000,
+    });
+
+    await service.sendPaymentNotice(contractRow.id);
+
+    const payload = mailer.sendMail.mock.calls[0][0];
+    for (const body of [payload.text, payload.html]) {
+      expect(body).toContain('Phụ thu hạng: CSYT tuyến trung ương · PGS / GS');
+      expect(body).toContain('15 lượt tại nhà × 400.000 đ');
+      expect(body).toContain('96 lượt video × 140.000 đ');
+      expect(body).toContain('19.440.000 đ');
+    }
   });
 
   it('không gửi mail khi thiếu APP_PUBLIC_URL và không ném lỗi', async () => {

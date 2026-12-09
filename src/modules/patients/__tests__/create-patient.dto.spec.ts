@@ -169,6 +169,20 @@ describe('CreatePatientDto Validation', () => {
       relationshipToHead: 'CHILD',
     });
     expect((await validate(numericDto)).map((e) => e.property)).toContain('fullName');
+
+    const mixedDigitDto = plainToInstance(CreatePatientDto, {
+      ...basePayload,
+      fullName: 'Nguyen Van 1',
+      relationshipToHead: 'CHILD',
+    });
+    expect((await validate(mixedDigitDto)).map((e) => e.property)).toContain('fullName');
+
+    const shortDto = plainToInstance(CreatePatientDto, {
+      ...basePayload,
+      fullName: 'An B',
+      relationshipToHead: 'CHILD',
+    });
+    expect((await validate(shortDto)).map((e) => e.property)).toContain('fullName');
   });
 
   it('từ chối nhóm máu không nằm trong danh sách hợp lệ', async () => {

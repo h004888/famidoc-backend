@@ -422,7 +422,15 @@ describe('DoctorMatchingService & Admin Queue (Tasks 4.1 & 4.2)', () => {
 
       expect(result.outcome).toBe('MATCHED');
       const tierWhere = [
-        { facility: { facilityTier: 'PROVINCIAL', facilityTierVerifiedAt: { not: null } } },
+        {
+          facility: {
+            facilityTierVerifiedAt: { not: null },
+            OR: [
+              { facilityTierCatalog: { is: { pricingTier: 'PROVINCIAL' } } },
+              { facilityTier: 'PROVINCIAL' },
+            ],
+          },
+        },
         {
           doctorDegree: { in: ['CKII', 'TS', 'PGS', 'GS'] },
           credentials: { some: { credentialType: 'DEGREE', platformApproved: true } },

@@ -27,6 +27,8 @@ export interface ContractSummary {
   onSiteContactName?: string | null;
   onSiteContactPhone?: string | null;
   onSiteContactRelation?: string | null;
+  /** Breakdown phụ thu theo hạng CSYT/trình độ bác sĩ (null khi không phụ thu). */
+  pricingBreakdown?: import('../contract-pricing-breakdown').ContractPricingBreakdown | null;
 }
 
 export type RenewalCaseType = 'CASE_A' | 'CASE_B';
@@ -92,6 +94,28 @@ export interface ContractRenewalPreview {
     additionalMembersTotalVnd: number;
     totalPriceVnd: number;
     currency: string;
+    /** Hạng CSYT/trình độ hiện tại khác hạng đã chốt trong hợp đồng cũ. */
+    tierChanged?: boolean;
+    requestedTiers?: {
+      facilityTier: import('@prisma/client').FacilityTier | null;
+      doctorGroup: import('@prisma/client').DoctorPriceGroup | null;
+    } | null;
+    actualTiers?: {
+      facilityTier: import('@prisma/client').FacilityTier;
+      doctorGroup: import('@prisma/client').DoctorPriceGroup;
+    } | null;
+    /** Breakdown phụ thu theo hạng (số lượt × đơn giá, tổng) để hiển thị trên màn gia hạn. */
+    pricingBreakdown?: {
+      facilityTier: import('@prisma/client').FacilityTier;
+      doctorGroup: import('@prisma/client').DoctorPriceGroup;
+      facilityTierLabel: string;
+      doctorGroupLabel: string;
+      homeVisitPerVisitVnd: number;
+      videoPerVisitVnd: number;
+      homeVisits: number;
+      videoConsultations: number;
+      tierSurchargeTotalVnd: number;
+    } | null;
   } | null;
   termsHash: string | null;
 }

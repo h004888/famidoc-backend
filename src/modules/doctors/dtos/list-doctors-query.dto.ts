@@ -41,6 +41,21 @@ export class ListDoctorsQueryDto {
   @IsString()
   search?: string;
 
+  @ApiPropertyOptional({ description: 'Lọc theo UUID chuyên khoa chuẩn hóa' })
+  @IsOptional()
+  @IsUUID('4', { message: 'specialtyId phải là UUID hợp lệ' })
+  specialtyId?: string;
+
+  @ApiPropertyOptional({ description: 'Lọc theo tên chuyên khoa (tương thích ngược)' })
+  @IsOptional()
+  @IsString()
+  specialty?: string;
+
+  @ApiPropertyOptional({ description: 'Lọc theo UUID hạng lâm sàng bác sĩ' })
+  @IsOptional()
+  @IsUUID('4', { message: 'clinicalTierId phải là UUID hợp lệ' })
+  clinicalTierId?: string;
+
   @ApiPropertyOptional({
     description: 'Số thứ tự trang (bắt đầu từ 1)',
     default: 1,

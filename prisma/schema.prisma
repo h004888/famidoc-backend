@@ -538,7 +538,7 @@ model HealthcareFacility {
   legalSubmittedAt     DateTime?                  @map("legal_submitted_at") @db.Timestamptz()
   verificationStatus   FacilityVerificationStatus @default(PENDING) @map("verification_status")
   facilityTier           FacilityTier            @default(STANDARD_CLINIC) @map("facility_tier")
-  facilityTierId         String?                 @map("facility_tier_id") @db.Uuid
+  facilityTierId         String                  @map("facility_tier_id") @db.Uuid
   technicalLevel         FacilityTechnicalLevel? @map("technical_level")
   tierEvidenceNote       String?                 @map("tier_evidence_note") @db.Text
   facilityTierVerifiedAt DateTime?               @map("facility_tier_verified_at") @db.Timestamptz()
@@ -548,7 +548,7 @@ model HealthcareFacility {
 
   // Relations
   user                User                       @relation(fields: [userId], references: [id], onDelete: Restrict)
-  facilityTierCatalog FacilityTierCatalog?       @relation(fields: [facilityTierId], references: [id], onDelete: SetNull)
+  facilityTierCatalog FacilityTierCatalog        @relation(fields: [facilityTierId], references: [id], onDelete: Restrict)
   doctors             Doctor[]
   staffingContracts   B2bStaffingContract[]
   medicalContracts    MedicalContract[]
@@ -595,6 +595,9 @@ model Doctor {
   doctorDegree     DoctorDegree?          @map("doctor_degree")
   experienceYears  Int                    @map("experience_years")
   clinicalTier     DoctorClinicalTier     @default(STANDARD) @map("clinical_tier")
+  clinicalTierId   String?                @map("clinical_tier_id") @db.Uuid
+  degreeId         String?                @map("degree_id") @db.Uuid
+  academicTitleId  String?                @map("academic_title_id") @db.Uuid
   bio              String?                @db.Text
   activePanelCount Int                    @default(0) @map("active_panel_count")
   maxPanelCapacity Int                    @default(5) @map("max_panel_capacity")
@@ -610,9 +613,13 @@ model Doctor {
   updatedAt        DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   // Relations
-  user               User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
-  facility           HealthcareFacility     @relation(fields: [facilityId], references: [id], onDelete: Restrict)
-  credentials        DoctorCredential[]
+  user                 User                        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  facility             HealthcareFacility          @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  clinicalTierCatalog  DoctorClinicalTierCatalog?  @relation(fields: [clinicalTierId], references: [id], onDelete: SetNull)
+  degreeCatalog        DoctorDegreeCatalog?        @relation(fields: [degreeId], references: [id], onDelete: SetNull)
+  academicTitleCatalog DoctorAcademicTitleCatalog? @relation(fields: [academicTitleId], references: [id], onDelete: SetNull)
+  doctorSpecialties    DoctorSpecialty[]
+  credentials          DoctorCredential[]
   medicalContracts   MedicalContract[]
   encounters         Encounter[]
   slotBookings       DoctorSlotBooking[]
@@ -626,7 +633,103 @@ model Doctor {
   replacementIncidents DoctorContinuityIncident[] @relation("IncidentReplacementDoctor")
 
   @@index([clinicalTier, onboardingStatus], map: "idx_doctors_tier_status")
+  @@index([clinicalTierId])
+  @@index([degreeId])
+  @@index([academicTitleId])
   @@map("doctors")
+}
+
+/// Danh mục hạng lâm sàng bác sĩ (chuẩn hóa thay cho enum rời rạc).
+model DoctorClinicalTierCatalog {
+  id           String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code         String             @unique @db.VarChar(30)
+  clinicalTier DoctorClinicalTier @unique @map("clinical_tier")
+  nameVi       String             @map("name_vi") @db.VarChar(120)
+  shortName    String?            @map("short_name") @db.VarChar(40)
+  description  String?            @db.Text
+  sortOrder    Int                @default(0) @map("sort_order") @db.SmallInt
+  isActive     Boolean            @default(true) @map("is_active")
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt    DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  doctors Doctor[]
+
+  @@index([isActive, sortOrder])
+  @@map("doctor_clinical_tiers")
+}
+
+/// Danh mục học vị / văn bằng chuyên môn bác sĩ (BS, BSNT, ThS, CKI, CKII, TS).
+model DoctorDegreeCatalog {
+  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code        String           @unique @db.VarChar(30)
+  nameVi      String           @map("name_vi") @db.VarChar(120)
+  shortName   String?          @map("short_name") @db.VarChar(40)
+  priceGroup  DoctorPriceGroup @default(BASIC) @map("price_group")
+  description String?          @db.Text
+  sortOrder   Int              @default(0) @map("sort_order") @db.SmallInt
+  isActive    Boolean          @default(true) @map("is_active")
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt   DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  doctors Doctor[]
+
+  @@index([isActive, sortOrder])
+  @@map("doctor_degrees")
+}
+
+/// Danh mục học hàm bác sĩ (PGS, GS).
+model DoctorAcademicTitleCatalog {
+  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code        String           @unique @db.VarChar(30)
+  nameVi      String           @map("name_vi") @db.VarChar(120)
+  shortName   String?          @map("short_name") @db.VarChar(40)
+  priceGroup  DoctorPriceGroup @default(GROUP_3) @map("price_group")
+  description String?          @db.Text
+  sortOrder   Int              @default(0) @map("sort_order") @db.SmallInt
+  isActive    Boolean          @default(true) @map("is_active")
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt   DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  doctors Doctor[]
+
+  @@index([isActive, sortOrder])
+  @@map("doctor_academic_titles")
+}
+
+/// Danh mục chuyên khoa y khoa chuẩn hóa.
+model MedicalSpecialty {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code        String   @unique @db.VarChar(50)
+  nameVi      String   @map("name_vi") @db.VarChar(120)
+  shortName   String?  @map("short_name") @db.VarChar(50)
+  category    String?  @db.VarChar(60)
+  description String?  @db.Text
+  sortOrder   Int      @default(0) @map("sort_order") @db.SmallInt
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  doctorSpecialties DoctorSpecialty[]
+
+  @@index([isActive, sortOrder])
+  @@map("medical_specialties")
+}
+
+/// Bảng nối N-N giữa Bác sĩ và Chuyên khoa chuẩn hóa.
+model DoctorSpecialty {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  doctorId    String   @map("doctor_id") @db.Uuid
+  specialtyId String   @map("specialty_id") @db.Uuid
+  isPrimary   Boolean  @default(false) @map("is_primary")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  doctor    Doctor           @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  specialty MedicalSpecialty @relation(fields: [specialtyId], references: [id], onDelete: Restrict)
+
+  @@unique([doctorId, specialtyId])
+  @@index([specialtyId])
+  @@index([doctorId, isPrimary])
+  @@map("doctor_specialties")
 }
 
 model DoctorCredential {

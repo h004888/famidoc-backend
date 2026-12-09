@@ -85,11 +85,52 @@ export class DoctorResponseDto {
   @ApiProperty({ example: 'Y học gia đình' })
   specialty!: string;
 
+  @ApiPropertyOptional({ description: 'Danh sách chuyên khoa chuẩn hóa' })
+  specialties?: Array<{
+    id: string;
+    code: string;
+    nameVi: string;
+    isPrimary: boolean;
+  }>;
+
   @ApiPropertyOptional({ example: 'BS.CKI', nullable: true })
   academicTitle!: string | null;
 
   @ApiPropertyOptional({ enum: DoctorDegree, nullable: true })
   doctorDegree?: DoctorDegree | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  clinicalTierId?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  degreeId?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  academicTitleId?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  clinicalTierObj?: {
+    id: string;
+    code: string;
+    nameVi: string;
+    shortName?: string | null;
+  } | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  degreeObj?: {
+    id: string;
+    code: string;
+    nameVi: string;
+    shortName?: string | null;
+  } | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  academicTitleObj?: {
+    id: string;
+    code: string;
+    nameVi: string;
+    shortName?: string | null;
+  } | null;
 
   @ApiPropertyOptional({
     enum: DoctorPriceGroup,

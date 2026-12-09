@@ -19,6 +19,7 @@ import {
   parseTimeToDate,
 } from '../services/impl/encounters.service.impl';
 import { serializeEncounterScheduleMeta } from '../utils/encounter-schedule-meta.util';
+import { isDayOffDate } from '../utils/two-slot-schedule.util';
 import * as encountersRepoInterface from '../repositories/interfaces/encounters.repository.interface';
 import type {
   EncountersSession,
@@ -27,13 +28,18 @@ import type {
 import { PrismaEncountersSession } from '../repositories/impl/encounters.repository.impl';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 
-/** Ngày làm việc VN (YYYY-MM-DD) cách hôm nay tối thiểu `days` ngày, tự tránh Chủ nhật (ngày nghỉ). */
+/** Ngày làm việc VN (YYYY-MM-DD) cách hôm nay ít nhất `days` ngày — tránh ngày quá khứ và Chủ nhật/ngày lễ. */
 const vnDateInDays = (days: number): string => {
-  const target = new Date(Date.now() + (7 + 24 * days) * 60 * 60 * 1000);
-  if (target.getUTCDay() === 0) {
-    target.setUTCDate(target.getUTCDate() + 1);
+  let offset = days;
+  while (true) {
+    const iso = new Date(Date.now() + (7 + 24 * offset) * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+    if (!isDayOffDate(new Date(`${iso}T00:00:00.000Z`)).isDayOff) {
+      return iso;
+    }
+    offset += 1;
   }
-  return target.toISOString().slice(0, 10);
 };
 
 describe('EncountersService (Main Business Flow 2.3)', () => {

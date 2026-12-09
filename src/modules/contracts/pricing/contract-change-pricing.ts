@@ -1,22 +1,39 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpStatus } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
+import { ContractErrorCode } from '../../../core/constants/error-codes.constant';
+import { BaseApiException } from '../../../core/exceptions/api.exception';
 import type { BillingContract } from '../../payments/entities/payment.entity';
 export type FrozenContractTerms = BillingContract['packageSnapshot'];
+/**
+ * Đọc snapshot giá/hạn mức đã đóng băng của hợp đồng.
+ * `fallbackTotalPriceVnd` dùng cho hợp đồng cũ thiếu `pricing.totalPriceVnd`
+ * (lấy từ `medical_contracts.totalAmount`) — tránh chặn gia hạn oan.
+ */
 export function readFrozenContractTerms(
   value: Prisma.JsonValue | null,
+  fallbackTotalPriceVnd?: number | null,
 ): FrozenContractTerms {
   const terms = value as unknown as FrozenContractTerms;
+  const hasTotal = Number.isSafeInteger(terms?.pricing?.totalPriceVnd);
+  const canFallback = Number.isSafeInteger(fallbackTotalPriceVnd);
   if (
     !terms?.package ||
     !terms?.pricing ||
     !terms?.members ||
     !terms?.benefits?.quotas ||
-    !Number.isSafeInteger(terms.pricing.totalPriceVnd)
+    (!hasTotal && !canFallback)
   )
-    throw new ConflictException(
-      'Contract has no valid frozen price/benefit snapshot',
-    );
-  return structuredClone(terms);
+    throw new BaseApiException({
+      errorCode: ContractErrorCode.CONTRACT_SNAPSHOT_INVALID,
+      status: HttpStatus.CONFLICT,
+      message:
+        'Hợp đồng này thiếu dữ liệu giá/hạn mức đã chốt nên chưa thể tính tiếp. Vui lòng liên hệ Ban quản trị FamiDoc để kiểm tra.',
+    });
+  const cloned = structuredClone(terms);
+  if (!hasTotal) {
+    cloned.pricing.totalPriceVnd = Number(fallbackTotalPriceVnd);
+  }
+  return cloned;
 }
 export function calculateHomeVisitAddendum(
   terms: FrozenContractTerms,

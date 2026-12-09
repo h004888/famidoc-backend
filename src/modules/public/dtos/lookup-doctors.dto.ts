@@ -25,7 +25,7 @@ export enum DoctorSortBy {
 
 export class LookupDoctorDirectoryDto {
   @ApiPropertyOptional({
-    description: 'Từ khóa tìm kiếm theo tên bác sĩ, học hàm/học vị, chuyên khoa, tiểu sử hoặc tên cơ sở y tế',
+    description: 'Từ khóa tìm kiếm theo tên bác sĩ, chuyên khoa hoặc tiểu sử',
     example: 'Nguyễn Văn A',
   })
   @IsOptional()
@@ -47,6 +47,13 @@ export class LookupDoctorDirectoryDto {
   @IsOptional()
   @IsString()
   specialty?: string;
+
+  @ApiPropertyOptional({
+    description: 'Lọc theo UUID chuyên khoa chuẩn hóa',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  specialtyId?: string;
 
   @ApiPropertyOptional({
     description: 'Lọc theo học hàm / học vị (PGS, CKII, ThS, CKI, BSNT...)',
