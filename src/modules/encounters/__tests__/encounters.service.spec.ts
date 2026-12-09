@@ -27,9 +27,14 @@ import type {
 import { PrismaEncountersSession } from '../repositories/impl/encounters.repository.impl';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 
-/** Ngày VN (YYYY-MM-DD) cách hôm nay `days` ngày — tránh test hỏng khi ngày cứng trôi về quá khứ. */
-const vnDateInDays = (days: number): string =>
-  new Date(Date.now() + (7 + 24 * days) * 60 * 60 * 1000).toISOString().slice(0, 10);
+/** Ngày làm việc VN (YYYY-MM-DD) cách hôm nay tối thiểu `days` ngày, tự tránh Chủ nhật (ngày nghỉ). */
+const vnDateInDays = (days: number): string => {
+  const target = new Date(Date.now() + (7 + 24 * days) * 60 * 60 * 1000);
+  if (target.getUTCDay() === 0) {
+    target.setUTCDate(target.getUTCDate() + 1);
+  }
+  return target.toISOString().slice(0, 10);
+};
 
 describe('EncountersService (Main Business Flow 2.3)', () => {
   let service: EncountersServiceImpl;

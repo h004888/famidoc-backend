@@ -369,18 +369,14 @@ export class AdminService {
     facilityUserId?: string,
   ) {
     const keyword = q?.trim();
-    const andClauses: Prisma.ComplaintWhereInput[] = [];
-    if (facilityUserId) {
-      andClauses.push({
-        OR: [
+    const facilityOr: Prisma.ComplaintWhereInput[] | null = facilityUserId
+      ? [
           { contract: { facility: { userId: facilityUserId } } },
           { b2bContract: { facility: { userId: facilityUserId } } },
-        ],
-      });
-    }
-    if (keyword) {
-      andClauses.push({
-        OR: [
+        ]
+      : null;
+    const keywordOr: Prisma.ComplaintWhereInput[] | null = keyword
+      ? [
           { complaintCode: { contains: keyword, mode: 'insensitive' } },
           {
             complainantUser: {
@@ -408,15 +404,20 @@ export class AdminService {
               },
             },
           },
-        ],
-      });
-    }
+        ]
+      : null;
     const where: Prisma.ComplaintWhereInput = {
       status,
       ...(complainantRole
         ? { complainantUser: { role: complainantRole } }
         : {}),
-      ...(andClauses.length > 0 ? { AND: andClauses } : {}),
+      ...(facilityOr && keywordOr
+        ? { AND: [{ OR: facilityOr }, { OR: keywordOr }] }
+        : facilityOr
+          ? { OR: facilityOr }
+          : keywordOr
+            ? { OR: keywordOr }
+            : {}),
     };
     const orderBy: Prisma.ComplaintOrderByWithRelationInput[] =
       sort === 'oldest'
