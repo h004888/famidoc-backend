@@ -147,6 +147,25 @@ export interface PricingPolicySnapshot {
   createdAt: string | null;
 }
 
+/** Một dòng phụ thu theo hạng CSYT, nạp từ bảng facility_tiers. */
+export interface PricingFacilityTierOption {
+  tier: FacilityTier;
+  label: string;
+  /** Tên các hạng catalog đang hoạt động gộp về tier này. */
+  items: string[];
+}
+
+/** Một dòng phụ thu theo nhóm trình độ bác sĩ, nạp từ enum DoctorPriceGroup. */
+export interface PricingDoctorGroupOption {
+  group: DoctorPriceGroup;
+  label: string;
+}
+
+export interface PricingOptions {
+  facilityTiers: PricingFacilityTierOption[];
+  doctorGroups: PricingDoctorGroupOption[];
+}
+
 const ZERO: SurchargeRate = { homeVisitVnd: 0, videoVnd: 0 };
 
 export function emptyPricingPolicy(): PricingPolicySnapshot {

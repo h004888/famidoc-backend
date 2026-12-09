@@ -1,8 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { FacilityTier } from '@prisma/client';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
+  Equals,
   IsBoolean,
+  IsDivisibleBy,
   IsEnum,
   IsInt,
   IsOptional,
@@ -14,32 +16,60 @@ import {
 } from 'class-validator';
 
 const MAX_SURCHARGE = 50_000_000;
+const AMOUNT_STEP = 1_000;
+
+/** 6 câu message dùng chung cho validation phụ thu (khớp frontend). */
+const MSG = {
+  NOT_INT: 'Phụ thu phải là số nguyên.',
+  MIN: 'Phụ thu không được nhỏ hơn 0 đ.',
+  MAX: 'Phụ thu không được vượt quá 50.000.000 đ.',
+  STEP: 'Phụ thu phải là bội số của 1.000 đ.',
+  BASE: 'Dòng mức cơ bản phải bằng 0 đ.',
+  NOTE: 'Ghi chú tối đa 500 ký tự.',
+} as const;
 
 export class SurchargeRateDto {
   @ApiProperty({ minimum: 0, description: 'Phụ thu mỗi lượt khám tại nhà (VND)' })
   @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  @Max(MAX_SURCHARGE)
+  @IsInt({ message: MSG.NOT_INT })
+  @Min(0, { message: MSG.MIN })
+  @Max(MAX_SURCHARGE, { message: MSG.MAX })
+  @IsDivisibleBy(AMOUNT_STEP, { message: MSG.STEP })
   homeVisitVnd!: number;
 
   @ApiProperty({ minimum: 0, description: 'Phụ thu mỗi lượt tư vấn video (VND)' })
   @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  @Max(MAX_SURCHARGE)
+  @IsInt({ message: MSG.NOT_INT })
+  @Min(0, { message: MSG.MIN })
+  @Max(MAX_SURCHARGE, { message: MSG.MAX })
+  @IsDivisibleBy(AMOUNT_STEP, { message: MSG.STEP })
+  videoVnd!: number;
+}
+
+/** Dòng mức cơ bản (STANDARD_CLINIC / BASIC) bắt buộc bằng 0. */
+export class ZeroSurchargeRateDto {
+  @ApiProperty({ minimum: 0, description: 'Phụ thu mỗi lượt khám tại nhà (VND)' })
+  @Type(() => Number)
+  @IsInt({ message: MSG.NOT_INT })
+  @Equals(0, { message: MSG.BASE })
+  homeVisitVnd!: number;
+
+  @ApiProperty({ minimum: 0, description: 'Phụ thu mỗi lượt tư vấn video (VND)' })
+  @Type(() => Number)
+  @IsInt({ message: MSG.NOT_INT })
+  @Equals(0, { message: MSG.BASE })
   videoVnd!: number;
 }
 
 export class FacilityTierSurchargesDto {
-  @ValidateNested() @Type(() => SurchargeRateDto) STANDARD_CLINIC!: SurchargeRateDto;
+  @ValidateNested() @Type(() => ZeroSurchargeRateDto) STANDARD_CLINIC!: ZeroSurchargeRateDto;
   @ValidateNested() @Type(() => SurchargeRateDto) PREMIUM_PRIVATE!: SurchargeRateDto;
   @ValidateNested() @Type(() => SurchargeRateDto) PROVINCIAL!: SurchargeRateDto;
   @ValidateNested() @Type(() => SurchargeRateDto) CENTRAL!: SurchargeRateDto;
 }
 
 export class DoctorGroupSurchargesDto {
-  @ValidateNested() @Type(() => SurchargeRateDto) BASIC!: SurchargeRateDto;
+  @ValidateNested() @Type(() => ZeroSurchargeRateDto) BASIC!: ZeroSurchargeRateDto;
   @ValidateNested() @Type(() => SurchargeRateDto) GROUP_1!: SurchargeRateDto;
   @ValidateNested() @Type(() => SurchargeRateDto) GROUP_2!: SurchargeRateDto;
   @ValidateNested() @Type(() => SurchargeRateDto) GROUP_3!: SurchargeRateDto;
@@ -59,7 +89,8 @@ export class PublishPricingPolicyDto {
   @ApiPropertyOptional({ description: 'Ghi chú thay đổi', maxLength: 500 })
   @IsOptional()
   @IsString()
-  @MaxLength(500)
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @MaxLength(500, { message: MSG.NOTE })
   note?: string;
 }
 

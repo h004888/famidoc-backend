@@ -144,7 +144,7 @@ export class CreatePatientDto {
   @Transform(trimString)
   @IsNotEmpty({ message: 'Vui lòng nhập họ và tên thành viên.' })
   @IsString()
-  @MinLength(2, { message: 'Họ và tên phải có ít nhất 2 ký tự.' })
+  @MinLength(5, { message: 'Họ và tên phải có ít nhất 5 ký tự.' })
   @MaxLength(100)
   @IsValidPatientFullName({
     message: 'Họ và tên chỉ được chứa chữ cái và khoảng trắng hợp lệ.',

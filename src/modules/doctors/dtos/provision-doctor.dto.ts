@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { DoctorDegree } from '@prisma/client';
 import {
+  IsArray,
   IsEmail,
   IsEnum,
   IsInt,
@@ -106,4 +107,28 @@ export class ProvisionDoctorDto {
   @IsOptional()
   @IsUUID('4', { message: 'facilityId phải là UUID hợp lệ' })
   facilityId?: string;
+
+  @ApiPropertyOptional({ description: 'UUID hạng lâm sàng bác sĩ từ danh mục' })
+  @IsOptional()
+  @IsUUID('4', { message: 'clinicalTierId phải là UUID hợp lệ' })
+  clinicalTierId?: string;
+
+  @ApiPropertyOptional({ description: 'UUID học vị bác sĩ từ danh mục' })
+  @IsOptional()
+  @IsUUID('4', { message: 'degreeId phải là UUID hợp lệ' })
+  degreeId?: string;
+
+  @ApiPropertyOptional({ description: 'UUID học hàm bác sĩ từ danh mục' })
+  @IsOptional()
+  @IsUUID('4', { message: 'academicTitleId phải là UUID hợp lệ' })
+  academicTitleId?: string;
+
+  @ApiPropertyOptional({
+    description: 'Danh sách UUID chuyên khoa từ danh mục (phần tử đầu là chuyên khoa chính)',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true, message: 'Mỗi specialtyId phải là UUID hợp lệ' })
+  specialtyIds?: string[];
 }

@@ -1,4 +1,7 @@
-import { buildDoctorTierWhere } from '../../pricing-policy/doctor-tier-where';
+import {
+  buildDoctorTierWhere,
+  buildSpecialtyWhere,
+} from '../../pricing-policy/doctor-tier-where';
 import { PricingPolicyService } from '../../pricing-policy/pricing-policy.service';
 import {
   BadRequestException,
@@ -280,6 +283,7 @@ function computeSpecialtyKeywordMatch(
     specialty: string;
     bio: string | null;
     treatedCases: Array<{ summary: string }>;
+    doctorSpecialties?: Array<{ specialty?: { nameVi?: string } | null }>;
   },
   careCategories: string[],
 ): number {
@@ -300,8 +304,14 @@ function computeSpecialtyKeywordMatch(
       }
     }
   }
+  const specialtyNames = Array.isArray(doc.doctorSpecialties)
+    ? doc.doctorSpecialties
+        .map((ds) => ds?.specialty?.nameVi ?? '')
+        .filter(Boolean)
+    : [];
   const haystack = [
     doc.specialty,
+    ...specialtyNames,
     doc.bio ?? '',
     ...doc.treatedCases.map((tc) => tc.summary),
   ]
@@ -580,6 +590,7 @@ export class DoctorMatchingService
         },
       },
       user: { select: { avatarUrl: true } },
+      doctorSpecialties: { include: { specialty: true } },
       treatedCases: {
         where: { status: 'APPROVED' as const },
         take: 3,
@@ -592,7 +603,9 @@ export class DoctorMatchingService
     const pricingTierWhere = buildDoctorTierWhere(
       dto.requestedFacilityTier,
       dto.requestedDoctorGroup,
+      { includeCatalog: true },
     );
+    const specialtyWhere = buildSpecialtyWhere(dto.requestedSpecialtyId);
     const tier1Rows = await this.prisma.doctor.findMany({
       where: {
         AND: pricingTierWhere,
@@ -600,6 +613,7 @@ export class DoctorMatchingService
         acceptingNewContracts: true,
         facility: { verificationStatus: 'ACTIVE' },
         ...(dto.requestedTier ? { clinicalTier: dto.requestedTier } : {}),
+        ...(specialtyWhere ?? {}),
         ...(requestedAcademicTitle
           ? {
               academicTitle: {

@@ -1,4 +1,7 @@
-import { buildDoctorTierWhere } from '../../../pricing-policy/doctor-tier-where';
+import {
+  buildDoctorTierWhere,
+  buildSpecialtyWhere,
+} from '../../../pricing-policy/doctor-tier-where';
 import { doctorPricingTierView } from '../../../pricing-policy/pricing-tiers';
 import {
   BadRequestException,
@@ -655,8 +658,13 @@ export class PublicServiceImpl implements IPublicService {
       };
     }
 
-    if (dto.specialty?.trim()) {
-      where.specialty = { contains: dto.specialty.trim(), mode: 'insensitive' };
+    const specialtyWhere = buildSpecialtyWhere(dto.specialtyId, dto.specialty);
+    if (specialtyWhere) {
+      if (specialtyWhere.OR && where.OR) {
+        where.AND = [...(where.AND ?? []), specialtyWhere];
+      } else {
+        Object.assign(where, specialtyWhere);
+      }
     }
 
     if (dto.minExperienceYears !== undefined) {
@@ -667,9 +675,11 @@ export class PublicServiceImpl implements IPublicService {
       where.clinicalTier = dto.clinicalTier;
     }
 
-    const tierWhere = buildDoctorTierWhere(dto.facilityTier, dto.doctorGroup);
+    const tierWhere = buildDoctorTierWhere(dto.facilityTier, dto.doctorGroup, {
+      includeCatalog: true,
+    });
     if (tierWhere.length > 0) {
-      where.AND = tierWhere;
+      where.AND = [...(where.AND ?? []), ...tierWhere];
     }
 
     return where;

@@ -428,7 +428,22 @@ describe('PublicServiceImpl', () => {
             { specialty: { contains: 'Nguyễn', mode: 'insensitive' } },
             { bio: { contains: 'Nguyễn', mode: 'insensitive' } },
           ],
-          specialty: { contains: 'Y học gia đình', mode: 'insensitive' },
+          AND: [
+            {
+              OR: [
+                { specialty: { contains: 'Y học gia đình', mode: 'insensitive' } },
+                {
+                  doctorSpecialties: {
+                    some: {
+                      specialty: {
+                        nameVi: { contains: 'Y học gia đình', mode: 'insensitive' },
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          ],
           facilityId: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
           experienceYears: { gte: 5 },
         },

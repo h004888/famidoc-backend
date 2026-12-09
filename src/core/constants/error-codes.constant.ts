@@ -66,6 +66,12 @@ export enum ContractErrorCode {
   PATIENT_REPRESENTATIVE_MISSING = 'PATIENT_REPRESENTATIVE_MISSING',
   PATIENT_PROFILE_INCOMPLETE = 'PATIENT_PROFILE_INCOMPLETE',
   CONTRACT_NOT_ACTIVE = 'CONTRACT_NOT_ACTIVE',
+  /** Đổi bác sĩ phụ trách làm thay đổi giá đã chốt → phải báo giá lại. */
+  CONTRACT_PRICE_CHANGE_REQUIRES_REQUOTE = 'CONTRACT_PRICE_CHANGE_REQUIRES_REQUOTE',
+  /** Snapshot giá/hạn mức của hợp đồng cũ không hợp lệ hoặc thiếu tổng tiền. */
+  CONTRACT_SNAPSHOT_INVALID = 'CONTRACT_SNAPSHOT_INVALID',
+  /** Hợp đồng chưa được khởi tạo trên hệ thống ký số nên chưa có PDF đã ký. */
+  SIGNED_PDF_NOT_PROVISIONED = 'SIGNED_PDF_NOT_PROVISIONED',
 }
 
 export enum DoctorErrorCode {
@@ -104,6 +110,8 @@ export enum CarePackageErrorCode {
   CARE_PACKAGE_DEPRECATED_READONLY = 'CARE_PACKAGE_DEPRECATED_READONLY',
   CARE_PACKAGE_ACTIVE_DELETE_BLOCKED = 'CARE_PACKAGE_ACTIVE_DELETE_BLOCKED',
   CARE_PACKAGE_IN_USE = 'CARE_PACKAGE_IN_USE',
+  /** Báo giá gửi đồng thời bác sĩ đã chọn và phiên ghép/hàng chờ. */
+  QUOTE_CONTEXT_CONFLICT = 'QUOTE_CONTEXT_CONFLICT',
 }
 
 export enum PricingErrorCode {

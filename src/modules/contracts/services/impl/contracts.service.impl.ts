@@ -23,6 +23,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpStatus,
   Inject,
   Injectable,
   Logger,
@@ -41,8 +42,6 @@ import {
 } from '@prisma/client';
 import { PricingPolicyService } from '../../../pricing-policy/pricing-policy.service';
 import {
-  DOCTOR_GROUP_LABELS,
-  FACILITY_TIER_LABELS,
   type TierSurchargeSelection,
 } from '../../../pricing-policy/pricing-tiers';
 import { randomUUID } from 'node:crypto';
@@ -55,13 +54,18 @@ import {
 } from '../../../../core/business/business-helpers';
 import { moneyToNumber } from '../../../../core/database/prisma-transaction';
 import { BusinessConflictException } from '../../../../core/exceptions/api.exception';
-import { DoctorErrorCode } from '../../../../core/constants/error-codes.constant';
+import { BaseApiException } from '../../../../core/exceptions/api.exception';
+import {
+  ContractErrorCode,
+  DoctorErrorCode,
+} from '../../../../core/constants/error-codes.constant';
 import { calculateCarePackageQuote } from '../../../care-packages/pricing/calculate-care-package-quote';
 import type { CarePackageQuote } from '../../../care-packages/entities/care-package-quote.entity';
 import { assertRemainingVisitsFit } from '../../../care-packages/rules/care-package-rules';
 import {
   CarePackageStatus,
   QuotaPeriod,
+  type CarePackage,
 } from '../../../care-packages/entities/care-package.entity';
 import { addContractMonths } from '../../../payments/activation/contract-activation';
 import {
@@ -132,6 +136,8 @@ import {
 } from '../../pricing/contract-change-pricing';
 import { assertSigningDeadline } from '../signing-deadline';
 import { computeContractHoldExpiresAt } from '../../pricing/doctor-quota.helper';
+import { buildTierSurchargeFromSnapshot } from '../../tier-surcharge-from-snapshot';
+import { buildPricingBreakdown } from '../../contract-pricing-breakdown';
 interface TerminationConsent {
   role: SignerRole;
   userId: string;
@@ -140,17 +146,7 @@ interface TerminationConsent {
 }
 /** Dòng "Phụ thu theo hạng" trên hợp đồng PDF, lấy từ báo giá đã chốt. */
 function buildTierSurchargeContractLine(quote: CarePackageQuote) {
-  const p = quote.pricing;
-  if (!p.facilityTier || !p.doctorGroup) return undefined;
-  return {
-    facilityTierLabel: FACILITY_TIER_LABELS[p.facilityTier],
-    doctorGroupLabel: DOCTOR_GROUP_LABELS[p.doctorGroup],
-    homeVisits: quote.benefits.quotas.homeVisits,
-    homeVisitPerVisitVnd: p.doctorSurchargePerVisitVnd ?? 0,
-    videoConsultations: quote.benefits.quotas.videoConsultations,
-    videoPerVisitVnd: p.tierSurchargePerVideoVnd ?? 0,
-    totalVnd: p.doctorSurchargeTotalVnd ?? 0,
-  };
+  return buildTierSurchargeFromSnapshot(quote.pricing, quote.benefits);
 }
 
 @Injectable()
@@ -347,10 +343,9 @@ export class ContractsServiceImpl
         );
       }
 
-      const [family, pkg, doctor, admin] = await Promise.all([
+      const [family, pkg, admin] = await Promise.all([
         session.findFamilyById(targetFamilyId),
         session.findPackage(dto.packageId),
-        dto.doctorId ? session.findDoctorById(dto.doctorId) : null,
         session.findFirstActiveAdminUser?.() ?? null,
       ]);
 
@@ -360,6 +355,21 @@ export class ContractsServiceImpl
       if (!pkg) {
         throw new NotFoundException('Không tìm thấy gói dịch vụ chăm sóc');
       }
+
+      // Phiên ghép/hàng chờ đã chốt bác sĩ: phải dùng chính bác sĩ đó khi tính giá,
+      // nếu không PDF nháp sẽ rơi về hạng CSYT + mức BS và lệch giá hợp đồng thật (BE-P03).
+      const matched = dto.matchingSessionId
+        ? await session.findMatchingSessionById?.(dto.matchingSessionId)
+        : dto.queueRequestId
+          ? await session.findMatchingQueueRequestById?.(dto.queueRequestId)
+          : null;
+      const doctorId =
+        dto.doctorId ??
+        matched?.matchedDoctorId ??
+        matched?.assignedDoctorId ??
+        null;
+      const doctor = doctorId ? await session.findDoctorById(doctorId) : null;
+
       const targetFacilityId = doctor?.facilityId ?? dto.facilityId;
       if (!targetFacilityId) {
         throw new BadRequestException(
@@ -375,21 +385,10 @@ export class ContractsServiceImpl
         dto.memberCount ?? pkg.includedMembers,
         pkg.includedMembers,
       );
-      const extraMembers = Math.max(0, memberCount - pkg.includedMembers);
-      const basePriceVnd = Number(pkg.basePrice ?? 0);
-      const additionalMemberUnitPriceVnd =
-        Number(pkg.additionalMemberMonthlyPrice ?? 0) * pkg.durationMonths;
-      const additionalMemberTotalVnd =
-        extraMembers * additionalMemberUnitPriceVnd;
 
-      // Phụ thu theo hạng: cùng quy tắc với lúc tạo hợp đồng thật.
-      const matched = dto.matchingSessionId
-        ? await session.findMatchingSessionById?.(dto.matchingSessionId)
-        : dto.queueRequestId
-          ? await session.findMatchingQueueRequestById?.(dto.queueRequestId)
-          : null;
+      // Phụ thu theo hạng: cùng quy tắc và cùng hàm tính với lúc tạo hợp đồng thật.
       const tier = await this.resolveContractTierSurcharge(
-        doctor?.id ?? null,
+        doctorId,
         targetFacilityId,
         matched
           ? {
@@ -398,12 +397,50 @@ export class ContractsServiceImpl
             }
           : undefined,
       );
-      const tierSurchargeTotalVnd = tier
-        ? tier.homeVisitVnd * pkg.periodicVisitsQuota +
-          tier.videoVnd * pkg.telehealthQuota
-        : 0;
-      const totalPriceVnd =
-        basePriceVnd + additionalMemberTotalVnd + tierSurchargeTotalVnd;
+      const quotePackage: CarePackage = {
+        id: pkg.id,
+        code: pkg.lineageCode ?? pkg.packageCode ?? 'FAMIDOC',
+        version: pkg.version ?? 1,
+        name: pkg.packageName,
+        description: pkg.description ?? '',
+        durationMonths: pkg.durationMonths,
+        priceVnd: moneyToNumber(pkg.basePrice ?? 0),
+        includedMembers: pkg.includedMembers,
+        maxMembers: pkg.maxMembers ?? 100,
+        additionalMemberMonthlyPriceVnd: moneyToNumber(
+          pkg.additionalMemberMonthlyPrice ?? 0,
+        ),
+        quotaPeriod: (pkg.quotaPeriod as QuotaPeriod) ?? QuotaPeriod.PER_TERM,
+        videoQuotaPolicy:
+          pkg.videoQuotaPolicy === 'CONTRACT' ? 'CONTRACT' : undefined,
+        quotas: {
+          homeVisits: pkg.periodicVisitsQuota,
+          videoConsultations: pkg.telehealthQuota,
+        },
+        currency: 'VND',
+        status: CarePackageStatus.ACTIVE,
+        createdAt: pkg.createdAt
+          ? new Date(pkg.createdAt).toISOString()
+          : new Date().toISOString(),
+        updatedAt: pkg.updatedAt
+          ? new Date(pkg.updatedAt).toISOString()
+          : new Date().toISOString(),
+        publishedAt: pkg.publishedAt
+          ? new Date(pkg.publishedAt).toISOString()
+          : null,
+        retiredAt: null,
+      };
+      const quote = calculateCarePackageQuote(
+        quotePackage,
+        memberCount,
+        tier ? { tierSurcharge: tier } : undefined,
+      );
+      const basePriceVnd = quote.pricing.basePriceVnd;
+      const additionalMemberUnitPriceVnd =
+        quote.pricing.additionalMemberTermPriceVnd;
+      const additionalMemberTotalVnd =
+        quote.pricing.additionalMembersTotalVnd;
+      const totalPriceVnd = quote.pricing.totalPriceVnd;
 
       const previewPatientIds = Array.isArray(dto.patientIds)
         ? dto.patientIds.filter(Boolean)
@@ -438,17 +475,7 @@ export class ContractsServiceImpl
           additionalMemberTotalVnd,
           additionalMemberUnitPriceVnd,
           totalPriceVnd,
-          tierSurcharge: tier
-            ? {
-                facilityTierLabel: FACILITY_TIER_LABELS[tier.facilityTier],
-                doctorGroupLabel: DOCTOR_GROUP_LABELS[tier.doctorGroup],
-                homeVisits: pkg.periodicVisitsQuota,
-                homeVisitPerVisitVnd: tier.homeVisitVnd,
-                videoConsultations: pkg.telehealthQuota,
-                videoPerVisitVnd: tier.videoVnd,
-                totalVnd: tierSurchargeTotalVnd,
-              }
-            : undefined,
+          tierSurcharge: buildTierSurchargeContractLine(quote),
         },
         memberCount,
         family,
@@ -1303,6 +1330,108 @@ export class ContractsServiceImpl
     );
   }
 
+  /**
+   * BE-P02: đổi bác sĩ phụ trách không được âm thầm đổi giá.
+   * Tính lại giá theo hạng có hiệu lực của bác sĩ mới trên đúng gói và số người đã chốt;
+   * bác sĩ không đạt hạng đã chọn hoặc giá khác giá hợp đồng → chặn, yêu cầu báo giá lại.
+   */
+  private async assertDoctorAssignmentKeepsContractPrice(
+    contract: ChangeContract,
+    doctorId: string,
+  ): Promise<void> {
+    if (!this.pricingPolicy) return;
+    const snapshot = (contract.billingSnapshot ?? {}) as {
+      members?: { requestedCount?: number };
+      pricing?: {
+        facilityTier?: FacilityTier | null;
+        doctorGroup?: DoctorPriceGroup | null;
+      };
+    };
+    const requestedTiers = {
+      facilityTier: snapshot.pricing?.facilityTier ?? null,
+      doctorGroup: snapshot.pricing?.doctorGroup ?? null,
+    };
+    // Hợp đồng cũ không lưu hạng đã chốt → không có cơ sở so giá, giữ hành vi cũ.
+    if (!requestedTiers.facilityTier && !requestedTiers.doctorGroup) return;
+
+    const profile = await this.pricingPolicy.doctorPricingProfile(doctorId);
+    if (!profile) {
+      throw new NotFoundException('Không tìm thấy bác sĩ để tính giá');
+    }
+
+    try {
+      this.pricingPolicy.assertMeetsRequest(profile, requestedTiers);
+    } catch (error) {
+      throw new BaseApiException({
+        errorCode: ContractErrorCode.CONTRACT_PRICE_CHANGE_REQUIRES_REQUOTE,
+        status: HttpStatus.CONFLICT,
+        message:
+          'Bác sĩ mới không đạt hạng CSYT/trình độ đã chốt trong hợp đồng. Vui lòng báo giá lại trước khi đổi bác sĩ phụ trách.',
+        conditions: (error as BaseApiException).conditions,
+      });
+    }
+
+    const pkg = contract.servicePackage;
+    if (!pkg) return;
+    const memberCount =
+      snapshot.members?.requestedCount ?? Number(contract.memberCount ?? 0);
+    if (!Number.isSafeInteger(memberCount) || memberCount < 1) return;
+
+    const policy = await this.pricingPolicy.getActive();
+    const tierSurcharge = this.pricingPolicy.resolve(
+      policy,
+      profile.facilityTier,
+      profile.doctorGroup,
+    );
+    const quote = calculateCarePackageQuote(
+      {
+        id: pkg.id,
+        code: pkg.lineageCode,
+        version: pkg.version,
+        name: pkg.packageName,
+        description: pkg.description,
+        durationMonths: pkg.durationMonths,
+        priceVnd: moneyToNumber(pkg.basePrice),
+        includedMembers: pkg.includedMembers,
+        maxMembers: pkg.maxMembers,
+        additionalMemberMonthlyPriceVnd: moneyToNumber(
+          pkg.additionalMemberMonthlyPrice,
+        ),
+        quotaPeriod: pkg.quotaPeriod as QuotaPeriod,
+        videoQuotaPolicy:
+          pkg.videoQuotaPolicy === 'CONTRACT' ? 'CONTRACT' : undefined,
+        quotas: {
+          homeVisits: pkg.periodicVisitsQuota,
+          videoConsultations: pkg.telehealthQuota,
+        },
+        currency: 'VND',
+        status: CarePackageStatus.ACTIVE,
+        createdAt: pkg.createdAt.toISOString(),
+        updatedAt: pkg.updatedAt.toISOString(),
+        publishedAt: pkg.publishedAt?.toISOString() ?? null,
+        retiredAt: null,
+      },
+      memberCount,
+      { tierSurcharge },
+    );
+
+    if (quote.pricing.totalPriceVnd !== Number(contract.totalAmount)) {
+      throw new BaseApiException({
+        errorCode: ContractErrorCode.CONTRACT_PRICE_CHANGE_REQUIRES_REQUOTE,
+        status: HttpStatus.CONFLICT,
+        message:
+          'Đổi bác sĩ phụ trách sẽ làm thay đổi giá đã chốt của hợp đồng. Vui lòng báo giá lại trước khi phân công bác sĩ mới.',
+        conditions: [
+          {
+            code: 'CONTRACT_PRICE_CHANGED',
+            condition: 'Tổng giá sau khi đổi bác sĩ phải bằng giá đã chốt',
+            message: `Giá tính lại là ${quote.pricing.totalPriceVnd} VNĐ, khác giá hợp đồng ${Number(contract.totalAmount)} VNĐ.`,
+          },
+        ],
+      });
+    }
+  }
+
   private async resolveInitialContractMatchingSelection(
     session: ContractsSession,
     actor: AuthenticatedUser,
@@ -1727,12 +1856,17 @@ export class ContractsServiceImpl
     let doctor: any = null;
     let resolvedFacilityId = dto.facilityId;
     if (effectiveDoctorId) {
+      // Giữ khóa + kiểm tra quota như cũ để không đổi thứ tự validate nghiệp vụ.
+      // (Tối ưu tách read-only khỏi transaction cần kế hoạch riêng.)
       const checked = await this.lockAndVerifyDoctorQuota(
         session,
         effectiveDoctorId,
         dto.replaceContractId,
       );
       doctor = checked.doctor;
+      if (!doctor) {
+        throw new BadRequestException('Không tìm thấy bác sĩ để tính giá');
+      }
       if (dto.facilityId && dto.facilityId !== doctor.facilityId) {
         throw new BadRequestException(
           'Cơ sở y tế (facilityId) không khớp với cơ sở y tế của bác sĩ đã chọn',
@@ -1860,6 +1994,8 @@ export class ContractsServiceImpl
           pkg.additionalMemberMonthlyPrice,
         ),
         quotaPeriod: pkg.quotaPeriod as QuotaPeriod,
+        videoQuotaPolicy:
+          pkg.videoQuotaPolicy === 'CONTRACT' ? 'CONTRACT' : undefined,
         quotas: {
           homeVisits: pkg.periodicVisitsQuota,
           videoConsultations: pkg.telehealthQuota,
@@ -2430,6 +2566,11 @@ export class ContractsServiceImpl
           'Bác sĩ không thuộc cơ sở y tế phụ trách hợp đồng này',
         );
       }
+
+      await this.assertDoctorAssignmentKeepsContractPrice(
+        contract,
+        dto.doctorId,
+      );
 
       const updated = await session.updateContractDoctor(
         contractId,
@@ -3726,8 +3867,19 @@ export class ContractsServiceImpl
         throw new NotFoundException('Không tìm thấy hợp đồng y tế');
       }
 
+      // BE-P07: bổ sung breakdown phụ thu (additive) cho màn chi tiết hợp đồng.
+      const withBreakdown = {
+        ...found,
+        pricingBreakdown:
+          buildPricingBreakdown(
+            found.billingSnapshot as Parameters<
+              typeof buildPricingBreakdown
+            >[0],
+          ) ?? null,
+      } as DetailedMedicalContract;
+
       if (actor.role === 'ADMIN') {
-        return found;
+        return withBreakdown;
       }
 
       let isAllowed = false;
@@ -3756,7 +3908,7 @@ export class ContractsServiceImpl
         );
       }
 
-      return found;
+      return withBreakdown;
     });
 
     // Đồng bộ Documenso **ngoài** transaction đọc để không giữ transaction
@@ -4256,7 +4408,10 @@ export class ContractsServiceImpl
           );
         return previous;
       }
-      const terms = readFrozenContractTerms(contract.billingSnapshot);
+      const terms = readFrozenContractTerms(
+        contract.billingSnapshot,
+        Number(contract.totalAmount),
+      );
       let amount: number;
       const requestedAddendumPatientIds = Array.from(
         new Set((dto.patientIds ?? []).filter(Boolean)),
@@ -4386,17 +4541,60 @@ export class ContractsServiceImpl
       return addendum;
     });
   }
-  /** Gia hạn giữ nguyên hạng CSYT/trình độ của hợp đồng cũ, áp mức phụ thu hiện hành. */
+  /** Gia hạn theo hạng CÓ HIỆU LỰC hiện tại của bác sĩ, kèm cờ báo thay đổi hạng. */
   private async resolveRenewalTierSurcharge(
     oldTerms: ReturnType<typeof readFrozenContractTerms>,
-  ): Promise<TierSurchargeSelection | undefined> {
+    doctorId: string | null,
+  ): Promise<{
+    tier?: TierSurchargeSelection;
+    tierChanged: boolean;
+    requestedTiers: {
+      facilityTier: FacilityTier | null;
+      doctorGroup: DoctorPriceGroup | null;
+    } | null;
+    actualTiers: {
+      facilityTier: FacilityTier;
+      doctorGroup: DoctorPriceGroup;
+    } | null;
+  }> {
     const { facilityTier, doctorGroup } = oldTerms.pricing as {
-      facilityTier?: FacilityTier;
-      doctorGroup?: DoctorPriceGroup;
+      facilityTier?: FacilityTier | null;
+      doctorGroup?: DoctorPriceGroup | null;
     };
-    if (!this.pricingPolicy || !facilityTier || !doctorGroup) return undefined;
+    const requestedTiers =
+      facilityTier || doctorGroup
+        ? { facilityTier: facilityTier ?? null, doctorGroup: doctorGroup ?? null }
+        : null;
+    if (!this.pricingPolicy || !doctorId) {
+      return { tierChanged: false, requestedTiers, actualTiers: null };
+    }
+    const profile = await this.pricingPolicy.doctorPricingProfile(doctorId);
+    if (!profile) {
+      return { tierChanged: false, requestedTiers, actualTiers: null };
+    }
     const policy = await this.pricingPolicy.getActive();
-    return this.pricingPolicy.resolve(policy, facilityTier, doctorGroup);
+    const actualTiers = {
+      facilityTier: profile.facilityTier,
+      doctorGroup: profile.doctorGroup,
+    };
+    // Chỉ báo thay đổi khi hợp đồng cũ có chốt hạng để so sánh.
+    const tierChanged = Boolean(
+      requestedTiers &&
+        ((requestedTiers.facilityTier !== null &&
+          requestedTiers.facilityTier !== actualTiers.facilityTier) ||
+          (requestedTiers.doctorGroup !== null &&
+            requestedTiers.doctorGroup !== actualTiers.doctorGroup)),
+    );
+    return {
+      tier: this.pricingPolicy.resolve(
+        policy,
+        profile.facilityTier,
+        profile.doctorGroup,
+      ),
+      tierChanged,
+      requestedTiers,
+      actualTiers,
+    };
   }
 
   private buildRenewalQuoteForPackage(
@@ -4597,8 +4795,15 @@ export class ContractsServiceImpl
       });
     }
 
-    const oldTerms = readFrozenContractTerms(old.billingSnapshot);
-    const renewalTier = await this.resolveRenewalTierSurcharge(oldTerms);
+    const oldTerms = readFrozenContractTerms(
+      old.billingSnapshot,
+      Number(old.totalAmount),
+    );
+    const renewalTierInfo = await this.resolveRenewalTierSurcharge(
+      oldTerms,
+      old.doctorId,
+    );
+    const renewalTier = renewalTierInfo.tier;
     const pkgAndDoc = await this.resolveRenewalPackageAndDoctor(
       session,
       old,
@@ -4763,6 +4968,14 @@ export class ContractsServiceImpl
             additionalMembersTotalVnd: quote.pricing.additionalMembersTotalVnd,
             totalPriceVnd: quote.pricing.totalPriceVnd,
             currency: 'VND',
+            tierChanged: renewalTierInfo.tierChanged,
+            requestedTiers: renewalTierInfo.requestedTiers,
+            actualTiers: renewalTierInfo.actualTiers,
+            pricingBreakdown:
+              buildPricingBreakdown({
+                pricing: quote.pricing,
+                benefits: quote.benefits,
+              }) ?? null,
           }
         : null,
       termsHash,
@@ -4976,7 +5189,10 @@ export class ContractsServiceImpl
           'Gia hạn hợp đồng phải giữ nguyên gói dịch vụ cũ theo quy tắc R6. Để đổi gói hoặc bác sĩ, vui lòng chấm dứt hợp đồng và mua mới.',
         );
       }
-      const oldTerms = readFrozenContractTerms(old.billingSnapshot);
+      const oldTerms = readFrozenContractTerms(
+        old.billingSnapshot,
+        Number(old.totalAmount),
+      );
       if (dto.packageId) {
         const requestedPkg = await session.findPackage(dto.packageId);
         const matchesOldId = Boolean(
@@ -5581,6 +5797,12 @@ export class ContractsServiceImpl
       onSiteContactRelation:
         (contract as { onSiteContactRelation?: string | null })
           .onSiteContactRelation ?? null,
+      pricingBreakdown:
+        buildPricingBreakdown(
+          contract.billingSnapshot as Parameters<
+            typeof buildPricingBreakdown
+          >[0],
+        ) ?? null,
     };
   }
   private async requirePartyContract(
@@ -5938,15 +6160,16 @@ export class ContractsServiceImpl
         additionalMemberTotalVnd?: number;
         totalPriceVnd?: number;
       };
+      benefits?: { quotas?: { homeVisits?: number; videoConsultations?: number } };
     };
     const totalPriceVnd =
       snapshot.pricing?.totalPriceVnd ?? moneyToNumber(contract.totalAmount);
     const basePriceVnd =
       snapshot.pricing?.basePriceVnd ?? moneyToNumber(pkg.basePrice);
-    const tierSurcharge =
-      (snapshot.pricing as any)?.tierSurcharge ??
-      (snapshot as any).tierSurcharge ??
-      undefined;
+    const tierSurcharge = buildTierSurchargeFromSnapshot(
+      snapshot.pricing as Parameters<typeof buildTierSurchargeFromSnapshot>[0],
+      snapshot.benefits,
+    );
     const tierSurchargeTotalVnd = tierSurcharge?.totalVnd ?? 0;
     const additionalMemberTotalVnd =
       snapshot.pricing?.additionalMembersTotalVnd ??
@@ -6446,9 +6669,12 @@ export class ContractsServiceImpl
     const itemId = (contract as { documensoItemId?: string | null })
       .documensoItemId;
     if (!itemId) {
-      throw new NotFoundException(
-        'Hợp đồng này chưa có tệp PDF trên hệ thống ký số Documenso',
-      );
+      throw new BaseApiException({
+        errorCode: ContractErrorCode.SIGNED_PDF_NOT_PROVISIONED,
+        status: HttpStatus.NOT_FOUND,
+        message:
+          'Hợp đồng chưa được khởi tạo trên hệ thống ký số Documenso nên chưa có bản PDF đã ký. Vui lòng hoàn tất quy trình ký 4 bên trước.',
+      });
     }
     if (
       !isSignedPdfReady({

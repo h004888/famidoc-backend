@@ -1,6 +1,7 @@
 import { ContractsServiceImpl } from '../services/impl/contracts.service.impl';
 import { PricingPolicyService } from '../../pricing-policy/pricing-policy.service';
 import { buildDocumensoContractFieldValues } from '../templates/build-documenso-contract-html';
+import { calculateCarePackageQuote } from '../../care-packages/pricing/calculate-care-package-quote';
 
 /**
  * Luồng tạo hợp đồng ban đầu có phụ thu theo hạng CSYT + trình độ bác sĩ.
@@ -85,6 +86,7 @@ function buildService(opts: {
   policy?: typeof POLICY_ROW | null;
   doctor?: DoctorProfileOpts;
   matchingSession?: Record<string, unknown> | null;
+  packageOverride?: Record<string, unknown>;
 }) {
   const d = opts.doctor ?? {};
   const prisma = {
@@ -143,7 +145,9 @@ function buildService(opts: {
   }));
   const session = {
     getTx: () => ({}),
-    findPackage: jest.fn().mockResolvedValue(mockPackage),
+    findPackage: jest
+      .fn()
+      .mockResolvedValue(opts.packageOverride ?? mockPackage),
     lockDoctorAndCountActiveAndHeld: jest
       .fn()
       .mockResolvedValue({ doctor: mockDoctor, activeAndHeldCount: 1 }),
@@ -340,6 +344,28 @@ describe('Hợp đồng ban đầu – phụ thu theo hạng CSYT + trình độ
       totalPriceVnd: 2_850_000,
     });
   });
+
+  it('gói video CONTRACT: không chốt lượt video → videoQuotaConfirmed=false và phụ thu video = 0 (BE-P08)', async () => {
+    const { service, createMedicalContract } = buildService({
+      doctor: { degree: 'TS', degreeApproved: true, facilityTier: 'PROVINCIAL', facilityVerified: true },
+      packageOverride: {
+        ...mockPackage,
+        videoQuotaPolicy: 'CONTRACT',
+        telehealthQuota: 10,
+      },
+    });
+    await service.createInitialMedicalContract(familyRep as any, {
+      packageId: 'pkg-1',
+      doctorId: 'doc-1',
+      ...intakeFor(3),
+    } as any);
+
+    const snapshot = createMedicalContract.mock.calls[0][0].billingSnapshot;
+    expect(snapshot.benefits.videoQuotaConfirmed).toBe(false);
+    expect(snapshot.pricing.tierSurchargePerVideoVnd).toBe(70_000);
+    // Chỉ 3 lượt tại nhà × 200.000đ; lượt video chưa chốt nên không cộng.
+    expect(snapshot.pricing.doctorSurchargeTotalVnd).toBe(3 * 200_000);
+  });
 });
 
 describe('Hợp đồng PDF – dòng phụ thu theo hạng', () => {
@@ -399,5 +425,409 @@ describe('Hợp đồng PDF – dòng phụ thu theo hạng', () => {
     });
     expect(values.tier_surcharge_summary).toBe('Mức cơ bản (không phụ thu)');
     expect(values.tier_surcharge_total_vnd).toBe('0');
+  });
+});
+
+/**
+ * BE-P02: đổi bác sĩ phụ trách không được âm thầm đổi giá.
+ * Nếu giá tính lại (theo hạng thực tế của bác sĩ mới) khác giá đã chốt trong hợp đồng
+ * thì chặn 409 CONTRACT_PRICE_CHANGE_REQUIRES_REQUOTE và không cập nhật bác sĩ.
+ */
+describe('Phân công bác sĩ – không đổi giá âm thầm (BE-P02)', () => {
+  const assignPackage = {
+    id: 'pkg-1',
+    lineageCode: 'DONG_HANH',
+    version: 1,
+    packageName: 'Đồng hành',
+    description: 'Chăm sóc gia đình',
+    durationMonths: 3,
+    basePrice: '2850000',
+    includedMembers: 3,
+    maxMembers: 6,
+    additionalMemberMonthlyPrice: '75000',
+    quotaPeriod: 'PER_TERM',
+    periodicVisitsQuota: 3,
+    telehealthQuota: 4,
+    videoQuotaPolicy: 'FIXED',
+    status: 'ACTIVE',
+    deletedAt: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    publishedAt: new Date(),
+  };
+
+  const buildAssignmentSnapshot = (doctorGroup: string) => ({
+    package: {
+      id: 'pkg-1',
+      code: 'DONG_HANH',
+      version: 1,
+      name: 'Đồng hành',
+      durationMonths: 3,
+    },
+    members: {
+      requestedCount: 3,
+      includedCount: 3,
+      additionalCount: 0,
+      maxCount: 6,
+    },
+    pricing: {
+      facilityTier: 'CENTRAL',
+      doctorGroup,
+      pricingPolicyVersion: 3,
+      basePriceVnd: 2_850_000,
+      additionalMemberMonthlyPriceVnd: 75_000,
+      additionalMemberTermPriceVnd: 225_000,
+      additionalMembersTotalVnd: 0,
+      doctorSurchargePerVisitVnd: 400_000,
+      tierSurchargePerVideoVnd: 140_000,
+      doctorSurchargeTotalVnd: 1_760_000,
+      totalPriceVnd: 4_610_000,
+      currency: 'VND',
+    },
+    benefits: {
+      quotaPeriod: 'PER_TERM',
+      quotas: { homeVisits: 3, videoConsultations: 4 },
+      sharedAcrossMembers: true,
+    },
+  });
+
+  const DOCTOR_TIERS: Record<
+    string,
+    { degree: string | null; approved: boolean }
+  > = {
+    // CENTRAL + PGS/GS
+    'doc-g3': { degree: 'GS', approved: true },
+    // CENTRAL + ThS/CKI/BS nội trú
+    'doc-g1': { degree: 'THS', approved: true },
+    // CENTRAL + mức BS
+    'doc-basic': { degree: null, approved: false },
+  };
+
+  function buildAssignService(opts: {
+    snapshotDoctorGroup: string;
+    totalAmount: string;
+  }) {
+    const prisma = {
+      pricingPolicy: { findFirst: jest.fn().mockResolvedValue(POLICY_ROW) },
+      doctor: {
+        findUnique: jest.fn().mockImplementation(async ({ where }) => {
+          const tier = DOCTOR_TIERS[where.id];
+          if (!tier) return null;
+          return {
+            id: where.id,
+            facilityId: 'fac-1',
+            doctorDegree: tier.degree,
+            facility: {
+              facilityTier: 'CENTRAL',
+              facilityTierVerifiedAt: new Date(),
+            },
+            credentials: tier.approved ? [{ id: 'cred-1' }] : [],
+          };
+        }),
+      },
+      healthcareFacility: {
+        findUnique: jest.fn().mockResolvedValue({
+          facilityTier: 'CENTRAL',
+          facilityTierVerifiedAt: new Date(),
+        }),
+      },
+    };
+    const pricingPolicy = new PricingPolicyService(prisma as never);
+
+    const contract: any = {
+      id: 'contract-1',
+      contractNumber: 'MC-1',
+      familyId: 'fam-1',
+      facilityId: 'fac-1',
+      doctorId: 'doc-old',
+      packageId: 'pkg-1',
+      totalAmount: opts.totalAmount,
+      remainingHomeVisits: 3,
+      remainingTelehealth: 4,
+      startDate: new Date('2026-12-01'),
+      endDate: new Date('2027-03-01'),
+      contractStatus: 'PENDING_PAYMENT',
+      upgradedFromId: null,
+      memberCount: 3,
+      isDemo: false,
+      billingSnapshot: buildAssignmentSnapshot(opts.snapshotDoctorGroup),
+      facility: {
+        id: 'fac-1',
+        userId: 'facility-user-1',
+        facilityName: 'BV Tuyến Trung ương',
+        verificationStatus: 'ACTIVE',
+      },
+      servicePackage: assignPackage,
+    };
+
+    const session = {
+      findContractForUpdate: jest.fn().mockResolvedValue(contract),
+      lockDoctorAndCountActiveAndHeld: jest.fn().mockImplementation((doctorId) =>
+        Promise.resolve({
+          doctor: {
+            id: doctorId,
+            facilityId: 'fac-1',
+            doctorName: 'BS mới',
+            onboardingStatus: 'ACTIVE',
+            activePanelCount: 0,
+            maxPanelCapacity: 10,
+          },
+          activeAndHeldCount: 0,
+        }),
+      ),
+      updateContractDoctor: jest
+        .fn()
+        .mockImplementation(async (id, doctorId) => ({ ...contract, doctorId })),
+      refreshDoctorPanel: jest.fn().mockResolvedValue(undefined),
+      recordChange: jest.fn().mockResolvedValue(undefined),
+    };
+
+    const service = new ContractsServiceImpl(
+      {
+        transaction: jest
+          .fn()
+          .mockImplementation(async (cb) => cb(session as any)),
+      } as any,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      pricingPolicy,
+    );
+    return { service, session };
+  }
+
+  const admin = { id: 'admin-1', role: 'ADMIN', familyUnitId: null } as any;
+
+  it('bác sĩ mới cùng hạng/trình độ, tổng tiền không đổi → cập nhật bình thường', async () => {
+    const { service, session } = buildAssignService({
+      snapshotDoctorGroup: 'GROUP_3',
+      totalAmount: '4610000',
+    });
+
+    await expect(
+      service.assignDoctorToPackage(admin, 'contract-1', {
+        doctorId: 'doc-g3',
+      } as any, '127.0.0.1'),
+    ).resolves.toBeTruthy();
+
+    expect(session.updateContractDoctor).toHaveBeenCalledWith(
+      'contract-1',
+      'doc-g3',
+    );
+  });
+
+  it('bác sĩ mới thấp hơn hạng đã chốt → 409 CONTRACT_PRICE_CHANGE_REQUIRES_REQUOTE, không cập nhật', async () => {
+    const { service, session } = buildAssignService({
+      snapshotDoctorGroup: 'GROUP_3',
+      totalAmount: '4610000',
+    });
+
+    await expect(
+      service.assignDoctorToPackage(admin, 'contract-1', {
+        doctorId: 'doc-g1',
+      } as any, '127.0.0.1'),
+    ).rejects.toMatchObject({
+      errorCode: 'CONTRACT_PRICE_CHANGE_REQUIRES_REQUOTE',
+    });
+
+    expect(session.updateContractDoctor).not.toHaveBeenCalled();
+  });
+
+  it('bác sĩ mới cao hơn hạng đã chốt nhưng tổng tiền khác → 409 CONTRACT_PRICE_CHANGE_REQUIRES_REQUOTE', async () => {
+    const { service, session } = buildAssignService({
+      snapshotDoctorGroup: 'GROUP_1',
+      totalAmount: '3920000',
+    });
+
+    await expect(
+      service.assignDoctorToPackage(admin, 'contract-1', {
+        doctorId: 'doc-g3',
+      } as any, '127.0.0.1'),
+    ).rejects.toMatchObject({
+      errorCode: 'CONTRACT_PRICE_CHANGE_REQUIRES_REQUOTE',
+    });
+
+    expect(session.updateContractDoctor).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * BE-P03: PDF nháp 4 bên phải dùng đúng đường tính giá của hợp đồng thật:
+ * khi chỉ có `matchingSessionId`, phải lấy bác sĩ đã ghép và hạng gia đình đã chọn,
+ * không được rơi về hạng CSYT + mức BS.
+ */
+describe('PDF nháp 4 bên – giá khớp hợp đồng thật (BE-P03)', () => {
+  const previewPackage = {
+    id: 'pkg-1',
+    lineageCode: 'DONG_HANH',
+    version: 1,
+    packageName: 'Đồng hành',
+    description: 'Chăm sóc gia đình',
+    durationMonths: 3,
+    basePrice: '10000000',
+    includedMembers: 3,
+    maxMembers: 6,
+    additionalMemberMonthlyPrice: '75000',
+    quotaPeriod: 'PER_TERM',
+    videoQuotaPolicy: 'FIXED',
+    periodicVisitsQuota: 15,
+    telehealthQuota: 96,
+    status: 'ACTIVE',
+    deletedAt: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    publishedAt: new Date(),
+  };
+
+  function buildPreviewService() {
+    const prisma = {
+      pricingPolicy: { findFirst: jest.fn().mockResolvedValue(POLICY_ROW) },
+      doctor: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'doc-2',
+          facilityId: 'fac-1',
+          doctorDegree: 'TS',
+          facility: {
+            facilityTier: 'CENTRAL',
+            facilityTierVerifiedAt: new Date(),
+          },
+          credentials: [{ id: 'cred-1' }],
+        }),
+      },
+      healthcareFacility: {
+        findUnique: jest.fn().mockResolvedValue({
+          facilityTier: 'CENTRAL',
+          facilityTierVerifiedAt: new Date(),
+        }),
+      },
+    };
+    const pricingPolicy = new PricingPolicyService(prisma as never);
+
+    const pdfRenderer = {
+      renderPdf: jest.fn().mockImplementation(async (html: string) =>
+        Buffer.from(html),
+      ),
+    };
+
+    const session = {
+      findFamilyById: jest.fn().mockResolvedValue({
+        id: 'fam-1',
+        familyCode: 'FAM-1',
+        homeAddress: '12 Nguyễn Huệ, Quận 1, TP.HCM',
+        status: 'ACTIVE',
+        representativeUser: {
+          fullName: 'Nguyễn Văn A',
+          email: 'family@famidoc.vn',
+          phone: '0901234567',
+        },
+      }),
+      findPackage: jest.fn().mockResolvedValue(previewPackage),
+      findFacilityById: jest.fn().mockResolvedValue({
+        id: 'fac-1',
+        facilityName: 'BV Tuyến Trung ương',
+        verificationStatus: 'ACTIVE',
+      }),
+      findDoctorById: jest.fn().mockResolvedValue({
+        id: 'doc-2',
+        doctorName: 'BS. Trần Văn B',
+        facilityId: 'fac-1',
+        user: { fullName: 'Trần Văn B' },
+      }),
+      findMatchingSessionById: jest.fn().mockResolvedValue({
+        id: 'sess-1',
+        status: 'MATCHED',
+        packageId: 'pkg-1',
+        matchedDoctorId: 'doc-2',
+        inferredFacilityId: 'fac-1',
+        requestedFacilityTier: 'CENTRAL',
+        requestedDoctorGroup: 'GROUP_2',
+        memberCount: 3,
+      }),
+      findFirstActiveAdminUser: jest.fn().mockResolvedValue({
+        fullName: 'Admin FamiDoc',
+        email: 'admin@famidoc.vn',
+      }),
+      findPatientsByIdsAndFamilyId: jest.fn().mockResolvedValue([]),
+    };
+
+    const repository = {
+      transaction: jest
+        .fn()
+        .mockImplementation(async (cb) => cb(session as any)),
+    };
+
+    const service = new ContractsServiceImpl(
+      repository as any,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      pdfRenderer as any,
+      undefined,
+      pricingPolicy,
+    );
+
+    return { service, pdfRenderer };
+  }
+
+  it('chỉ có matchingSessionId → tính theo bác sĩ đã ghép + hạng gia đình đã chọn', async () => {
+    const { service, pdfRenderer } = buildPreviewService();
+
+    await service.previewFourPartyDraftPdf(
+      { id: 'user-rep-1', role: 'FAMILY_REP', familyUnitId: 'fam-1' } as any,
+      {
+        packageId: 'pkg-1',
+        matchingSessionId: 'sess-1',
+        memberCount: 3,
+      } as any,
+    );
+
+    const expected = calculateCarePackageQuote(
+      {
+        id: 'pkg-1',
+        code: 'DONG_HANH',
+        version: 1,
+        name: 'Đồng hành',
+        description: 'Chăm sóc gia đình',
+        durationMonths: 3,
+        priceVnd: 10_000_000,
+        includedMembers: 3,
+        maxMembers: 6,
+        additionalMemberMonthlyPriceVnd: 75_000,
+        quotaPeriod: 'PER_TERM' as any,
+        quotas: { homeVisits: 15, videoConsultations: 96 },
+        currency: 'VND',
+        status: 'ACTIVE' as any,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        publishedAt: null,
+        retiredAt: null,
+      },
+      // CENTRAL + GROUP_2 → 200k+100k mỗi lượt nhà, 60k+40k mỗi lượt video.
+      3,
+      {
+        tierSurcharge: {
+          facilityTier: 'CENTRAL',
+          doctorGroup: 'GROUP_2',
+          homeVisitVnd: 300_000,
+          videoVnd: 100_000,
+          policyVersion: 3,
+        } as any,
+      },
+    );
+
+    const html = pdfRenderer.renderPdf.mock.calls[0][0] as string;
+    const totalLabel = new Intl.NumberFormat('vi-VN').format(
+      expected.pricing.totalPriceVnd,
+    );
+    const basicOnlyLabel = new Intl.NumberFormat('vi-VN').format(
+      10_000_000 + 15 * 200_000 + 96 * 60_000,
+    );
+    expect(html).toContain(totalLabel);
+    expect(html).not.toContain(basicOnlyLabel);
+    expect(html).toContain('CSYT tuyến trung ương · CKII / Tiến sĩ');
   });
 });

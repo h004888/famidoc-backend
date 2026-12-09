@@ -1,15 +1,20 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
 import {
   BaseApiException,
   ResourceNotFoundException,
 } from '../../../core/exceptions/api.exception';
 import { CarePackagesServiceImpl } from '../services/impl/care-packages.service.impl';
 import { InMemoryCarePackagesRepository } from '../repositories/impl/in-memory-care-packages.repository';
-import { DEMO_CARE_PACKAGE_IDS } from '../repositories/interfaces/care-packages.repository.interface';
+import {
+  CARE_PACKAGES_REPOSITORY_TOKEN,
+  DEMO_CARE_PACKAGE_IDS,
+} from '../repositories/interfaces/care-packages.repository.interface';
 import { CreateCarePackageDto } from '../dtos/create-care-package.dto';
 import { AdminListCarePackagesDto } from '../dtos/list-care-packages.dto';
 import { UpdateCarePackageDto } from '../dtos/update-care-package.dto';
 import { carePackagesValidationPipe } from '../care-packages-validation.pipe';
+import { PricingPolicyService } from '../../pricing-policy/pricing-policy.service';
 
 const makeInput = (
   overrides: Partial<CreateCarePackageDto> = {},
@@ -191,21 +196,46 @@ describe('CarePackagesServiceImpl', () => {
     expect((await service.getAdmin(item.id)).quotas.homeVisits).toBe(1);
   });
 
-  it('allows editing active terms directly without creating new versions', async () => {
+  it('sửa giá gói ACTIVE → tạo phiên bản mới DRAFT, gói cũ giữ nguyên giá (BE-P09)', async () => {
     const item = await service.create(makeInput());
-    expect(await service.getPublic(item.id)).toEqual(item);
     const updated = await service.update(item.id, { priceVnd: 1_100_000 });
+
+    expect(updated.id).not.toBe(item.id);
+    expect(updated.version).toBe(item.version + 1);
+    expect(updated.status).toBe('DRAFT');
     expect(updated.priceVnd).toBe(1_100_000);
-    expect(updated.id).toBe(item.id);
-    expect(updated.version).toBe(1);
-    expect(updated.status).toBe('ACTIVE');
-    expect((await service.listAdmin({ page: 1, limit: 20 })).total).toBe(1);
-    await expect(service.getPublic(item.id)).resolves.toMatchObject({
-      priceVnd: 1_100_000,
+
+    // Gói ACTIVE cũ không bị ghi đè và vẫn là bản đang bán.
+    const old = await service.getAdmin(item.id);
+    expect(old.priceVnd).toBe(1_000_000);
+    expect(old.status).toBe('ACTIVE');
+    const publicList = await service.listPublic({ page: 1, limit: 20 });
+    expect(publicList.total).toBe(1);
+    expect(publicList.items[0].id).toBe(item.id);
+  });
+
+  it('sửa mô tả gói ACTIVE không đổi giá → vẫn cập nhật tại chỗ', async () => {
+    const item = await service.create(makeInput());
+    const updated = await service.update(item.id, {
+      description: 'Mô tả mới cho gói đang bán.',
     });
-    await expect(service.publish(item.id)).rejects.toBeInstanceOf(
-      ConflictException,
-    );
+    expect(updated.id).toBe(item.id);
+    expect(updated.version).toBe(item.version);
+    expect(updated.description).toBe('Mô tả mới cho gói đang bán.');
+  });
+
+  it('bắt buộc PricingPolicyService trong DI, không còn @Optional (BE-P10)', async () => {
+    await expect(
+      Test.createTestingModule({
+        providers: [
+          CarePackagesServiceImpl,
+          {
+            provide: CARE_PACKAGES_REPOSITORY_TOKEN,
+            useValue: new InMemoryCarePackagesRepository(),
+          },
+        ],
+      }).compile(),
+    ).rejects.toThrow();
   });
 
   it('creates a new version without changing old prices or quotas', async () => {
@@ -333,5 +363,148 @@ describe('CarePackagesServiceImpl', () => {
     await expect((service as any).remove(inUse.id)).rejects.toMatchObject({
       errorCode: 'CARE_PACKAGE_IN_USE',
     });
+  });
+});
+
+/**
+ * BE-P04/BE-P05: báo giá công khai phải cùng quy tắc với hợp đồng.
+ * - Có bác sĩ (chọn trực tiếp hoặc đã ghép) → kiểm tra bác sĩ đạt hạng đã chọn.
+ * - Chỉ chọn CSYT / chỉ chọn hạng → không tự cộng phụ thu khi chưa có bác sĩ.
+ * - Không nhận đồng thời doctorId và matchingSessionId/queueRequestId.
+ */
+describe('CarePackagesServiceImpl – quy tắc phụ thu khi báo giá (BE-P04, BE-P05)', () => {
+  const QUOTE_POLICY_ROW = {
+    version: 3,
+    facilityTierSurcharges: {
+      STANDARD_CLINIC: { homeVisitVnd: 0, videoVnd: 0 },
+      PREMIUM_PRIVATE: { homeVisitVnd: 150_000, videoVnd: 50_000 },
+      PROVINCIAL: { homeVisitVnd: 100_000, videoVnd: 30_000 },
+      CENTRAL: { homeVisitVnd: 200_000, videoVnd: 60_000 },
+    },
+    doctorGroupSurcharges: {
+      BASIC: { homeVisitVnd: 0, videoVnd: 0 },
+      GROUP_1: { homeVisitVnd: 50_000, videoVnd: 20_000 },
+      GROUP_2: { homeVisitVnd: 100_000, videoVnd: 40_000 },
+      GROUP_3: { homeVisitVnd: 200_000, videoVnd: 80_000 },
+    },
+    note: null,
+    createdAt: new Date('2026-12-01T00:00:00Z'),
+  };
+
+  function buildQuoteService(opts: {
+    matchingSession?: Record<string, unknown> | null;
+    queueRequest?: Record<string, unknown> | null;
+    doctor?: {
+      doctorDegree?: string | null;
+      approved?: boolean;
+      facilityTier?: string;
+      facilityVerified?: boolean;
+    } | null;
+  }) {
+    const doctorOpts = opts.doctor;
+    const prisma = {
+      pricingPolicy: {
+        findFirst: jest.fn().mockResolvedValue(QUOTE_POLICY_ROW),
+      },
+      matchingSession: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue(opts.matchingSession ?? null),
+      },
+      matchingQueueRequest: {
+        findUnique: jest.fn().mockResolvedValue(opts.queueRequest ?? null),
+      },
+      doctor: {
+        findUnique: jest.fn().mockResolvedValue(
+          doctorOpts === null
+            ? null
+            : {
+                id: 'doc-1',
+                facilityId: 'fac-1',
+                doctorDegree: doctorOpts?.doctorDegree ?? null,
+                facility: {
+                  facilityTier: doctorOpts?.facilityTier ?? 'CENTRAL',
+                  facilityTierVerifiedAt: doctorOpts?.facilityVerified === false
+                    ? null
+                    : new Date(),
+                },
+                credentials: doctorOpts?.approved ? [{ id: 'cred-1' }] : [],
+              },
+        ),
+      },
+      healthcareFacility: {
+        findUnique: jest.fn().mockResolvedValue({
+          facilityTier: 'CENTRAL',
+          facilityTierVerifiedAt: new Date(),
+        }),
+      },
+    };
+    const pricingPolicy = new PricingPolicyService(prisma as never);
+    const repository = new InMemoryCarePackagesRepository();
+    const service = new CarePackagesServiceImpl(repository, pricingPolicy);
+    return { service };
+  }
+
+  const createQuotePackage = async (service: CarePackagesServiceImpl) =>
+    service.create(
+      makeInput({
+        durationMonths: 3,
+        quotas: { videoConsultations: 4, homeVisits: 3 },
+      }),
+    );
+
+  it('matchingSessionId + bác sĩ ghép không đạt nhóm đã chọn → 409 PRICING_TIER_NOT_MET', async () => {
+    const { service } = buildQuoteService({
+      matchingSession: {
+        requestedFacilityTier: 'CENTRAL',
+        requestedDoctorGroup: 'GROUP_3',
+        matchedDoctorId: 'doc-1',
+      },
+      doctor: { doctorDegree: 'TS', approved: true, facilityTier: 'CENTRAL' },
+    });
+    const pkg = await createQuotePackage(service);
+
+    await expect(
+      service.quote(pkg.id, {
+        memberCount: 3,
+        matchingSessionId: 'sess-1',
+      } as any),
+    ).rejects.toMatchObject({ errorCode: 'PRICING_TIER_NOT_MET' });
+  });
+
+  it('chỉ có facilityId, chưa chọn bác sĩ → không tự cộng phụ thu hạng', async () => {
+    const { service } = buildQuoteService({});
+    const pkg = await createQuotePackage(service);
+
+    const quote = await service.quote(pkg.id, {
+      memberCount: 4,
+      facilityId: 'fac-1',
+    } as any);
+
+    expect(quote.pricing.facilityTier).toBeUndefined();
+    expect(quote.pricing.doctorGroup).toBeUndefined();
+    expect(quote.pricing.doctorSurchargeTotalVnd).toBe(0);
+    // 1.000.000 giá gói + 2 người thêm × 50.000 × 3 tháng.
+    expect(quote.pricing.totalPriceVnd).toBe(1_000_000 + 2 * 50_000 * 3);
+  });
+
+  it('gửi đồng thời doctorId + matchingSessionId → 400 QUOTE_CONTEXT_CONFLICT', async () => {
+    const { service } = buildQuoteService({
+      matchingSession: {
+        requestedFacilityTier: 'CENTRAL',
+        requestedDoctorGroup: 'GROUP_2',
+        matchedDoctorId: 'doc-1',
+      },
+      doctor: { doctorDegree: 'TS', approved: true, facilityTier: 'CENTRAL' },
+    });
+    const pkg = await createQuotePackage(service);
+
+    await expect(
+      service.quote(pkg.id, {
+        memberCount: 3,
+        doctorId: 'doc-1',
+        matchingSessionId: 'sess-1',
+      } as any),
+    ).rejects.toMatchObject({ errorCode: 'QUOTE_CONTEXT_CONFLICT' });
   });
 });

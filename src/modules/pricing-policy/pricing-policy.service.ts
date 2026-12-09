@@ -20,6 +20,9 @@ import {
   FACILITY_TIERS,
   type DoctorGroupSurcharges,
   type FacilityTierSurcharges,
+  type PricingDoctorGroupOption,
+  type PricingFacilityTierOption,
+  type PricingOptions,
   type PricingPolicySnapshot,
   type TierSurchargeSelection,
   effectiveDoctorGroup,
@@ -51,6 +54,42 @@ function toSnapshot(row: PolicyRow | null): PricingPolicySnapshot {
     note: row.note,
     createdAt: row.createdAt.toISOString(),
   };
+}
+
+export interface CatalogItemDto {
+  id: string;
+  code: string;
+  nameVi: string;
+  shortName?: string;
+  category?: string;
+  sortOrder: number;
+}
+
+export interface NormalizedCatalogsResponse {
+  facilityTiers: CatalogItemDto[];
+  doctorClinicalTiers: CatalogItemDto[];
+  doctorDegrees: CatalogItemDto[];
+  doctorAcademicTitles: CatalogItemDto[];
+  medicalSpecialties: CatalogItemDto[];
+}
+
+function toCatalogItemDto(row: {
+  id: string;
+  code: string;
+  nameVi: string;
+  shortName?: string | null;
+  category?: string | null;
+  sortOrder: number;
+}): CatalogItemDto {
+  const item: CatalogItemDto = {
+    id: row.id,
+    code: row.code,
+    nameVi: row.nameVi,
+    sortOrder: row.sortOrder,
+  };
+  if (row.shortName) item.shortName = row.shortName;
+  if (row.category) item.category = row.category;
+  return item;
 }
 
 export interface DoctorPricingProfile {
@@ -371,6 +410,144 @@ export class PricingPolicyService {
         description: true,
       },
     });
+  }
+
+  /** Gom catalog đang hoạt động về 4 dòng phụ thu theo hạng CSYT (giữ thứ tự sortOrder). */
+  private groupFacilityTierOptions(
+    rows: Array<{ nameVi: string; pricingTier: FacilityTier }>,
+  ): PricingFacilityTierOption[] {
+    const grouped = new Map<FacilityTier, string[]>();
+    for (const row of rows) {
+      const list = grouped.get(row.pricingTier) ?? [];
+      list.push(row.nameVi);
+      grouped.set(row.pricingTier, list);
+    }
+    return Array.from(grouped.entries()).map(([tier, items]) => ({
+      tier,
+      label: FACILITY_TIER_LABELS[tier],
+      items,
+    }));
+  }
+
+  /**
+   * Toàn bộ danh mục chuẩn hóa đang hoạt động cho cả Admin, Bác sĩ, CSYT và Public Portal.
+   */
+  async getCatalogs(): Promise<NormalizedCatalogsResponse> {
+    const activeOrdered = {
+      where: { isActive: true },
+      orderBy: [{ sortOrder: 'asc' as const }, { code: 'asc' as const }],
+    };
+
+    const [
+      facilityTiers,
+      doctorClinicalTiers,
+      doctorDegrees,
+      doctorAcademicTitles,
+      medicalSpecialties,
+    ] = await Promise.all([
+      this.prisma.facilityTierCatalog.findMany({
+        ...activeOrdered,
+        select: { id: true, code: true, nameVi: true, sortOrder: true },
+      }),
+      this.prisma.doctorClinicalTierCatalog.findMany({
+        ...activeOrdered,
+        select: {
+          id: true,
+          code: true,
+          nameVi: true,
+          shortName: true,
+          sortOrder: true,
+        },
+      }),
+      this.prisma.doctorDegreeCatalog.findMany({
+        ...activeOrdered,
+        select: {
+          id: true,
+          code: true,
+          nameVi: true,
+          shortName: true,
+          sortOrder: true,
+        },
+      }),
+      this.prisma.doctorAcademicTitleCatalog.findMany({
+        ...activeOrdered,
+        select: {
+          id: true,
+          code: true,
+          nameVi: true,
+          shortName: true,
+          sortOrder: true,
+        },
+      }),
+      this.prisma.medicalSpecialty.findMany({
+        ...activeOrdered,
+        select: {
+          id: true,
+          code: true,
+          nameVi: true,
+          shortName: true,
+          category: true,
+          sortOrder: true,
+        },
+      }),
+    ]);
+
+    return {
+      facilityTiers: facilityTiers.map(toCatalogItemDto),
+      doctorClinicalTiers: doctorClinicalTiers.map(toCatalogItemDto),
+      doctorDegrees: doctorDegrees.map(toCatalogItemDto),
+      doctorAcademicTitles: doctorAcademicTitles.map(toCatalogItemDto),
+      medicalSpecialties: medicalSpecialties.map(toCatalogItemDto),
+    };
+  }
+
+  /**
+   * Danh mục dòng nhập phụ thu cho trang Admin pricing-policy:
+   * 4 hạng CSYT gộp từ bảng facility_tiers + các nhóm trình độ từ bảng danh mục học vị/học hàm.
+   */
+  async getPricingOptions(): Promise<PricingOptions> {
+    const rows = await this.prisma.facilityTierCatalog.findMany({
+      where: { isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
+      select: { nameVi: true, pricingTier: true, sortOrder: true },
+    });
+
+    let doctorGroups: PricingDoctorGroupOption[];
+    const hasCatalogTables =
+      typeof this.prisma.doctorDegreeCatalog?.findMany === 'function' &&
+      typeof this.prisma.doctorAcademicTitleCatalog?.findMany === 'function';
+
+    if (hasCatalogTables) {
+      const [degrees, titles] = await Promise.all([
+        this.prisma.doctorDegreeCatalog.findMany({
+          where: { isActive: true },
+          select: { priceGroup: true },
+        }),
+        this.prisma.doctorAcademicTitleCatalog.findMany({
+          where: { isActive: true },
+          select: { priceGroup: true },
+        }),
+      ]);
+      const presentGroups = new Set<DoctorPriceGroup>([
+        ...degrees.map((d) => d.priceGroup),
+        ...titles.map((t) => t.priceGroup),
+      ]);
+      doctorGroups = DOCTOR_PRICE_GROUPS.filter((g) => presentGroups.has(g)).map(
+        (group) => ({ group, label: DOCTOR_GROUP_LABELS[group] }),
+      );
+    } else {
+      const enumRows = await this.prisma.$queryRaw<Array<{ enumlabel: string }>>`
+        SELECT enumlabel FROM pg_enum
+        WHERE enumtypid = '"DoctorPriceGroup"'::regtype
+        ORDER BY enumsortorder
+      `;
+      doctorGroups = enumRows
+        .map((row) => row.enumlabel)
+        .filter((label): label is DoctorPriceGroup => label in DOCTOR_GROUP_LABELS)
+        .map((group) => ({ group, label: DOCTOR_GROUP_LABELS[group] }));
+    }
+
+    return { facilityTiers: this.groupFacilityTierOptions(rows), doctorGroups };
   }
 
   /** CSYT khai hạng cao hơn phòng khám thường đang chờ Admin xác nhận. */

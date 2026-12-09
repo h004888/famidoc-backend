@@ -102,10 +102,32 @@ jobs:
           fi
 
           echo "📡 Đang kích hoạt Dokploy Redeploy qua Webhook..."
+          COMMIT_SUBJECT=$(git log -1 --pretty=%s)
+          COMMIT_AUTHOR=$(git log -1 --pretty='%an')
+          COMMIT_BODY=$(git log -1 --pretty='%b' | head -n 3)
+          if [ -n "$COMMIT_BODY" ]; then
+            DISPLAY_MSG=$(printf "%s\nAuthor: %s | Triggered by: %s\n%s" \
+              "$COMMIT_SUBJECT" "$COMMIT_AUTHOR" "${{ github.actor }}" "$COMMIT_BODY")
+          else
+            DISPLAY_MSG=$(printf "%s\nAuthor: %s | Triggered by: %s" \
+              "$COMMIT_SUBJECT" "$COMMIT_AUTHOR" "${{ github.actor }}")
+          fi
+          PAYLOAD=$(jq -n \
+            --arg ref "${{ github.ref }}" \
+            --arg id "${{ github.sha }}" \
+            --arg msg "$DISPLAY_MSG" \
+            '{
+              ref: $ref,
+              head_commit: {
+                id: $id,
+                message: $msg
+              }
+            }')
+
           RESPONSE=$(curl -s -w "\n%{http_code}" -X POST \
             -H "X-GitHub-Event: push" \
             -H "Content-Type: application/json" \
-            -d "{\"ref\":\"${{ github.ref }}\"}" \
+            -d "$PAYLOAD" \
             "$DOKPLOY_WEBHOOK")
           HTTP_STATUS=$(echo "$RESPONSE" | tail -n1)
           BODY=$(echo "$RESPONSE" | sed '$d')

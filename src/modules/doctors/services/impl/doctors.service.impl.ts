@@ -29,7 +29,7 @@ import {
 import type { AuthenticatedUser } from '../../../../core/auth/authenticated-request';
 import {
   DoctorCredentialType,
-  type DoctorDegree,
+  DoctorDegree,
   type Prisma,
 } from '@prisma/client';
 import type {
@@ -205,6 +205,149 @@ export class DoctorsServiceImpl implements IDoctorsService {
     }
   }
 
+  private async resolveDoctorCatalogSnapshots(
+    tx: any,
+    input: {
+      clinicalTierId?: string;
+      degreeId?: string;
+      academicTitleId?: string;
+      specialtyIds?: string[];
+      specialty?: string;
+      academicTitle?: string;
+      doctorDegree?: DoctorDegree;
+      experienceYears?: number;
+    },
+  ): Promise<{
+    clinicalTierId?: string;
+    clinicalTier?: DoctorClinicalTier;
+    degreeId?: string;
+    doctorDegree?: DoctorDegree | null;
+    academicTitleId?: string;
+    academicTitle?: string | null;
+    specialty?: string;
+    resolvedSpecialtyIds: string[];
+  }> {
+    let clinicalTierId = input.clinicalTierId;
+    let clinicalTier: DoctorClinicalTier | undefined;
+
+    if (
+      clinicalTierId &&
+      typeof tx.doctorClinicalTierCatalog?.findUnique === 'function'
+    ) {
+      const tierRow = await tx.doctorClinicalTierCatalog.findUnique({
+        where: { id: clinicalTierId },
+      });
+      if (tierRow) {
+        clinicalTier = tierRow.clinicalTier ?? (tierRow.code as DoctorClinicalTier);
+      }
+    }
+
+    let degreeId = input.degreeId;
+    let degreeRow: any = null;
+    if (degreeId && typeof tx.doctorDegreeCatalog?.findUnique === 'function') {
+      degreeRow = await tx.doctorDegreeCatalog.findUnique({
+        where: { id: degreeId },
+      });
+    }
+
+    let academicTitleId = input.academicTitleId;
+    let titleRow: any = null;
+    if (
+      academicTitleId &&
+      typeof tx.doctorAcademicTitleCatalog?.findUnique === 'function'
+    ) {
+      titleRow = await tx.doctorAcademicTitleCatalog.findUnique({
+        where: { id: academicTitleId },
+      });
+    }
+
+    let doctorDegree: DoctorDegree | null | undefined = input.doctorDegree;
+    if (!doctorDegree && degreeRow?.code && degreeRow.code in DoctorDegree) {
+      doctorDegree = degreeRow.code as DoctorDegree;
+    } else if (
+      !doctorDegree &&
+      titleRow?.code &&
+      titleRow.code in DoctorDegree
+    ) {
+      doctorDegree = titleRow.code as DoctorDegree;
+    } else if (!doctorDegree && input.academicTitle) {
+      doctorDegree = parseDoctorDegree(input.academicTitle);
+    }
+
+    let academicTitle: string | null | undefined = input.academicTitle?.trim();
+    if (!academicTitle && (titleRow || degreeRow)) {
+      const parts = [
+        titleRow?.shortName ?? titleRow?.nameVi,
+        degreeRow?.shortName ?? degreeRow?.nameVi,
+      ].filter(Boolean);
+      academicTitle = parts.length > 0 ? parts.join(' ') : null;
+    } else if (!academicTitle && doctorDegree) {
+      academicTitle = DOCTOR_DEGREE_LABELS[doctorDegree];
+    }
+
+    const resolvedSpecialtyIds: string[] = [];
+    let specialty = input.specialty?.trim();
+    if (
+      Array.isArray(input.specialtyIds) &&
+      input.specialtyIds.length > 0 &&
+      typeof tx.medicalSpecialty?.findMany === 'function'
+    ) {
+      const uniqueIds = Array.from(new Set(input.specialtyIds));
+      const rows = await tx.medicalSpecialty.findMany({
+        where: { id: { in: uniqueIds } },
+      });
+      const byId = new Map<string, any>(rows.map((r: any) => [r.id, r]));
+      const orderedRows = uniqueIds
+        .map((id) => byId.get(id))
+        .filter(Boolean);
+      for (const r of orderedRows) {
+        resolvedSpecialtyIds.push(r.id);
+      }
+      if (!specialty && orderedRows.length > 0) {
+        specialty = orderedRows.map((r: any) => r.nameVi).join(' & ');
+      }
+    }
+
+    return {
+      ...(clinicalTierId ? { clinicalTierId } : {}),
+      ...(clinicalTier ? { clinicalTier } : {}),
+      ...(degreeId ? { degreeId } : {}),
+      ...(doctorDegree !== undefined ? { doctorDegree } : {}),
+      ...(academicTitleId ? { academicTitleId } : {}),
+      ...(academicTitle !== undefined ? { academicTitle } : {}),
+      ...(specialty ? { specialty } : {}),
+      resolvedSpecialtyIds,
+    };
+  }
+
+  private async syncDoctorSpecialtiesInTx(
+    tx: any,
+    doctorId: string,
+    specialtyIds: string[],
+    replaceExisting = false,
+  ) {
+    if (
+      specialtyIds.length === 0 ||
+      typeof tx.doctorSpecialty?.createMany !== 'function'
+    ) {
+      return;
+    }
+    if (
+      replaceExisting &&
+      typeof tx.doctorSpecialty?.deleteMany === 'function'
+    ) {
+      await tx.doctorSpecialty.deleteMany({ where: { doctorId } });
+    }
+    await tx.doctorSpecialty.createMany({
+      data: specialtyIds.map((specialtyId, index) => ({
+        doctorId,
+        specialtyId,
+        isPrimary: index === 0,
+      })),
+      skipDuplicates: true,
+    });
+  }
+
   private async createDoctorRecordsInTransaction(params: {
     actorUserId: string;
     facilityId: string;
@@ -215,11 +358,26 @@ export class DoctorsServiceImpl implements IDoctorsService {
     specialty: string;
     academicTitle?: string;
     doctorDegree?: DoctorDegree;
+    clinicalTierId?: string;
+    degreeId?: string;
+    academicTitleId?: string;
+    specialtyIds?: string[];
     experienceYears: number;
     bio?: string;
     passwordHash: string;
   }) {
     return this.prisma.$transaction(async (tx) => {
+      const catalogSnapshot = await this.resolveDoctorCatalogSnapshots(tx, {
+        clinicalTierId: params.clinicalTierId,
+        degreeId: params.degreeId,
+        academicTitleId: params.academicTitleId,
+        specialtyIds: params.specialtyIds,
+        specialty: params.specialty,
+        academicTitle: params.academicTitle,
+        doctorDegree: params.doctorDegree,
+        experienceYears: params.experienceYears,
+      });
+
       const newUser = await tx.user.create({
         data: {
           email: params.email,
@@ -237,12 +395,24 @@ export class DoctorsServiceImpl implements IDoctorsService {
           userId: newUser.id,
           facilityId: params.facilityId,
           doctorName: params.doctorName,
-          specialty: params.specialty || DEFAULT_DOCTOR_SPECIALTY,
-          academicTitle:
-            params.academicTitle ||
-            (params.doctorDegree ? DOCTOR_DEGREE_LABELS[params.doctorDegree] : null),
-          doctorDegree:
-            params.doctorDegree ?? parseDoctorDegree(params.academicTitle),
+          specialty:
+            catalogSnapshot.specialty ||
+            params.specialty ||
+            DEFAULT_DOCTOR_SPECIALTY,
+          academicTitle: catalogSnapshot.academicTitle ?? null,
+          doctorDegree: catalogSnapshot.doctorDegree ?? null,
+          ...(catalogSnapshot.clinicalTier
+            ? { clinicalTier: catalogSnapshot.clinicalTier }
+            : {}),
+          ...(catalogSnapshot.clinicalTierId
+            ? { clinicalTierId: catalogSnapshot.clinicalTierId }
+            : {}),
+          ...(catalogSnapshot.degreeId
+            ? { degreeId: catalogSnapshot.degreeId }
+            : {}),
+          ...(catalogSnapshot.academicTitleId
+            ? { academicTitleId: catalogSnapshot.academicTitleId }
+            : {}),
           experienceYears: params.experienceYears,
           bio: params.bio || null,
           onboardingStatus: 'PENDING_SUBMISSION',
@@ -253,6 +423,13 @@ export class DoctorsServiceImpl implements IDoctorsService {
           user: { select: { email: true, phone: true } },
         },
       });
+
+      await this.syncDoctorSpecialtiesInTx(
+        tx,
+        doctor.id,
+        catalogSnapshot.resolvedSpecialtyIds,
+        false,
+      );
 
       await tx.auditLog.create({
         data: {
@@ -309,9 +486,15 @@ export class DoctorsServiceImpl implements IDoctorsService {
       email,
       phone,
       doctorName,
-      specialty: dto.specialty?.trim() || DEFAULT_DOCTOR_SPECIALTY,
+      specialty:
+        dto.specialty?.trim() ||
+        (dto.specialtyIds?.length ? '' : DEFAULT_DOCTOR_SPECIALTY),
       academicTitle: dto.academicTitle?.trim() || undefined,
       doctorDegree: dto.doctorDegree,
+      clinicalTierId: dto.clinicalTierId,
+      degreeId: dto.degreeId,
+      academicTitleId: dto.academicTitleId,
+      specialtyIds: dto.specialtyIds,
       experienceYears: dto.experienceYears ?? 0,
       bio: dto.bio?.trim() || undefined,
       passwordHash: initialPasswordHash,
@@ -1052,25 +1235,43 @@ export class DoctorsServiceImpl implements IDoctorsService {
         data: preparedCredentials,
       });
 
+      const catalogSnapshot = await this.resolveDoctorCatalogSnapshots(tx, {
+        clinicalTierId: dto.clinicalTierId,
+        degreeId: dto.degreeId,
+        academicTitleId: dto.academicTitleId,
+        specialtyIds: dto.specialtyIds,
+        specialty: dto.specialty,
+        academicTitle: dto.academicTitle,
+        doctorDegree: dto.doctorDegree,
+      });
+
       const updated = await tx.doctor.update({
         where: { id: actualDoctorId },
         data: {
           onboardingStatus: 'PENDING_FACILITY_REVIEW',
           rejectionReason: null,
           credentialsSubmittedAt: new Date(),
-          ...(dto.doctorDegree
-            ? {
-                doctorDegree: dto.doctorDegree,
-                academicTitle:
-                  dto.academicTitle?.trim() || DOCTOR_DEGREE_LABELS[dto.doctorDegree],
-              }
-            : dto.academicTitle !== undefined
-              ? {
-                  academicTitle: dto.academicTitle.trim() || null,
-                  doctorDegree: parseDoctorDegree(dto.academicTitle),
-                }
-              : {}),
-          ...(dto.specialty?.trim() ? { specialty: dto.specialty.trim() } : {}),
+          ...(catalogSnapshot.doctorDegree !== undefined
+            ? { doctorDegree: catalogSnapshot.doctorDegree }
+            : {}),
+          ...(catalogSnapshot.academicTitle !== undefined
+            ? { academicTitle: catalogSnapshot.academicTitle }
+            : {}),
+          ...(catalogSnapshot.clinicalTier
+            ? { clinicalTier: catalogSnapshot.clinicalTier }
+            : {}),
+          ...(catalogSnapshot.clinicalTierId
+            ? { clinicalTierId: catalogSnapshot.clinicalTierId }
+            : {}),
+          ...(catalogSnapshot.degreeId
+            ? { degreeId: catalogSnapshot.degreeId }
+            : {}),
+          ...(catalogSnapshot.academicTitleId
+            ? { academicTitleId: catalogSnapshot.academicTitleId }
+            : {}),
+          ...(catalogSnapshot.specialty
+            ? { specialty: catalogSnapshot.specialty }
+            : {}),
           ...(dto.experienceYears !== undefined
             ? { experienceYears: dto.experienceYears }
             : {}),
@@ -1083,6 +1284,13 @@ export class DoctorsServiceImpl implements IDoctorsService {
           user: { select: { email: true, phone: true } },
         },
       });
+
+      await this.syncDoctorSpecialtiesInTx(
+        tx,
+        actualDoctorId,
+        catalogSnapshot.resolvedSpecialtyIds,
+        true,
+      );
 
       await tx.auditLog.create({
         data: {
@@ -1802,6 +2010,31 @@ export class DoctorsServiceImpl implements IDoctorsService {
     if (query.onboardingStatus) {
       where.onboardingStatus = query.onboardingStatus;
     }
+    if (query.clinicalTierId) {
+      where.clinicalTierId = query.clinicalTierId;
+    }
+    if (query.specialtyId) {
+      where.doctorSpecialties = { some: { specialtyId: query.specialtyId } };
+    } else if (query.specialty?.trim()) {
+      const spFilter = query.specialty.trim();
+      const spOr = [
+        { specialty: { contains: spFilter, mode: 'insensitive' } },
+        {
+          doctorSpecialties: {
+            some: {
+              specialty: {
+                nameVi: { contains: spFilter, mode: 'insensitive' },
+              },
+            },
+          },
+        },
+      ];
+      if (where.OR) {
+        where.AND = [...(where.AND ?? []), { OR: spOr }];
+      } else {
+        where.OR = spOr;
+      }
+    }
 
     const orderBy =
       query.onboardingStatus === 'FACILITY_VERIFIED'
@@ -1906,6 +2139,22 @@ export class DoctorsServiceImpl implements IDoctorsService {
         doctor.academicTitle,
       );
 
+    const specialties = Array.isArray(doctor.doctorSpecialties)
+      ? doctor.doctorSpecialties
+          .filter((ds: any) => ds?.specialty)
+          .map((ds: any) => ({
+            id: ds.specialty.id,
+            code: ds.specialty.code,
+            nameVi: ds.specialty.nameVi,
+            isPrimary: Boolean(ds.isPrimary),
+          }))
+      : undefined;
+    const flatSpecialty =
+      doctor.specialty ||
+      (specialties && specialties.length > 0
+        ? specialties.map((s: any) => s.nameVi).join(' & ')
+        : '');
+
     return {
       id: doctor.id,
       userId: doctor.userId,
@@ -1913,9 +2162,47 @@ export class DoctorsServiceImpl implements IDoctorsService {
       ...(doctor.user?.email ? { email: doctor.user.email } : {}),
       ...(doctor.user?.phone ? { phone: doctor.user.phone } : {}),
       doctorName: doctor.doctorName,
-      specialty: doctor.specialty,
+      specialty: flatSpecialty,
+      ...(specialties ? { specialties } : {}),
       academicTitle: doctor.academicTitle,
       doctorDegree: doctor.doctorDegree ?? null,
+      ...(doctor.clinicalTierId !== undefined
+        ? { clinicalTierId: doctor.clinicalTierId }
+        : {}),
+      ...(doctor.degreeId !== undefined ? { degreeId: doctor.degreeId } : {}),
+      ...(doctor.academicTitleId !== undefined
+        ? { academicTitleId: doctor.academicTitleId }
+        : {}),
+      ...(doctor.clinicalTierCatalog
+        ? {
+            clinicalTierObj: {
+              id: doctor.clinicalTierCatalog.id,
+              code: doctor.clinicalTierCatalog.code,
+              nameVi: doctor.clinicalTierCatalog.nameVi,
+              shortName: doctor.clinicalTierCatalog.shortName ?? null,
+            },
+          }
+        : {}),
+      ...(doctor.degreeCatalog
+        ? {
+            degreeObj: {
+              id: doctor.degreeCatalog.id,
+              code: doctor.degreeCatalog.code,
+              nameVi: doctor.degreeCatalog.nameVi,
+              shortName: doctor.degreeCatalog.shortName ?? null,
+            },
+          }
+        : {}),
+      ...(doctor.academicTitleCatalog
+        ? {
+            academicTitleObj: {
+              id: doctor.academicTitleCatalog.id,
+              code: doctor.academicTitleCatalog.code,
+              nameVi: doctor.academicTitleCatalog.nameVi,
+              shortName: doctor.academicTitleCatalog.shortName ?? null,
+            },
+          }
+        : {}),
       ...(Array.isArray(doctor.credentials)
         ? {
             doctorPriceGroup: effectiveDoctorGroup({
@@ -2035,6 +2322,9 @@ export class DoctorsServiceImpl implements IDoctorsService {
         hotline: params.phone,
         facilityTierId: params.facilityTierId,
         facilityTier: params.facilityTier,
+        // BE-P11: Admin tạo CSYT và chọn hạng → coi như đã xác nhận hạng.
+        facilityTierVerifiedAt: new Date(),
+        facilityTierVerifiedBy: params.actorId,
         technicalLevel: params.technicalLevel,
         licenseNumber: `PENDING_LICENSE_${params.randomSuffix}`,
         taxCode: `PENDING_TAX_${params.randomSuffix}`,
