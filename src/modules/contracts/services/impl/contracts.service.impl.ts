@@ -2786,6 +2786,7 @@ export class ContractsServiceImpl
             title: 'Hợp đồng B2B mới chờ xem xét & ký số',
             content: `Quản trị viên đã khởi tạo hợp đồng cung ứng nhân lực B2B ${contractCode}. Vui lòng xem xét điều khoản và ký số hoặc gửi yêu cầu chỉnh sửa.`,
             type: 'STAFFING_CONTRACT_CREATED',
+            referenceId: created.id,
           });
         }
 
@@ -2926,6 +2927,7 @@ export class ContractsServiceImpl
             title: 'Hợp đồng B2B đã được điều chỉnh — Mời xem xét & ký lại',
             content: `Quản trị viên đã cập nhật điều khoản hợp đồng B2B ${prep.contract.contractCode} theo góp ý. Vui lòng kiểm tra và ký số để tiếp tục.`,
             type: 'STAFFING_CONTRACT_REVISED',
+            referenceId: id,
           });
         }
 
@@ -2989,6 +2991,7 @@ export class ContractsServiceImpl
             title: 'CSYT đã ký hợp đồng B2B — Chờ Admin ký kích hoạt',
             content: `${contract.facility.facilityName} đã ký hợp đồng B2B ${contract.contractCode}. Vui lòng ký bước 2 để kích hoạt hợp đồng.`,
             type: 'STAFFING_CONTRACT_FACILITY_SIGNED',
+            referenceId: id,
           });
         }
 
@@ -3038,6 +3041,7 @@ export class ContractsServiceImpl
           title: 'Hợp đồng B2B đã chính thức có hiệu lực',
           content: `Hợp đồng B2B ${contract.contractCode} đã được cả hai bên ký hoàn tất. Bạn có thể bắt đầu tạo tài khoản bác sĩ.`,
           type: 'STAFFING_CONTRACT_ACTIVE',
+          referenceId: id,
         });
       }
 
@@ -3108,6 +3112,7 @@ export class ContractsServiceImpl
           title: 'CSYT yêu cầu chỉnh sửa dự thảo hợp đồng B2B',
           content: `Cơ sở y tế ${contract.facility.facilityName} yêu cầu chỉnh sửa hợp đồng ${contract.contractCode}. Lý do: ${reason}`,
           type: 'STAFFING_CONTRACT_REVISION_REQUESTED',
+          referenceId: id,
         });
       }
 
@@ -3394,6 +3399,7 @@ export class ContractsServiceImpl
           title: 'CSYT đề nghị chấm dứt hợp đồng B2B',
           content: `${contract.facility.facilityName} đã gửi yêu cầu chấm dứt hợp đồng ${contract.contractCode}. Lý do: ${reason}`,
           type: 'STAFFING_CONTRACT_TERMINATION_REQUESTED',
+          referenceId: id,
         });
       }
 
@@ -3431,6 +3437,7 @@ export class ContractsServiceImpl
         title: 'Dự thảo hợp đồng B2B đã bị hủy',
         content: `Quản trị viên đã hủy dự thảo hợp đồng ${contract.contractCode}. Lý do: ${reason}`,
         type: 'STAFFING_CONTRACT_CANCELLED',
+        referenceId: id,
       });
     }
 
@@ -3548,6 +3555,7 @@ export class ContractsServiceImpl
           title: 'Hợp đồng B2B đã chấm dứt hiệu lực',
           content: `Hợp đồng B2B ${contract.contractCode} đã được chấm dứt bởi Quản trị viên. Lý do: ${fullReason}`,
           type: 'STAFFING_CONTRACT_TERMINATED',
+          referenceId: id,
         });
       }
 
