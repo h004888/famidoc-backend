@@ -1,15 +1,53 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
-import { IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import { FacilityTier } from '@prisma/client';
+import { Transform, Type } from 'class-transformer';
+import {
+  IsBoolean,
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 export class LookupHealthcareFacilitiesDto {
   @ApiPropertyOptional({
-    description: 'Từ khóa tìm kiếm theo tên cơ sở y tế hoặc địa chỉ',
+    description: 'Từ khóa tìm kiếm theo tên cơ sở y tế',
+    example: 'Bạch Mai',
+    maxLength: 100,
+  })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString({ message: 'Từ khóa tìm kiếm phải là chuỗi ký tự' })
+  @MaxLength(100, { message: 'Từ khóa tìm kiếm tối đa 100 ký tự' })
+  search?: string;
+
+  @ApiPropertyOptional({
+    description: 'Lọc theo tỉnh/thành phố của cơ sở y tế',
     example: 'Hà Nội',
   })
   @IsOptional()
   @IsString()
-  search?: string;
+  city?: string;
+
+  @ApiPropertyOptional({
+    enum: FacilityTier,
+    description: 'Lọc theo hạng cơ sở y tế',
+  })
+  @IsOptional()
+  @IsEnum(FacilityTier)
+  facilityTier?: FacilityTier;
+
+  @ApiPropertyOptional({
+    description: 'Chỉ hiển thị cơ sở y tế có ít nhất 1 bác sĩ gia đình đang hoạt động',
+    example: true,
+  })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  onlyWithDoctors?: boolean;
 
   @ApiPropertyOptional({
     description: 'Trang hiện tại (bắt đầu từ 1)',
