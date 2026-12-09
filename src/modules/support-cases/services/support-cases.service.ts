@@ -393,6 +393,8 @@ export class SupportCasesService {
 
       if (
         !complaint ||
+        !complaint.contract ||
+        !complaint.contractId ||
         complaint.contract.familyUnit.representativeUserId !== actor.id
       ) {
         throw new NotFoundException('Không tìm thấy hồ sơ khiếu nại.');

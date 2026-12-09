@@ -42,7 +42,11 @@ import {
 import { PricingPolicyService } from '../../../pricing-policy/pricing-policy.service';
 import {
   DOCTOR_GROUP_LABELS,
+  DOCTOR_PRICE_GROUPS,
+  effectiveFacilityTier,
+  emptyPricingPolicy,
   FACILITY_TIER_LABELS,
+  type PricingPolicySnapshot,
   type TierSurchargeSelection,
 } from '../../../pricing-policy/pricing-tiers';
 import { randomUUID } from 'node:crypto';
@@ -2564,6 +2568,7 @@ export class ContractsServiceImpl
       params.facility.user?.email ||
       `facility-${params.facility.id.slice(0, 8)}@famidoc.local`;
     const adminEmail = params.adminUser.email || 'admin@famidoc.vn';
+    const appliedPricing = await this.buildB2bAppliedPricing(params.facility);
     const html = buildB2bStaffingContractHtml({
       contractNumber: params.contractCode,
       createdAt: params.createdAt,
@@ -2586,6 +2591,7 @@ export class ContractsServiceImpl
       startDate: params.startDate,
       endDate: params.endDate,
       contractTerms: params.contractTerms,
+      appliedPricing,
       admin: params.adminUser,
     });
 
@@ -3641,7 +3647,10 @@ export class ContractsServiceImpl
         );
       }
 
-      return this.formatStaffingContract(contract);
+      const appliedPricing = await this.buildB2bAppliedPricing(
+        contract.facility,
+      );
+      return this.formatStaffingContract(contract, appliedPricing);
     });
   }
 
@@ -4175,7 +4184,45 @@ export class ContractsServiceImpl
     });
   }
 
-  private formatStaffingContract(contract: any): StaffingContractResponseDto {
+  private async buildB2bAppliedPricing(facility?: {
+    facilityTier?: any;
+    facilityTierVerifiedAt?: Date | string | null;
+  } | null) {
+    let policy: PricingPolicySnapshot;
+    try {
+      policy = this.pricingPolicy
+        ? await this.pricingPolicy.getActive()
+        : emptyPricingPolicy();
+    } catch {
+      policy = emptyPricingPolicy();
+    }
+    const tier = effectiveFacilityTier(facility);
+    const tierVerified =
+      tier === 'STANDARD_CLINIC' || Boolean(facility?.facilityTierVerifiedAt);
+    const facilitySurcharge = policy.facilityTierSurcharges[tier] ?? {
+      homeVisitVnd: 0,
+      videoVnd: 0,
+    };
+    return {
+      policyVersion: policy.version ?? null,
+      facilityTier: tier,
+      facilityTierLabel: FACILITY_TIER_LABELS[tier],
+      facilityTierVerified: tierVerified,
+      facilitySurchargeHomeVnd: facilitySurcharge.homeVisitVnd,
+      facilitySurchargeVideoVnd: facilitySurcharge.videoVnd,
+      doctorGroups: DOCTOR_PRICE_GROUPS.map((group) => ({
+        group,
+        label: DOCTOR_GROUP_LABELS[group],
+        homeVisitVnd: policy.doctorGroupSurcharges[group]?.homeVisitVnd ?? 0,
+        videoVnd: policy.doctorGroupSurcharges[group]?.videoVnd ?? 0,
+      })),
+    };
+  }
+
+  private formatStaffingContract(
+    contract: any,
+    appliedPricing?: StaffingContractResponseDto['appliedPricing'],
+  ): StaffingContractResponseDto {
     const facilitySigned =
       Boolean(contract.facilitySignedAt) ||
       contract.status === 'PENDING_ADMIN_SIGNATURE' ||
@@ -4220,9 +4267,13 @@ export class ContractsServiceImpl
               taxCode: contract.facility.taxCode ?? null,
               address: contract.facility.address,
               hotline: contract.facility.hotline,
+              facilityTier: contract.facility.facilityTier ?? null,
+              facilityTierVerifiedAt:
+                contract.facility.facilityTierVerifiedAt ?? null,
             },
           }
         : {}),
+      ...(appliedPricing !== undefined ? { appliedPricing } : {}),
     };
   }
 
