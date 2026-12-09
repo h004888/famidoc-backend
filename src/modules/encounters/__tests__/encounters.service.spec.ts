@@ -500,24 +500,113 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       expect(res.status).toBe('PENDING');
     });
 
-    it('TC-U08: Allows reschedule request when reschedule count >= 3 (BR-4: unlimited reschedules)', async () => {
+    it('TC-U08: Chặn gia đình đổi lịch lần thứ 4 (tối đa 3 lần) và bác sĩ đổi lịch lần thứ 3 (tối đa 2 lần); không trừ lượt với yêu cầu bị từ chối và miễn khi needsReschedule', async () => {
+      const twoDaysAhead = new Date(Date.now() + 48 * 3600_000);
+
+      // Gia đình đã đổi thành công 2 lần + 1 lần bị từ chối -> vẫn được đổi lần 3
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...sampleEncounter,
         encounterStatus: EncounterStatus.CONFIRMED,
-        rescheduleCount: 3,
-        scheduledDate: new Date(Date.now() + 48 * 3600_000),
+        scheduledDate: twoDaysAhead,
+        rescheduleRequests: [
+          { requestedByRole: 'FAMILY_REP', status: 'APPROVED' },
+          { requestedByRole: 'FAMILY_REP', status: 'APPROVED' },
+          { requestedByRole: 'FAMILY_REP', status: 'REJECTED' },
+          { requestedByRole: 'DOCTOR', status: 'APPROVED' },
+        ],
       });
-
-      const res: any = await service.requestReschedule(
+      const thirdFamilyReq: any = await service.requestReschedule(
         familyActor,
         'encounter-1',
         {
           proposedDate: vnDateInDays(3),
           proposedTime: '10:00:00',
-          rescheduleReason: 'Đổi lần thứ 4',
+          rescheduleReason: 'Đổi lần thứ 3 hợp lệ',
         },
       );
-      expect(res.status).toBe('PENDING');
+      expect(thirdFamilyReq.status).toBe('PENDING');
+
+      // Gia đình đã đủ 3 lần APPROVED -> chặn lần thứ 4 (409 Conflict)
+      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
+        ...sampleEncounter,
+        encounterStatus: EncounterStatus.CONFIRMED,
+        scheduledDate: twoDaysAhead,
+        rescheduleRequests: [
+          { requestedByRole: 'FAMILY_REP', status: 'APPROVED' },
+          { requestedByRole: 'FAMILY_REP', status: 'APPROVED' },
+          { requestedByRole: 'FAMILY_REP', status: 'APPROVED' },
+        ],
+      });
+      await expect(
+        service.requestReschedule(familyActor, 'encounter-1', {
+          proposedDate: vnDateInDays(3),
+          proposedTime: '10:00:00',
+          rescheduleReason: 'Đổi lần thứ 4',
+        }),
+      ).rejects.toThrow(ConflictException);
+
+      // Bác sĩ đã đủ 2 lần APPROVED -> chặn lần thứ 3 (409 Conflict)
+      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
+        ...sampleEncounter,
+        encounterStatus: EncounterStatus.CONFIRMED,
+        scheduledDate: twoDaysAhead,
+        rescheduleRequests: [
+          { requestedByRole: 'DOCTOR', status: 'APPROVED' },
+          { requestedByRole: 'DOCTOR', status: 'APPROVED' },
+          { requestedByRole: 'FAMILY_REP', status: 'APPROVED' },
+        ],
+      });
+      await expect(
+        service.requestReschedule(doctorActor, 'encounter-1', {
+          proposedDate: vnDateInDays(3),
+          proposedTime: '10:00:00',
+          rescheduleReason: 'Bác sĩ đổi lần 3',
+        }),
+      ).rejects.toThrow(ConflictException);
+
+      // Bác sĩ còn 2 lượt vẫn đổi được dù gia đình đã hết 3/3 lượt
+      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
+        ...sampleEncounter,
+        encounterStatus: EncounterStatus.CONFIRMED,
+        scheduledDate: twoDaysAhead,
+        rescheduleRequests: [
+          { requestedByRole: 'FAMILY_REP', status: 'APPROVED' },
+          { requestedByRole: 'FAMILY_REP', status: 'APPROVED' },
+          { requestedByRole: 'FAMILY_REP', status: 'APPROVED' },
+        ],
+      });
+      const docOk: any = await service.requestReschedule(
+        doctorActor,
+        'encounter-1',
+        {
+          proposedDate: vnDateInDays(3),
+          proposedTime: '10:00:00',
+          rescheduleReason: 'Bác sĩ đổi lần đầu',
+        },
+      );
+      expect(docOk.status).toBe('PENDING');
+
+      // Miễn giới hạn nếu needsReschedule = true (trùng lịch bàn giao bác sĩ)
+      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
+        ...sampleEncounter,
+        encounterStatus: EncounterStatus.REQUESTED,
+        needsReschedule: true,
+        scheduledDate: twoDaysAhead,
+        rescheduleRequests: [
+          { requestedByRole: 'DOCTOR', status: 'APPROVED' },
+          { requestedByRole: 'DOCTOR', status: 'APPROVED' },
+        ],
+      });
+      const forcedOk: any = await service.requestReschedule(
+        doctorActor,
+        'encounter-1',
+        {
+          proposedDate: vnDateInDays(3),
+          proposedTime: '10:00:00',
+          rescheduleReason: 'Dời lịch trùng khi bàn giao',
+        },
+      );
+      expect(forcedOk.status).toBe('PENDING');
     });
   });
 

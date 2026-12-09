@@ -148,6 +148,35 @@ export function parseEncounterScheduleMeta(encounter: {
   };
 }
 
+export const FAMILY_RESCHEDULE_LIMIT = 3;
+export const DOCTOR_RESCHEDULE_LIMIT = 2;
+
+export interface RescheduleUsageMeta {
+  familyUsed: number;
+  familyLimit: number;
+  doctorUsed: number;
+  doctorLimit: number;
+}
+
+export function computeRescheduleUsage(
+  rescheduleRequests?: Array<{
+    requestedByRole?: string | null;
+    status?: string | null;
+  }> | null,
+): RescheduleUsageMeta {
+  const rows = Array.isArray(rescheduleRequests) ? rescheduleRequests : [];
+  const approved = rows.filter(
+    (r) => String(r?.status || '').toUpperCase() === 'APPROVED',
+  );
+  return {
+    familyUsed: approved.filter((r) => r.requestedByRole === 'FAMILY_REP')
+      .length,
+    familyLimit: FAMILY_RESCHEDULE_LIMIT,
+    doctorUsed: approved.filter((r) => r.requestedByRole === 'DOCTOR').length,
+    doctorLimit: DOCTOR_RESCHEDULE_LIMIT,
+  };
+}
+
 export function enrichEncounterWithScheduleMeta<
   T extends {
     encounterStatus: EncounterStatus | string;
@@ -157,10 +186,18 @@ export function enrichEncounterWithScheduleMeta<
     scheduledDate?: Date | string | null;
     scheduledTime?: Date | string | null;
     slotWindow?: string | null;
+    rescheduleRequests?: Array<{
+      requestedByRole?: string | null;
+      status?: string | null;
+    }> | null;
   },
 >(
   encounter: T,
-): T & ParsedEncounterScheduleMeta & { sessionDeadlines?: HomeVisitDeadlines } {
+): T &
+  ParsedEncounterScheduleMeta & {
+    sessionDeadlines?: HomeVisitDeadlines;
+    rescheduleUsage: RescheduleUsageMeta;
+  } {
   const sessionDeadlines =
     encounter.encounterType === 'HOME_VISIT' && encounter.scheduledDate
       ? computeHomeVisitDeadlines({
@@ -174,5 +211,6 @@ export function enrichEncounterWithScheduleMeta<
     ...encounter,
     ...parseEncounterScheduleMeta(encounter),
     ...(sessionDeadlines ? { sessionDeadlines } : {}),
+    rescheduleUsage: computeRescheduleUsage(encounter.rescheduleRequests),
   };
 }

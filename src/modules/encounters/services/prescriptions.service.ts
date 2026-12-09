@@ -155,6 +155,7 @@ const visitSelect = {
   scheduledTime: true,
   participants: {
     select: {
+      attendanceStatus: true,
       patient: { select: { id: true, fullName: true, familyId: true } },
     },
   },
@@ -407,6 +408,7 @@ export class PrescriptionsService {
         'Ca khám đã hoàn tất hoặc đang bị khóa (khiếu nại/vắng mặt/đã hủy), không thể kê đơn thuốc.',
       );
     }
+    this.assertHomeVisitClinicalEligible(visit);
     assertHomeVisitArrivalConfirmed(visit);
     // Chọn đúng người bệnh khi một buổi khám có nhiều thành viên.
     const patientIds = new Set([
@@ -425,6 +427,7 @@ export class PrescriptionsService {
         'Vui lòng chọn thành viên được khám để kê đơn.',
       );
     }
+    this.assertHomeVisitClinicalEligible(visit, targetPatientId);
     const existingEmr = visit.clinicalEmrs.find(
       (emr) => emr.patientId === targetPatientId,
     );
@@ -720,6 +723,7 @@ export class PrescriptionsService {
         ],
       });
     }
+    this.assertHomeVisitClinicalEligible(visit, patientId);
     assertHomeVisitArrivalConfirmed(visit);
     const visitContractId =
       (visit.contract as { id?: string }).id || visit.contractId;
@@ -1263,6 +1267,69 @@ export class PrescriptionsService {
     return record;
   }
 
+  private assertHomeVisitClinicalEligible(
+    visit: {
+      encounterType?: string | null;
+      participants?: Array<{
+        attendanceStatus?: string | null;
+        patientId?: string | null;
+        patient?: { id?: string | null } | null;
+      }>;
+    },
+    patientId?: string,
+  ): void {
+    const normalizedType = String(visit.encounterType || 'HOME_VISIT').toUpperCase();
+    if (normalizedType !== 'HOME_VISIT') {
+      const msg =
+        'Ca Tư vấn trực tuyến (Video) sử dụng ghi chú tư vấn và lời dặn, không dùng bệnh án lâm sàng hay đơn thuốc tại nhà.';
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.ENCOUNTER_TYPE_INVALID,
+        status: HttpStatus.BAD_REQUEST,
+        message: msg,
+        detail: msg,
+        conditions: [
+          {
+            code: EncounterRecordErrorCode.ENCOUNTER_TYPE_INVALID,
+            condition: 'Chỉ ca khám tại nhà (HOME_VISIT) mới lập bệnh án lâm sàng và đơn thuốc',
+            message: msg,
+          },
+        ],
+      });
+    }
+    if (!patientId) return;
+    const participants = visit.participants ?? [];
+    const participant = participants.find(
+      (p) => p.patient?.id === patientId || p.patientId === patientId,
+    );
+    const status = participant?.attendanceStatus;
+    if (status === 'ABSENT') {
+      throwVisitRecordLocked(
+        'Thành viên đã được đánh dấu vắng mặt, không thể ghi bệnh án hoặc kê đơn.',
+      );
+    }
+    const hasExplicitAttendance = participants.some((p) =>
+      Boolean(p.attendanceStatus),
+    );
+    if (status === 'PLANNED' || (hasExplicitAttendance && !participant)) {
+      const msg =
+        'Vui lòng điểm danh Có mặt cho thành viên trước khi ghi bệnh án.';
+      throw new BaseApiException({
+        errorCode: EncounterRecordErrorCode.ATTENDANCE_PENDING,
+        status: HttpStatus.CONFLICT,
+        message: msg,
+        detail: msg,
+        conditions: [
+          {
+            code: EncounterRecordErrorCode.ATTENDANCE_PENDING,
+            condition:
+              'Thành viên phải được điểm danh Có mặt (PRESENT) trước khi khám',
+            message: msg,
+          },
+        ],
+      });
+    }
+  }
+
   private async finalizeConfirmVisitRecordEffects(
     tx: Prisma.TransactionClient,
     id: string,
@@ -1282,34 +1349,6 @@ export class PrescriptionsService {
         attendanceStatus: 'EXAMINED',
       },
     });
-    if (visit.encounterType === 'TELEHEALTH') {
-      const shouldCompleteEncounter =
-        visit.encounterStatus === 'PENDING_RECORD' ||
-        visit.encounterStatus === 'IN_PROGRESS' ||
-        (visit.encounterStatus === 'CONFIRMED' &&
-          visit.familyConfirmedArrivalAt != null);
-      if (shouldCompleteEncounter) {
-        await tx.encounter.updateMany({
-          where: {
-            id,
-            encounterStatus: {
-              in: ['CONFIRMED', 'IN_PROGRESS', 'PENDING_RECORD'],
-            },
-          },
-          data: { encounterStatus: 'COMPLETED' },
-        });
-      }
-      await tx.notification.create({
-        data: {
-          userId: visit.contract.familyUnit.representativeUser.id,
-          type: 'ENCOUNTER_COMPLETED',
-          title: 'Buổi khám đã hoàn tất',
-          content:
-            'Bác sĩ đã hoàn tất ghi nhận bệnh án cho buổi khám. Bạn có thể xem lại sổ khám và gửi đánh giá bác sĩ.',
-          referenceId: id,
-        },
-      });
-    }
     await writeBusinessAudit(
       tx,
       actorId,

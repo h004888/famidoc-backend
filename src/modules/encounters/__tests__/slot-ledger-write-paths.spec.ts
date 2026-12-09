@@ -291,6 +291,69 @@ describe('Task 7: Encounter write paths through SlotLedgerService', () => {
     expect(session.createRescheduleRequest).not.toHaveBeenCalled();
   });
 
+  it('(d2) requestReschedule vào khung đang có đề xuất PENDING khác tạm giữ 24h → SLOT_TAKEN kể cả khi dùng slotLedger', async () => {
+    const ledger = createLedgerMock();
+    const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      encounterRescheduleRequest: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            proposedTime: new Date('1970-01-01T13:30:00.000Z'),
+            encounter: { encounterType: EncounterType.HOME_VISIT },
+          },
+        ]),
+      },
+      encounter: { findMany: jest.fn().mockResolvedValue([]) },
+      medicalContract: {
+        findUnique: jest.fn().mockResolvedValue({ familyId: 'fam-1' }),
+      },
+    };
+    const session = {
+      tx,
+      findEncounter: jest.fn().mockResolvedValue({
+        id: 'enc-2',
+        doctorId: 'doc-1',
+        contractId: 'con-1',
+        encounterStatus: EncounterStatus.CONFIRMED,
+        encounterType: EncounterType.TELEHEALTH,
+        category: EncounterCategory.AD_HOC_ON_DEMAND,
+        scheduledDate: new Date('2099-05-10T00:00:00.000Z'),
+        scheduledTime: new Date('1970-01-01T08:00:00.000Z'),
+        contract: {
+          facilityId: 'fac-1',
+          startDate: new Date('2099-01-01T00:00:00.000Z'),
+          endDate: new Date('2099-12-31T00:00:00.000Z'),
+          familyUnit: { representativeUserId: 'user-fam-1' },
+          facility: { user: { id: 'user-fac-1' } },
+        },
+        doctor: { user: { id: 'user-doc-1' } },
+      }),
+      findPendingRescheduleRequestByEncounter: jest
+        .fn()
+        .mockResolvedValue(null),
+      createRescheduleRequest: jest.fn(),
+    };
+
+    const service = createServiceWithMockSession(session, ledger);
+    const err = await service
+      .requestReschedule(familyActor, 'enc-2', {
+        proposedDate: '2099-05-15',
+        proposedTime: '15:00:00',
+        rescheduleReason: 'Đổi giờ Video sang chiều',
+      })
+      .then(
+        () => null,
+        (e) => e,
+      );
+
+    expect(err).toBeInstanceOf(ConflictException);
+    expect((err as ConflictException).getResponse()).toMatchObject({
+      code: 'SLOT_TAKEN',
+    });
+    expect(session.createRescheduleRequest).not.toHaveBeenCalled();
+  });
+
   it('(e) cancelEncounter → gọi releaseEncounter', async () => {
     const ledger = createLedgerMock();
     const tx = {};
