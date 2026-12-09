@@ -1642,7 +1642,7 @@ export class PrescriptionsService {
         ageMonths,
       },
       doctorName: visit.doctor.doctorName,
-      facility: { ...visit.doctor.facility, phone: visit.doctor.user.phone },
+      facility: { ...visit.doctor.facility, phone: visit.doctor.user.phone ?? '' },
       exam,
     };
     const prescription = await tx.prescription.create({

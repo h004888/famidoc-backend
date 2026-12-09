@@ -8,11 +8,14 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { BaseApiException } from '../../../../core/exceptions/api.exception';
+import { AuthErrorCode } from '../../../../core/constants/error-codes.constant';
 import { randomUUID } from 'node:crypto';
 import type { AuthenticatedUser } from '../../../../core/auth/authenticated-request';
 import {
@@ -305,6 +308,16 @@ export class FinanceServiceImpl implements IFinanceService {
         const facility = await session.findFacilityForUser(actor.id);
         if (!facility || (facilityId && facilityId !== facility.id))
           throw new NotFoundException('Không tìm thấy thông tin cơ sở y tế.');
+        const hasContract = await session.hasOperationalStaffingContract(
+          facility.id,
+        );
+        if (!hasContract)
+          throw new BaseApiException({
+            errorCode: AuthErrorCode.AUTH_FORBIDDEN,
+            status: HttpStatus.FORBIDDEN,
+            message:
+              'Cơ sở y tế chưa có hợp đồng B2B hiệu lực để truy cập dữ liệu doanh thu.',
+          });
         facilityId = facility.id;
       }
       const filter: RevenueFilter = {
@@ -394,6 +407,16 @@ export class FinanceServiceImpl implements IFinanceService {
       const facility = await session.findFacilityForUser(actor.id);
       if (!facility)
         throw new NotFoundException('Không tìm thấy bảng quyết toán.');
+      const hasContract = await session.hasOperationalStaffingContract(
+        facility.id,
+      );
+      if (!hasContract)
+        throw new BaseApiException({
+          errorCode: AuthErrorCode.AUTH_FORBIDDEN,
+          status: HttpStatus.FORBIDDEN,
+          message:
+            'Cơ sở y tế chưa có hợp đồng B2B hiệu lực để xác nhận bảng đối soát.',
+        });
       const item = await session.findSettlement(id);
       if (
         !item ||

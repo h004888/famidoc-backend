@@ -125,6 +125,7 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       findFacilityByUserId: jest
         .fn()
         .mockResolvedValue({ id: 'facility-1' } as any),
+      hasOperationalStaffingContract: jest.fn().mockResolvedValue(true),
       createEncounter: jest.fn().mockResolvedValue(sampleEncounter as any),
       findEncounter: jest.fn().mockResolvedValue(sampleEncounter as any),
       updateEncounter: jest
@@ -860,6 +861,15 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
     it('Vai trò khác bị từ chối bằng BaseApiException AUTH_FORBIDDEN', async () => {
       await expect(
         service.getFacilityScheduleBoard(familyActor),
+      ).rejects.toMatchObject({ errorCode: 'AUTH_FORBIDDEN', status: 403 });
+    });
+
+    it('CSYT chưa có hợp đồng B2B hiệu lực hoặc lịch sử bị từ chối với 403 AUTH_FORBIDDEN', async () => {
+      (
+        mockSession.hasOperationalStaffingContract as jest.Mock
+      ).mockResolvedValueOnce(false);
+      await expect(
+        service.getFacilityScheduleBoard(facilityActor),
       ).rejects.toMatchObject({ errorCode: 'AUTH_FORBIDDEN', status: 403 });
     });
 

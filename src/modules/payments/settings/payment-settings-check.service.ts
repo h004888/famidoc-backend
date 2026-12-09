@@ -42,17 +42,57 @@ export class PaymentSettingsCheckService {
       }),
     );
     let apiCheck: { code: string; status: string; message: string };
+    let accountMatch: { code: string; status: string; message: string } = {
+      code: 'ACCOUNT_MATCH',
+      status: 'SKIPPED',
+      message: 'Chưa xác minh ID SePay khớp số tài khoản.',
+    };
     try {
-      await this.api.listTransactions(
+      const result = (await this.api.listTransactions(
         snapshot.environment,
         { bankAccountId: snapshot.bankAccountId, page: 1, perPage: 1 },
-        { apiToken: snapshot.apiToken, deadline: Date.now() + 35_000 },
-      );
+        { apiToken: snapshot.apiToken, deadline: Date.now() + 10_000 },
+      )) as
+        | {
+            transactions?: Array<{
+              bank_brand_name?: string;
+              account_number?: string;
+            }>;
+          }
+        | null;
       apiCheck = {
         code: 'SEPAY_API_ACCESS',
         status: 'PASS',
         message: 'Đọc API SePay thành công.',
       };
+      const firstTx = result?.transactions?.[0];
+      if (firstTx && (firstTx.account_number || firstTx.bank_brand_name)) {
+        const accMatch =
+          !firstTx.account_number ||
+          firstTx.account_number.trim() === snapshot.accountNumber;
+        const gwMatch =
+          !firstTx.bank_brand_name ||
+          firstTx.bank_brand_name.trim().toLowerCase() ===
+            snapshot.gateway.trim().toLowerCase();
+        accountMatch =
+          accMatch && gwMatch
+            ? {
+                code: 'ACCOUNT_MATCH',
+                status: 'PASS',
+                message: 'ID SePay khớp ngân hàng và số tài khoản.',
+              }
+            : {
+                code: 'ACCOUNT_MATCH',
+                status: 'FAIL',
+                message: 'ID SePay không khớp ngân hàng hoặc số tài khoản.',
+              };
+      } else {
+        accountMatch = {
+          code: 'ACCOUNT_MATCH',
+          status: 'UNVERIFIED',
+          message: 'Chưa xác minh ID SePay khớp số tài khoản.',
+        };
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       const response =
@@ -78,11 +118,7 @@ export class PaymentSettingsCheckService {
       checks: [
         { code: 'REQUIRED_FIELDS', status: 'PASS', message: 'Dữ liệu hợp lệ.' },
         apiCheck,
-        {
-          code: 'ACCOUNT_MATCH',
-          status: apiCheck.status === 'PASS' ? 'UNVERIFIED' : 'SKIPPED',
-          message: 'Chưa xác minh ID SePay khớp số tài khoản.',
-        },
+        accountMatch,
         {
           code: 'WEBHOOK_RECEIPT',
           status: 'UNVERIFIED',

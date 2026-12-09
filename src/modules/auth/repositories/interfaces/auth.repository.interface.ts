@@ -7,8 +7,10 @@ export const AUTH_REPOSITORY_TOKEN = Symbol('IAuthRepository');
 export interface AuthEntity {
   id: string;
   email: string;
-  phone: string;
-  passwordHash: string;
+  phone: string | null;
+  passwordHash: string | null;
+  authProvider?: string;
+  googleId?: string | null;
   fullName: string;
   role: 'ADMIN' | 'HEALTHCARE_FACILITY' | 'DOCTOR' | 'FAMILY_REP';
   avatarUrl?: string | null;
@@ -26,6 +28,13 @@ export interface CreateFamilyRepDbData {
   passwordHash: string;
   fullName: string;
   homeAddress?: string;
+}
+
+export interface CreateGoogleFamilyRepDbData {
+  email: string;
+  googleId: string;
+  fullName: string;
+  avatarUrl?: string | null;
 }
 
 export type OtpChallengePurposeType = 'REGISTER_FAMILY_REP' | 'RESET_PASSWORD';
@@ -99,6 +108,15 @@ export interface IAuthRepository extends IBaseRepository<
 > {
   findByEmail(email: string): Promise<AuthEntity | null>;
   findByPhone(phone: string): Promise<AuthEntity | null>;
+  findByGoogleId(googleId: string): Promise<AuthEntity | null>;
+  createGoogleFamilyRepWithProfile(
+    data: CreateGoogleFamilyRepDbData,
+  ): Promise<AuthEntity>;
+  linkGoogleAccount(
+    userId: string,
+    googleId: string,
+    authProvider: 'BOTH' | 'GOOGLE',
+  ): Promise<AuthEntity>;
   createFamilyRepWithProfile(data: CreateFamilyRepDbData): Promise<AuthEntity>;
   completeFamilyRepRegistration(
     data: CreateFamilyRepDbData,

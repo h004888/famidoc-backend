@@ -1634,9 +1634,26 @@ export class EncountersServiceImpl implements IEncountersService {
           'You are not the facility for this encounter',
         );
       }
+      await this.assertFacilityHasOperationalB2bContract(session, fac.id);
     }
 
     return encounter;
+  }
+
+  private async assertFacilityHasOperationalB2bContract(
+    session: EncountersSession,
+    facilityId: string,
+  ): Promise<void> {
+    const hasContract =
+      await session.hasOperationalStaffingContract(facilityId);
+    if (!hasContract) {
+      throw new BaseApiException({
+        errorCode: AuthErrorCode.AUTH_FORBIDDEN,
+        status: HttpStatus.FORBIDDEN,
+        message:
+          'Cơ sở y tế chưa có hợp đồng B2B hiệu lực để truy cập phân hệ lịch khám.',
+      });
+    }
   }
 
   private async validateRescheduleWindowAndContract(
@@ -2255,6 +2272,13 @@ export class EncountersServiceImpl implements IEncountersService {
     }
 
     return this.repository.transaction(async (session) => {
+      if (actor.role === 'HEALTHCARE_FACILITY') {
+        const fac = await session.findFacilityByUserId(actor.id);
+        if (!fac) {
+          throw new NotFoundException('Facility profile not found');
+        }
+        await this.assertFacilityHasOperationalB2bContract(session, fac.id);
+      }
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
       if (tx) {
         await this.expireStaleRescheduleRequests(tx);
@@ -2419,6 +2443,13 @@ export class EncountersServiceImpl implements IEncountersService {
 
   async getPendingRescheduleRequests(actor: AuthenticatedUser) {
     return this.repository.transaction(async (session) => {
+      if (actor.role === 'HEALTHCARE_FACILITY') {
+        const fac = await session.findFacilityByUserId(actor.id);
+        if (!fac) {
+          throw new NotFoundException('Facility profile not found');
+        }
+        await this.assertFacilityHasOperationalB2bContract(session, fac.id);
+      }
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
       if (tx) {
         await this.expireStaleRescheduleRequests(tx);
@@ -2440,6 +2471,7 @@ export class EncountersServiceImpl implements IEncountersService {
       if (actor.role === 'HEALTHCARE_FACILITY') {
         const fac = await session.findFacilityByUserId(actor.id);
         if (!fac) throw new NotFoundException('Facility profile not found');
+        await this.assertFacilityHasOperationalB2bContract(session, fac.id);
         return session.findPendingRescheduleRequests({
           encounter: { contract: { facilityId: fac.id } },
         });
@@ -2599,6 +2631,7 @@ export class EncountersServiceImpl implements IEncountersService {
             message: msg,
           });
         }
+        await this.assertFacilityHasOperationalB2bContract(session, fac.id);
         facilityId = fac.id;
       } else {
         facilityId = normalizedFacilityId;
@@ -2669,6 +2702,7 @@ export class EncountersServiceImpl implements IEncountersService {
             'You are not authorized to view this encounter',
           );
         }
+        await this.assertFacilityHasOperationalB2bContract(session, fac.id);
       }
 
       const enriched = enrichEncounterWithScheduleMeta(encounter);
@@ -3410,6 +3444,13 @@ export class EncountersServiceImpl implements IEncountersService {
     requestId: string,
   ) {
     return this.repository.transaction(async (session) => {
+      if (actor.role === 'HEALTHCARE_FACILITY') {
+        const fac = await session.findFacilityByUserId(actor.id);
+        if (!fac) {
+          throw new NotFoundException('Facility profile not found');
+        }
+        await this.assertFacilityHasOperationalB2bContract(session, fac.id);
+      }
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
       if (tx) {
         await this.expireStaleRescheduleRequests(tx);
@@ -3474,6 +3515,13 @@ export class EncountersServiceImpl implements IEncountersService {
     ).getUTCDate();
 
     return this.repository.transaction(async (session) => {
+      if (actor.role === 'HEALTHCARE_FACILITY') {
+        const fac = await session.findFacilityByUserId(actor.id);
+        if (!fac) {
+          throw new NotFoundException('Facility profile not found');
+        }
+        await this.assertFacilityHasOperationalB2bContract(session, fac.id);
+      }
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
       if (tx) {
         await this.expireStaleRescheduleRequests(tx);
@@ -3708,6 +3756,13 @@ export class EncountersServiceImpl implements IEncountersService {
     ).getUTCDate();
 
     return this.repository.transaction(async (session) => {
+      if (actor.role === 'HEALTHCARE_FACILITY') {
+        const fac = await session.findFacilityByUserId(actor.id);
+        if (!fac) {
+          throw new NotFoundException('Facility profile not found');
+        }
+        await this.assertFacilityHasOperationalB2bContract(session, fac.id);
+      }
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
       const now = new Date();
       const vnNow = new Date(now.getTime() + 7 * 60 * 60 * 1000);
@@ -3898,6 +3953,13 @@ export class EncountersServiceImpl implements IEncountersService {
     contractId: string,
   ) {
     return this.repository.transaction(async (session) => {
+      if (actor.role === 'HEALTHCARE_FACILITY') {
+        const fac = await session.findFacilityByUserId(actor.id);
+        if (!fac) {
+          throw new NotFoundException('Facility profile not found');
+        }
+        await this.assertFacilityHasOperationalB2bContract(session, fac.id);
+      }
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
       if (!tx) {
         throw new BaseApiException({

@@ -20,6 +20,7 @@ import { paymentsValidationPipe } from '../payments-validation.pipe';
 import {
   PaymentSettingsDraftDto,
   PaymentSettingsEnvironmentDto,
+  PaymentSettingsHistoryQueryDto,
   PaymentTestSessionDto,
 } from './payment-settings.dto';
 import { PaymentSettingsService } from './payment-settings.service';
@@ -41,6 +42,15 @@ export class PaymentSettingsController {
   @Header('Cache-Control', 'private, no-store')
   get(@Query() query: PaymentSettingsEnvironmentDto) {
     return this.settings.get(query.environment);
+  }
+  @Get('history')
+  @Header('Cache-Control', 'private, no-store')
+  history(@Query() query: PaymentSettingsHistoryQueryDto) {
+    return this.settings.listHistory(
+      query.environment,
+      query.limit ?? 20,
+      query.cursor,
+    );
   }
   @Patch()
   @Header('Cache-Control', 'private, no-store')

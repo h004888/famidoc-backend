@@ -329,6 +329,7 @@ export interface ClinicalAuditEntry {
 
 export interface IFacilityOversightRepository {
   findFacilityIdByUserId(userId: string): Promise<string | null>;
+  hasOperationalStaffingContract(facilityId: string): Promise<boolean>;
   listDoctors(facilityId: string): Promise<Array<{ id: string; doctorName: string; academicTitle: string | null }>>;
   findDoctorInFacility(
     doctorId: string,

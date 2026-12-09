@@ -851,7 +851,33 @@ describe('DoctorsServiceImpl', () => {
   });
 
   describe('approveDoctorCredentialsByPlatform (STT 18 - UC-22)', () => {
+    const fullCredentials = [
+      {
+        id: 'cred-1',
+        credentialType: 'PRACTICE_LICENSE_CCHN',
+        certificateNumber: '004821/BYT',
+        fileUrl: 'https://cdn.famidoc.vn/cchn.pdf',
+      },
+      {
+        id: 'cred-2',
+        credentialType: 'DEGREE',
+        certificateNumber: 'BYK-01',
+        fileUrl: 'https://cdn.famidoc.vn/degree.pdf',
+      },
+      {
+        id: 'cred-3',
+        credentialType: 'FAMILY_MEDICINE_CERT',
+        certificateNumber: 'YHGD-01',
+        fileUrl: 'https://cdn.famidoc.vn/fm.pdf',
+      },
+    ];
+
     it('should allow ADMIN to approve doctor credentials, activate user+doctor, and notify+email both Doctor and Facility', async () => {
+      prismaService.doctor.findUnique.mockResolvedValueOnce({
+        ...mockDoctor,
+        onboardingStatus: DoctorOnboardingStatus.FACILITY_VERIFIED,
+        credentials: fullCredentials,
+      });
       prismaService.user.findUnique
         .mockResolvedValueOnce({
           id: mockDoctor.userId,
@@ -936,6 +962,11 @@ describe('DoctorsServiceImpl', () => {
           id: mockFacility.userId,
           email: 'facility@hoanmy.vn',
         });
+      prismaService.doctor.findUnique.mockResolvedValueOnce({
+        ...mockDoctor,
+        onboardingStatus: DoctorOnboardingStatus.FACILITY_VERIFIED,
+        credentials: fullCredentials,
+      });
       mailerService.sendMail.mockImplementationOnce(async () => {
         callOrder.push('sendMail');
         throw new Error('SMTP down');
@@ -950,6 +981,23 @@ describe('DoctorsServiceImpl', () => {
 
       expect(result.onboardingStatus).toBe(DoctorOnboardingStatus.ACTIVE);
       expect(callOrder).toEqual(['tx-committed', 'sendMail']);
+    });
+
+    it('should throw BadRequestException if doctor does not have all 3 required credentials with files', async () => {
+      prismaService.doctor.findUnique.mockResolvedValueOnce({
+        ...mockDoctor,
+        onboardingStatus: DoctorOnboardingStatus.FACILITY_VERIFIED,
+        credentials: [fullCredentials[0]],
+      });
+
+      await expect(
+        service.approveDoctorCredentialsByPlatform(
+          adminUser,
+          'doc-uuid-1',
+          { approved: true, backgroundCheckConsent: true },
+          '127.0.0.1',
+        ),
+      ).rejects.toThrow(BadRequestException);
     });
 
     it('should throw BadRequestException if doctor is not yet FACILITY_VERIFIED', async () => {
@@ -1103,6 +1151,54 @@ describe('DoctorsServiceImpl', () => {
         expect.objectContaining({
           where: expect.objectContaining({
             onboardingStatus: DoctorOnboardingStatus.FACILITY_VERIFIED,
+          }),
+          orderBy: [
+            { credentialsSubmittedAt: 'asc' },
+            { createdAt: 'asc' },
+          ],
+        }),
+      );
+    });
+
+    it('should support searching by CCHN certificateNumber and return statusCounts via groupBy', async () => {
+      prismaService.doctor.count.mockResolvedValue(2);
+      prismaService.doctor.findMany.mockResolvedValue([mockDoctor]);
+      (prismaService.doctor as any).groupBy = jest.fn().mockResolvedValue([
+        { onboardingStatus: DoctorOnboardingStatus.FACILITY_VERIFIED, _count: { _all: 6 } },
+        { onboardingStatus: DoctorOnboardingStatus.ACTIVE, _count: { _all: 24 } },
+        { onboardingStatus: DoctorOnboardingStatus.PENDING_FACILITY_REVIEW, _count: { _all: 8 } },
+        { onboardingStatus: DoctorOnboardingStatus.PENDING_SUBMISSION, _count: { _all: 3 } },
+        { onboardingStatus: DoctorOnboardingStatus.SUSPENDED, _count: { _all: 1 } },
+      ]);
+
+      const result = await service.listDoctors(adminUser, {
+        search: '004821/BYT',
+        facilityId: 'fac-uuid-1',
+        page: 1,
+        limit: 10,
+      });
+
+      expect(result.statusCounts).toEqual({
+        ALL: 42,
+        FACILITY_VERIFIED: 6,
+        PENDING_FACILITY_REVIEW: 8,
+        ACTIVE: 24,
+        PENDING_SUBMISSION: 3,
+        SUSPENDED: 1,
+      });
+      expect(prismaService.doctor.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            facilityId: 'fac-uuid-1',
+            OR: expect.arrayContaining([
+              expect.objectContaining({
+                credentials: {
+                  some: {
+                    certificateNumber: { contains: '004821/BYT', mode: 'insensitive' },
+                  },
+                },
+              }),
+            ]),
           }),
         }),
       );

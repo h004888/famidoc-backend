@@ -1,0 +1,5 @@
+ALTER TABLE "users" ALTER COLUMN "phone" DROP NOT NULL;
+ALTER TABLE "users" ALTER COLUMN "password_hash" DROP NOT NULL;
+ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "auth_provider" VARCHAR(20) NOT NULL DEFAULT 'LOCAL';
+ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "google_id" VARCHAR(128);
+CREATE UNIQUE INDEX IF NOT EXISTS "users_google_id_key" ON "users"("google_id");
