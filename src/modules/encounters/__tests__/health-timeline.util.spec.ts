@@ -112,11 +112,13 @@ describe('timeline.util', () => {
     });
 
     it('builds encounterKeyset', () => {
+      const vnDay = new Date('2026-11-20T00:00:00.000Z');
+      const vnTime = new Date('1970-01-01T15:30:00.000Z');
       expect(encounterKeyset(cursor)).toEqual({
         OR: [
-          { scheduledDate: { lt: day } },
-          { scheduledDate: day, scheduledTime: { lt: time } },
-          { scheduledDate: day, scheduledTime: time, id: { lt: 'v1' } },
+          { scheduledDate: { lt: vnDay } },
+          { scheduledDate: vnDay, scheduledTime: { lt: vnTime } },
+          { scheduledDate: vnDay, scheduledTime: vnTime, id: { lt: 'v1' } },
         ],
       });
     });

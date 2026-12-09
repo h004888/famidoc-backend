@@ -27,12 +27,12 @@ export interface ResolvedDiagnosisRow {
 
 export interface AssertedDiagnosesResult {
   rows: ResolvedDiagnosisRow[];
-  primary: ResolvedDiagnosisRow;
+  primary: ResolvedDiagnosisRow | null;
 }
 
 /**
- * Kiểm tra danh sách chẩn đoán ICD-10 theo quy tắc MS 15/BV1:
- * - Bắt buộc có đúng 1 bệnh chính
+ * Kiểm tra danh sách chẩn đoán ICD-10:
+ * - Tối đa 1 bệnh chính (không bắt buộc nếu người khám bình thường)
  * - Không trùng mã trong cùng trang khám
  * - Mọi mã phải có trong danh mục đang hoạt động
  * - Bệnh chính phải có allowedAsPrimary = true
@@ -42,11 +42,11 @@ export function assertDiagnoses(
   catalog: Icd10CatalogItem[],
 ): AssertedDiagnosesResult {
   const primaryCount = input.filter((item) => item.isPrimary).length;
-  if (primaryCount !== 1) {
+  if (primaryCount > 1) {
     throw new BaseApiException({
       errorCode: EncounterRecordErrorCode.ICD10_PRIMARY_REQUIRED,
       status: HttpStatus.UNPROCESSABLE_ENTITY,
-      message: 'Phải chọn đúng 1 bệnh chính trong danh sách chẩn đoán.',
+      message: 'Chỉ được chọn tối đa 1 bệnh chính trong danh sách chẩn đoán.',
     });
   }
 
@@ -125,6 +125,6 @@ export function assertDiagnoses(
 
   return {
     rows,
-    primary: primary!,
+    primary,
   };
 }

@@ -539,27 +539,26 @@ describe('Task 6: confirmVisitRecord & đơn nối tiếp', () => {
     expect(tx.prescription.create).toHaveBeenCalledTimes(1);
   });
 
-  it('confirmVisitRecord không có diagnoses và không có icd10Code → lỗi ICD10_PRIMARY_REQUIRED (422)', async () => {
+  it('confirmVisitRecord không có diagnoses và không có icd10Code → vẫn chốt hồ sơ bình thường với mã rỗng', async () => {
     const { service, tx } = createHarness();
+    tx.clinicalEmr.create.mockResolvedValue({ id: 'emr-new' });
 
-    let caught: unknown;
-    try {
-      await service.confirmVisitRecord(doctorActor, 'enc-1', {
-        patientId: PATIENT_UUID,
-        confirmed: true,
-        exam: { ...baseExam },
-      } as ConfirmVisitRecordDto);
-    } catch (err) {
-      caught = err;
-    }
+    const res = await service.confirmVisitRecord(doctorActor, 'enc-1', {
+      patientId: PATIENT_UUID,
+      confirmed: true,
+      exam: { ...baseExam },
+    } as ConfirmVisitRecordDto);
 
-    expect(caught).toBeInstanceOf(BaseApiException);
-    const apiErr = caught as BaseApiException;
-    expect(apiErr.getStatus()).toBe(HttpStatus.UNPROCESSABLE_ENTITY);
-    expect(apiErr.errorCode).toBe(
-      EncounterRecordErrorCode.ICD10_PRIMARY_REQUIRED,
+    expect(tx.clinicalEmr.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          icd10Code: '',
+          icd10Diagnosis: '',
+          isFinalized: true,
+        }),
+      }),
     );
-    expect(tx.clinicalEmr.create).not.toHaveBeenCalled();
+    expect(res).toEqual(expect.objectContaining({ encounterId: 'enc-1' }));
   });
 });
 
