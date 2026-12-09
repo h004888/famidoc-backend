@@ -466,6 +466,7 @@ export interface ContractsSession {
     title: string;
     content: string;
     type: string;
+    referenceId?: string | null;
   }): Promise<void>;
 }
 export interface IContractsRepository {

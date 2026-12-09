@@ -2,7 +2,11 @@ import { Prisma, type Complaint } from '@prisma/client';
 export const COMPLAINT_CONTRACT_INCLUDE = {
   doctor: true,
   facility: true,
-  familyUnit: true,
+  familyUnit: {
+    include: {
+      representativeUser: { select: { id: true, fullName: true } },
+    },
+  },
 } as const;
 export const COMPLAINT_INCLUDE = {
   contract: { include: COMPLAINT_CONTRACT_INCLUDE },
@@ -16,6 +20,12 @@ export const COMPLAINT_LIST_SELECT = {
   complaintCategory: true,
   description: true,
   evidenceAttachments: true,
+  doctorResponse: true,
+  doctorEvidenceAttachments: true,
+  doctorRespondedAt: true,
+  familyResponse: true,
+  familyEvidenceAttachments: true,
+  familyRespondedAt: true,
   status: true,
   facilityResponse: true,
   facilityReviewedAt: true,
@@ -28,8 +38,14 @@ export const COMPLAINT_LIST_SELECT = {
   contract: {
     select: {
       contractNumber: true,
+      careGroupName: true,
       facility: { select: { facilityName: true } },
       doctor: { select: { doctorName: true } },
+      familyUnit: {
+        select: {
+          representativeUser: { select: { id: true, fullName: true } },
+        },
+      },
     },
   },
 } as const satisfies Prisma.ComplaintSelect;
@@ -59,6 +75,7 @@ export interface ComplaintsSession {
     slotWindow: string | null;
     familyConfirmedArrivalAt: Date | null;
   } | null>;
+  findComplaintCodesByPrefix?(prefix: string): Promise<string[]>;
   createComplaint(
     data: Prisma.ComplaintUncheckedCreateInput,
   ): Promise<Complaint>;

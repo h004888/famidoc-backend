@@ -754,6 +754,21 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       });
     });
 
+    it('Admin truyền facilityId rỗng hoặc toàn khoảng trắng thì xem toàn nền tảng', async () => {
+      const res: any = await service.getFacilityScheduleBoard(
+        adminActor,
+        undefined,
+        undefined,
+        '   ',
+      );
+      expect(res.facilityId).toBeNull();
+      expect(mockSession.findEncounters).toHaveBeenCalledWith(
+        { doctor: { facilityId: undefined } },
+        0,
+        100,
+      );
+    });
+
     it('Vai trò khác bị từ chối bằng BaseApiException AUTH_FORBIDDEN', async () => {
       await expect(
         service.getFacilityScheduleBoard(familyActor),
@@ -767,6 +782,18 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       await expect(
         service.getFacilityScheduleBoard(facilityActor),
       ).rejects.toMatchObject({ errorCode: 'AUTH_FORBIDDEN', status: 403 });
+    });
+
+    it('ENCOUNTER_INCLUDE chỉ chọn các trường User công khai an toàn, không lộ passwordHash', () => {
+      const repoModule = require('../repositories/interfaces/encounters.repository.interface');
+      const repSelect =
+        repoModule.ENCOUNTER_INCLUDE.contract.include.familyUnit.include
+          .representativeUser.select;
+      const docUserSelect = repoModule.ENCOUNTER_INCLUDE.doctor.include.user.select;
+      expect(repSelect).toBeDefined();
+      expect(docUserSelect).toBeDefined();
+      expect(repSelect.passwordHash).toBeUndefined();
+      expect(docUserSelect.passwordHash).toBeUndefined();
     });
   });
 
@@ -914,7 +941,14 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       );
       expect(res.confirmedCount).toBe(2);
       expect(mockSession.decrementContractQuota).toHaveBeenCalledTimes(2);
-      expect(mockSession.createNotifications).toHaveBeenCalled();
+      expect(mockSession.createNotifications).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: 'ENCOUNTER_CADENCE_CONFIRMED',
+            referenceId: 'contract-1',
+          }),
+        ]),
+      );
     });
 
     it('adjustCadenceMilestone updates CADENCE_DRAFT date/time and rejects conflicting slots', async () => {

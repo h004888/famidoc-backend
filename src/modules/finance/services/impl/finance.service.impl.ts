@@ -1,4 +1,7 @@
-import { calculateMonthlyInvoiceShares } from '../../pricing/monthly-recognition';
+import {
+  calculateMonthlyInvoiceShares,
+  EQUAL_MONTHLY_RECOGNITION_BASIS,
+} from '../../pricing/monthly-recognition';
 import { calculateRevenueShares } from '../../pricing/revenue-sharing';
 import { resolvePlatformRatePercent } from '../../pricing/platform-rate';
 import {
@@ -15,7 +18,13 @@ import { BaseApiException } from '../../../../core/exceptions/api.exception';
 import { AuthErrorCode } from '../../../../core/constants/error-codes.constant';
 import { randomUUID } from 'node:crypto';
 import type { AuthenticatedUser } from '../../../../core/auth/authenticated-request';
-import { getVietnamMonthWindow } from '../../../../core/business/business-helpers';
+import {
+  formatSettlementReleaseDateVi,
+  getSettlementEligibleDate,
+  getVietnamMonthWindow,
+  isSettlementPeriodEligible,
+  SETTLEMENT_RELEASE_DAY,
+} from '../../../../core/business/business-helpers';
 import { moneyToNumber } from '../../../../core/database/prisma-transaction';
 import { StorageService } from '../../../../core/services/storage.service';
 import type {
@@ -227,6 +236,9 @@ function buildFacilityFamilyPackageItem(
               startDate: contract.startDate,
               endDate: contract.endDate,
               terminatedAt: contract.terminatedAt ?? null,
+              servicePackage: {
+                durationMonths: contract.servicePackage.durationMonths,
+              },
             },
           },
           filter,
@@ -342,8 +354,17 @@ export class FinanceServiceImpl implements IFinanceService {
         facilityId: facilityId ?? null,
         currency: 'VND' as const,
         invoiceCount: invoices.length,
-        recognitionBasis: 'SERVICE_DAYS',
+        recognitionBasis: EQUAL_MONTHLY_RECOGNITION_BASIS,
         settlementFrequency: 'MONTHLY' as const,
+        settlementDayOfMonth: SETTLEMENT_RELEASE_DAY,
+        settlementEligibleFrom: getSettlementEligibleDate(
+          period.year,
+          period.month,
+        ).toISOString(),
+        isSettlementEligible: isSettlementPeriodEligible(
+          period.year,
+          period.month,
+        ),
         platformFeeGrossVnd: totals.platformFeeVnd,
         platformFeeVatVnd: null,
         platformFeeNetVnd: null,
@@ -498,7 +519,11 @@ export class FinanceServiceImpl implements IFinanceService {
       vnNow.getUTCFullYear() * 12 + vnNow.getUTCMonth() + 1
     )
       throw new BadRequestException(
-        'Chỉ có thể lập bảng quyết toán cho các tháng đã kết thúc.',
+        `Chỉ có thể lập bảng quyết toán cho các tháng đã kết thúc, bắt đầu từ ngày ${SETTLEMENT_RELEASE_DAY} của tháng kế tiếp.`,
+      );
+    if (!isSettlementPeriodEligible(period.year, period.month))
+      throw new BadRequestException(
+        `Kỳ tháng ${period.month}/${period.year} chỉ được lập bảng quyết toán từ ngày ${formatSettlementReleaseDateVi(period.year, period.month)} (ngày ${SETTLEMENT_RELEASE_DAY} tháng kế tiếp) để đảm bảo đủ ngày đối soát.`,
       );
     return this.repository.transaction(async (session) => {
       const filter: RevenueFilter = {
@@ -537,9 +562,10 @@ export class FinanceServiceImpl implements IFinanceService {
         environment: dto.environment,
         transferExecuted: false as const,
         settlementFrequency: 'MONTHLY' as const,
+        settlementDayOfMonth: SETTLEMENT_RELEASE_DAY,
         satisfaction: await session.getSatisfactionSummary(filter),
         message:
-          'Đã lập bảng đối soát cho tháng đã chọn theo ngày phục vụ. Cần CSYT xác nhận trước khi ghi nhận chi trả hàng tháng.',
+          'Đã lập bảng đối soát cho tháng đã chọn theo công thức chốt 15%/85% và chia đều theo số tháng của gói. Cần CSYT xác nhận trước khi ghi nhận chi trả.',
         settlements: await session.findSettlements(
           filter,
           period.year,
@@ -600,7 +626,7 @@ export class FinanceServiceImpl implements IFinanceService {
         settlementId: settlement!.id,
         recognitionYear: period.year,
         recognitionMonth: period.month,
-        recognitionBasis: 'SERVICE_DAYS',
+        recognitionBasis: EQUAL_MONTHLY_RECOGNITION_BASIS,
         serviceFrom: shares.serviceFrom,
         serviceUntil: shares.serviceUntil,
         invoiceId: invoice.id,

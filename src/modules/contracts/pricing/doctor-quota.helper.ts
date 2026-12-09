@@ -1,7 +1,9 @@
 import type { Prisma } from '@prisma/client';
 
 const DEFAULT_CONTRACT_HOLD_TTL_HOURS = 24;
-export const DEFAULT_MAX_PANEL_CAPACITY = 5;
+export const MIN_PANEL_CAPACITY = 1;
+export const MAX_PANEL_CAPACITY = 5;
+export const DEFAULT_MAX_PANEL_CAPACITY = MAX_PANEL_CAPACITY;
 export const DEFAULT_RENEWAL_GRACE_DAYS = 7;
 export const MAX_OPEN_CONTRACTS_CONFIG_KEY = 'MAX_OPEN_CONTRACTS_PER_FAMILY';
 export const DEFAULT_MAX_OPEN_CONTRACTS_PER_FAMILY = 3;

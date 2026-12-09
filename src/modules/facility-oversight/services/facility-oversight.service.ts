@@ -18,6 +18,7 @@ import type {
 import {
   FACILITY_OVERSIGHT_REPOSITORY,
   type ClinicalEncounterRecord,
+  type EncounterDetailRecord,
   type EncounterFilter,
   type IFacilityOversightRepository,
   type OperationalEncounterRecord,
@@ -38,7 +39,7 @@ const UPCOMING_STATUSES = new Set<string>([
 ]);
 
 export type RecordState = 'ON_TIME' | 'LATE' | 'OVERDUE' | null;
-export type ClinicalAccessBasis = 'OPEN_COMPLAINT' | 'QUALITY_AUDIT';
+export type ClinicalAccessBasis = 'OPEN_COMPLAINT' | 'QUALITY_AUDIT' | 'AUTO_FACILITY_OVERSIGHT';
 
 export interface RequestMeta {
   clientIp: string;
@@ -149,6 +150,62 @@ function toClinical(record: ClinicalEncounterRecord) {
   };
 }
 
+function toDetailedClinicalRecords(record: EncounterDetailRecord) {
+  return record.clinicalEmrs.map((emr) => ({
+    id: emr.id,
+    patient: emr.patient,
+    chiefComplaint: emr.chiefComplaint,
+    anamnesis: emr.anamnesis,
+    informantName: emr.informantName,
+    informantRelation: emr.informantRelation,
+    generalExam: emr.generalExam,
+    clinicalFindings: emr.clinicalFindings,
+    primaryDiagnosis: { icd10Code: emr.icd10Code, name: emr.icd10Diagnosis },
+    diagnoses: emr.diagnoses.map((d) => ({
+      icd10Code: d.icd10Code,
+      name: d.nameSnapshot,
+      isPrimary: d.isPrimary,
+    })),
+    treatmentPlan: emr.treatmentPlan,
+    selfCareNotes: emr.selfCareNotes,
+    progression: emr.progression,
+    patientAdherenceStatus: emr.patientAdherenceStatus,
+    patientAdherenceNote: emr.patientAdherenceNote,
+    followUpDate: emr.followUpDate ? dateOnly(emr.followUpDate) : null,
+    isFinalized: emr.isFinalized,
+    finalizedAt: emr.finalizedAt?.toISOString() ?? null,
+    vitalSigns: emr.vitalSigns.map((v) => ({
+      systolicBp: v.systolicBp,
+      diastolicBp: v.diastolicBp,
+      heartRate: v.heartRate,
+      temperature: v.temperature === null ? null : Number(v.temperature),
+      spo2: v.spo2,
+      respiratoryRate: v.respiratoryRate,
+      weightKg: v.weightKg === null ? null : Number(v.weightKg),
+      heightCm: v.heightCm === null ? null : Number(v.heightCm),
+      bloodGlucose: v.bloodGlucose === null ? null : Number(v.bloodGlucose),
+      glucoseContext: v.glucoseContext,
+      isAbnormalAlert: v.isAbnormalAlert,
+      recordedAt: v.recordedAt.toISOString(),
+    })),
+    homeMedications: emr.homeMedications,
+    referralOrder: emr.referralOrder
+      ? {
+          ...emr.referralOrder,
+          issuedAt: emr.referralOrder.issuedAt.toISOString(),
+        }
+      : null,
+    prescriptions: emr.prescriptions.map((p) => ({
+      id: p.id,
+      prescriptionCode: p.prescriptionCode,
+      prescribedDate: dateOnly(p.prescribedDate),
+      status: p.status,
+      instructions: p.instructions,
+      items: p.details,
+    })),
+  }));
+}
+
 @Injectable()
 export class FacilityOversightService {
   constructor(
@@ -252,15 +309,108 @@ export class FacilityOversightService {
     };
   }
 
-  /** Tầng A của một ca + nhật ký các lần CSYT đã mở hồ sơ chuyên môn. */
-  async getEncounter(actor: AuthenticatedUser, encounterId: string) {
-    const encounter = await this.ownedEncounter(actor, encounterId);
-    const item = toOperationalItem(encounter);
+  /** Chi tiết đầy đủ một ca khám + tự động ghi audit log khi có hồ sơ chuyên môn. */
+  async getEncounter(actor: AuthenticatedUser, encounterId: string, meta?: RequestMeta) {
+    const facilityId = await this.facilityIdOf(actor);
+    const encounter = await this.repository.findEncounterDetail(encounterId);
+    if (!encounter) throw new NotFoundException('Không tìm thấy ca khám.');
+    if (encounter.doctor.facilityId !== facilityId && encounter.contract.facilityId !== facilityId) {
+      throw new ForbiddenException('Ca khám không thuộc Cơ sở y tế của bạn.');
+    }
+
+    const complaints = encounter.complaints.map((c) => ({
+      id: c.id,
+      complaintCode: c.complaintCode,
+      status: c.status,
+    }));
+    const openComplaints = complaints.filter((c) => OPEN_COMPLAINT.has(c.status));
+    const hasClinicalContent = encounter.clinicalEmrs.length > 0 || encounter.consultNotes.length > 0;
+
+    if (hasClinicalContent) {
+      const basis: ClinicalAccessBasis = openComplaints.length ? 'OPEN_COMPLAINT' : 'AUTO_FACILITY_OVERSIGHT';
+      await this.repository.writeClinicalAudit({
+        actorUserId: actor.id,
+        encounterId,
+        clientIp: meta?.clientIp || 'unknown',
+        userAgent: meta?.userAgent,
+        details: {
+          basis,
+          doctorId: encounter.doctor.id,
+          contractNumber: encounter.contract.contractNumber,
+          complaintCodes: openComplaints.map((c) => c.complaintCode),
+        },
+      });
+    }
+
     const accessLog = await this.repository.listClinicalAccessLog(encounterId, actor.id);
+
     return {
-      ...item,
+      id: encounter.id,
+      encounterType: encounter.encounterType,
+      category: encounter.category,
+      visitScope: encounter.visitScope,
+      encounterStatus: encounter.encounterStatus,
+      scheduledDate: dateOnly(encounter.scheduledDate),
+      scheduledTime: timeOnly(encounter.scheduledTime),
+      slotWindow: encounter.slotWindow,
+      rescheduleCount: encounter.rescheduleCount,
+      quickTags: encounter.quickTags,
+      doctor: {
+        id: encounter.doctor.id,
+        doctorName: encounter.doctor.doctorName,
+        academicTitle: encounter.doctor.academicTitle,
+      },
+      contract: { id: encounter.contract.id, contractNumber: encounter.contract.contractNumber },
+      familyRepresentative: encounter.contract.familyUnit.representativeUser.fullName,
+      patients: encounter.participants.map((p) => ({
+        id: p.patient.id,
+        fullName: p.patient.fullName,
+        attendanceStatus: p.attendanceStatus,
+        absenceReason: p.absenceReason,
+      })),
+      timeline: {
+        confirmedAt: encounter.confirmedAt?.toISOString() ?? null,
+        onTheWayAt: encounter.onTheWayAt?.toISOString() ?? null,
+        arrivedAt: encounter.arrivedAt?.toISOString() ?? null,
+        familyConfirmedArrivalAt: encounter.familyConfirmedArrivalAt?.toISOString() ?? null,
+        doctorCompletedAt: encounter.doctorCompletedAt?.toISOString() ?? null,
+      },
+      doctorCompletedAt: encounter.doctorCompletedAt?.toISOString() ?? null,
+      recordState: getRecordState(encounter),
+      lateCompletionReason: encounter.lateCompletionReason,
+      cancelReason: encounter.cancelReason,
+      telehealthSession: encounter.telehealthSession
+        ? {
+            startedAt: encounter.telehealthSession.startedAt?.toISOString() ?? null,
+            endedAt: encounter.telehealthSession.endedAt?.toISOString() ?? null,
+            durationSeconds: encounter.telehealthSession.durationSeconds,
+            networkQualityScore: encounter.telehealthSession.networkQualityScore,
+            isFallbackChat: encounter.telehealthSession.isFallbackChat,
+            doctorJoinedAt: encounter.telehealthSession.doctorJoinedAt?.toISOString() ?? null,
+            familyJoinedAt: encounter.telehealthSession.familyJoinedAt?.toISOString() ?? null,
+          }
+        : null,
+      homeEnvironment: encounter.homeEnvironment ?? null,
+      prescriptionCount: encounter.clinicalEmrs.reduce((sum, emr) => sum + emr.prescriptions.length, 0),
+      medicalRecordCount: encounter.clinicalEmrs.length,
+      consultNoteCount: encounter.consultNotes.length,
+      ratingStars: encounter.doctorReview?.ratingStars ?? null,
+      review: encounter.doctorReview
+        ? {
+            ratingStars: encounter.doctorReview.ratingStars,
+            reviewComment: encounter.doctorReview.reviewComment,
+            createdAt: encounter.doctorReview.createdAt.toISOString(),
+          }
+        : null,
+      complaints,
+      hasOpenComplaint: openComplaints.length > 0,
+      medicalRecords: toDetailedClinicalRecords(encounter),
+      consultNotes: encounter.consultNotes.map((n) => ({
+        ...n,
+        sharedAt: n.sharedAt?.toISOString() ?? null,
+      })),
       clinicalAccess: {
-        requiresReason: !item.hasOpenComplaint,
+        requiresReason: false,
         minReasonLength: MIN_AUDIT_REASON_LENGTH,
         history: accessLog.map((entry) => {
           const details = (entry.details ?? {}) as { basis?: string; reason?: string };

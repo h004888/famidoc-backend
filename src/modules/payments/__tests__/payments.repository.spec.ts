@@ -287,4 +287,88 @@ describe('PrismaPaymentsSession pre-demo hardening', () => {
     expect(addendumContract?.requirements.familyCoverageComplete).toBe(true);
     expect(tx.patient.count).not.toHaveBeenCalled();
   });
+
+  it('tự động cập nhật verificationStatus = VERIFIED cho thành viên ACTIVE thuộc ContractMember khi hợp đồng kích hoạt ACTIVE', async () => {
+    const row = buildBaseContractRow({
+      id: 'ctr-activate-1',
+      contractStatus: 'PENDING_PAYMENT',
+      memberCount: 2,
+      members: [
+        { patientId: 'pat-1', patient: { status: 'ACTIVE' } },
+        { patientId: 'pat-2', patient: { status: 'ACTIVE' } },
+      ],
+      signatures: [
+        {
+          signerRole: 'FAMILY_REP',
+          signerUserId: 'rep-1',
+          signerUser: { status: 'ACTIVE', role: 'FAMILY_REP' },
+          signatureHash: 'sig-fam',
+        },
+        {
+          signerRole: 'ASSIGNED_DOCTOR',
+          signerUserId: 'doc-user-1',
+          signerUser: { status: 'ACTIVE', role: 'DOCTOR' },
+          signatureHash: 'sig-doc',
+        },
+        {
+          signerRole: 'HEALTHCARE_FACILITY',
+          signerUserId: 'fac-user-1',
+          signerUser: { status: 'ACTIVE', role: 'HEALTHCARE_FACILITY' },
+          signatureHash: 'sig-fac',
+        },
+        {
+          signerRole: 'ADMIN',
+          signerUserId: 'admin-1',
+          signerUser: { status: 'ACTIVE', role: 'ADMIN' },
+          signatureHash: 'sig-adm',
+        },
+      ],
+    });
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'ctr-activate-1' }]),
+      medicalContract: {
+        findUnique: jest.fn().mockResolvedValue(row),
+        count: jest.fn().mockResolvedValue(0),
+        update: jest.fn().mockResolvedValue({}),
+      },
+      b2bStaffingContract: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'b2b-1' }),
+      },
+      doctor: {
+        update: jest.fn().mockResolvedValue({}),
+      },
+      contractMember: {
+        count: jest.fn().mockResolvedValue(2),
+        createMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+      patient: {
+        findMany: jest.fn().mockResolvedValue([]),
+        updateMany: jest.fn().mockResolvedValue({ count: 2 }),
+      },
+    };
+    const session = new PrismaPaymentsSession(tx as any, 'LIVE');
+
+    await session.saveContract({
+      id: 'ctr-activate-1',
+      status: BillingContractStatus.ACTIVE,
+      activeFrom: new Date().toISOString(),
+      activeUntil: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      updatedAt: new Date().toISOString(),
+    } as any);
+
+    expect(tx.patient.updateMany).toHaveBeenCalledWith({
+      where: {
+        status: 'ACTIVE',
+        verificationStatus: { not: 'VERIFIED' },
+        contractMembers: {
+          some: { contractId: 'ctr-activate-1' },
+        },
+      },
+      data: expect.objectContaining({
+        verificationStatus: 'VERIFIED',
+        verificationNote: null,
+        verifiedByUserId: 'doc-user-1',
+      }),
+    });
+  });
 });

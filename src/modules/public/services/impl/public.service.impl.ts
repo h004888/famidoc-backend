@@ -232,7 +232,7 @@ export class PublicServiceImpl implements IPublicService {
   } | null = null;
   private bankFetchInFlight: Promise<PublicBankItemDto[]> | null = null;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   async getPublicPortalOverview(): Promise<PortalOverviewResponseDto> {
     const [
@@ -590,9 +590,9 @@ export class PublicServiceImpl implements IPublicService {
     const activeHeldMap =
       typeof this.prisma.medicalContract?.findMany === 'function'
         ? await countActiveAndHeldMap(
-            this.prisma,
-            doctors.map((d) => d.id),
-          )
+          this.prisma,
+          doctors.map((d) => d.id),
+        )
         : new Map<string, number>();
 
     let mappedItems = doctors.map((doc) =>
@@ -796,11 +796,11 @@ export class PublicServiceImpl implements IPublicService {
       },
       facility: doctor.facility
         ? {
-            id: doctor.facility.id,
-            facilityName: doctor.facility.facilityName,
-            address: doctor.facility.address,
-            verificationStatus: doctor.facility.verificationStatus,
-          }
+          id: doctor.facility.id,
+          facilityName: doctor.facility.facilityName,
+          address: doctor.facility.address,
+          verificationStatus: doctor.facility.verificationStatus,
+        }
         : null,
       credentials: doctor.credentials.map((credential) => ({
         id: credential.id,
@@ -966,7 +966,7 @@ export class PublicServiceImpl implements IPublicService {
         highlight: pkg.description || undefined,
         features: [
           `${pkg.periodicVisitsQuota} lượt bác sĩ trực tiếp thăm khám tại nhà`,
-          `${pkg.telehealthQuota} lượt tư vấn video Telehealth 24/7`,
+          `${pkg.telehealthQuota} lượt tư vấn video Telehealth `,
           'Bác sĩ phụ trách chính & lập phác đồ điều trị gia đình',
           'Hồ sơ bệnh án điện tử (EHR) lưu trữ trọn đời',
         ],
@@ -1023,9 +1023,9 @@ export class PublicServiceImpl implements IPublicService {
     const juniorHeldMap =
       typeof this.prisma.medicalContract?.findMany === 'function'
         ? await countActiveAndHeldMap(
-            this.prisma,
-            juniorRows.map((j) => j.id),
-          )
+          this.prisma,
+          juniorRows.map((j) => j.id),
+        )
         : new Map<string, number>();
 
     return juniorRows
@@ -1088,11 +1088,11 @@ export class PublicServiceImpl implements IPublicService {
       ...doctorPricingTierView(doc),
       facility: doc.facility
         ? {
-            id: doc.facility.id,
-            facilityName: doc.facility.facilityName,
-            address: doc.facility.address,
-            hotline: doc.facility.hotline,
-          }
+          id: doc.facility.id,
+          facilityName: doc.facility.facilityName,
+          address: doc.facility.address,
+          hotline: doc.facility.hotline,
+        }
         : doc.facility,
     };
   }
@@ -1201,7 +1201,7 @@ export class PublicServiceImpl implements IPublicService {
       packageName: row.encounter?.contract?.servicePackage?.packageName ?? null,
       district: this.extractDistrict(
         row.encounter?.contract?.homeVisitAddress ||
-          row.familyUnit?.homeAddress,
+        row.familyUnit?.homeAddress,
       ),
       reviewedAt: row.createdAt,
     };
@@ -1358,8 +1358,7 @@ export class PublicServiceImpl implements IPublicService {
       };
     } catch (error) {
       this.logger.warn(
-        `Không thể tải danh sách ngân hàng từ VietQR API: ${
-          error instanceof Error ? error.message : String(error)
+        `Không thể tải danh sách ngân hàng từ VietQR API: ${error instanceof Error ? error.message : String(error)
         }`,
       );
       if (this.bankCache) {

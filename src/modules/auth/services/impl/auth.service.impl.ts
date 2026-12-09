@@ -170,12 +170,15 @@ export class AuthServiceImpl implements IAuthService {
       throw new BadRequestException('You must accept terms and privacy policy');
     }
 
-    if (dto.confirmPassword && dto.confirmPassword !== dto.password) {
+    if (dto.confirmPassword !== undefined && dto.confirmPassword !== dto.password) {
       throw new BadRequestException('Confirm password does not match password');
     }
 
     const email = dto.email.trim().toLowerCase();
-    const phone = dto.phone.trim();
+    const rawPhone = dto.phone.trim();
+    const phone = rawPhone.startsWith('+84')
+      ? `0${rawPhone.slice(3)}`
+      : rawPhone;
     const fullName = dto.fullName.trim();
     let challengePersisted = false;
 
@@ -269,13 +272,21 @@ export class AuthServiceImpl implements IAuthService {
       'REGISTER_FAMILY_REP',
       email,
     );
-    this.assertCooldownCleared(challenge);
-
-    if (!challenge || !challenge.payload) {
+    if (
+      !challenge ||
+      !challenge.payload ||
+      new Date(challenge.expiresAt).getTime() <= Date.now()
+    ) {
+      if (challenge) {
+        await this.authRepository
+          .deleteOtpChallenge('REGISTER_FAMILY_REP', email)
+          .catch(() => undefined);
+      }
       throw new UnauthorizedException(
         'Registration expired; please register again',
       );
     }
+    this.assertCooldownCleared(challenge);
 
     const newOtp = randomInt(100000, 1000000).toString();
     const now = Date.now();

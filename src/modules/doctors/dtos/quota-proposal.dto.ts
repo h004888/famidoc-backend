@@ -16,21 +16,21 @@ import { QuotaProposalStatus } from '@prisma/client';
 
 export class CreateDoctorQuotaProposalDto {
   @ApiProperty({
-    description: 'Hạn mức số hộ gia đình tối đa đề xuất mới',
-    example: 40,
+    description: 'Hạn mức số hộ gia đình tối đa đề xuất mới (từ 1 đến 5 hộ)',
+    example: 5,
     minimum: 1,
-    maximum: 200,
+    maximum: 5,
   })
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(200)
+  @Max(5)
   requestedMaxPanel!: number;
 
   @ApiProperty({
     description: 'Lý do đề xuất điều chỉnh hạn mức hộ gia đình',
     example:
-      'Bác sĩ có thêm 2 điều dưỡng hỗ trợ theo dõi tại nhà nên đủ năng lực tiếp nhận 40 hộ.',
+      'Bác sĩ có thêm 1 điều dưỡng hỗ trợ theo dõi tại nhà nên đủ năng lực tiếp nhận 5 hộ.',
   })
   @IsString()
   @IsNotEmpty()

@@ -1781,8 +1781,14 @@ model Complaint {
   description          String          @db.Text
   evidenceAttachments  Json?           @map("evidence_attachments") @db.JsonB
   resolutionOutcome    String?         @map("resolution_outcome") @db.VarChar(50)
-  resolutionNotes      String?         @map("resolution_notes") @db.Text
-  facilityResponse     String?         @map("facility_response") @db.Text
+  resolutionNotes         String?         @map("resolution_notes") @db.Text
+  doctorResponse            String?         @map("doctor_response") @db.Text
+  doctorEvidenceAttachments Json?           @map("doctor_evidence_attachments") @db.JsonB
+  doctorRespondedAt         DateTime?       @map("doctor_responded_at") @db.Timestamptz()
+  familyResponse            String?         @map("family_response") @db.Text
+  familyEvidenceAttachments Json?           @map("family_evidence_attachments") @db.JsonB
+  familyRespondedAt         DateTime?       @map("family_responded_at") @db.Timestamptz()
+  facilityResponse          String?         @map("facility_response") @db.Text
   facilityReviewedById String?         @map("facility_reviewed_by_id") @db.Uuid
   facilityReviewedAt   DateTime?       @map("facility_reviewed_at") @db.Timestamptz()
   resolvedByUserId     String?         @map("resolved_by_user_id") @db.Uuid

@@ -2,6 +2,11 @@ import { Prisma, type FacilitySettlement } from '@prisma/client';
 export const FINANCE_INVOICE_INCLUDE = {
   contract: {
     include: {
+      servicePackage: {
+        select: {
+          durationMonths: true,
+        },
+      },
       facility: {
         include: {
           staffingContracts: {

@@ -29,6 +29,11 @@ export interface IComplaintsService {
     actor: AuthenticatedUser,
     id: string,
   ): Promise<Record<string, unknown>>;
+  downloadComplaintEvidence(
+    actor: AuthenticatedUser,
+    id: string,
+    key: string,
+  ): Promise<{ buffer: Buffer; mimeType: string; fileName: string }>;
   resolveComplaint(
     actor: AuthenticatedUser,
     id: string,

@@ -2505,11 +2505,12 @@ export class EncountersServiceImpl implements IEncountersService {
         message: msg,
       });
     }
-    // Admin được lọc theo một CSYT; bỏ trống thì xem toàn bộ nền tảng.
+    const normalizedFacilityId = requestedFacilityId?.trim() || undefined;
+    // Admin được lọc theo một CSYT; bỏ trống (hoặc chuỗi trắng) thì xem toàn bộ nền tảng.
     if (
       actor.role === 'ADMIN' &&
-      requestedFacilityId !== undefined &&
-      !UUID_V4_PATTERN.test(requestedFacilityId)
+      normalizedFacilityId !== undefined &&
+      !UUID_V4_PATTERN.test(normalizedFacilityId)
     ) {
       const msg = 'Mã cơ sở y tế (facilityId) không đúng định dạng UUID.';
       throw new BaseApiException({
@@ -2542,7 +2543,7 @@ export class EncountersServiceImpl implements IEncountersService {
         await this.assertFacilityHasOperationalB2bContract(session, fac.id);
         facilityId = fac.id;
       } else {
-        facilityId = requestedFacilityId;
+        facilityId = normalizedFacilityId;
       }
 
       const fDate = fromDate ? parseDateOnly(fromDate) : undefined;
@@ -2620,6 +2621,152 @@ export class EncountersServiceImpl implements IEncountersService {
         return sanitized;
       }
       return enriched;
+    });
+  }
+
+  async getAdminEncounterDetail(actor: AuthenticatedUser, encounterId: string) {
+    if (actor.role !== 'ADMIN') {
+      throw new ForbiddenException(
+        'Chỉ quản trị viên mới được xem hồ sơ chi tiết ca khám toàn diện.',
+      );
+    }
+
+    return this.repository.transaction(async (session) => {
+      if (!session.findAdminEncounterDetail) {
+        throw new NotFoundException('Encounter not found');
+      }
+      const encounter = await session.findAdminEncounterDetail(encounterId);
+      if (!encounter) {
+        throw new NotFoundException('Encounter not found');
+      }
+
+      const enriched = enrichEncounterWithScheduleMeta(encounter);
+      const credentials = encounter.doctor?.credentials ?? [];
+      const practiceLicense =
+        credentials.find((c) => c.credentialType === 'PRACTICE_LICENSE_CCHN') ??
+        credentials[0] ??
+        null;
+
+      const clinicalEmrs = (encounter.clinicalEmrs ?? []).map((emr) => {
+        const { doctorSignatureHash, prescriptions, ...emrRest } = emr;
+        const mappedPrescriptions = (prescriptions ?? []).map((rx) => {
+          const {
+            doctorSignature,
+            clinicalContext: _clinicalContext,
+            recordSnapshot: _recordSnapshot,
+            ...rxRest
+          } = rx;
+          void _clinicalContext;
+          void _recordSnapshot;
+          return {
+            ...rxRest,
+            hasDoctorSignature: Boolean(doctorSignature),
+          };
+        });
+
+        return {
+          ...emrRest,
+          hasDoctorSignature: Boolean(doctorSignatureHash),
+          prescriptions: mappedPrescriptions,
+        };
+      });
+
+      const allPrescriptions = clinicalEmrs.flatMap(
+        (emr) => emr.prescriptions ?? [],
+      );
+      const activePrescriptions = allPrescriptions.filter(
+        (rx) => rx.status !== 'CANCELLED',
+      );
+      const consultNotes = encounter.consultNotes ?? [];
+      const hasHomeEnvironment = Boolean(encounter.homeEnvironment);
+      const hasVitalSigns = clinicalEmrs.some(
+        (emr) => (emr.vitalSigns?.length ?? 0) > 0,
+      );
+      const hasHomeMedications = clinicalEmrs.some(
+        (emr) => (emr.homeMedications?.length ?? 0) > 0,
+      );
+      const referralOrderCount = clinicalEmrs.filter(
+        (emr) => Boolean(emr.referralOrder),
+      ).length;
+      const telehealthMessageCount =
+        encounter.telehealthSession?._count?.messages ?? 0;
+
+      const examinedItems: string[] = [];
+      if (hasHomeEnvironment) {
+        examinedItems.push('Đánh giá môi trường sống tại nhà');
+      }
+      if (encounter.telehealthSession) {
+        examinedItems.push('Phiên tư vấn trực tuyến (Video/Chat)');
+      }
+      if (hasVitalSigns) {
+        examinedItems.push('Đo chỉ số sinh hiệu');
+      }
+      if (clinicalEmrs.length > 0) {
+        examinedItems.push(
+          `Bệnh án lâm sàng (${clinicalEmrs.length} hồ sơ)`,
+        );
+      }
+      if (consultNotes.length > 0) {
+        examinedItems.push(
+          `Ghi chú tư vấn trực tuyến (${consultNotes.length} thành viên)`,
+        );
+      }
+      if (hasHomeMedications) {
+        examinedItems.push('Rà soát tủ thuốc tại nhà');
+      }
+      if (allPrescriptions.length > 0) {
+        examinedItems.push(`Đơn thuốc (${allPrescriptions.length} đơn)`);
+      }
+      if (referralOrderCount > 0) {
+        examinedItems.push(`Giấy chuyển tuyến (${referralOrderCount})`);
+      }
+
+      const { credentials: _credentials, ...doctorRest } = encounter.doctor;
+      void _credentials;
+
+      return {
+        ...enriched,
+        doctor: {
+          ...doctorRest,
+          licenseNumber: practiceLicense?.certificateNumber ?? null,
+        },
+        telehealthSession: encounter.telehealthSession
+          ? {
+              id: encounter.telehealthSession.id,
+              encounterId: encounter.telehealthSession.encounterId,
+              roomSid: encounter.telehealthSession.roomSid,
+              startedAt: encounter.telehealthSession.startedAt,
+              endedAt: encounter.telehealthSession.endedAt,
+              durationSeconds: encounter.telehealthSession.durationSeconds,
+              networkQualityScore:
+                encounter.telehealthSession.networkQualityScore,
+              isFallbackChat: encounter.telehealthSession.isFallbackChat,
+              doctorJoinedAt: encounter.telehealthSession.doctorJoinedAt,
+              familyJoinedAt: encounter.telehealthSession.familyJoinedAt,
+              closedByRole: encounter.telehealthSession.closedByRole,
+              messageCount: telehealthMessageCount,
+            }
+          : null,
+        clinicalEmrs,
+        consultNotes,
+        adminSummary: {
+          hasHomeEnvironment,
+          hasClinicalEmr: clinicalEmrs.length > 0,
+          emrCount: clinicalEmrs.length,
+          finalizedEmrCount: clinicalEmrs.filter((e) => e.isFinalized).length,
+          hasConsultNotes: consultNotes.length > 0,
+          consultNoteCount: consultNotes.length,
+          hasPrescription: allPrescriptions.length > 0,
+          prescriptionCount: allPrescriptions.length,
+          activePrescriptionCount: activePrescriptions.length,
+          hasReferralOrder: referralOrderCount > 0,
+          referralOrderCount,
+          hasVitalSigns,
+          hasHomeMedications,
+          telehealthMessageCount,
+          examinedItems,
+        },
+      };
     });
   }
 
@@ -2974,7 +3121,7 @@ export class EncountersServiceImpl implements IEncountersService {
         userId: contract.familyUnit.representativeUserId,
         title: 'Đã xác nhận lộ trình khám định kỳ',
         content: `Gia đình đã xác nhận thành công ${confirmedCount} mốc khám định kỳ theo gói. Hệ thống sẽ nhắc hẹn trước 24h và 2h.`,
-        type: 'ENCOUNTER_CONFIRMED',
+        type: 'ENCOUNTER_CADENCE_CONFIRMED',
         referenceId: contractId,
       },
     ];
@@ -2983,7 +3130,7 @@ export class EncountersServiceImpl implements IEncountersService {
         userId: contract.doctor.user.id,
         title: 'Gia đình đã xác nhận lộ trình khám định kỳ',
         content: `Hộ gia đình đã xác nhận ${confirmedCount} mốc khám định kỳ trong hợp đồng ${contract.contractNumber || contractId.slice(0, 8)}.`,
-        type: 'ENCOUNTER_CONFIRMED',
+        type: 'ENCOUNTER_CADENCE_CONFIRMED',
         referenceId: contractId,
       });
     }
@@ -2992,7 +3139,7 @@ export class EncountersServiceImpl implements IEncountersService {
         userId: contract.facility.userId,
         title: 'Đồng bộ lộ trình khám định kỳ',
         content: `Bác sĩ ${contract.doctor?.doctorName || ''} có ${confirmedCount} lịch khám định kỳ đã được xác nhận.`,
-        type: 'ENCOUNTER_CONFIRMED',
+        type: 'ENCOUNTER_CADENCE_CONFIRMED',
         referenceId: contractId,
       });
     }

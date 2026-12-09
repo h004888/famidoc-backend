@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -106,6 +107,7 @@ const CASE_LIST_INCLUDE = Prisma.validator<Prisma.SupportCaseInclude>()({
       contractNumber: true,
       contractStatus: true,
       facility: { select: { facilityName: true } },
+      doctor: { select: { doctorName: true } },
       servicePackage: { select: { packageName: true } },
     },
   },
@@ -268,6 +270,8 @@ function parseTypeFilter(raw?: string): SupportCaseType[] | undefined {
 
 @Injectable()
 export class SupportCasesService {
+  private readonly logger = new Logger(SupportCasesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
@@ -294,7 +298,12 @@ export class SupportCasesService {
         `${actor.id}/support-cases`,
       );
       return { attachmentKey };
-    } catch {
+    } catch (error) {
+      this.logger.error(
+        `Tải tệp đính kèm hồ sơ hỗ trợ thất bại (user=${actor.id}): ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
       throw new ServiceUnavailableException(
         'Không tải được tệp đính kèm lên kho lưu trữ. Vui lòng thử lại.',
       );
@@ -1043,6 +1052,7 @@ export class SupportCasesService {
         contractNumber: row.contract.contractNumber,
         contractStatus: row.contract.contractStatus,
         facilityName: row.contract.facility.facilityName,
+        doctorName: row.contract.doctor?.doctorName ?? null,
         packageName: row.contract.servicePackage.packageName,
       },
       complaint: row.complaint,

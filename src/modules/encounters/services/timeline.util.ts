@@ -1,6 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
 
-export type TimelineEventType = 'VISIT' | 'PRESCRIPTION' | 'DOCUMENT';
+export type TimelineEventType =
+  | 'VISIT'
+  | 'PRESCRIPTION'
+  | 'REFERRAL'
+  | 'DOCUMENT';
 
 export interface TimelineAttachment {
   id: string;
@@ -99,11 +103,14 @@ function splitDateTime(date: Date): {
   };
 }
 
+const VIETNAM_OFFSET_MS = 7 * 60 * 60 * 1000;
+
 export function encounterKeyset(cursor: TimelineCursor | null) {
   if (!cursor) {
     return {};
   }
-  const { day, time } = splitDateTime(cursor.occurredAt);
+  const vnWallClock = new Date(cursor.occurredAt.getTime() + VIETNAM_OFFSET_MS);
+  const { day, time } = splitDateTime(vnWallClock);
   return {
     OR: [
       { scheduledDate: { lt: day } },

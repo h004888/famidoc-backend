@@ -11,7 +11,10 @@ import {
 } from '../../repositories/interfaces/reviews.repository.interface';
 import type { IReviewsService } from '../interfaces/reviews.service.interface';
 import type { AuthenticatedUser } from '../../../../core/auth/authenticated-request';
-import type { SubmitDoctorReviewDto } from '../../dtos/submit-doctor-review.dto';
+import type {
+  SubmitDoctorReviewDto,
+  UpdateDoctorReviewDto,
+} from '../../dtos/submit-doctor-review.dto';
 @Injectable()
 export class ReviewsServiceImpl implements IReviewsService {
   constructor(
@@ -51,6 +54,37 @@ export class ReviewsServiceImpl implements IReviewsService {
         encounter.doctor.userId,
       );
       return review;
+    });
+  }
+
+  async updateDoctorReview(
+    actor: AuthenticatedUser,
+    encounterId: string,
+    dto: UpdateDoctorReviewDto,
+  ) {
+    if (actor.role !== 'FAMILY_REP')
+      throw new ForbiddenException(
+        'Chỉ đại diện hộ gia đình mới có thể chỉnh sửa đánh giá.',
+      );
+    return this.repository.transaction(async (session) => {
+      const encounter = await session.findEncounter(encounterId);
+      if (!encounter || encounter.contract.familyId !== actor.familyUnitId)
+        throw new NotFoundException('Không tìm thấy buổi khám.');
+      const existing = await session.findReview(encounter.id);
+      if (!existing)
+        throw new NotFoundException('Buổi khám này chưa có đánh giá để chỉnh sửa.');
+      const updated = await session.updateReview(encounter.id, {
+        ratingStars: dto.ratingStars,
+        reviewComment: dto.reviewComment,
+      });
+      await session.updateDoctorRating(encounter.doctorId);
+      await session.recordReviewAudit(
+        actor.id,
+        updated.id,
+        encounter.doctor.userId,
+        'UPDATE_DOCTOR_REVIEW',
+      );
+      return updated;
     });
   }
 }

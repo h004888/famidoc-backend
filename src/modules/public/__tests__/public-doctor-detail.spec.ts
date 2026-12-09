@@ -74,7 +74,7 @@ describe('PublicDoctorDetail (real data contract)', () => {
     {
       id: 'care-2',
       category: 'SERVICE_MODE',
-      title: 'Telehealth 24/7',
+      title: 'Telehealth ',
       description: 'Tư vấn video',
       icon: 'videocam',
       sortOrder: 2,

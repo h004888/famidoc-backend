@@ -31,6 +31,15 @@ class PrismaReviewsSession implements ReviewsSession {
   createReview(data: Prisma.DoctorReviewUncheckedCreateInput) {
     return this.tx.doctorReview.create({ data });
   }
+  updateReview(
+    encounterId: string,
+    data: { ratingStars: number; reviewComment?: string | null },
+  ) {
+    return this.tx.doctorReview.update({
+      where: { encounterId },
+      data,
+    });
+  }
   async updateDoctorRating(doctorId: string) {
     // Tính lại từ các đánh giá đã lưu. Không lấy điểm trung bình do client gửi.
     const scores = await this.tx.doctorReview.aggregate({
@@ -50,19 +59,25 @@ class PrismaReviewsSession implements ReviewsSession {
     actorId: string,
     reviewId: string,
     doctorUserId: string,
+    action:
+      | 'SUBMIT_DOCTOR_REVIEW'
+      | 'UPDATE_DOCTOR_REVIEW' = 'SUBMIT_DOCTOR_REVIEW',
   ) {
     await writeBusinessAudit(
       this.tx,
       actorId,
-      'SUBMIT_DOCTOR_REVIEW',
+      action,
       'doctor_reviews',
       reviewId,
     );
+    const isUpdate = action === 'UPDATE_DOCTOR_REVIEW';
     await this.tx.notification.create({
       data: {
         userId: doctorUserId,
-        title: 'Có đánh giá mới',
-        content: 'Gia đình đã gửi đánh giá sau buổi khám.',
+        title: isUpdate ? 'Đánh giá đã được cập nhật' : 'Có đánh giá mới',
+        content: isUpdate
+          ? 'Gia đình vừa cập nhật lại đánh giá sau buổi khám.'
+          : 'Gia đình đã gửi đánh giá sau buổi khám.',
         type: 'DOCTOR_REVIEW',
         referenceId: reviewId,
       },

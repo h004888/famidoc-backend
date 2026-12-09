@@ -3,6 +3,7 @@ import { EncounterStatus, EncounterType } from '@prisma/client';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 import {
   OPERATIONAL_ENCOUNTER_SELECT,
+  type EncounterDetailRecord,
   type IFacilityOversightRepository,
   type OperationalEncounterRecord,
 } from '../repositories/facility-oversight.repository.interface';
@@ -47,6 +48,63 @@ function buildEncounter(overrides: Partial<OperationalEncounterRecord> = {}): Op
   } as OperationalEncounterRecord;
 }
 
+function buildEncounterDetail(overrides: Partial<EncounterDetailRecord> = {}): EncounterDetailRecord {
+  return {
+    id: 'enc-1',
+    encounterType: EncounterType.HOME_VISIT,
+    category: 'PERIODIC',
+    visitScope: 'INDIVIDUAL',
+    encounterStatus: EncounterStatus.COMPLETED,
+    scheduledDate: new Date('2026-12-01T00:00:00.000Z'),
+    scheduledTime: new Date('1970-01-01T09:30:00.000Z'),
+    slotWindow: null,
+    rescheduleCount: 0,
+    confirmedAt: new Date('2026-11-30T10:00:00.000Z'),
+    onTheWayAt: new Date('2026-12-01T08:45:00.000Z'),
+    arrivedAt: new Date('2026-12-01T09:15:00.000Z'),
+    familyConfirmedArrivalAt: new Date('2026-12-01T09:18:00.000Z'),
+    doctorCompletedAt: new Date('2026-12-01T11:00:00.000Z'),
+    recordOverdueAt: null,
+    lateCompletionReason: null,
+    cancelReason: null,
+    quickTags: ['Khám định kỳ'],
+    doctor: { id: 'doc-1', doctorName: 'BS An', academicTitle: 'ThS', facilityId: 'fac-1' },
+    contract: {
+      id: 'contract-1',
+      contractNumber: 'HD-001',
+      facilityId: 'fac-1',
+      familyUnit: { representativeUser: { fullName: 'Nguyễn Văn Đại diện' } },
+    },
+    participants: [
+      {
+        attendanceStatus: 'ATTENDED',
+        absenceReason: null,
+        patient: { id: 'pat-1', fullName: 'Bà Lan' },
+      },
+    ],
+    telehealthSession: null,
+    homeEnvironment: {
+      visitAddress: '123 Lê Lợi, Q1',
+      primaryInformantName: 'Anh Minh',
+      housingNotes: 'Nhà sạch sẽ',
+      fallRisk: true,
+      waterSource: 'Nước máy',
+      smokingInHouse: false,
+      pets: 'Không',
+      notes: null,
+    },
+    doctorReview: {
+      ratingStars: 5,
+      reviewComment: 'Bác sĩ khám rất kỹ và tận tâm',
+      createdAt: new Date('2026-12-01T12:00:00.000Z'),
+    },
+    complaints: [],
+    clinicalEmrs: [],
+    consultNotes: [],
+    ...overrides,
+  } as EncounterDetailRecord;
+}
+
 function buildRepository(overrides: Partial<IFacilityOversightRepository> = {}) {
   const repo: jest.Mocked<IFacilityOversightRepository> = {
     findFacilityIdByUserId: jest.fn().mockResolvedValue('fac-1'),
@@ -58,6 +116,7 @@ function buildRepository(overrides: Partial<IFacilityOversightRepository> = {}) 
     listEncounters: jest.fn().mockResolvedValue([[buildEncounter()], 1]),
     doctorActivityCounts: jest.fn(),
     findOperationalEncounter: jest.fn().mockResolvedValue(buildEncounter()),
+    findEncounterDetail: jest.fn().mockResolvedValue(buildEncounterDetail()),
     findClinicalRecord: jest.fn().mockResolvedValue({ clinicalEmrs: [], consultNotes: [] }),
     writeClinicalAudit: jest.fn().mockResolvedValue(undefined),
     listClinicalAccessLog: jest.fn().mockResolvedValue([]),
@@ -327,30 +386,101 @@ describe('FacilityOversightService', () => {
       });
     });
 
-    it('chi tiết ca cho biết có cần lý do không và trả nhật ký truy cập', async () => {
+    it('chi tiết ca trả đầy đủ diễn biến, bối cảnh và tự động ghi audit khi có hồ sơ chuyên môn', async () => {
       const repo = buildRepository({
+        findEncounterDetail: jest.fn().mockResolvedValue(
+          buildEncounterDetail({
+            clinicalEmrs: [
+              {
+                id: 'emr-1',
+                patient: { id: 'pat-1', fullName: 'Bà Lan' },
+                chiefComplaint: 'Đau đầu',
+                anamnesis: 'Đau âm ỉ 3 ngày',
+                informantName: 'Anh Minh',
+                informantRelation: 'Con trai',
+                generalExam: 'Tỉnh táo, tiếp xúc tốt',
+                clinicalFindings: 'HA 150/90',
+                icd10Code: 'I10',
+                icd10Diagnosis: 'Tăng huyết áp vô căn',
+                treatmentPlan: 'Dùng thuốc hạ áp',
+                selfCareNotes: 'Giảm muối',
+                progression: 'STABLE',
+                patientAdherenceStatus: 'GOOD',
+                patientAdherenceNote: 'Uống đều buổi sáng',
+                followUpDate: new Date('2026-12-15T00:00:00.000Z'),
+                isFinalized: true,
+                finalizedAt: new Date('2026-12-01T11:00:00.000Z'),
+                diagnoses: [{ icd10Code: 'I10', nameSnapshot: 'Tăng huyết áp', isPrimary: true }],
+                vitalSigns: [],
+                homeMedications: [],
+                referralOrder: null,
+                prescriptions: [],
+              },
+            ] as EncounterDetailRecord['clinicalEmrs'],
+          }),
+        ),
         listClinicalAccessLog: jest.fn().mockResolvedValue([
           {
             timestamp: new Date('2026-12-02T08:00:00.000Z'),
-            details: { basis: 'QUALITY_AUDIT', reason: 'Kiểm tra chất lượng định kỳ' },
+            details: { basis: 'AUTO_FACILITY_OVERSIGHT' },
           },
         ]),
       });
       const service = new FacilityOversightService(repo);
 
-      const detail = await service.getEncounter(facilityActor, 'enc-1');
+      const detail = await service.getEncounter(facilityActor, 'enc-1', meta);
+
+      expect(repo.writeClinicalAudit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          actorUserId: 'fac-user-1',
+          encounterId: 'enc-1',
+          details: expect.objectContaining({ basis: 'AUTO_FACILITY_OVERSIGHT' }),
+        }),
+      );
+      expect(detail.timeline.arrivedAt).toBe('2026-12-01T09:15:00.000Z');
+      expect(detail.homeEnvironment?.visitAddress).toBe('123 Lê Lợi, Q1');
+      expect(detail.review?.reviewComment).toBe('Bác sĩ khám rất kỹ và tận tâm');
+      expect(detail.medicalRecords[0]).toMatchObject({
+        anamnesis: 'Đau âm ỉ 3 ngày',
+        generalExam: 'Tỉnh táo, tiếp xúc tốt',
+        progression: 'STABLE',
+        patientAdherenceStatus: 'GOOD',
+      });
       expect(detail.clinicalAccess).toEqual({
-        requiresReason: true,
+        requiresReason: false,
         minReasonLength: 20,
         history: [
           {
             accessedAt: '2026-12-02T08:00:00.000Z',
-            basis: 'QUALITY_AUDIT',
-            reason: 'Kiểm tra chất lượng định kỳ',
+            basis: 'AUTO_FACILITY_OVERSIGHT',
+            reason: null,
           },
         ],
       });
-      expect(repo.listClinicalAccessLog).toHaveBeenCalledWith('enc-1', 'fac-user-1');
+    });
+
+    it('chi tiết ca không ghi audit khi chưa có dữ liệu chuyên môn và chặn CSYT khác', async () => {
+      const repo = buildRepository();
+      const service = new FacilityOversightService(repo);
+
+      const detail = await service.getEncounter(facilityActor, 'enc-1', meta);
+      expect(detail.medicalRecords).toEqual([]);
+      expect(repo.writeClinicalAudit).not.toHaveBeenCalled();
+
+      repo.findEncounterDetail.mockResolvedValueOnce(
+        buildEncounterDetail({
+          doctor: { id: 'doc-9', doctorName: 'BS khác', academicTitle: null, facilityId: 'fac-9' },
+          contract: {
+            id: 'c-9',
+            contractNumber: 'HD-9',
+            facilityId: 'fac-9',
+            familyUnit: { representativeUser: { fullName: 'X' } },
+          },
+        }),
+      );
+      await expect(service.getEncounter(facilityActor, 'enc-1', meta)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
     });
   });
 });

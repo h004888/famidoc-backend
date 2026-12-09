@@ -387,7 +387,7 @@ export class ContractsController {
     summary:
       'Phân công / Điều chuyển bác sĩ gia đình phụ trách hợp đồng (STT 30 - UC-23, SD-23)',
     description:
-      'Cơ sở y tế (hoặc Admin) chỉ định hoặc điều chuyển bác sĩ gia đình chăm sóc cho hộ gia đình theo hợp đồng, kiểm soát giới hạn định biên tối đa 30 hộ/bác sĩ (BR-04, CFG-01).',
+      'Cơ sở y tế (hoặc Admin) chỉ định hoặc điều chuyển bác sĩ gia đình chăm sóc cho hộ gia đình theo hợp đồng, kiểm soát giới hạn định biên tối đa 5 hộ/bác sĩ (BR-04, CFG-01).',
   })
   @ApiParam({ name: 'id', description: 'UUID của hợp đồng y tế' })
   @ApiBody({ type: AssignDoctorToPackageDto })
@@ -407,7 +407,7 @@ export class ContractsController {
   @ApiResponse({
     status: 409,
     description:
-      'Bác sĩ đã đạt giới hạn tối đa 30 hộ gia đình (CFG-01, BR-04) hoặc hợp đồng đã kết thúc.',
+      'Bác sĩ đã đạt giới hạn tối đa 5 hộ gia đình (CFG-01, BR-04) hoặc hợp đồng đã kết thúc.',
   })
   assignDoctorToPackage(
     @Req() req: AuthenticatedRequest,

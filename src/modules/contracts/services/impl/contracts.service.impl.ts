@@ -2176,6 +2176,11 @@ export class ContractsServiceImpl
   ): Promise<ContractSignature> {
     const result = await this.repository.transaction(async (session) => {
       const contract = await this.requirePartyContract(session, id, actor);
+      if ((contract as any).documensoEnvelopeId) {
+        throw new ConflictException(
+          'Hợp đồng đã được phát hành qua Documenso, vui lòng thực hiện ký số trực tiếp trên Documenso',
+        );
+      }
       if (contract.contractStatus === 'PENDING_DOCTOR_REVIEW') {
         throw new ConflictException(
           'Hợp đồng đang chờ bác sĩ thẩm định hồ sơ sức khỏe ban đầu trước khi mở ký',
@@ -2781,6 +2786,7 @@ export class ContractsServiceImpl
             title: 'Hợp đồng B2B mới chờ xem xét & ký số',
             content: `Quản trị viên đã khởi tạo hợp đồng cung ứng nhân lực B2B ${contractCode}. Vui lòng xem xét điều khoản và ký số hoặc gửi yêu cầu chỉnh sửa.`,
             type: 'STAFFING_CONTRACT_CREATED',
+            referenceId: created.id,
           });
         }
 
@@ -2921,6 +2927,7 @@ export class ContractsServiceImpl
             title: 'Hợp đồng B2B đã được điều chỉnh — Mời xem xét & ký lại',
             content: `Quản trị viên đã cập nhật điều khoản hợp đồng B2B ${prep.contract.contractCode} theo góp ý. Vui lòng kiểm tra và ký số để tiếp tục.`,
             type: 'STAFFING_CONTRACT_REVISED',
+            referenceId: id,
           });
         }
 
@@ -2984,6 +2991,7 @@ export class ContractsServiceImpl
             title: 'CSYT đã ký hợp đồng B2B — Chờ Admin ký kích hoạt',
             content: `${contract.facility.facilityName} đã ký hợp đồng B2B ${contract.contractCode}. Vui lòng ký bước 2 để kích hoạt hợp đồng.`,
             type: 'STAFFING_CONTRACT_FACILITY_SIGNED',
+            referenceId: id,
           });
         }
 
@@ -3033,6 +3041,7 @@ export class ContractsServiceImpl
           title: 'Hợp đồng B2B đã chính thức có hiệu lực',
           content: `Hợp đồng B2B ${contract.contractCode} đã được cả hai bên ký hoàn tất. Bạn có thể bắt đầu tạo tài khoản bác sĩ.`,
           type: 'STAFFING_CONTRACT_ACTIVE',
+          referenceId: id,
         });
       }
 
@@ -3103,6 +3112,7 @@ export class ContractsServiceImpl
           title: 'CSYT yêu cầu chỉnh sửa dự thảo hợp đồng B2B',
           content: `Cơ sở y tế ${contract.facility.facilityName} yêu cầu chỉnh sửa hợp đồng ${contract.contractCode}. Lý do: ${reason}`,
           type: 'STAFFING_CONTRACT_REVISION_REQUESTED',
+          referenceId: id,
         });
       }
 
@@ -3389,6 +3399,7 @@ export class ContractsServiceImpl
           title: 'CSYT đề nghị chấm dứt hợp đồng B2B',
           content: `${contract.facility.facilityName} đã gửi yêu cầu chấm dứt hợp đồng ${contract.contractCode}. Lý do: ${reason}`,
           type: 'STAFFING_CONTRACT_TERMINATION_REQUESTED',
+          referenceId: id,
         });
       }
 
@@ -3426,6 +3437,7 @@ export class ContractsServiceImpl
         title: 'Dự thảo hợp đồng B2B đã bị hủy',
         content: `Quản trị viên đã hủy dự thảo hợp đồng ${contract.contractCode}. Lý do: ${reason}`,
         type: 'STAFFING_CONTRACT_CANCELLED',
+        referenceId: id,
       });
     }
 
@@ -3543,6 +3555,7 @@ export class ContractsServiceImpl
           title: 'Hợp đồng B2B đã chấm dứt hiệu lực',
           content: `Hợp đồng B2B ${contract.contractCode} đã được chấm dứt bởi Quản trị viên. Lý do: ${fullReason}`,
           type: 'STAFFING_CONTRACT_TERMINATED',
+          referenceId: id,
         });
       }
 
@@ -3799,6 +3812,12 @@ export class ContractsServiceImpl
     contract: any,
   ): void {
     if (actor.role === 'ADMIN') return;
+    const closedStatuses = [
+      'APPROVAL_REJECTED',
+      'APPROVAL_EXPIRED',
+      'TERMINATED',
+      'CANCELLED',
+    ];
     if (actor.role === 'DOCTOR') {
       if (
         !contract.doctor ||
@@ -3807,6 +3826,11 @@ export class ContractsServiceImpl
       ) {
         throw new ForbiddenException(
           'Bác sĩ không được phân công cho hợp đồng này',
+        );
+      }
+      if (closedStatuses.includes(String(contract.contractStatus))) {
+        throw new ForbiddenException(
+          'Hợp đồng đã đóng hoặc hết hiệu lực, không thể truy cập thông tin sức khỏe',
         );
       }
       return;
@@ -3818,6 +3842,11 @@ export class ContractsServiceImpl
       ) {
         throw new ForbiddenException(
           'Bạn không có quyền truy cập thông tin chăm sóc của hợp đồng này',
+        );
+      }
+      if (closedStatuses.includes(String(contract.contractStatus))) {
+        throw new ForbiddenException(
+          'Hợp đồng đã đóng hoặc hết hiệu lực, không thể truy cập thông tin sức khỏe',
         );
       }
       return;
@@ -4031,6 +4060,12 @@ export class ContractsServiceImpl
           (contract.billingSnapshot as any)?.packageName ||
           'Gói Chăm Sóc Sức Khỏe Gia Đình',
         familyAddress,
+        careGroupName: (contract as any).careGroupName ?? null,
+        isProxyRegistration: Boolean((contract as any).isProxyRegistration),
+        homeVisitAddress: (contract as any).homeVisitAddress ?? null,
+        onSiteContactName: (contract as any).onSiteContactName ?? null,
+        onSiteContactPhone: (contract as any).onSiteContactPhone ?? null,
+        onSiteContactRelation: (contract as any).onSiteContactRelation ?? null,
         contractStatus: contract.contractStatus,
         approvalDeadlineAt: (contract as any).approvalDeadlineAt ?? null,
         doctorReviewedAt: (contract as any).doctorReviewedAt ?? null,
@@ -5908,21 +5943,29 @@ export class ContractsServiceImpl
       snapshot.pricing?.totalPriceVnd ?? moneyToNumber(contract.totalAmount);
     const basePriceVnd =
       snapshot.pricing?.basePriceVnd ?? moneyToNumber(pkg.basePrice);
+    const tierSurcharge =
+      (snapshot.pricing as any)?.tierSurcharge ??
+      (snapshot as any).tierSurcharge ??
+      undefined;
+    const tierSurchargeTotalVnd = tierSurcharge?.totalVnd ?? 0;
     const additionalMemberTotalVnd =
       snapshot.pricing?.additionalMembersTotalVnd ??
       snapshot.pricing?.additionalMemberTotalVnd ??
-      Math.max(0, totalPriceVnd - basePriceVnd);
+      Math.max(0, totalPriceVnd - basePriceVnd - tierSurchargeTotalVnd);
+    const durationMonths = pkg.durationMonths || 1;
+    const additionalMemberUnitPriceVnd =
+      moneyToNumber(pkg.additionalMemberMonthlyPrice) * durationMonths;
 
     return {
       contractNumber: contract.contractNumber,
       durationMonths: pkg.durationMonths,
+      createdAt: contract.createdAt,
       pkg,
       pricing: {
         basePriceVnd,
         additionalMemberTotalVnd,
-        additionalMemberUnitPriceVnd: moneyToNumber(
-          pkg.additionalMemberMonthlyPrice,
-        ),
+        additionalMemberUnitPriceVnd,
+        ...(tierSurcharge ? { tierSurcharge } : {}),
         totalPriceVnd,
       },
       memberCount: contract.memberCount,

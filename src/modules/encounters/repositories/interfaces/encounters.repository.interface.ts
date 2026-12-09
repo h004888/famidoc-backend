@@ -6,17 +6,28 @@ import {
   Prisma,
 } from '@prisma/client';
 
+// Chỉ chọn các trường công khai an toàn của User, tránh lộ passwordHash/failedLoginAttempts/lockedUntil.
+export const SAFE_ENCOUNTER_USER_SELECT = {
+  id: true,
+  fullName: true,
+  phone: true,
+  email: true,
+  avatarUrl: true,
+  role: true,
+  status: true,
+} as const;
+
 export const ENCOUNTER_INCLUDE = {
   contract: {
     include: {
       familyUnit: {
-        include: { representativeUser: true },
+        include: { representativeUser: { select: SAFE_ENCOUNTER_USER_SELECT } },
       },
       facility: {
-        include: { user: true },
+        include: { user: { select: SAFE_ENCOUNTER_USER_SELECT } },
       },
       doctor: {
-        include: { user: true },
+        include: { user: { select: SAFE_ENCOUNTER_USER_SELECT } },
       },
       members: {
         include: { patient: true },
@@ -49,7 +60,7 @@ export const ENCOUNTER_INCLUDE = {
   },
   doctor: {
     include: {
-      user: true,
+      user: { select: SAFE_ENCOUNTER_USER_SELECT },
       facility: true,
     },
   },
@@ -67,6 +78,152 @@ export const FAMILY_ENCOUNTER_INCLUDE = {
     },
   },
 } as const;
+
+export const ADMIN_ENCOUNTER_DETAIL_INCLUDE =
+  Prisma.validator<Prisma.EncounterInclude>()({
+    contract: {
+      include: {
+        familyUnit: {
+          include: { representativeUser: { select: SAFE_ENCOUNTER_USER_SELECT } },
+        },
+        facility: {
+          select: {
+            id: true,
+            facilityName: true,
+            address: true,
+            hotline: true,
+            facilityTier: true,
+            contactEmail: true,
+            user: { select: SAFE_ENCOUNTER_USER_SELECT },
+          },
+        },
+        doctor: {
+          include: { user: { select: SAFE_ENCOUNTER_USER_SELECT } },
+        },
+        members: {
+          where: { patient: { status: 'ACTIVE' } },
+          include: {
+            patient: {
+              select: {
+                id: true,
+                fullName: true,
+                dateOfBirth: true,
+                gender: true,
+                relationshipToHead: true,
+              },
+            },
+          },
+        },
+        servicePackage: true,
+      },
+    },
+    participants: {
+      include: {
+        patient: {
+          select: {
+            id: true,
+            fullName: true,
+            dateOfBirth: true,
+            gender: true,
+            relationshipToHead: true,
+          },
+        },
+      },
+    },
+    rescheduleRequests: {
+      orderBy: { createdAt: 'desc' },
+      take: 5,
+    },
+    homeEnvironment: true,
+    telehealthSession: {
+      include: {
+        _count: {
+          select: { messages: true },
+        },
+      },
+    },
+    consultNotes: {
+      include: {
+        patient: {
+          select: {
+            id: true,
+            fullName: true,
+            dateOfBirth: true,
+            gender: true,
+            relationshipToHead: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+    },
+    clinicalEmrs: {
+      include: {
+        patient: {
+          select: {
+            id: true,
+            fullName: true,
+            dateOfBirth: true,
+            gender: true,
+            relationshipToHead: true,
+          },
+        },
+        diagnoses: {
+          orderBy: [{ isPrimary: 'desc' }, { lineNumber: 'asc' }],
+        },
+        vitalSigns: {
+          orderBy: { recordedAt: 'desc' },
+        },
+        homeMedications: {
+          orderBy: { lineNumber: 'asc' },
+        },
+        referralOrder: true,
+        prescriptions: {
+          orderBy: { createdAt: 'desc' },
+          include: {
+            details: {
+              orderBy: { lineNumber: 'asc' },
+            },
+          },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+    },
+    doctor: {
+      include: {
+        user: { select: SAFE_ENCOUNTER_USER_SELECT },
+        facility: {
+          select: {
+            id: true,
+            facilityName: true,
+            address: true,
+            hotline: true,
+            facilityTier: true,
+            contactEmail: true,
+          },
+        },
+        credentials: {
+          select: {
+            credentialType: true,
+            certificateNumber: true,
+            platformApproved: true,
+            facilityVerified: true,
+          },
+        },
+      },
+    },
+    doctorReview: {
+      select: {
+        id: true,
+        ratingStars: true,
+        reviewComment: true,
+        createdAt: true,
+      },
+    },
+  });
+
+export type AdminEncounterDetailRecord = Prisma.EncounterGetPayload<{
+  include: typeof ADMIN_ENCOUNTER_DETAIL_INCLUDE;
+}>;
 
 export type EncounterQueryOptions = {
   includeDoctorReview?: boolean;
@@ -118,6 +275,9 @@ export interface EncountersSession {
     id: string,
     options?: EncounterQueryOptions,
   ): Promise<EncounterDetail | null>;
+  findAdminEncounterDetail?(
+    id: string,
+  ): Promise<AdminEncounterDetailRecord | null>;
   updateEncounter(
     id: string,
     data: Prisma.EncounterUncheckedUpdateInput,
