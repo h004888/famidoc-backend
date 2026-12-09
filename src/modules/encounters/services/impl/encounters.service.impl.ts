@@ -53,7 +53,10 @@ import {
   RescheduleDecision,
 } from '@prisma/client';
 import {
+  computeRescheduleUsage,
+  DOCTOR_RESCHEDULE_LIMIT,
   enrichEncounterWithScheduleMeta,
+  FAMILY_RESCHEDULE_LIMIT,
   parseEncounterScheduleMeta,
   serializeEncounterScheduleMeta,
 } from '../../utils/encounter-schedule-meta.util';
@@ -1631,9 +1634,26 @@ export class EncountersServiceImpl implements IEncountersService {
           'You are not the facility for this encounter',
         );
       }
+      await this.assertFacilityHasOperationalB2bContract(session, fac.id);
     }
 
     return encounter;
+  }
+
+  private async assertFacilityHasOperationalB2bContract(
+    session: EncountersSession,
+    facilityId: string,
+  ): Promise<void> {
+    const hasContract =
+      await session.hasOperationalStaffingContract(facilityId);
+    if (!hasContract) {
+      throw new BaseApiException({
+        errorCode: AuthErrorCode.AUTH_FORBIDDEN,
+        status: HttpStatus.FORBIDDEN,
+        message:
+          'Cơ sở y tế chưa có hợp đồng B2B hiệu lực để truy cập phân hệ lịch khám.',
+      });
+    }
   }
 
   private async validateRescheduleWindowAndContract(
@@ -1850,15 +1870,24 @@ export class EncountersServiceImpl implements IEncountersService {
         );
       }
 
+      const softLockConflict = pendingSoftLocks.some(
+        (r) => mapTimeToSlotWindow(r.proposedTime) === targetSlot,
+      );
+      if (softLockConflict) {
+        throw new ConflictException({
+          code: 'SLOT_TAKEN',
+          message:
+            'Khung giờ này đang được tạm giữ chờ xác nhận đổi lịch, vui lòng chọn ca khác',
+          date: dto.proposedDate,
+          slotWindow: targetSlot,
+        });
+      }
+
       if (isHomeVisit && !this.slotLedger) {
         const combinedSlots: SlotEncounterSummary[] = [
           ...dayEncounters.map((e) => ({
             encounterType: e.encounterType,
             scheduledTime: e.scheduledTime,
-          })),
-          ...pendingSoftLocks.map((r) => ({
-            encounterType: r.encounter.encounterType,
-            scheduledTime: r.proposedTime,
           })),
         ];
 
@@ -1887,19 +1916,41 @@ export class EncountersServiceImpl implements IEncountersService {
     }
   }
 
+  private formatRescheduleSlotLabel(
+    isTelehealth: boolean,
+    dateStr: string,
+    timeStr: string,
+  ): string {
+    const vnDate = dateStr.split('-').reverse().join('/');
+    if (isTelehealth) {
+      return `lúc ${timeStr.slice(0, 5)} ngày ${vnDate}`;
+    }
+    const hour = Number.parseInt(timeStr.slice(0, 2) || '8', 10);
+    const windowText =
+      hour < 12
+        ? 'Khung Sáng (08:00 - 11:30)'
+        : 'Khung Chiều (13:30 - 17:30)';
+    return `${windowText} ngày ${vnDate}`;
+  }
+
   private buildRescheduleRequestNotifications(
     encounter: any,
     dto: RequestRescheduleDto,
     requestedByRole: 'DOCTOR' | 'HEALTHCARE_FACILITY' | 'FAMILY_REP',
     isTelehealth: boolean,
   ): Prisma.NotificationUncheckedCreateInput[] {
+    const targetSlotText = this.formatRescheduleSlotLabel(
+      isTelehealth,
+      dto.proposedDate,
+      dto.proposedTime,
+    );
     const notifications: Prisma.NotificationUncheckedCreateInput[] = [];
     if (requestedByRole === 'FAMILY_REP') {
       if (encounter.doctor.user?.id) {
         notifications.push({
           userId: encounter.doctor.user.id,
           title: 'Gia đình yêu cầu đổi lịch khám',
-          content: `Gia đình đề xuất đổi sang ngày ${dto.proposedDate} lúc ${dto.proposedTime}. Lý do: ${dto.rescheduleReason}`,
+          content: `Gia đình đề xuất đổi sang ${targetSlotText}. Lý do: ${dto.rescheduleReason}`,
           type: 'ENCOUNTER_RESCHEDULE_REQUESTED',
           referenceId: encounter.id,
         });
@@ -1911,7 +1962,7 @@ export class EncountersServiceImpl implements IEncountersService {
           requestedByRole === 'HEALTHCARE_FACILITY'
             ? 'Cơ sở y tế đề xuất đổi lịch khám'
             : 'Bác sĩ yêu cầu đổi lịch khám',
-        content: `${requestedByRole === 'HEALTHCARE_FACILITY' ? 'Cơ sở y tế' : 'Bác sĩ'} đề xuất đổi sang ngày ${dto.proposedDate} lúc ${dto.proposedTime}. Lý do: ${dto.rescheduleReason}`,
+        content: `${requestedByRole === 'HEALTHCARE_FACILITY' ? 'Cơ sở y tế' : 'Bác sĩ'} đề xuất đổi sang ${targetSlotText}. Lý do: ${dto.rescheduleReason}`,
         type: 'ENCOUNTER_RESCHEDULE_REQUESTED',
         referenceId: encounter.id,
       });
@@ -1925,7 +1976,7 @@ export class EncountersServiceImpl implements IEncountersService {
       notifications.push({
         userId: encounter.contract.facility.user.id,
         title: 'Thông báo đồng bộ: Có yêu cầu đổi lịch khám mới',
-        content: `${requestedByRole === 'FAMILY_REP' ? 'Gia đình' : 'Bác sĩ'} vừa đề xuất đổi lịch khám sang ngày ${dto.proposedDate} lúc ${dto.proposedTime} (đang chờ bên còn lại xác nhận).`,
+        content: `${requestedByRole === 'FAMILY_REP' ? 'Gia đình' : 'Bác sĩ'} vừa đề xuất đổi lịch khám sang ${targetSlotText} (đang chờ bên còn lại xác nhận).`,
         type: 'ENCOUNTER_RESCHEDULE_REQUESTED',
         referenceId: encounter.id,
       });
@@ -1966,7 +2017,58 @@ export class EncountersServiceImpl implements IEncountersService {
         }
       }
 
-      // BR-4: Không giới hạn tổng số lần đổi lịch
+      // Giới hạn đổi lịch đã duyệt: Gia đình tối đa 3 lần, Bác sĩ tối đa 2 lần (miễn nếu cần dời do bàn giao bác sĩ)
+      const isForcedReplacement = Boolean(
+        (encounter as { needsReschedule?: boolean }).needsReschedule,
+      );
+      if (
+        !isForcedReplacement &&
+        (actor.role === 'FAMILY_REP' || actor.role === 'DOCTOR')
+      ) {
+        const usage =
+          typeof tx?.encounterRescheduleRequest?.count === 'function'
+            ? {
+                familyUsed: await tx.encounterRescheduleRequest.count({
+                  where: {
+                    encounterId,
+                    status: 'APPROVED',
+                    requestedByRole: 'FAMILY_REP',
+                  },
+                }),
+                doctorUsed: await tx.encounterRescheduleRequest.count({
+                  where: {
+                    encounterId,
+                    status: 'APPROVED',
+                    requestedByRole: 'DOCTOR',
+                  },
+                }),
+              }
+            : computeRescheduleUsage(
+                (
+                  encounter as {
+                    rescheduleRequests?: Array<{
+                      requestedByRole?: string | null;
+                      status?: string | null;
+                    }>;
+                  }
+                ).rescheduleRequests,
+              );
+
+        if (
+          actor.role === 'FAMILY_REP' &&
+          usage.familyUsed >= FAMILY_RESCHEDULE_LIMIT
+        ) {
+          throw new ConflictException(
+            `Gia đình đã sử dụng hết lượt đổi lịch cho buổi khám này (tối đa ${FAMILY_RESCHEDULE_LIMIT} lần).`,
+          );
+        }
+        if (actor.role === 'DOCTOR' && usage.doctorUsed >= DOCTOR_RESCHEDULE_LIMIT) {
+          throw new ConflictException(
+            `Bác sĩ đã sử dụng hết lượt đổi lịch cho ca khám này (tối đa ${DOCTOR_RESCHEDULE_LIMIT} lần).`,
+          );
+        }
+      }
+
       const existingPending =
         await session.findPendingRescheduleRequestByEncounter(encounterId);
       if (existingPending) {
@@ -2170,6 +2272,13 @@ export class EncountersServiceImpl implements IEncountersService {
     }
 
     return this.repository.transaction(async (session) => {
+      if (actor.role === 'HEALTHCARE_FACILITY') {
+        const fac = await session.findFacilityByUserId(actor.id);
+        if (!fac) {
+          throw new NotFoundException('Facility profile not found');
+        }
+        await this.assertFacilityHasOperationalB2bContract(session, fac.id);
+      }
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
       if (tx) {
         await this.expireStaleRescheduleRequests(tx);
@@ -2294,11 +2403,17 @@ export class EncountersServiceImpl implements IEncountersService {
 
       const newDateStr = request.proposedDate.toISOString().slice(0, 10);
       const newTimeStr = request.proposedTime.toISOString().slice(11, 16);
+      const isTelehealth = encounter.encounterType === EncounterType.TELEHEALTH;
+      const newSlotText = this.formatRescheduleSlotLabel(
+        isTelehealth,
+        newDateStr,
+        newTimeStr,
+      );
       const notifications: Prisma.NotificationUncheckedCreateInput[] = [
         {
           userId: encounter.contract.familyUnit.representativeUserId,
           title: 'Đổi lịch khám thành công',
-          content: `Lịch khám đã được cập nhật sang ${newTimeStr} ngày ${newDateStr}.`,
+          content: `Lịch khám đã được cập nhật sang ${newSlotText}.`,
           type: 'ENCOUNTER_RESCHEDULE_APPROVED',
           referenceId: encounter.id,
         },
@@ -2307,7 +2422,7 @@ export class EncountersServiceImpl implements IEncountersService {
         notifications.push({
           userId: encounter.doctor.user.id,
           title: 'Đổi lịch khám thành công',
-          content: `Lịch khám đã được cập nhật sang ${newTimeStr} ngày ${newDateStr}.`,
+          content: `Lịch khám đã được cập nhật sang ${newSlotText}.`,
           type: 'ENCOUNTER_RESCHEDULE_APPROVED',
           referenceId: encounter.id,
         });
@@ -2316,7 +2431,7 @@ export class EncountersServiceImpl implements IEncountersService {
         notifications.push({
           userId: encounter.contract.facility.user.id,
           title: 'Đồng bộ lịch khám: Đã đổi giờ thành công',
-          content: `Lịch khám của ${encounter.doctor.doctorName} đã được Gia đình và Bác sĩ thống nhất chuyển sang ${newTimeStr} ngày ${newDateStr}.`,
+          content: `Lịch khám của ${encounter.doctor.doctorName} đã được Gia đình và Bác sĩ thống nhất chuyển sang ${newSlotText}.`,
           type: 'ENCOUNTER_RESCHEDULE_APPROVED',
           referenceId: encounter.id,
         });
@@ -2328,6 +2443,13 @@ export class EncountersServiceImpl implements IEncountersService {
 
   async getPendingRescheduleRequests(actor: AuthenticatedUser) {
     return this.repository.transaction(async (session) => {
+      if (actor.role === 'HEALTHCARE_FACILITY') {
+        const fac = await session.findFacilityByUserId(actor.id);
+        if (!fac) {
+          throw new NotFoundException('Facility profile not found');
+        }
+        await this.assertFacilityHasOperationalB2bContract(session, fac.id);
+      }
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
       if (tx) {
         await this.expireStaleRescheduleRequests(tx);
@@ -2349,6 +2471,7 @@ export class EncountersServiceImpl implements IEncountersService {
       if (actor.role === 'HEALTHCARE_FACILITY') {
         const fac = await session.findFacilityByUserId(actor.id);
         if (!fac) throw new NotFoundException('Facility profile not found');
+        await this.assertFacilityHasOperationalB2bContract(session, fac.id);
         return session.findPendingRescheduleRequests({
           encounter: { contract: { facilityId: fac.id } },
         });
@@ -2508,6 +2631,7 @@ export class EncountersServiceImpl implements IEncountersService {
             message: msg,
           });
         }
+        await this.assertFacilityHasOperationalB2bContract(session, fac.id);
         facilityId = fac.id;
       } else {
         facilityId = normalizedFacilityId;
@@ -2578,6 +2702,7 @@ export class EncountersServiceImpl implements IEncountersService {
             'You are not authorized to view this encounter',
           );
         }
+        await this.assertFacilityHasOperationalB2bContract(session, fac.id);
       }
 
       const enriched = enrichEncounterWithScheduleMeta(encounter);
@@ -3087,7 +3212,7 @@ export class EncountersServiceImpl implements IEncountersService {
         userId: contract.familyUnit.representativeUserId,
         title: 'Đã xác nhận lộ trình khám định kỳ',
         content: `Gia đình đã xác nhận thành công ${confirmedCount} mốc khám định kỳ theo gói. Hệ thống sẽ nhắc hẹn trước 24h và 2h.`,
-        type: 'ENCOUNTER_CONFIRMED',
+        type: 'ENCOUNTER_CADENCE_CONFIRMED',
         referenceId: contractId,
       },
     ];
@@ -3096,7 +3221,7 @@ export class EncountersServiceImpl implements IEncountersService {
         userId: contract.doctor.user.id,
         title: 'Gia đình đã xác nhận lộ trình khám định kỳ',
         content: `Hộ gia đình đã xác nhận ${confirmedCount} mốc khám định kỳ trong hợp đồng ${contract.contractNumber || contractId.slice(0, 8)}.`,
-        type: 'ENCOUNTER_CONFIRMED',
+        type: 'ENCOUNTER_CADENCE_CONFIRMED',
         referenceId: contractId,
       });
     }
@@ -3105,7 +3230,7 @@ export class EncountersServiceImpl implements IEncountersService {
         userId: contract.facility.userId,
         title: 'Đồng bộ lộ trình khám định kỳ',
         content: `Bác sĩ ${contract.doctor?.doctorName || ''} có ${confirmedCount} lịch khám định kỳ đã được xác nhận.`,
-        type: 'ENCOUNTER_CONFIRMED',
+        type: 'ENCOUNTER_CADENCE_CONFIRMED',
         referenceId: contractId,
       });
     }
@@ -3319,6 +3444,13 @@ export class EncountersServiceImpl implements IEncountersService {
     requestId: string,
   ) {
     return this.repository.transaction(async (session) => {
+      if (actor.role === 'HEALTHCARE_FACILITY') {
+        const fac = await session.findFacilityByUserId(actor.id);
+        if (!fac) {
+          throw new NotFoundException('Facility profile not found');
+        }
+        await this.assertFacilityHasOperationalB2bContract(session, fac.id);
+      }
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
       if (tx) {
         await this.expireStaleRescheduleRequests(tx);
@@ -3383,6 +3515,13 @@ export class EncountersServiceImpl implements IEncountersService {
     ).getUTCDate();
 
     return this.repository.transaction(async (session) => {
+      if (actor.role === 'HEALTHCARE_FACILITY') {
+        const fac = await session.findFacilityByUserId(actor.id);
+        if (!fac) {
+          throw new NotFoundException('Facility profile not found');
+        }
+        await this.assertFacilityHasOperationalB2bContract(session, fac.id);
+      }
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
       if (tx) {
         await this.expireStaleRescheduleRequests(tx);
@@ -3617,6 +3756,13 @@ export class EncountersServiceImpl implements IEncountersService {
     ).getUTCDate();
 
     return this.repository.transaction(async (session) => {
+      if (actor.role === 'HEALTHCARE_FACILITY') {
+        const fac = await session.findFacilityByUserId(actor.id);
+        if (!fac) {
+          throw new NotFoundException('Facility profile not found');
+        }
+        await this.assertFacilityHasOperationalB2bContract(session, fac.id);
+      }
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
       const now = new Date();
       const vnNow = new Date(now.getTime() + 7 * 60 * 60 * 1000);
@@ -3807,6 +3953,13 @@ export class EncountersServiceImpl implements IEncountersService {
     contractId: string,
   ) {
     return this.repository.transaction(async (session) => {
+      if (actor.role === 'HEALTHCARE_FACILITY') {
+        const fac = await session.findFacilityByUserId(actor.id);
+        if (!fac) {
+          throw new NotFoundException('Facility profile not found');
+        }
+        await this.assertFacilityHasOperationalB2bContract(session, fac.id);
+      }
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
       if (!tx) {
         throw new BaseApiException({

@@ -11,6 +11,7 @@ import {
 } from './payment-settings.crypto';
 import {
   normalizeGateway,
+  maskAccountNumber,
   type PaymentSettingsSnapshot,
 } from './payment-settings.dto';
 
@@ -91,11 +92,73 @@ export class PaymentSettingsRepository {
     });
     return rows.map((row) => this.snapshot(row.revision));
   }
+  async getLastVerifiedAt(environment: 'TEST' | 'LIVE'): Promise<Date | null> {
+    try {
+      const [latestTest, latestRecon] = await Promise.all([
+        this.prisma.paymentConfigurationTestSession.findFirst({
+          where: { environment, status: 'SUCCEEDED', webhookMatchedAt: { not: null } },
+          orderBy: { webhookMatchedAt: 'desc' },
+          select: { webhookMatchedAt: true },
+        }),
+        this.prisma.paymentAccountReconciliationState.findFirst({
+          where: { environment, lastSuccessfulAt: { not: null } },
+          orderBy: { lastSuccessfulAt: 'desc' },
+          select: { lastSuccessfulAt: true },
+        }),
+      ]);
+      const t1 = latestTest?.webhookMatchedAt?.getTime() ?? 0;
+      const t2 = latestRecon?.lastSuccessfulAt?.getTime() ?? 0;
+      const maxTime = Math.max(t1, t2);
+      return maxTime > 0 ? new Date(maxTime) : null;
+    } catch {
+      return null;
+    }
+  }
+  async listRevisions(
+    environment: 'TEST' | 'LIVE',
+    limit = 20,
+    cursor?: string,
+  ) {
+    const safeLimit = Math.min(Math.max(limit, 1), 20);
+    const rows = await this.prisma.paymentSettingsRevision.findMany({
+      where: { environment },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: safeLimit + 1,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      select: {
+        id: true,
+        environment: true,
+        version: true,
+        source: true,
+        gateway: true,
+        accountNumber: true,
+        changeSummary: true,
+        createdAt: true,
+        actor: { select: { email: true } },
+      },
+    });
+    const hasMore = rows.length > safeLimit;
+    const sliced = hasMore ? rows.slice(0, safeLimit) : rows;
+    return {
+      items: sliced.map((row) => ({
+        id: row.id,
+        environment: row.environment as 'TEST' | 'LIVE',
+        createdAt: row.createdAt.toISOString(),
+        actorEmail: row.actor?.email ?? (row.source === 'ENV' ? 'system@env' : null),
+        changeSummary:
+          row.changeSummary ??
+          `Cấu hình: ${row.gateway} ${maskAccountNumber(row.accountNumber)}`,
+      })),
+      hasMore,
+      nextCursor: hasMore ? sliced[sliced.length - 1].id : null,
+    };
+  }
   async save(
     snapshot: PaymentSettingsSnapshot,
     expectedRevision: number,
     actorId: string,
     legacy: PaymentSettingsSnapshot | null,
+    changeSummary?: string,
   ) {
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -145,6 +208,7 @@ export class PaymentSettingsRepository {
           version,
           'ADMIN',
           actorId,
+          changeSummary,
         );
         if (head) {
           const result = await tx.paymentSettingsHead.updateMany({
@@ -242,6 +306,7 @@ export class PaymentSettingsRepository {
     version: number,
     source: string,
     createdBy: string | null,
+    changeSummary?: string,
   ) {
     const {
       environment,
@@ -286,6 +351,7 @@ export class PaymentSettingsRepository {
         authMethod,
         encryptedSecrets: encryptedSecrets as unknown as Prisma.InputJsonValue,
         createdBy,
+        changeSummary: changeSummary ?? null,
       },
     });
     const old = previous ? this.snapshot(previous) : null;

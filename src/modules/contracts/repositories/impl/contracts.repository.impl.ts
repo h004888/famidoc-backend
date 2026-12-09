@@ -1287,6 +1287,7 @@ export class PrismaContractsSession implements ContractsSession {
     title: string;
     content: string;
     type: string;
+    referenceId?: string | null;
   }): Promise<void> {
     await this.tx.notification.create({ data });
   }

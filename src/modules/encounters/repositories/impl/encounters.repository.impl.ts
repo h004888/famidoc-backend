@@ -83,6 +83,17 @@ export class PrismaEncountersSession implements EncountersSession {
     });
   }
 
+  async hasOperationalStaffingContract(facilityId: string): Promise<boolean> {
+    const contract = await this.tx.b2bStaffingContract.findFirst({
+      where: {
+        facilityId,
+        status: { in: ['ACTIVE', 'EXPIRED', 'TERMINATED'] },
+      },
+      select: { id: true },
+    });
+    return Boolean(contract);
+  }
+
   createEncounter(data: Prisma.EncounterUncheckedCreateInput) {
     return this.tx.encounter.create({ data });
   }

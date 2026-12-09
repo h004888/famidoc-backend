@@ -9,15 +9,18 @@ import {
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   HttpStatus,
   Inject,
-  Param,
   Patch,
   Post,
+  Query,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 
 import {
   ApiBearerAuth,
@@ -26,8 +29,6 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { CreateAuthDto } from '../dtos/create-auth.dto';
-import { UpdateAuthDto } from '../dtos/update-auth.dto';
 import { RegisterFamilyRepDto } from '../dtos/register-family-rep.dto';
 import { VerifyEmailOtpDto } from '../dtos/verify-email-otp.dto';
 import { ResendEmailOtpDto } from '../dtos/resend-email-otp.dto';
@@ -37,6 +38,7 @@ import { LogoutDto } from '../dtos/logout.dto';
 import { ForgotPasswordDto } from '../dtos/forgot-password.dto';
 import { ResetPasswordDto } from '../dtos/reset-password.dto';
 import { ChangePasswordDto } from '../dtos/change-password.dto';
+import { GoogleTokenLoginDto } from '../dtos/google-token-login.dto';
 import { AUTH_SERVICE_TOKEN } from '../services/interfaces/auth.service.interface';
 import type { IAuthService } from '../services/interfaces/auth.service.interface';
 
@@ -48,24 +50,15 @@ export class AuthController {
     private readonly authService: IAuthService,
   ) {}
 
-  findAll() {
-    return this.authService.findAll();
-  }
-
-  findOne(@Param('id') id: string) {
-    return this.authService.findOne(id);
-  }
-
-  create(@Body() dto: CreateAuthDto) {
-    return this.authService.create(dto);
-  }
-
-  update(@Param('id') id: string, @Body() dto: UpdateAuthDto) {
-    return this.authService.update(id, dto);
-  }
-
-  remove(@Param('id') id: string) {
-    return this.authService.remove(id);
+  private setRefreshCookie(res: Response | undefined, refreshToken: string | undefined, rememberMe?: boolean) {
+    if (!res?.cookie || !refreshToken) return;
+    res.cookie('famidoc_refresh_token', refreshToken, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/api/v1/auth',
+      ...(rememberMe ? { maxAge: 30 * 24 * 60 * 60 * 1000 } : {}),
+    });
   }
 
   @Post('register-representative')
@@ -121,8 +114,18 @@ export class AuthController {
     description: 'Đăng nhập thành công, trả về JWT Access Token',
   })
   @ApiResponse({ status: 401, description: 'Sai tên đăng nhập hoặc mật khẩu' })
-  login(@Body() dto: LoginDto, @Req() req: any) {
-    return this.authService.login(dto, req?.ip, req?.headers?.['user-agent']);
+  async login(
+    @Body() dto: LoginDto,
+    @Req() req: any,
+    @Res({ passthrough: true }) res?: Response,
+  ) {
+    const result = await this.authService.login(
+      dto,
+      req?.ip,
+      req?.headers?.['user-agent'],
+    );
+    this.setRefreshCookie(res, result.refreshToken, dto.rememberMe);
+    return result;
   }
 
   @Post('refresh')
@@ -139,8 +142,18 @@ export class AuthController {
     status: 401,
     description: 'Refresh token không hợp lệ hoặc đã thu hồi',
   })
-  refresh(@Body() dto: RefreshTokenDto, @Req() req: any) {
-    return this.authService.refresh(dto, req?.ip, req?.headers?.['user-agent']);
+  async refresh(
+    @Body() dto: RefreshTokenDto,
+    @Req() req: any,
+    @Res({ passthrough: true }) res?: Response,
+  ) {
+    const result = await this.authService.refresh(
+      dto,
+      req?.ip,
+      req?.headers?.['user-agent'],
+    );
+    this.setRefreshCookie(res, result.refreshToken, true);
+    return result;
   }
 
   @UseGuards(JwtAuthGuard)
@@ -158,13 +171,19 @@ export class AuthController {
     status: 401,
     description: 'Chưa xác thực hoặc token không hợp lệ',
   })
-  logout(@Req() req: any, @Body() dto?: LogoutDto) {
+  async logout(
+    @Req() req: any,
+    @Body() dto?: LogoutDto,
+    @Res({ passthrough: true }) res?: Response,
+  ) {
     const authHeader = req?.headers?.authorization || '';
-    return this.authService.logout(
+    const result = await this.authService.logout(
       req?.user?.id,
       authHeader,
       dto?.refreshToken,
     );
+    res?.clearCookie?.('famidoc_refresh_token', { path: '/api/v1/auth' });
+    return result;
   }
 
   @Post('forgot-password')
@@ -178,8 +197,14 @@ export class AuthController {
     return this.authService.requestForgotPassword(dto);
   }
 
-  requestForgotPassword(@Body() dto: ForgotPasswordDto) {
-    return this.authService.requestForgotPassword(dto);
+  @Post('verify-reset-otp')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Xác thực mã OTP đặt lại mật khẩu trước khi nhập mật khẩu mới' })
+  @ApiBody({ type: VerifyEmailOtpDto })
+  @ApiResponse({ status: 200, description: 'Mã OTP hợp lệ' })
+  @ApiResponse({ status: 401, description: 'OTP không hợp lệ hoặc đã hết hạn' })
+  verifyResetOtp(@Body() dto: VerifyEmailOtpDto) {
+    return this.authService.verifyResetOtp(dto);
   }
 
   @Post('reset-password')
@@ -210,5 +235,90 @@ export class AuthController {
   @ApiResponse({ status: 401, description: 'Chưa xác thực' })
   changePassword(@Req() req: any, @Body() dto: ChangePasswordDto) {
     return this.authService.changePassword(req?.user?.id, dto);
+  }
+
+  @Post('google/token')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Đăng nhập bằng Google ID Token (Google Identity Services)' })
+  @ApiBody({ type: GoogleTokenLoginDto })
+  @ResponseMessage('Đăng nhập Google thành công')
+  @ApiStandardResponse({
+    type: LoginDataDto,
+    status: HttpStatus.OK,
+    description: 'Xác thực Google ID Token thành công, trả về JWT Access Token',
+  })
+  async googleTokenLogin(
+    @Body() dto: GoogleTokenLoginDto,
+    @Req() req: any,
+    @Res({ passthrough: true }) res?: Response,
+  ) {
+    const result = await this.authService.loginWithGoogleIdToken(
+      dto,
+      req?.ip,
+      req?.headers?.['user-agent'],
+    );
+    this.setRefreshCookie(res, result.refreshToken, dto.rememberMe ?? true);
+    return result;
+  }
+
+  @Get('google')
+  @ApiOperation({ summary: 'Khởi tạo luồng Google OAuth Authorization Code' })
+  googleAuthStart(
+    @Query('origin') origin?: string,
+    @Query('redirect') redirect?: string,
+    @Query('rememberMe') rememberMe?: string,
+    @Res() res?: Response,
+  ) {
+    const { url, stateCookieValue } = this.authService.createGoogleAuthRedirect({
+      origin,
+      redirect,
+      rememberMe: rememberMe !== 'false',
+    });
+    res?.cookie?.('famidoc_oauth_state', stateCookieValue, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/api/v1/auth/google',
+      maxAge: 10 * 60 * 1000,
+    });
+    return res?.redirect(url);
+  }
+
+  @Get('google/callback')
+  @ApiOperation({ summary: 'Callback nhận Authorization Code từ Google OAuth' })
+  async googleAuthCallback(
+    @Query('code') code?: string,
+    @Query('state') state?: string,
+    @Query('error') error?: string,
+    @Req() req?: any,
+    @Res() res?: Response,
+  ) {
+    const cookieHeader = String(req?.headers?.cookie || '');
+    const stateMatch = cookieHeader.match(/(?:^|;\s*)famidoc_oauth_state=([^;]+)/);
+    const stateCookie = stateMatch ? decodeURIComponent(stateMatch[1]) : undefined;
+
+    const { login, origin, redirect, rememberMe } =
+      await this.authService.handleGoogleOAuthCallback({
+        code,
+        state,
+        stateCookie,
+        error,
+        clientIp: req?.ip,
+        userAgent: req?.headers?.['user-agent'],
+      });
+
+    res?.clearCookie?.('famidoc_oauth_state', { path: '/api/v1/auth/google' });
+    this.setRefreshCookie(res, login.refreshToken, rememberMe);
+
+    const callbackUrl = new URL('/auth/google/callback', origin);
+    const fragment = new URLSearchParams({
+      accessToken: login.accessToken,
+      refreshToken: login.refreshToken || '',
+      role: login.role,
+      user: JSON.stringify(login.user),
+      redirect,
+    });
+    callbackUrl.hash = fragment.toString();
+    return res?.redirect(callbackUrl.toString());
   }
 }

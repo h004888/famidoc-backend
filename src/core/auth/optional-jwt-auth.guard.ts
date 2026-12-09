@@ -40,6 +40,16 @@ export class OptionalJwtAuthGuard implements CanActivate {
       });
       if (!claims.sub) return true;
 
+      if (typeof (claims as any).sid === 'string') {
+        const session = await (this.prisma as any).authSession?.findUnique?.({
+          where: { id: (claims as any).sid },
+          select: { revokedAt: true, expiresAt: true },
+        });
+        if (!session || session.revokedAt || session.expiresAt <= new Date()) {
+          return true;
+        }
+      }
+
       const user = await this.prisma.user.findUnique({
         where: { id: claims.sub },
         include: { familyUnit: { select: { id: true } } },

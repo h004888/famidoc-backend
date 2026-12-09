@@ -93,6 +93,69 @@ export class FacilityResponseDto {
   legalRejectionReason?: string | null;
 
   @ApiPropertyOptional({
+    description: 'Lý do tạm ngưng hoạt động (từ nhật ký kiểm toán gần nhất khi user bị SUSPENDED)',
+    nullable: true,
+  })
+  suspensionReason?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Thời điểm tạm ngưng hoạt động gần nhất',
+    nullable: true,
+  })
+  suspendedAt?: string | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Trạng thái vòng đời CSYT (phân loại 5 trạng thái tách SUSPENDED khỏi REJECTED)',
+    enum: ['PENDING_LEGAL', 'LEGAL_SUBMITTED', 'ACTIVE', 'REJECTED', 'SUSPENDED'],
+  })
+  onboardingStatus?:
+    | 'PENDING_LEGAL'
+    | 'LEGAL_SUBMITTED'
+    | 'ACTIVE'
+    | 'REJECTED'
+    | 'SUSPENDED';
+
+  @ApiPropertyOptional({
+    description: 'Mốc thời điểm CSYT nộp (lần gần nhất) hồ sơ pháp lý',
+    example: '2026-12-08T02:00:00.000Z',
+    nullable: true,
+  })
+  legalSubmittedAt?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'ID hạng cơ sở y tế chuẩn Việt Nam (FK -> facility_tiers.id)',
+    nullable: true,
+  })
+  facilityTierId?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Cấp chuyên môn kỹ thuật theo Luật KBCB 2023 (INITIAL | BASIC | SPECIALIZED)',
+    nullable: true,
+  })
+  technicalLevel?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Chi tiết danh mục hạng cơ sở y tế chuẩn Việt Nam',
+    nullable: true,
+  })
+  facilityTierCatalog?: {
+    id: string;
+    code: string;
+    nameVi: string;
+    hospitalGrade: string;
+    technicalLevel: string;
+    pricingTier: string;
+  } | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Kết quả gửi email khởi tạo khi Admin tạo CSYT mới (SENT/FAILED, chỉ trả ở POST tạo mới)',
+    enum: ['SENT', 'FAILED'],
+  })
+  emailDeliveryStatus?: 'SENT' | 'FAILED';
+
+  @ApiPropertyOptional({
     description:
       'Cơ sở y tế có hợp đồng cung ứng nhân lực B2B đang hiệu lực hay không',
   })
@@ -104,9 +167,75 @@ export class FacilityResponseDto {
   })
   hasHistoricalStaffingContract?: boolean;
 
+  @ApiPropertyOptional({
+    description:
+      'Cờ báo hệ thống đã tự động phát hành & gửi hợp đồng B2B ngay sau khi duyệt pháp lý hay chưa',
+  })
+  autoB2bContractSent?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Cảnh báo nếu duyệt pháp lý thành công nhưng chưa thể tự động gửi hợp đồng B2B',
+  })
+  autoB2bContractWarning?: string;
+
   @ApiProperty({ example: '2026-11-12T07:00:00.000Z' })
   createdAt!: string;
 
   @ApiProperty({ example: '2026-11-12T07:00:00.000Z' })
   updatedAt!: string;
+}
+
+/** Bộ đếm số lượng CSYT theo 5 trạng thái vòng đời (trên toàn bộ bảng, không theo lát cắt trang). */
+export class AdminFacilitySummaryCountsDto {
+  @ApiProperty({ example: 120 })
+  all!: number;
+
+  @ApiProperty({ example: 8 })
+  legalSubmitted!: number;
+
+  @ApiProperty({ example: 45 })
+  pendingLegal: number;
+
+  @ApiProperty({ example: 55 })
+  active: number;
+
+  @ApiProperty({ example: 9 })
+  rejected: number;
+
+  @ApiProperty({ example: 3 })
+  suspended: number;
+}
+
+/** Phân trang server-side cho danh sách CSYT của Admin. */
+export class AdminFacilityPaginationDto {
+  @ApiProperty({ example: 1 })
+  page!: number;
+
+  @ApiProperty({ example: 10 })
+  limit!: number;
+
+  @ApiProperty({ example: 120 })
+  total!: number;
+
+  @ApiProperty({ example: 12 })
+  totalPages!: number;
+}
+
+/** Response DTO cho GET /api/v1/admin/facilities (tương thích ngược: items + total giữ nguyên). */
+export class AdminFacilityListResponseDto {
+  @ApiProperty({ type: () => [FacilityResponseDto] })
+  items!: FacilityResponseDto[];
+
+  @ApiProperty({ example: 120 })
+  total!: number;
+
+  @ApiProperty({ type: () => AdminFacilitySummaryCountsDto })
+  summaryCounts!: AdminFacilitySummaryCountsDto;
+
+  @ApiProperty({ example: '2026-12-08T03:15:00.000Z' })
+  fetchedAt!: string;
+
+  @ApiProperty({ type: () => AdminFacilityPaginationDto })
+  pagination!: AdminFacilityPaginationDto;
 }

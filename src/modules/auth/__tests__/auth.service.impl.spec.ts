@@ -24,6 +24,8 @@ describe('AuthServiceImpl', () => {
   let jwtService: any;
 
   beforeEach(async () => {
+    process.env.OTP_HASH_SECRET =
+      process.env.OTP_HASH_SECRET || 'test-otp-hash-secret-32-chars-minimum';
     repository = {
       findAll: jest.fn(),
       findById: jest.fn(),
@@ -32,6 +34,9 @@ describe('AuthServiceImpl', () => {
       delete: jest.fn(),
       findByEmail: jest.fn(),
       findByPhone: jest.fn(),
+      findByGoogleId: jest.fn(),
+      createGoogleFamilyRepWithProfile: jest.fn(),
+      linkGoogleAccount: jest.fn(),
       createFamilyRepWithProfile: jest.fn(),
       completeFamilyRepRegistration: jest.fn(),
       findOtpChallenge: jest.fn(),
@@ -671,7 +676,7 @@ describe('AuthServiceImpl', () => {
       jwtService.sign.mockReturnValue('jwt_token_remember');
     });
 
-    it('[UT-S-26] rememberMe = true -> ký JWT với expiresIn 7 ngày', async () => {
+    it('[UT-S-26] rememberMe = true -> ký JWT với expiresIn 15 phút', async () => {
       await service.login({
         email: 'user@famidoc.vn',
         password: 'Password@123',
@@ -679,11 +684,11 @@ describe('AuthServiceImpl', () => {
       });
 
       expect(jwtService.sign).toHaveBeenCalledWith(expect.any(Object), {
-        expiresIn: '7d',
+        expiresIn: '15m',
       });
     });
 
-    it('[UT-S-27] rememberMe = false -> ký JWT với expiresIn 1 giờ', async () => {
+    it('[UT-S-27] rememberMe = false -> ký JWT với expiresIn 15 phút', async () => {
       await service.login({
         email: 'user@famidoc.vn',
         password: 'Password@123',
@@ -691,18 +696,18 @@ describe('AuthServiceImpl', () => {
       });
 
       expect(jwtService.sign).toHaveBeenCalledWith(expect.any(Object), {
-        expiresIn: '1h',
+        expiresIn: '15m',
       });
     });
 
-    it('[UT-S-28] Không truyền rememberMe -> fallback session mặc định 1 giờ', async () => {
+    it('[UT-S-28] Không truyền rememberMe -> fallback session mặc định 15 phút', async () => {
       await service.login({
         email: 'user@famidoc.vn',
         password: 'Password@123',
       });
 
       expect(jwtService.sign).toHaveBeenCalledWith(expect.any(Object), {
-        expiresIn: '1h',
+        expiresIn: '15m',
       });
     });
   });
@@ -809,13 +814,65 @@ describe('AuthServiceImpl', () => {
     expect(res.success).toBe(true);
   });
 
-  it('[UT-S-19] Quên mật khẩu: Email không tồn tại trong hệ thống (Bảo mật GB-05)', async () => {
+  it('[UT-S-19] Quên mật khẩu: Email không tồn tại trong hệ thống (Bảo mật GB-05) và ghi log cảnh báo', async () => {
+    const warnSpy = jest.spyOn((service as any).logger, 'warn');
     repository.findOtpChallenge.mockResolvedValue(null);
     repository.findByEmail.mockResolvedValue(null);
 
     const res = await service.forgotPassword({ email: 'notfound@famidoc.vn' });
     expect(res.success).toBe(true);
     expect(mailerService.sendMail).not.toHaveBeenCalled();
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('event=email_not_found email=notfound@famidoc.vn'),
+    );
+  });
+
+  it('[UT-S-19b] verifyResetOtp xác nhận OTP hợp lệ trước khi qua bước nhập mật khẩu mới', async () => {
+    const otpHash = (service as any).hashOtp(
+      'RESET_PASSWORD',
+      'a@famidoc.vn',
+      '654321',
+    );
+    repository.findOtpChallenge.mockResolvedValue({
+      id: 'ch-r1',
+      purpose: 'RESET_PASSWORD',
+      email: 'a@famidoc.vn',
+      otpHash,
+      expiresAt: new Date(Date.now() + 500_000),
+      cooldownUntil: new Date(Date.now() + 30_000),
+      attempts: 0,
+      maxAttempts: 5,
+    });
+
+    const res = await service.verifyResetOtp({
+      email: 'a@famidoc.vn',
+      otp: '654321',
+    });
+    expect(res.success).toBe(true);
+    expect(repository.deleteOtpChallenge).not.toHaveBeenCalled();
+  });
+
+  it('[UT-S-19c] verifyResetOtp từ chối OTP sai và tăng attempts', async () => {
+    const otpHash = (service as any).hashOtp(
+      'RESET_PASSWORD',
+      'a@famidoc.vn',
+      '654321',
+    );
+    repository.findOtpChallenge.mockResolvedValue({
+      id: 'ch-r1',
+      purpose: 'RESET_PASSWORD',
+      email: 'a@famidoc.vn',
+      otpHash,
+      expiresAt: new Date(Date.now() + 500_000),
+      cooldownUntil: new Date(Date.now() + 30_000),
+      attempts: 0,
+      maxAttempts: 5,
+    });
+
+    await expect(
+      service.verifyResetOtp({ email: 'a@famidoc.vn', otp: '999999' }),
+    ).rejects.toThrow(UnauthorizedException);
+    expect(repository.incrementOtpChallengeAttempts).toHaveBeenCalledWith('ch-r1');
   });
 
   it('[UT-S-20] Đặt lại mật khẩu (Reset Password) thành công bằng OTP', async () => {
@@ -847,6 +904,7 @@ describe('AuthServiceImpl', () => {
 
     expect(res.success).toBe(true);
     expect(repository.updatePassword).toHaveBeenCalled();
+    expect(repository.revokeAllUserAuthSessions).toHaveBeenCalledWith('u-1');
     expect(repository.deleteOtpChallenge).toHaveBeenCalledWith(
       'RESET_PASSWORD',
       'a@famidoc.vn',
@@ -969,6 +1027,7 @@ describe('AuthServiceImpl', () => {
     });
     expect(res.success).toBe(true);
     expect(repository.updatePassword).toHaveBeenCalled();
+    expect(repository.revokeAllUserAuthSessions).toHaveBeenCalledWith('u-1');
     expect(redisService.set).toHaveBeenCalledWith(
       'token:revoked:u-1',
       expect.any(String),
@@ -1156,7 +1215,7 @@ describe('AuthServiceImpl', () => {
       expect(res.accessToken).toBe('access-jwt');
       expect(typeof res.refreshToken).toBe('string');
       expect(res.refreshToken.length).toBeGreaterThan(20);
-      expect(res.expiresInSeconds).toBe(3600);
+      expect(res.expiresInSeconds).toBe(900);
       expect(repository.createAuthSession).toHaveBeenCalledTimes(1);
     });
 

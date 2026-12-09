@@ -9,6 +9,7 @@ import {
   AuthSessionRecord,
   CreateAuthSessionData,
   CreateFamilyRepDbData,
+  CreateGoogleFamilyRepDbData,
   IAuthRepository,
   OtpChallengePurposeType,
   OtpChallengeRecord,
@@ -31,6 +32,77 @@ export class AuthRepositoryImpl
       where: { email },
     });
     return (user as unknown as AuthEntity) ?? null;
+  }
+
+  async findByGoogleId(googleId: string): Promise<AuthEntity | null> {
+    const user = await this.prismaService.user.findUnique({
+      where: { googleId },
+    });
+    return (user as unknown as AuthEntity) ?? null;
+  }
+
+  async createGoogleFamilyRepWithProfile(
+    data: CreateGoogleFamilyRepDbData,
+  ): Promise<AuthEntity> {
+    return this.prismaService.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          email: data.email,
+          phone: null,
+          passwordHash: null,
+          authProvider: 'GOOGLE',
+          googleId: data.googleId,
+          fullName: data.fullName,
+          avatarUrl: data.avatarUrl ?? null,
+          role: 'FAMILY_REP',
+          status: 'ACTIVE',
+        },
+      });
+
+      const family = await tx.familyUnit.create({
+        data: {
+          representativeUserId: user.id,
+          homeAddress: 'Chưa cập nhật địa chỉ',
+          emergencyPhone: '',
+          status: 'ACTIVE',
+        },
+      });
+
+      await tx.patient.create({
+        data: {
+          familyId: family.id,
+          fullName: data.fullName,
+          relationshipToHead: 'SELF',
+          dateOfBirth: null,
+          gender: null,
+          status: 'ACTIVE',
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorUserId: user.id,
+          action: 'REGISTER_FAMILY_REP_GOOGLE',
+          resourceName: 'users',
+          resourceId: user.id,
+          clientIp: '127.0.0.1',
+        },
+      });
+
+      return user as unknown as AuthEntity;
+    });
+  }
+
+  async linkGoogleAccount(
+    userId: string,
+    googleId: string,
+    authProvider: 'BOTH' | 'GOOGLE',
+  ): Promise<AuthEntity> {
+    const updated = await this.prismaService.user.update({
+      where: { id: userId },
+      data: { googleId, authProvider },
+    });
+    return updated as unknown as AuthEntity;
   }
 
   async findByPhone(phone: string): Promise<AuthEntity | null> {

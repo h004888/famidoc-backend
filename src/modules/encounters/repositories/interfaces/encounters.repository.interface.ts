@@ -40,7 +40,7 @@ export const ENCOUNTER_INCLUDE = {
   },
   rescheduleRequests: {
     orderBy: { createdAt: 'desc' },
-    take: 5,
+    take: 25,
   },
   clinicalEmrs: {
     select: {
@@ -132,7 +132,7 @@ export const ADMIN_ENCOUNTER_DETAIL_INCLUDE =
     },
     rescheduleRequests: {
       orderBy: { createdAt: 'desc' },
-      take: 5,
+      take: 25,
     },
     homeEnvironment: true,
     telehealthSession: {
@@ -266,6 +266,7 @@ export interface EncountersSession {
   findFacilityByUserId(
     userId: string,
   ): Promise<Prisma.HealthcareFacilityGetPayload<Record<string, never>> | null>;
+  hasOperationalStaffingContract(facilityId: string): Promise<boolean>;
 
   createEncounter(
     data: Prisma.EncounterUncheckedCreateInput,

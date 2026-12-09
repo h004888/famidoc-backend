@@ -126,6 +126,8 @@ describe('Doctors & Facilities Controllers', () => {
         limit: 10,
       }),
       createFacilityByAdmin: jest.fn(),
+      resendFacilityCredentials: jest.fn(),
+      deleteFacilityByAdmin: jest.fn(),
       submitFacilityLegalProfile: jest.fn(),
       verifyFacilityLegal: jest.fn(),
       getFacilityLegalDocument: jest.fn().mockResolvedValue({
@@ -516,6 +518,99 @@ describe('Doctors & Facilities Controllers', () => {
           } as any),
         ).toThrow('Insufficient role');
       }
+    });
+  });
+
+  describe('AdminFacilitiesController - create & list (plan 08-12-2026)', () => {
+    it('passes idempotency-key header down to service.createFacilityByAdmin (BR-CREATE-04)', async () => {
+      const { AdminFacilitiesController } = await import(
+        '../controllers/admin-facilities.controller'
+      );
+      const adminFacilitiesController = new AdminFacilitiesController(service);
+      const dto = {
+        facilityName: 'Bệnh viện An Sinh',
+        facilityTierId: '11111111-1111-4111-8111-111111111111',
+        representativeName: 'Nguyễn Văn Tuấn',
+        email: 'contact@ansinhhospital.vn',
+        phone: '0987654321',
+        address: '123 Giải Phóng, Hà Nội',
+      };
+
+      await adminFacilitiesController.createFacility(
+        mockAdminReq,
+        dto,
+        'test-key-123',
+      );
+
+      expect(service.createFacilityByAdmin).toHaveBeenCalledWith(
+        mockAdminReq.user,
+        dto,
+        '127.0.0.1',
+        'test-key-123',
+      );
+    });
+
+    it('forwards resendFacilityCredentials to service with actor, id, and client IP (BR-RESEND-01)', async () => {
+      const { AdminFacilitiesController } = await import(
+        '../controllers/admin-facilities.controller'
+      );
+      const adminFacilitiesController = new AdminFacilitiesController(service);
+
+      await adminFacilitiesController.resendFacilityCredentials(
+        mockAdminReq,
+        '3fa85f64-5717-4562-b3fc-2c963f66afa6',
+      );
+
+      expect(service.resendFacilityCredentials).toHaveBeenCalledWith(
+        mockAdminReq.user,
+        '3fa85f64-5717-4562-b3fc-2c963f66afa6',
+        '127.0.0.1',
+      );
+    });
+
+    it('forwards deleteFacilityByAdmin to service with actor, id, dto, and IP', async () => {
+      const { AdminFacilitiesController } = await import(
+        '../controllers/admin-facilities.controller'
+      );
+      const adminFacilitiesController = new AdminFacilitiesController(service);
+      const dto = { reason: 'Tạo nhầm thông tin cơ sở đối tác.' };
+
+      await adminFacilitiesController.deleteFacility(
+        mockAdminReq,
+        '3fa85f64-5717-4562-b3fc-2c963f66afa6',
+        dto,
+      );
+
+      expect(service.deleteFacilityByAdmin).toHaveBeenCalledWith(
+        mockAdminReq.user,
+        '3fa85f64-5717-4562-b3fc-2c963f66afa6',
+        dto,
+        '127.0.0.1',
+      );
+    });
+
+    it('passes ListAdminFacilitiesQueryDto object straight to service.listFacilitiesForAdmin (DEC-05/07)', async () => {
+      const { AdminFacilitiesController } = await import(
+        '../controllers/admin-facilities.controller'
+      );
+      const adminFacilitiesController = new AdminFacilitiesController(service);
+      const query = {
+        onboardingStatus: 'LEGAL_SUBMITTED',
+        search: 'An Sinh',
+        sort: 'WAIT_LONGEST',
+        page: '2',
+        limit: '20',
+      };
+
+      await adminFacilitiesController.listFacilities(
+        mockAdminReq,
+        query as any,
+      );
+
+      expect(service.listFacilitiesForAdmin).toHaveBeenCalledWith(
+        mockAdminReq.user,
+        query,
+      );
     });
   });
 

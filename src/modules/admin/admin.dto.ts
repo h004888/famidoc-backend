@@ -174,10 +174,10 @@ export class AdminUpdateRevenueConfigDto {
 }
 
 export class AdminUpdateDoctorPanelCapacityDto {
-  @ApiProperty({ minimum: 1, maximum: 5, example: 5 })
+  @ApiProperty({ minimum: 1, maximum: 10, example: 5 })
   @IsInt()
   @Min(1)
-  @Max(5)
+  @Max(10)
   maxPanelCapacity!: number;
 
   @ApiProperty()

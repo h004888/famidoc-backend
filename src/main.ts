@@ -1,13 +1,38 @@
 import './core/config/load-environment';
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
+import { ValidationPipe, type ValidationError } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import type { Request, Response, NextFunction } from 'express';
 import { AppModule } from './app.module';
+import { ValidationIssue } from './core/constants/error-codes.constant';
+import { ValidationException } from './core/exceptions/api.exception';
 import { TransformResponseInterceptor } from './core/interceptors/transform-response.interceptor';
 import { StandardApiResponseFilter } from './core/filters/standard-api-response.filter';
 import { transformOpenApiWithEnvelope } from './core/swagger/swagger-envelope.transformer';
+import type { InvalidParamItem } from './core/types/api-response.interface';
+import { isAllowedOrigin } from './core/config/cors-origins';
+
+function flattenValidationErrors(
+  errors: ValidationError[],
+  parentPath = '',
+): InvalidParamItem[] {
+  const items: InvalidParamItem[] = [];
+  for (const err of errors) {
+    const fieldPath = parentPath ? `${parentPath}.${err.property}` : err.property;
+    if (err.constraints && Object.values(err.constraints).length > 0) {
+      items.push({
+        field: fieldPath,
+        message: Object.values(err.constraints).join(' '),
+        issue: ValidationIssue.INVALID_FORMAT,
+      });
+    }
+    if (err.children && err.children.length > 0) {
+      items.push(...flattenValidationErrors(err.children, fieldPath));
+    }
+  }
+  return items;
+}
 
 async function bootstrap() {
   // Giữ rawBody để xác thực webhook bằng đúng byte nhận được.
@@ -20,7 +45,10 @@ async function bootstrap() {
     type: ['application/json', 'application/webhook+json'],
   });
   app.enableCors({
-    origin: true,
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      return callback(null, isAllowedOrigin(origin));
+    },
     credentials: true,
   });
   app.useGlobalPipes(
@@ -28,6 +56,8 @@ async function bootstrap() {
       whitelist: true,
       transform: true,
       forbidNonWhitelisted: true,
+      exceptionFactory: (errors) =>
+        new ValidationException(flattenValidationErrors(errors)),
     }),
   );
   app.useGlobalInterceptors(new TransformResponseInterceptor());

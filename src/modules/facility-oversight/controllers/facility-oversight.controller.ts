@@ -43,12 +43,15 @@ export class FacilityOversightController {
   }
 
   @Get('encounters/:encounterId')
-  @ApiOperation({ summary: 'Chi tiết vận hành một ca + nhật ký mở hồ sơ chuyên môn' })
+  @ApiOperation({ summary: 'Chi tiết đầy đủ một ca khám (vận hành, diễn biến, bệnh án, đơn thuốc) & tự động ghi audit log' })
   getEncounter(
     @Req() req: AuthenticatedRequest,
     @Param('encounterId', ParseUUIDPipe) encounterId: string,
   ) {
-    return this.service.getEncounter(req.user, encounterId);
+    return this.service.getEncounter(req.user, encounterId, {
+      clientIp: req.ip ?? 'unknown',
+      userAgent: req.headers['user-agent'],
+    });
   }
 
   @Post('encounters/:encounterId/clinical-access')

@@ -6,6 +6,8 @@ import {
   ClinicalAuditEntry,
   ClinicalEncounterRecord,
   DoctorActivityCounts,
+  ENCOUNTER_DETAIL_SELECT,
+  EncounterDetailRecord,
   EncounterFilter,
   IFacilityOversightRepository,
   OPERATIONAL_ENCOUNTER_SELECT,
@@ -48,6 +50,17 @@ export class PrismaFacilityOversightRepository implements IFacilityOversightRepo
       select: { id: true },
     });
     return facility?.id ?? null;
+  }
+
+  async hasOperationalStaffingContract(facilityId: string): Promise<boolean> {
+    const contract = await this.prisma.b2bStaffingContract.findFirst({
+      where: {
+        facilityId,
+        status: { in: ['ACTIVE', 'EXPIRED', 'TERMINATED'] },
+      },
+      select: { id: true },
+    });
+    return Boolean(contract);
   }
 
   listDoctors(facilityId: string) {
@@ -133,6 +146,13 @@ export class PrismaFacilityOversightRepository implements IFacilityOversightRepo
     return this.prisma.encounter.findUnique({
       where: { id: encounterId },
       select: OPERATIONAL_ENCOUNTER_SELECT,
+    });
+  }
+
+  findEncounterDetail(encounterId: string): Promise<EncounterDetailRecord | null> {
+    return this.prisma.encounter.findUnique({
+      where: { id: encounterId },
+      select: ENCOUNTER_DETAIL_SELECT,
     });
   }
 

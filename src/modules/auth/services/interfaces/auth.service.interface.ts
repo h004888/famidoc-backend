@@ -8,6 +8,7 @@ import { RefreshTokenDto } from '../../dtos/refresh-token.dto';
 import { ForgotPasswordDto } from '../../dtos/forgot-password.dto';
 import { ResetPasswordDto } from '../../dtos/reset-password.dto';
 import { ChangePasswordDto } from '../../dtos/change-password.dto';
+import { GoogleTokenLoginDto } from '../../dtos/google-token-login.dto';
 import {
   RegisterInitiateResponse,
   LoginSuccessResponse,
@@ -46,9 +47,33 @@ export interface IAuthService {
   ): Promise<ApiResponseMessage>;
   forgotPassword(dto: ForgotPasswordDto): Promise<ApiResponseMessage>;
   requestForgotPassword(dto: ForgotPasswordDto): Promise<ApiResponseMessage>;
+  verifyResetOtp(dto: VerifyEmailOtpDto): Promise<ApiResponseMessage>;
   resetPassword(dto: ResetPasswordDto): Promise<ApiResponseMessage>;
   changePassword(
     userId: string,
     dto: ChangePasswordDto,
   ): Promise<ApiResponseMessage>;
+  loginWithGoogleIdToken(
+    dto: GoogleTokenLoginDto,
+    clientIp?: string,
+    userAgent?: string,
+  ): Promise<LoginSuccessResponse>;
+  createGoogleAuthRedirect(params: {
+    origin?: string;
+    redirect?: string;
+    rememberMe?: boolean;
+  }): { url: string; stateCookieValue: string };
+  handleGoogleOAuthCallback(params: {
+    code?: string;
+    state?: string;
+    stateCookie?: string;
+    error?: string;
+    clientIp?: string;
+    userAgent?: string;
+  }): Promise<{
+    login: LoginSuccessResponse;
+    origin: string;
+    redirect: string;
+    rememberMe: boolean;
+  }>;
 }
