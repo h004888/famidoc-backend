@@ -931,7 +931,14 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       );
       expect(res.confirmedCount).toBe(2);
       expect(mockSession.decrementContractQuota).toHaveBeenCalledTimes(2);
-      expect(mockSession.createNotifications).toHaveBeenCalled();
+      expect(mockSession.createNotifications).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({
+            type: 'ENCOUNTER_CADENCE_CONFIRMED',
+            referenceId: 'contract-1',
+          }),
+        ]),
+      );
     });
 
     it('adjustCadenceMilestone updates CADENCE_DRAFT date/time and rejects conflicting slots', async () => {

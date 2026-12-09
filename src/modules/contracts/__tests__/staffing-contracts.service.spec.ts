@@ -270,6 +270,7 @@ describe('ContractsServiceImpl - Staffing Contracts', () => {
         expect.objectContaining({
           userId: mockFacility.userId,
           type: 'STAFFING_CONTRACT_CREATED',
+          referenceId: result.id,
         }),
       );
     });
@@ -331,6 +332,7 @@ describe('ContractsServiceImpl - Staffing Contracts', () => {
         expect.objectContaining({
           userId: 'admin-uuid-1',
           type: 'STAFFING_CONTRACT_FACILITY_SIGNED',
+          referenceId: 'stf-uuid-1',
         }),
       );
     });
@@ -367,6 +369,7 @@ describe('ContractsServiceImpl - Staffing Contracts', () => {
         expect.objectContaining({
           userId: mockFacility.userId,
           type: 'STAFFING_CONTRACT_ACTIVE',
+          referenceId: 'stf-uuid-1',
         }),
       );
     });
@@ -480,6 +483,7 @@ describe('ContractsServiceImpl - Staffing Contracts', () => {
         expect.objectContaining({
           userId: 'admin-uuid-1',
           type: 'STAFFING_CONTRACT_REVISION_REQUESTED',
+          referenceId: 'stf-uuid-1',
         }),
       );
     });
@@ -513,6 +517,7 @@ describe('ContractsServiceImpl - Staffing Contracts', () => {
         expect.objectContaining({
           userId: mockFacility.userId,
           type: 'STAFFING_CONTRACT_REVISED',
+          referenceId: 'stf-uuid-1',
         }),
       );
     });
@@ -573,6 +578,7 @@ describe('ContractsServiceImpl - Staffing Contracts', () => {
         expect.objectContaining({
           userId: 'admin-uuid-1',
           type: 'STAFFING_CONTRACT_TERMINATION_REQUESTED',
+          referenceId: 'stf-uuid-1',
         }),
       );
     });

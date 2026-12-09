@@ -21,6 +21,9 @@ describe('ContractLifecycleWorkerService (R1, R2, R3)', () => {
       doctor: {
         update: jest.fn().mockResolvedValue({}),
       },
+      patient: {
+        updateMany: jest.fn().mockResolvedValue({ count: 2 }),
+      },
       notification: {
         createMany: jest.fn().mockResolvedValue({ count: 3 }),
       },
@@ -91,6 +94,20 @@ describe('ContractLifecycleWorkerService (R1, R2, R3)', () => {
         data: { contractStatus: 'ACTIVE' },
       }),
     );
+    expect(tx.patient.updateMany).toHaveBeenCalledWith({
+      where: {
+        status: 'ACTIVE',
+        verificationStatus: { not: 'VERIFIED' },
+        contractMembers: {
+          some: { contractId: 'ren-1' },
+        },
+      },
+      data: expect.objectContaining({
+        verificationStatus: 'VERIFIED',
+        verificationNote: null,
+        verifiedByUserId: 'u-doc-1',
+      }),
+    });
     expect(
       autoScheduleFirstVisit.scheduleOnContractActivated,
     ).toHaveBeenCalledWith(tx, 'ren-1');
