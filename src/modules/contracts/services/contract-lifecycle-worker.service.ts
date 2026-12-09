@@ -10,6 +10,7 @@ import {
   notifyContractParties,
   todayInVietnam,
 } from '../../../core/business/business-helpers';
+import { verifyContractMembersOnActivation } from '../activation/verify-contract-members';
 import { AutoScheduleFirstVisitService } from '../../encounters/services/impl/auto-schedule-first-visit.service';
 
 @Injectable()
@@ -145,6 +146,12 @@ export class ContractLifecycleWorkerService
       await tx.medicalContract.update({
         where: { id: renewal.id },
         data: { contractStatus: 'ACTIVE' },
+      });
+
+      await verifyContractMembersOnActivation(tx, {
+        contractId: renewal.id,
+        doctorId: renewal.doctorId,
+        doctorUserId: renewal.doctor?.userId ?? null,
       });
 
       if (renewal.doctorId) {

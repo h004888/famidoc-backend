@@ -689,6 +689,7 @@ export class DocumensoSyncService {
             title: 'CSYT đã ký hợp đồng B2B — Chờ Admin ký kích hoạt',
             content: `${contract.facility.facilityName} đã ký hợp đồng B2B ${contract.contractCode}. Vui lòng kiểm tra và ký số bước cuối.`,
             type: 'STAFFING_CONTRACT_FACILITY_SIGNED',
+            referenceId: contract.id,
           },
         });
       }
@@ -699,6 +700,7 @@ export class DocumensoSyncService {
           title: 'Hợp đồng B2B đã chính thức có hiệu lực',
           content: `Hợp đồng B2B ${contract.contractCode} đã được cả hai bên ký số hoàn tất. Bạn có thể bắt đầu tạo tài khoản bác sĩ.`,
           type: 'STAFFING_CONTRACT_ACTIVE',
+          referenceId: contract.id,
         },
       });
     }

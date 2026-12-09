@@ -1,5 +1,6 @@
 import { calculateContractTermsHash } from '../../../contracts/pricing/contract-terms-hash';
 import { activateAddendumRights } from '../../../contracts/activation/activate-addendum';
+import { verifyContractMembersOnActivation } from '../../../contracts/activation/verify-contract-members';
 import {
   OPEN_CONTRACT_STATUSES,
   resolveMaxOpenContractsPerFamily,
@@ -602,6 +603,11 @@ export class PrismaPaymentsSession implements PaymentsSession {
         old.familyId,
         old.memberCount,
       );
+      await verifyContractMembersOnActivation(this.tx, {
+        contractId: contract.id,
+        doctorId: old.doctorId,
+        doctorUserId: old.doctor?.userId ?? null,
+      });
       await this.tryAutoScheduleFirstVisit(contract.id);
     }
   }

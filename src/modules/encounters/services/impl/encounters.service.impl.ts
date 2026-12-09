@@ -3087,7 +3087,7 @@ export class EncountersServiceImpl implements IEncountersService {
         userId: contract.familyUnit.representativeUserId,
         title: 'Đã xác nhận lộ trình khám định kỳ',
         content: `Gia đình đã xác nhận thành công ${confirmedCount} mốc khám định kỳ theo gói. Hệ thống sẽ nhắc hẹn trước 24h và 2h.`,
-        type: 'ENCOUNTER_CONFIRMED',
+        type: 'ENCOUNTER_CADENCE_CONFIRMED',
         referenceId: contractId,
       },
     ];
@@ -3096,7 +3096,7 @@ export class EncountersServiceImpl implements IEncountersService {
         userId: contract.doctor.user.id,
         title: 'Gia đình đã xác nhận lộ trình khám định kỳ',
         content: `Hộ gia đình đã xác nhận ${confirmedCount} mốc khám định kỳ trong hợp đồng ${contract.contractNumber || contractId.slice(0, 8)}.`,
-        type: 'ENCOUNTER_CONFIRMED',
+        type: 'ENCOUNTER_CADENCE_CONFIRMED',
         referenceId: contractId,
       });
     }
@@ -3105,7 +3105,7 @@ export class EncountersServiceImpl implements IEncountersService {
         userId: contract.facility.userId,
         title: 'Đồng bộ lộ trình khám định kỳ',
         content: `Bác sĩ ${contract.doctor?.doctorName || ''} có ${confirmedCount} lịch khám định kỳ đã được xác nhận.`,
-        type: 'ENCOUNTER_CONFIRMED',
+        type: 'ENCOUNTER_CADENCE_CONFIRMED',
         referenceId: contractId,
       });
     }
