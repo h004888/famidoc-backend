@@ -73,6 +73,8 @@ function visitEvent(
   row: {
     id: string;
     encounterType: string;
+    encounterStatus?: string;
+    doctorCompletedAt?: Date | null;
     scheduledDate: Date;
     scheduledTime: Date;
     doctor: { doctorName: string; userId: string };
@@ -85,11 +87,19 @@ function visitEvent(
       finalizedAt?: Date | null;
       icd10Diagnosis: string | null;
     }[];
+    consultNotes?: {
+      conditionSummary: string;
+      sharedAt?: Date | null;
+    }[];
   },
 ): TimelineEvent {
   const emr = row.clinicalEmrs[0];
+  const consultNote = row.consultNotes?.[0];
+  const isCompletedTelehealth =
+    row.encounterType === 'TELEHEALTH' &&
+    (row.encounterStatus === 'COMPLETED' || Boolean(row.doctorCompletedAt));
   const allowHandoverRead = Boolean(
-    emr?.isFinalized &&
+    (emr?.isFinalized || isCompletedTelehealth) &&
       row.contract?.contractStatus === 'ACTIVE' &&
       row.contract?.doctor?.userId === actor.id,
   );
@@ -99,9 +109,17 @@ function visitEvent(
     occurredAt:
       emr?.isFinalized && emr.finalizedAt
         ? emr.finalizedAt
-        : combineEncounterDateTime(row.scheduledDate, row.scheduledTime),
+        : isCompletedTelehealth
+          ? (row.doctorCompletedAt ??
+            consultNote?.sharedAt ??
+            combineEncounterDateTime(row.scheduledDate, row.scheduledTime))
+          : combineEncounterDateTime(row.scheduledDate, row.scheduledTime),
     title: VISIT_TITLE[row.encounterType] ?? 'Lượt khám',
-    summary: emr?.isFinalized ? (emr.icd10Diagnosis ?? null) : null,
+    summary: emr?.isFinalized
+      ? (emr.icd10Diagnosis ?? null)
+      : isCompletedTelehealth
+        ? (consultNote?.conditionSummary?.trim() || null)
+        : null,
     actorName: row.doctor.doctorName,
     source: 'CLINICAL',
     link: { encounterId: row.id },
@@ -294,17 +312,49 @@ function completedEncounterHistoryFilter(
 ): Prisma.EncounterWhereInput {
   return {
     OR: [
-      { encounterType: 'TELEHEALTH' },
-      { encounterType: 'HOME_VISIT', doctorCompletedAt: { not: null } },
-      { encounterStatus: 'COMPLETED' },
-    ],
-    clinicalEmrs: {
-      some: {
-        isFinalized: true,
-        ...(patientId ? { patientId } : {}),
-        ...(extraClinicalEmrFilter ?? {}),
+      {
+        OR: [
+          { encounterType: 'TELEHEALTH' },
+          { encounterType: 'HOME_VISIT', doctorCompletedAt: { not: null } },
+          { encounterStatus: 'COMPLETED' },
+        ],
+        clinicalEmrs: {
+          some: {
+            isFinalized: true,
+            ...(patientId ? { patientId } : {}),
+            ...(extraClinicalEmrFilter ?? {}),
+          },
+        },
       },
-    },
+      {
+        encounterType: 'TELEHEALTH',
+        AND: [
+          {
+            OR: [
+              { encounterStatus: 'COMPLETED' },
+              { doctorCompletedAt: { not: null } },
+            ],
+          },
+          ...(patientId
+            ? [
+                {
+                  OR: [
+                    { consultNotes: { some: { patientId } } },
+                    {
+                      participants: {
+                        some: {
+                          patientId,
+                          attendanceStatus: { not: 'ABSENT' as const },
+                        },
+                      },
+                    },
+                  ],
+                },
+              ]
+            : []),
+        ],
+      },
+    ],
   };
 }
 
@@ -602,9 +652,16 @@ export class MedicalBooksService {
       },
       select: {
         ...visitSelect,
+        encounterStatus: true,
+        doctorCompletedAt: true,
         clinicalEmrs: {
           where: { patientId },
           select: { isFinalized: true, icd10Diagnosis: true },
+          take: 1,
+        },
+        consultNotes: {
+          where: { patientId },
+          select: { conditionSummary: true, sharedAt: true },
           take: 1,
         },
       },
@@ -619,15 +676,30 @@ export class MedicalBooksService {
     return {
       items: rows
         .slice(0, PAGE_SIZE)
-        .map(({ clinicalEmrs, doctor, ...visit }) => {
-          const clinicalEmr = clinicalEmrs[0];
-          return {
-            ...visit,
-            doctorName: doctor.doctorName,
-            isFinalized: clinicalEmr?.isFinalized ?? false,
-            diagnosis: clinicalEmr?.icd10Diagnosis ?? null,
-          };
-        }),
+        .map(
+          ({
+            clinicalEmrs,
+            consultNotes,
+            encounterStatus,
+            doctorCompletedAt,
+            doctor,
+            ...visit
+          }) => {
+            const clinicalEmr = clinicalEmrs[0];
+            const consultNote = consultNotes?.[0];
+            const isCompletedTelehealth =
+              visit.encounterType === 'TELEHEALTH' &&
+              (encounterStatus === 'COMPLETED' || Boolean(doctorCompletedAt));
+            return {
+              ...visit,
+              doctorName: doctor.doctorName,
+              isFinalized: clinicalEmr?.isFinalized ?? isCompletedTelehealth,
+              diagnosis:
+                clinicalEmr?.icd10Diagnosis ??
+                (consultNote?.conditionSummary?.trim() || null),
+            };
+          },
+        ),
       hasNextPage: rows.length > PAGE_SIZE,
     };
   }
@@ -685,6 +757,8 @@ export class MedicalBooksService {
         select: {
           id: true,
           encounterType: true,
+          encounterStatus: true,
+          doctorCompletedAt: true,
           scheduledDate: true,
           scheduledTime: true,
           doctor: { select: { doctorName: true, userId: true } },
@@ -700,6 +774,14 @@ export class MedicalBooksService {
               isFinalized: true,
               finalizedAt: true,
               icd10Diagnosis: true,
+            },
+            take: 1,
+          },
+          consultNotes: {
+            where: { patientId },
+            select: {
+              conditionSummary: true,
+              sharedAt: true,
             },
             take: 1,
           },
@@ -1032,6 +1114,9 @@ export class MedicalBooksService {
     homeVisitAddress?: string | null;
     onSiteContactPhone?: string | null;
     clinicalEmr: any;
+    consultNote?: any;
+    encounterStatus?: string | null;
+    doctorCompletedAt?: Date | null;
     homeEnvironment: any;
     prescription: any;
     sameEmrHistory: any[];
@@ -1051,6 +1136,9 @@ export class MedicalBooksService {
       homeVisitAddress,
       onSiteContactPhone,
       clinicalEmr,
+      consultNote = null,
+      encounterStatus = null,
+      doctorCompletedAt = null,
       homeEnvironment,
       prescription,
       sameEmrHistory,
@@ -1070,6 +1158,9 @@ export class MedicalBooksService {
           ? 'EXPIRED'
           : record.status,
     });
+    const isCompletedTelehealth =
+      entry.encounterType === 'TELEHEALTH' &&
+      (encounterStatus === 'COMPLETED' || Boolean(doctorCompletedAt));
     return {
       ...entry,
       ...(homeVisitAddress !== undefined ? { homeVisitAddress } : {}),
@@ -1094,8 +1185,13 @@ export class MedicalBooksService {
         recipient.status === 'ACTIVE'
           ? { id: recipient.id, name: recipient.fullName }
           : null,
-      isFinalized: clinicalEmr?.isFinalized ?? false,
-      finalizedAt: clinicalEmr?.finalizedAt ?? null,
+      isFinalized: clinicalEmr?.isFinalized ?? isCompletedTelehealth,
+      finalizedAt:
+        clinicalEmr?.finalizedAt ??
+        (isCompletedTelehealth
+          ? (doctorCompletedAt ?? consultNote?.sharedAt ?? null)
+          : null),
+      consultNote: consultNote ?? null,
       patientAdherenceStatus: clinicalEmr?.patientAdherenceStatus ?? null,
       patientAdherenceNote: clinicalEmr?.patientAdherenceNote ?? null,
       patientAdherenceUpdatedAt: clinicalEmr?.patientAdherenceUpdatedAt ?? null,
@@ -1138,7 +1234,25 @@ export class MedicalBooksService {
       where: { id, ...readableVisitScope(actor) },
       select: {
         ...visitSelect,
+        encounterStatus: true,
+        doctorCompletedAt: true,
         visitScope: true,
+        consultNotes: {
+          where: patientId ? { patientId } : undefined,
+          orderBy: [{ updatedAt: 'desc' }],
+          select: {
+            id: true,
+            patientId: true,
+            conditionSummary: true,
+            medicationAdvice: true,
+            dietAdvice: true,
+            exerciseAdvice: true,
+            warningSigns: true,
+            followUpAdvice: true,
+            sharedAt: true,
+            updatedAt: true,
+          },
+        },
         homeEnvironment: {
           select: {
             id: true,
@@ -1333,11 +1447,18 @@ export class MedicalBooksService {
     }
     const {
       clinicalEmrs: _emrs,
+      consultNotes,
+      encounterStatus,
+      doctorCompletedAt,
       participants,
       contract,
       doctor,
       ...entry
     } = visit;
+    const consultNote =
+      consultNotes?.find((c) => c.patientId === resolvedPatient.id) ??
+      consultNotes?.[0] ??
+      null;
     const recipient = contract.familyUnit.representativeUser;
     const prescription = clinicalEmr?.prescriptions[0];
     const vitals = await this.resolveVisitDetailVitals(
@@ -1537,6 +1658,9 @@ export class MedicalBooksService {
         contract.familyUnit?.emergencyPhone ||
         null,
       clinicalEmr,
+      consultNote,
+      encounterStatus: encounterStatus ?? null,
+      doctorCompletedAt: doctorCompletedAt ?? null,
       homeEnvironment: visit.homeEnvironment,
       prescription,
       sameEmrHistory,

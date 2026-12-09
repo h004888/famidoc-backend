@@ -268,7 +268,7 @@ describe('PrescriptionsService multi-member family visit', () => {
       expect(mockTx.notification.create).not.toHaveBeenCalled();
     });
 
-    it('TELEHEALTH ở trạng thái PENDING_RECORD: vẫn chuyển sang COMPLETED khi bác sĩ confirmVisitRecord', async () => {
+    it('chặn confirmVisitRecord khi ca là TELEHEALTH (ENCOUNTER_TYPE_INVALID)', async () => {
       const { mockTx, mockPrisma } = buildMockPrisma({
         encounterType: 'TELEHEALTH',
         encounterStatus: 'PENDING_RECORD',
@@ -276,23 +276,64 @@ describe('PrescriptionsService multi-member family visit', () => {
       });
       const service = new PrescriptionsService(mockPrisma);
 
-      await service.confirmVisitRecord(doctorActor, 'enc-1', {
-        patientId: 'pat-1',
-        confirmed: true,
-        exam,
+      await expect(
+        service.confirmVisitRecord(doctorActor, 'enc-1', {
+          patientId: 'pat-1',
+          confirmed: true,
+          exam,
+        }),
+      ).rejects.toMatchObject({
+        errorCode: EncounterRecordErrorCode.ENCOUNTER_TYPE_INVALID,
+        status: 400,
       });
 
-      expect(mockTx.encounter.updateMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({ id: 'enc-1' }),
-          data: { encounterStatus: 'COMPLETED' },
-        }),
-      );
-      expect(mockTx.notification.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ type: 'ENCOUNTER_COMPLETED' }),
-        }),
-      );
+      expect(mockTx.encounter.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('chặn saveVisitDraft và confirmVisitRecord nếu thành viên chưa điểm danh (PLANNED) hoặc vắng (ABSENT)', async () => {
+      const { mockPrisma: plannedPrisma } = buildMockPrisma({
+        encounterType: 'HOME_VISIT',
+        encounterStatus: 'PENDING_RECORD',
+        familyConfirmedArrivalAt: new Date('2026-11-21T08:35:00.000Z'),
+        participants: [
+          {
+            attendanceStatus: 'PLANNED',
+            patient: { id: 'pat-1', fullName: 'Bệnh nhân 1', familyId: 'fam-1' },
+          },
+        ],
+      });
+      await expect(
+        new PrescriptionsService(plannedPrisma).saveVisitDraft(
+          doctorActor,
+          'enc-1',
+          { patientId: 'pat-1', exam },
+        ),
+      ).rejects.toMatchObject({
+        errorCode: EncounterRecordErrorCode.ATTENDANCE_PENDING,
+        status: 409,
+      });
+
+      const { mockPrisma: absentPrisma } = buildMockPrisma({
+        encounterType: 'HOME_VISIT',
+        encounterStatus: 'PENDING_RECORD',
+        familyConfirmedArrivalAt: new Date('2026-11-21T08:35:00.000Z'),
+        participants: [
+          {
+            attendanceStatus: 'ABSENT',
+            patient: { id: 'pat-1', fullName: 'Bệnh nhân 1', familyId: 'fam-1' },
+          },
+        ],
+      });
+      await expect(
+        new PrescriptionsService(absentPrisma).confirmVisitRecord(
+          doctorActor,
+          'enc-1',
+          { patientId: 'pat-1', confirmed: true, exam },
+        ),
+      ).rejects.toMatchObject({
+        errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+        status: 409,
+      });
     });
 
     it('chặn confirmVisitRecord khi HOME_VISIT có familyConfirmedArrivalAt == null (ARRIVAL_CONFIRMATION_REQUIRED)', async () => {
