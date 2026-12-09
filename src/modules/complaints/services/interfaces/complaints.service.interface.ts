@@ -2,6 +2,7 @@ import type { Complaint } from '@prisma/client';
 import type { AuthenticatedUser } from '../../../../core/auth/authenticated-request';
 import type {
   ListComplaintsQueryDto,
+  PostComplaintMessageDto,
   ResolveComplaintDto,
   SubmitIncidentComplaintDto,
 } from '../../dtos/complaint.dto';
@@ -39,4 +40,9 @@ export interface IComplaintsService {
     id: string,
     dto: ResolveComplaintDto,
   ): Promise<Complaint>;
+  postComplaintMessage(
+    actor: AuthenticatedUser,
+    id: string,
+    dto: PostComplaintMessageDto,
+  ): Promise<Record<string, unknown>>;
 }

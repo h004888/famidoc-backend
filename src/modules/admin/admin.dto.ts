@@ -97,13 +97,17 @@ export class ComplaintsQuery extends ListCarePackagesDto {
   q?: string;
 }
 
-const complaintSenderRoles = [UserRole.FAMILY_REP, UserRole.DOCTOR];
+const complaintSenderRoles = [
+  UserRole.FAMILY_REP,
+  UserRole.DOCTOR,
+  UserRole.HEALTHCARE_FACILITY,
+];
 
 export class AdminComplaintsQuery extends ComplaintsQuery {
   @ApiPropertyOptional({ enum: complaintSenderRoles })
   @IsOptional()
   @IsIn(complaintSenderRoles)
-  complainantRole?: 'FAMILY_REP' | 'DOCTOR';
+  complainantRole?: 'FAMILY_REP' | 'DOCTOR' | 'HEALTHCARE_FACILITY';
 }
 
 class AdminEnvironmentQuery {

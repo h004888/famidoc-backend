@@ -435,6 +435,7 @@ model User {
   confirmedSettlements              FacilitySettlement[]  @relation("SettlementConfirmer")
   facilityComplaintResponses        Complaint[]           @relation("ComplaintFacilityReviewer")
   resolvedComplaints                Complaint[]           @relation("ComplaintResolver")
+  complaintMessages                 ComplaintMessage[]    @relation("ComplaintMessageSender")
   auditLogs                         AuditLog[]
   approvedDoctorTreatedCases        DoctorTreatedCase[]   @relation("TreatedCaseApprover")
   requestedQuotaProposals           DoctorQuotaProposal[] @relation("QuotaProposalRequester")
@@ -775,7 +776,8 @@ model B2bStaffingContract {
   updatedAt                    DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   // Relations
-  facility HealthcareFacility @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  facility   HealthcareFacility @relation(fields: [facilityId], references: [id], onDelete: Restrict)
+  complaints Complaint[]
 
   @@map("b2b_staffing_contracts")
 }
@@ -1773,10 +1775,11 @@ model DoctorReview {
 model Complaint {
   id                   String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   complaintCode        String          @unique @map("complaint_code") @db.VarChar(50)
-  contractId           String          @map("contract_id") @db.Uuid
+  contractId           String?         @map("contract_id") @db.Uuid
+  b2bContractId        String?         @map("b2b_contract_id") @db.Uuid
   encounterId          String?         @map("encounter_id") @db.Uuid
   complainantUserId    String          @map("complainant_user_id") @db.Uuid
-  targetUserId         String          @map("target_user_id") @db.Uuid
+  targetUserId         String?         @map("target_user_id") @db.Uuid
   complaintCategory    String          @map("complaint_category") @db.VarChar(50)
   description          String          @db.Text
   evidenceAttachments  Json?           @map("evidence_attachments") @db.JsonB
@@ -1798,16 +1801,35 @@ model Complaint {
   updatedAt            DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
 
   // Relations
-  contract        MedicalContract @relation(fields: [contractId], references: [id], onDelete: Restrict)
-  encounter       Encounter?      @relation(fields: [encounterId], references: [id], onDelete: SetNull)
-  complainantUser User            @relation("ComplaintComplainantUser", fields: [complainantUserId], references: [id], onDelete: Restrict)
-  targetUser      User            @relation("ComplaintTargetUser", fields: [targetUserId], references: [id], onDelete: Restrict)
+  contract        MedicalContract?     @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  b2bContract     B2bStaffingContract? @relation(fields: [b2bContractId], references: [id], onDelete: Restrict)
+  encounter       Encounter?           @relation(fields: [encounterId], references: [id], onDelete: SetNull)
+  complainantUser User                 @relation("ComplaintComplainantUser", fields: [complainantUserId], references: [id], onDelete: Restrict)
+  targetUser      User?                @relation("ComplaintTargetUser", fields: [targetUserId], references: [id], onDelete: Restrict)
 
-  facilityReviewer User? @relation("ComplaintFacilityReviewer", fields: [facilityReviewedById], references: [id], onDelete: Restrict, map: "complaints_facility_reviewer_fkey")
-  resolver         User? @relation("ComplaintResolver", fields: [resolvedByUserId], references: [id], onDelete: Restrict, map: "complaints_resolver_fkey")
+  facilityReviewer User?              @relation("ComplaintFacilityReviewer", fields: [facilityReviewedById], references: [id], onDelete: Restrict, map: "complaints_facility_reviewer_fkey")
+  resolver         User?              @relation("ComplaintResolver", fields: [resolvedByUserId], references: [id], onDelete: Restrict, map: "complaints_resolver_fkey")
   supportCases     SupportCase[]
+  messages         ComplaintMessage[]
 
+  @@index([b2bContractId], map: "idx_complaints_b2b_contract_id")
   @@map("complaints")
+}
+
+model ComplaintMessage {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  complaintId    String   @map("complaint_id") @db.Uuid
+  senderUserId   String   @map("sender_user_id") @db.Uuid
+  senderRole     String   @map("sender_role") @db.VarChar(30)
+  body           String   @db.Text
+  attachmentKeys Json?    @map("attachment_keys") @db.JsonB
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  complaint  Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  senderUser User      @relation("ComplaintMessageSender", fields: [senderUserId], references: [id], onDelete: Restrict)
+
+  @@index([complaintId, createdAt], map: "idx_complaint_messages_complaint_created")
+  @@map("complaint_messages")
 }
 
 model SupportCase {
