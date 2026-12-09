@@ -114,17 +114,40 @@ export class PaymentsServiceImpl implements IPaymentsService {
           id: true,
           contractNumber: true,
           contractStatus: true,
+          careGroupName: true,
           startDate: true,
           endDate: true,
           memberCount: true,
           facility: { select: { facilityName: true } },
-          servicePackage: { select: { packageName: true } },
+          doctor: { select: { doctorName: true } },
+          servicePackage: {
+            select: {
+              packageCode: true,
+              packageName: true,
+              description: true,
+              durationMonths: true,
+              basePrice: true,
+              periodicVisitsQuota: true,
+              telehealthQuota: true,
+              videoQuotaPolicy: true,
+              homeVisitUnitPrice: true,
+              includedMembers: true,
+              maxMembers: true,
+              additionalMemberMonthlyPrice: true,
+              quotaPeriod: true,
+            },
+          },
         },
       },
       addendum: {
         select: {
           addendumNumber: true,
           addendumType: true,
+          extraHomeVisits: true,
+          extraTelehealth: true,
+          extendedEndDate: true,
+          additionalAmount: true,
+          status: true,
         },
       },
       paymentTransactions: {
@@ -171,15 +194,36 @@ export class PaymentsServiceImpl implements IPaymentsService {
       id: string;
       contractNumber: string;
       contractStatus: string;
+      careGroupName?: string | null;
       startDate?: Date | null;
       endDate?: Date | null;
       memberCount?: number | null;
       facility: { facilityName: string };
-      servicePackage: { packageName: string };
+      doctor?: { doctorName: string } | null;
+      servicePackage: {
+        packageCode?: string;
+        packageName: string;
+        description?: string;
+        durationMonths?: number;
+        basePrice?: unknown;
+        periodicVisitsQuota?: number;
+        telehealthQuota?: number;
+        videoQuotaPolicy?: string;
+        homeVisitUnitPrice?: unknown;
+        includedMembers?: number;
+        maxMembers?: number;
+        additionalMemberMonthlyPrice?: unknown;
+        quotaPeriod?: string;
+      };
     };
     addendum?: {
       addendumNumber: string;
       addendumType: string;
+      extraHomeVisits?: number;
+      extraTelehealth?: number;
+      extendedEndDate?: Date | null;
+      additionalAmount?: unknown;
+      status?: string;
     } | null;
     paymentTransactions: Array<{
       id: string;
@@ -208,13 +252,59 @@ export class PaymentsServiceImpl implements IPaymentsService {
     const vatAmountVnd =
       row.vatAmount != null ? moneyToNumber(row.vatAmount as any) : 0;
 
+    const pkg = row.contract.servicePackage;
+    const packageDetails =
+      typeof pkg.durationMonths === 'number'
+        ? {
+            packageCode: pkg.packageCode ?? '',
+            packageName: pkg.packageName,
+            description: pkg.description ?? '',
+            durationMonths: pkg.durationMonths,
+            basePriceVnd:
+              pkg.basePrice != null ? moneyToNumber(pkg.basePrice as any) : 0,
+            periodicVisitsQuota: pkg.periodicVisitsQuota ?? 0,
+            telehealthQuota: pkg.telehealthQuota ?? 0,
+            videoQuotaPolicy: pkg.videoQuotaPolicy ?? 'FIXED',
+            homeVisitUnitPriceVnd:
+              pkg.homeVisitUnitPrice != null
+                ? moneyToNumber(pkg.homeVisitUnitPrice as any)
+                : null,
+            includedMembers: pkg.includedMembers ?? 1,
+            maxMembers: pkg.maxMembers ?? 6,
+            additionalMemberMonthlyPriceVnd:
+              pkg.additionalMemberMonthlyPrice != null
+                ? moneyToNumber(pkg.additionalMemberMonthlyPrice as any)
+                : 0,
+            quotaPeriod: pkg.quotaPeriod ?? 'PER_TERM',
+          }
+        : undefined;
+
+    const addendumDetails = row.addendum
+      ? {
+          addendumNumber: row.addendum.addendumNumber,
+          addendumType: row.addendum.addendumType,
+          extraHomeVisits: row.addendum.extraHomeVisits ?? 0,
+          extraTelehealth: row.addendum.extraTelehealth ?? 0,
+          extendedEndDate:
+            row.addendum.extendedEndDate?.toISOString() ?? null,
+          additionalAmountVnd:
+            row.addendum.additionalAmount != null
+              ? moneyToNumber(row.addendum.additionalAmount as any)
+              : totalPayable,
+          status: row.addendum.status ?? row.paymentStatus,
+        }
+      : null;
+
     return {
       id: row.id,
       contractId: row.contract.id,
       contractNumber: row.contract.contractNumber,
       contractStatus: row.contract.contractStatus,
-      packageName: row.contract.servicePackage.packageName,
+      packageName: pkg.packageName,
       facilityName: row.contract.facility.facilityName,
+      doctorName: row.contract.doctor?.doctorName ?? null,
+      careGroupName: row.contract.careGroupName ?? null,
+      ...(packageDetails ? { packageDetails } : {}),
       paymentCode: row.invoiceCode,
       transferContent: row.transferContent ?? row.invoiceCode,
       amountVnd: totalPayable,
@@ -224,6 +314,7 @@ export class PaymentsServiceImpl implements IPaymentsService {
       addendumId: row.addendumId ?? null,
       addendumNumber: row.addendum?.addendumNumber ?? null,
       addendumType: row.addendum?.addendumType ?? null,
+      addendumDetails,
       contractStartDate: row.contract.startDate?.toISOString() ?? null,
       contractEndDate: row.contract.endDate?.toISOString() ?? null,
       memberCount: row.contract.memberCount ?? undefined,

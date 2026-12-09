@@ -9,12 +9,14 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
@@ -28,6 +30,7 @@ import {
 import { JwtAuthGuard } from '../../../core/auth/jwt-auth.guard';
 import type { AuthenticatedRequest } from '../../../core/auth/authenticated-request';
 import {
+  DownloadComplaintEvidenceQueryDto,
   ListComplaintsQueryDto,
   ResolveComplaintDto,
   SubmitIncidentComplaintDto,
@@ -117,6 +120,34 @@ export class ComplaintsController {
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
   ) {
     return this.service.getComplaintDetail(req.user, id);
+  }
+
+  @Get(':id/evidence')
+  @ApiOperation({
+    summary: 'Tải hoặc xem trước ảnh / tệp bằng chứng đính kèm của khiếu nại',
+  })
+  @ApiParam({ name: 'id', description: 'UUID của khiếu nại' })
+  @ApiResponse({ status: 200, description: 'Nội dung tệp bằng chứng' })
+  @ApiResponse({ status: 404, description: 'Không tìm thấy khiếu nại hoặc tệp bằng chứng' })
+  async downloadComplaintEvidence(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Query() query: DownloadComplaintEvidenceQueryDto,
+    @Res() res: Response,
+  ) {
+    const result = await this.service.downloadComplaintEvidence(
+      req.user,
+      id,
+      query.key,
+    );
+    res.setHeader('Content-Type', result.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${encodeURIComponent(result.fileName)}"`,
+    );
+    res.send(result.buffer);
   }
 
   @Patch(':id/resolve')

@@ -104,7 +104,7 @@ export async function seedDemo(prisma: PrismaClient, password: string) {
           specialty: 'Y học gia đình - dữ liệu giả',
           experienceYears: 5,
           onboardingStatus: 'ACTIVE',
-          maxPanelCapacity: 30,
+          maxPanelCapacity: 5,
         },
       });
       await tx.b2bStaffingContract.upsert({

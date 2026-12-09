@@ -43,7 +43,7 @@ describe('DoctorQuotaProposals (Task 2.2)', () => {
           id: 'doc-1',
           facilityId: 'fac-1',
           doctorName: 'BS. Nguyễn Văn An',
-          maxPanelCapacity: 30,
+          maxPanelCapacity: 4,
         }),
         update: jest.fn().mockResolvedValue({}),
       },
@@ -51,9 +51,9 @@ describe('DoctorQuotaProposals (Task 2.2)', () => {
         findMany: jest
           .fn()
           .mockResolvedValue(
-            Array.from({ length: 18 }, () => ({ doctorId: 'doc-1' })),
+            Array.from({ length: 3 }, () => ({ doctorId: 'doc-1' })),
           ),
-        count: jest.fn().mockResolvedValue(18),
+        count: jest.fn().mockResolvedValue(3),
       },
       doctorQuotaProposal: {
         findFirst: jest.fn().mockResolvedValue(null),
@@ -68,8 +68,8 @@ describe('DoctorQuotaProposals (Task 2.2)', () => {
             doctorName: 'BS. Nguyễn Văn An',
             specialty: 'Y học gia đình',
             clinicalTier: 'STANDARD',
-            maxPanelCapacity: 30,
-            activePanelCount: 15,
+            maxPanelCapacity: 4,
+            activePanelCount: 3,
           },
           facility: { id: 'fac-1', facilityName: 'Phòng khám FamiDoc' },
         })),
@@ -77,8 +77,8 @@ describe('DoctorQuotaProposals (Task 2.2)', () => {
           id: 'prop-1',
           doctorId: 'doc-1',
           facilityId: 'fac-1',
-          currentMaxPanel: 30,
-          requestedMaxPanel: 40,
+          currentMaxPanel: 4,
+          requestedMaxPanel: 5,
           ...data,
         })),
       },
@@ -112,20 +112,40 @@ describe('DoctorQuotaProposals (Task 2.2)', () => {
     controller = moduleRef.get(DoctorQuotaProposalsController);
   });
 
-  it('allows facility to submit a quota proposal and notifies admins', async () => {
+  it('allows facility to submit a quota proposal (1..5) and notifies admins', async () => {
     const res = await controller.createFacilityQuotaProposal(
       { user: facilityUser, ip: '127.0.0.1' } as any,
       'doc-1',
       {
-        requestedMaxPanel: 40,
+        requestedMaxPanel: 5,
         reason: 'Bổ sung điều dưỡng hỗ trợ hộ gia đình',
       },
     );
 
     expect(res.status).toBe('PENDING');
-    expect(res.requestedMaxPanel).toBe(40);
+    expect(res.requestedMaxPanel).toBe(5);
     expect(prismaMock.notification.createMany).toHaveBeenCalledTimes(1);
     expect(prismaMock.doctor.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects proposal when requestedMaxPanel is outside 1..5', async () => {
+    await expect(
+      service.createProposal(
+        facilityUser,
+        'doc-1',
+        { requestedMaxPanel: 6, reason: 'Vượt quá mức tối đa 5 hộ' },
+        '127.0.0.1',
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.createProposal(
+        facilityUser,
+        'doc-1',
+        { requestedMaxPanel: 0, reason: 'Thấp hơn tối thiểu 1 hộ' },
+        '127.0.0.1',
+      ),
+    ).rejects.toThrow(BadRequestException);
   });
 
   it('rejects proposal when requestedMaxPanel is lower than activeAndHeldCount', async () => {
@@ -133,7 +153,7 @@ describe('DoctorQuotaProposals (Task 2.2)', () => {
       service.createProposal(
         facilityUser,
         'doc-1',
-        { requestedMaxPanel: 10, reason: 'Giảm tải cho bác sĩ đi công tác' },
+        { requestedMaxPanel: 2, reason: 'Giảm tải cho bác sĩ đi công tác' },
         '127.0.0.1',
       ),
     ).rejects.toThrow(ConflictException);
@@ -145,13 +165,13 @@ describe('DoctorQuotaProposals (Task 2.2)', () => {
       doctorId: 'doc-1',
       facilityId: 'fac-1',
       requestedByUserId: 'fac-user-1',
-      currentMaxPanel: 30,
-      requestedMaxPanel: 40,
+      currentMaxPanel: 4,
+      requestedMaxPanel: 5,
       status: 'PENDING',
       doctor: {
         id: 'doc-1',
         doctorName: 'BS. Nguyễn Văn An',
-        maxPanelCapacity: 30,
+        maxPanelCapacity: 4,
       },
       facility: {
         id: 'fac-1',
@@ -169,7 +189,7 @@ describe('DoctorQuotaProposals (Task 2.2)', () => {
     expect(res.status).toBe('APPROVED');
     expect(prismaMock.doctor.update).toHaveBeenCalledWith({
       where: { id: 'doc-1' },
-      data: { maxPanelCapacity: 40 },
+      data: { maxPanelCapacity: 5 },
     });
     expect(prismaMock.notification.createMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -189,13 +209,13 @@ describe('DoctorQuotaProposals (Task 2.2)', () => {
       doctorId: 'doc-1',
       facilityId: 'fac-1',
       requestedByUserId: 'fac-user-1',
-      currentMaxPanel: 30,
-      requestedMaxPanel: 20,
+      currentMaxPanel: 5,
+      requestedMaxPanel: 3,
       status: 'PENDING',
       doctor: {
         id: 'doc-1',
         doctorName: 'BS. Nguyễn Văn An',
-        maxPanelCapacity: 30,
+        maxPanelCapacity: 5,
       },
       facility: {
         id: 'fac-1',
@@ -203,7 +223,7 @@ describe('DoctorQuotaProposals (Task 2.2)', () => {
         userId: 'fac-user-1',
       },
     });
-    prismaMock.medicalContract.count.mockResolvedValue(22);
+    prismaMock.medicalContract.count.mockResolvedValue(4);
 
     await expect(
       service.reviewProposal(
@@ -222,13 +242,13 @@ describe('DoctorQuotaProposals (Task 2.2)', () => {
       doctorId: 'doc-1',
       facilityId: 'fac-1',
       requestedByUserId: 'fac-user-1',
-      currentMaxPanel: 30,
-      requestedMaxPanel: 50,
+      currentMaxPanel: 4,
+      requestedMaxPanel: 5,
       status: 'PENDING',
       doctor: {
         id: 'doc-1',
         doctorName: 'BS. Nguyễn Văn An',
-        maxPanelCapacity: 30,
+        maxPanelCapacity: 4,
       },
       facility: {
         id: 'fac-1',

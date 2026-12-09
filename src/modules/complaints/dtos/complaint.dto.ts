@@ -21,8 +21,13 @@ import { FieldFor } from '../../../core/validation/field-for.decorator';
 export const COMPLAINT_CATEGORIES = [
   'DOCTOR_ABSENT',
   'MISSED_VISIT',
+  'CLINICAL_QUALITY',
+  'ATTITUDE',
   'UNAUTHORIZED_FEE',
+  'PLATFORM_SYSTEM_ERROR',
   'FAMILY_UNCOOPERATIVE',
+  'FAMILY_NO_SHOW',
+  'FAMILY_INAPPROPRIATE_BEHAVIOR',
   'OTHER',
 ] as const;
 
@@ -98,7 +103,7 @@ export class SubmitIncidentComplaintDto {
   })
   @IsOptional()
   @IsArray({ message: 'Danh sách tệp bằng chứng phải là mảng chuỗi.' })
-  @ArrayMaxSize(10, { message: 'Tối đa đính kèm 10 tệp bằng chứng.' })
+  @ArrayMaxSize(5, { message: 'Tối đa đính kèm 5 tệp bằng chứng.' })
   @ArrayUnique({ message: 'Danh sách tệp bằng chứng bị trùng lặp.' })
   @IsString({
     each: true,
@@ -113,36 +118,76 @@ export class SubmitIncidentComplaintDto {
 
 export class ResolveComplaintDto {
   @ApiProperty({
-    enum: ['INVESTIGATE', 'FACILITY_RESPONSE', 'RESOLVE', 'CLOSE'],
+    enum: [
+      'INVESTIGATE',
+      'DOCTOR_RESPONSE',
+      'FAMILY_RESPONSE',
+      'FACILITY_RESPONSE',
+      'RESOLVE',
+      'CLOSE',
+    ],
     description:
-      'Hành động xử lý khiếu nại (INVESTIGATE: xác minh, FACILITY_RESPONSE: CSYT phản hồi, RESOLVE: giải quyết, CLOSE: đóng)',
+      'Hành động xử lý khiếu nại (INVESTIGATE: Admin xác nhận khiếu nại, DOCTOR_RESPONSE: bác sĩ giải trình, FAMILY_RESPONSE: gia đình giải trình, FACILITY_RESPONSE: CSYT xác minh, RESOLVE: giải quyết, CLOSE: đóng / người gửi xác nhận đóng)',
     example: 'RESOLVE',
   })
-  @IsIn(['INVESTIGATE', 'FACILITY_RESPONSE', 'RESOLVE', 'CLOSE'], {
-    message: 'Hành động xử lý khiếu nại không hợp lệ.',
-  })
+  @IsIn(
+    [
+      'INVESTIGATE',
+      'DOCTOR_RESPONSE',
+      'FAMILY_RESPONSE',
+      'FACILITY_RESPONSE',
+      'RESOLVE',
+      'CLOSE',
+    ],
+    {
+      message: 'Hành động xử lý khiếu nại không hợp lệ.',
+    },
+  )
   action!: string;
 
   @ApiPropertyOptional({
     description:
-      'Bắt buộc với FACILITY_RESPONSE và RESOLVE. Các bước mở hoặc đóng hồ sơ không cần ghi chú.',
+      'Bắt buộc với DOCTOR_RESPONSE, FAMILY_RESPONSE, FACILITY_RESPONSE và RESOLVE. Các bước mở hoặc đóng hồ sơ không cần ghi chú.',
     example:
       'Đã nhắc nhở bác sĩ và sắp xếp lịch khám bù cho gia đình trong tuần này.',
   })
   @ValidateIf(
     (dto, value) =>
       value !== undefined ||
+      dto.action === 'DOCTOR_RESPONSE' ||
+      dto.action === 'FAMILY_RESPONSE' ||
       dto.action === 'FACILITY_RESPONSE' ||
       dto.action === 'RESOLVE',
   )
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,
   )
-  @IsString({ message: 'Nội dung ghi chú / phán quyết phải là chuỗi ký tự.' })
+  @IsString({ message: 'Nội dung ghi chú / giải trình / giải quyết phải là chuỗi ký tự.' })
   @Length(10, 4000, {
-    message: 'Nội dung ghi chú / phán quyết phải từ 10 đến 4000 ký tự.',
+    message: 'Nội dung ghi chú / giải trình / giải quyết phải từ 10 đến 4000 ký tự.',
   })
   notes?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Danh sách khóa tệp bằng chứng giải trình (tối đa 5 tệp, dùng khi action là DOCTOR_RESPONSE hoặc FAMILY_RESPONSE)',
+    type: [String],
+    example: ['user-id/complaints/1796712599071-123456.png'],
+  })
+  @FieldFor('action', ['DOCTOR_RESPONSE', 'FAMILY_RESPONSE'])
+  @IsOptional()
+  @IsArray({ message: 'Danh sách tệp bằng chứng phải là mảng chuỗi.' })
+  @ArrayMaxSize(5, { message: 'Tối đa đính kèm 5 tệp bằng chứng.' })
+  @ArrayUnique({ message: 'Danh sách tệp bằng chứng bị trùng lặp.' })
+  @IsString({
+    each: true,
+    message: 'Mỗi khóa tệp bằng chứng phải là chuỗi ký tự.',
+  })
+  @Length(1, 300, {
+    each: true,
+    message: 'Khóa tệp bằng chứng phải từ 1 đến 300 ký tự.',
+  })
+  evidenceKeys?: string[];
 
   // Chỉ có biện pháp phi tài chính; không có trường tiền hoàn/bồi thường.
   @ApiPropertyOptional({
@@ -161,4 +206,17 @@ export class ResolveComplaintDto {
     { message: 'Kết quả phân định khiếu nại không hợp lệ.' },
   )
   outcome?: string;
+}
+
+export class DownloadComplaintEvidenceQueryDto {
+  @ApiProperty({
+    description: 'Khóa tệp bằng chứng đã lưu trong hồ sơ khiếu nại',
+    example: 'user-id/complaints/1796712599071-556843188.png',
+  })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString({ message: 'Đường dẫn tệp bằng chứng không hợp lệ.' })
+  @Length(3, 500, { message: 'Đường dẫn tệp bằng chứng không hợp lệ.' })
+  key!: string;
 }

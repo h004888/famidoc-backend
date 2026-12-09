@@ -24,6 +24,9 @@ export interface DownloadedFileStream {
 
 const STREAM_REQUEST_TIMEOUT_MS = 15_000;
 const STREAM_RETRY_DELAY_MS = 250;
+const UPLOAD_REQUEST_TIMEOUT_MS = 20_000;
+const EXISTS_MAX_ATTEMPTS = 3;
+const EXISTS_RETRY_DELAY_MS = 250;
 
 function isS3NotFoundError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
@@ -35,6 +38,19 @@ function isS3NotFoundError(error: unknown): boolean {
     err.$metadata?.httpStatusCode === 404 ||
     err.name === 'NoSuchKey' ||
     err.name === 'NotFound'
+  );
+}
+
+function isS3ForbiddenError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const err = error as {
+    name?: string;
+    $metadata?: { httpStatusCode?: number };
+  };
+  return (
+    err.$metadata?.httpStatusCode === 403 ||
+    err.name === 'Forbidden' ||
+    err.name === 'AccessDenied'
   );
 }
 
@@ -78,24 +94,44 @@ export class StorageService {
   }
 
   async objectExists(key: string): Promise<boolean> {
-    try {
-      // Chỉ hỏi metadata để biết tệp tồn tại, không tải nội dung chứng từ xuống.
-      await this.s3.send(
-        new HeadObjectCommand({ Bucket: this.bucket, Key: key }),
-        { abortSignal: AbortSignal.timeout(2_500) },
-      );
-      return true;
-    } catch (error) {
-      if (
-        error instanceof S3ServiceException &&
-        error.$metadata.httpStatusCode === 404
-      )
-        return false;
-      // Lỗi mạng hoặc quyền truy cập S3 cần báo riêng để người dùng có thể thử lại.
-      throw new ServiceUnavailableException(
-        'Không thể kiểm tra tệp trên kho lưu trữ.',
-      );
+    for (let attempt = 0; attempt < EXISTS_MAX_ATTEMPTS; attempt += 1) {
+      try {
+        // Chỉ hỏi metadata để biết tệp tồn tại, không tải nội dung chứng từ xuống.
+        await this.s3.send(
+          new HeadObjectCommand({ Bucket: this.bucket, Key: key }),
+          { abortSignal: AbortSignal.timeout(2_500) },
+        );
+        return true;
+      } catch (error) {
+        if (isS3NotFoundError(error)) {
+          return false;
+        }
+        // SeaweedFS S3 qua proxy có thể trả 403 tạm thời ở lần HEAD đầu ngay sau PUT,
+        // đồng thời cũng trả 403 cho khóa không tồn tại khi IAM không có quyền ListBucket.
+        if (isS3ForbiddenError(error)) {
+          if (attempt < EXISTS_MAX_ATTEMPTS - 1) {
+            await new Promise((resolve) =>
+              setTimeout(resolve, EXISTS_RETRY_DELAY_MS * (attempt + 1)),
+            );
+            continue;
+          }
+          this.logger.warn(
+            `Không tìm thấy hoặc bị từ chối kiểm tra tệp S3 (${key}) sau ${EXISTS_MAX_ATTEMPTS} lần thử (HTTP 403).`,
+          );
+          return false;
+        }
+        this.logger.warn(
+          `Lỗi kiểm tra tệp S3 (${key}): ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+        // Lỗi mạng hoặc quyền truy cập S3 cần báo riêng để người dùng có thể thử lại.
+        throw new ServiceUnavailableException(
+          'Không thể kiểm tra tệp trên kho lưu trữ.',
+        );
+      }
     }
+    return false;
   }
 
   async downloadFile(
@@ -176,14 +212,24 @@ export class StorageService {
     const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
     const s3Key = `${folder}/${uniqueSuffix}${fileExt}`;
 
-    await this.s3.send(
-      new PutObjectCommand({
-        Bucket: this.bucket,
-        Key: s3Key,
-        Body: file.buffer,
-        ContentType: file.mimetype,
-      }),
-    );
+    try {
+      await this.s3.send(
+        new PutObjectCommand({
+          Bucket: this.bucket,
+          Key: s3Key,
+          Body: file.buffer,
+          ContentType: file.mimetype,
+        }),
+        { abortSignal: AbortSignal.timeout(UPLOAD_REQUEST_TIMEOUT_MS) },
+      );
+    } catch (error) {
+      this.logger.error(
+        `Lỗi tải tệp lên SeaweedFS S3 (${s3Key}): ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      throw error;
+    }
 
     this.logger.log(`Tải file lên SeaweedFS S3 thành công: ${s3Key}`);
     return s3Key;

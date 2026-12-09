@@ -2,6 +2,9 @@ import {
   Body,
   Controller,
   Inject,
+  Param,
+  ParseUUIDPipe,
+  Patch,
   Post,
   Req,
   UseGuards,
@@ -12,13 +15,17 @@ import {
   ApiBearerAuth,
   ApiBody,
   ApiOperation,
+  ApiParam,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../core/auth/jwt-auth.guard';
 import { Roles, RolesGuard } from '../../../core/auth/roles.guard';
 import type { AuthenticatedRequest } from '../../../core/auth/authenticated-request';
-import { SubmitDoctorReviewDto } from '../dtos/submit-doctor-review.dto';
+import {
+  SubmitDoctorReviewDto,
+  UpdateDoctorReviewDto,
+} from '../dtos/submit-doctor-review.dto';
 import {
   REVIEWS_SERVICE_TOKEN,
   type IReviewsService,
@@ -56,5 +63,21 @@ export class ReviewsController {
     @Body() dto: SubmitDoctorReviewDto,
   ) {
     return this.service.submitDoctorReview(req.user, dto);
+  }
+
+  @Patch('doctors/:encounterId')
+  @ApiOperation({
+    summary: 'Người đại diện gia đình chỉnh sửa đánh giá đã gửi cho bác sĩ',
+  })
+  @ApiParam({ name: 'encounterId', description: 'UUID của buổi khám đã đánh giá' })
+  @ApiBody({ type: UpdateDoctorReviewDto })
+  @ApiResponse({ status: 200, description: 'Cập nhật đánh giá bác sĩ thành công' })
+  updateDoctorReview(
+    @Req() req: AuthenticatedRequest,
+    @Param('encounterId', new ParseUUIDPipe({ version: '4' }))
+    encounterId: string,
+    @Body() dto: UpdateDoctorReviewDto,
+  ) {
+    return this.service.updateDoctorReview(req.user, encounterId, dto);
   }
 }

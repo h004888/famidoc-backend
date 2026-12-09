@@ -69,6 +69,37 @@ describe('StorageService', () => {
     });
   });
 
+  it('tự retry khi SeaweedFS S3 trả 403 tạm thời ngay sau PUT và trả về true khi lần sau thành công', async () => {
+    const transient403 = Object.assign(new Error('UnknownError'), {
+      name: 'Unknown',
+      $metadata: { httpStatusCode: 403 },
+    });
+    mockSend
+      .mockRejectedValueOnce(transient403)
+      .mockResolvedValueOnce({ $metadata: { httpStatusCode: 200 } });
+
+    await expect(service.objectExists('u1/complaints/new.png')).resolves.toBe(
+      true,
+    );
+    expect(mockSend).toHaveBeenCalledTimes(2);
+  });
+
+  it('trả về false sau khi thử lại vẫn nhận 403 (tệp không tồn tại trên SeaweedFS S3)', async () => {
+    const forbidden = Object.assign(new Error('UnknownError'), {
+      name: 'Unknown',
+      $metadata: { httpStatusCode: 403 },
+    });
+    mockSend
+      .mockRejectedValueOnce(forbidden)
+      .mockRejectedValueOnce(forbidden)
+      .mockRejectedValueOnce(forbidden);
+
+    await expect(
+      service.objectExists('u1/complaints/missing.png'),
+    ).resolves.toBe(false);
+    expect(mockSend).toHaveBeenCalledTimes(3);
+  });
+
   it('nên upload file và trả về s3Key tương đối', async () => {
     const mockFile: Express.Multer.File = {
       fieldname: 'file',
@@ -86,6 +117,16 @@ describe('StorageService', () => {
     const s3Key = await service.uploadFile(mockFile, 'avatars');
 
     expect(s3Key).toMatch(/^avatars\/\d+-\d+\.png$/);
+    expect(mockSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        Bucket: 'photos',
+        Key: s3Key,
+        ContentType: 'image/png',
+      }),
+      expect.objectContaining({
+        abortSignal: expect.any(AbortSignal),
+      }),
+    );
   });
 
   it('xóa tệp theo key và không ném lỗi khi tệp không tồn tại hoặc S3 tạm lỗi', async () => {

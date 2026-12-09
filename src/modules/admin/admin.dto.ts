@@ -62,11 +62,39 @@ export class AdminAuditQuery extends ListCarePackagesDto {
   q?: string;
 }
 
+export const COMPLAINT_SORT_OPTIONS = [
+  'newest',
+  'oldest',
+  'code_asc',
+  'code_desc',
+  'status',
+] as const;
+
+export type ComplaintSortOption = (typeof COMPLAINT_SORT_OPTIONS)[number];
+
 export class ComplaintsQuery extends ListCarePackagesDto {
   @ApiPropertyOptional({ enum: ComplaintStatus })
   @IsOptional()
   @IsEnum(ComplaintStatus)
   status?: ComplaintStatus;
+
+  @ApiPropertyOptional({
+    enum: COMPLAINT_SORT_OPTIONS,
+    description:
+      'Sắp xếp khiếu nại: newest (mới nhất), oldest (cũ nhất), code_asc (mã/gia đình A-Z), code_desc (Z-A), status (ưu tiên chưa xử lý).',
+  })
+  @IsOptional()
+  @IsIn(COMPLAINT_SORT_OPTIONS)
+  sort?: ComplaintSortOption;
+
+  @ApiPropertyOptional({
+    description: 'Tìm nhanh theo mã khiếu nại (CP-...) hoặc tên gia đình/người gửi.',
+  })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(100)
+  q?: string;
 }
 
 const complaintSenderRoles = [UserRole.FAMILY_REP, UserRole.DOCTOR];
@@ -146,10 +174,10 @@ export class AdminUpdateRevenueConfigDto {
 }
 
 export class AdminUpdateDoctorPanelCapacityDto {
-  @ApiProperty({ minimum: 1, maximum: 100, example: 5 })
+  @ApiProperty({ minimum: 1, maximum: 5, example: 5 })
   @IsInt()
   @Min(1)
-  @Max(100)
+  @Max(5)
   maxPanelCapacity!: number;
 
   @ApiProperty()

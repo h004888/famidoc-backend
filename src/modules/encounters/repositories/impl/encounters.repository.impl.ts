@@ -4,8 +4,10 @@ import { PrismaService } from '../../../../core/database/prisma.service';
 import { serializable } from '../../../../core/database/prisma-transaction';
 import { writeBusinessAudit } from '../../../../core/business/business-helpers';
 import {
+  ADMIN_ENCOUNTER_DETAIL_INCLUDE,
   ENCOUNTER_INCLUDE,
   FAMILY_ENCOUNTER_INCLUDE,
+  type AdminEncounterDetailRecord,
   type EncounterDetail,
   type EncounterQueryOptions,
   type EncountersSession,
@@ -94,6 +96,15 @@ export class PrismaEncountersSession implements EncountersSession {
       include: options?.includeDoctorReview
         ? FAMILY_ENCOUNTER_INCLUDE
         : ENCOUNTER_INCLUDE,
+    });
+  }
+
+  findAdminEncounterDetail(
+    id: string,
+  ): Promise<AdminEncounterDetailRecord | null> {
+    return this.tx.encounter.findUnique({
+      where: { id },
+      include: ADMIN_ENCOUNTER_DETAIL_INCLUDE,
     });
   }
 

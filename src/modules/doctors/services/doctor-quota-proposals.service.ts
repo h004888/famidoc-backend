@@ -11,6 +11,8 @@ import type { AuthenticatedUser } from '../../../core/auth/authenticated-request
 import {
   buildActiveAndHeldWhere,
   countActiveAndHeldMap,
+  MAX_PANEL_CAPACITY,
+  MIN_PANEL_CAPACITY,
 } from '../../contracts/pricing/doctor-quota.helper';
 import type {
   CreateDoctorQuotaProposalDto,
@@ -49,6 +51,16 @@ export class DoctorQuotaProposalsService {
     if (!doctor || doctor.facilityId !== facility.id) {
       throw new NotFoundException(
         'Không tìm thấy bác sĩ trực thuộc cơ sở y tế của bạn',
+      );
+    }
+
+    if (
+      !Number.isInteger(dto.requestedMaxPanel) ||
+      dto.requestedMaxPanel < MIN_PANEL_CAPACITY ||
+      dto.requestedMaxPanel > MAX_PANEL_CAPACITY
+    ) {
+      throw new BadRequestException(
+        `Hạn mức đề xuất phải là số nguyên từ ${MIN_PANEL_CAPACITY} đến ${MAX_PANEL_CAPACITY} hộ gia đình`,
       );
     }
 
@@ -409,6 +421,16 @@ export class DoctorQuotaProposalsService {
       let activeAndHeldCount = 0;
 
       if (dto.action === 'APPROVE') {
+        if (
+          !Number.isInteger(proposal.requestedMaxPanel) ||
+          proposal.requestedMaxPanel < MIN_PANEL_CAPACITY ||
+          proposal.requestedMaxPanel > MAX_PANEL_CAPACITY
+        ) {
+          throw new BadRequestException(
+            `Không thể phê duyệt hạn mức ${proposal.requestedMaxPanel} vì vượt giới hạn cho phép (${MIN_PANEL_CAPACITY}–${MAX_PANEL_CAPACITY} hộ gia đình)`,
+          );
+        }
+
         await tx.$queryRaw`SELECT id FROM doctors WHERE id=${proposal.doctorId}::uuid FOR UPDATE`;
         activeAndHeldCount = await tx.medicalContract.count({
           where: buildActiveAndHeldWhere(proposal.doctorId, { now }),

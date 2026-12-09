@@ -93,6 +93,7 @@ describe('Facility settlement review and transfer evidence', () => {
       createSettlementItems,
       findSettlements,
       getSatisfactionSummary,
+      countUnmatchedTransactions: jest.fn().mockResolvedValue(0),
       updateSettlement,
       recordFinanceEvent,
     } as unknown as FinanceSession;
@@ -497,5 +498,80 @@ describe('Facility settlement review and transfer evidence', () => {
         },
       }),
     );
+  });
+
+  it('blocks preparing monthly settlement before the 15th of the next month and allows from the 15th onward', async () => {
+    jest.useFakeTimers();
+    try {
+      // 14/12/2026 23:59 giờ Việt Nam (16:59 UTC) -> chưa tới ngày 15/12/2026
+      jest.setSystemTime(new Date('2026-12-14T16:59:00.000Z'));
+
+      expect(() =>
+        service.executeMonthlySettlement(admin, {
+          action: 'PREPARE',
+          year: 2026,
+          month: 11,
+          environment: 'LIVE',
+        }),
+      ).toThrow(/15\/12\/2026/);
+
+      // Chuyển sang năm mới: kỳ 12/2026 bị chặn vào ngày 14/01/2027
+      jest.setSystemTime(new Date('2027-01-14T16:59:00.000Z'));
+      expect(() =>
+        service.executeMonthlySettlement(admin, {
+          action: 'PREPARE',
+          year: 2026,
+          month: 12,
+          environment: 'LIVE',
+        }),
+      ).toThrow(/15\/01\/2027/);
+
+      // 15/12/2026 00:00 giờ Việt Nam (14/12 17:00 UTC) -> đủ điều kiện lập bảng tháng 11/2026
+      jest.setSystemTime(new Date('2026-12-14T17:00:00.000Z'));
+      findEligibleInvoices.mockResolvedValueOnce([]);
+      getSatisfactionSummary.mockResolvedValueOnce({
+        reviewCount: 0,
+        averageStars: null,
+        affectsPayout: false,
+        byDoctor: [],
+      });
+      findSettlements.mockResolvedValueOnce([]);
+
+      await expect(
+        service.executeMonthlySettlement(admin, {
+          action: 'PREPARE',
+          year: 2026,
+          month: 11,
+          environment: 'LIVE',
+        }),
+      ).resolves.toMatchObject({
+        year: 2026,
+        month: 11,
+        settlementDayOfMonth: 15,
+      });
+
+      // getRevenueAnalytics trả về metadata lịch quyết toán ngày 15
+      findEligibleInvoices.mockResolvedValueOnce([]);
+      getSatisfactionSummary.mockResolvedValueOnce({
+        reviewCount: 0,
+        averageStars: null,
+        affectsPayout: false,
+        byDoctor: [],
+      });
+      findSettlements.mockResolvedValueOnce([]);
+      await expect(
+        service.getRevenueAnalytics(admin, {
+          year: 2026,
+          month: 11,
+          environment: 'LIVE',
+        }),
+      ).resolves.toMatchObject({
+        settlementDayOfMonth: 15,
+        settlementEligibleFrom: '2026-12-14T17:00:00.000Z',
+        isSettlementEligible: true,
+      });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

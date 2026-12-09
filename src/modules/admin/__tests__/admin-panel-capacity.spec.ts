@@ -1,5 +1,9 @@
 import 'reflect-metadata';
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 import { AdminController } from '../admin.controller';
 import { AdminService } from '../admin.service';
@@ -21,12 +25,12 @@ describe('AdminService.updateDoctorPanelCapacity', () => {
         findUnique: jest.fn().mockResolvedValue({
           id: 'doc-1',
           doctorName: 'BS. Nguyễn Văn An',
-          maxPanelCapacity: 5,
+          maxPanelCapacity: 4,
         }),
         update: jest.fn().mockResolvedValue({
           id: 'doc-1',
           doctorName: 'BS. Nguyễn Văn An',
-          maxPanelCapacity: 8,
+          maxPanelCapacity: 5,
           activePanelCount: 3,
         }),
       },
@@ -50,18 +54,18 @@ describe('AdminService.updateDoctorPanelCapacity', () => {
     expect(classRoles).toEqual(['ADMIN']);
   });
 
-  it('cập nhật maxPanelCapacity và ghi AuditLog khi giá trị >= activeAndHeldCount', async () => {
+  it('cập nhật maxPanelCapacity và ghi AuditLog khi giá trị hợp lệ (1..5) và >= activeAndHeldCount', async () => {
     const res = await service.updateDoctorPanelCapacity(
       adminActor,
       'doc-1',
-      { maxPanelCapacity: 8, reason: 'Điều chỉnh tăng cho bác sĩ trưởng khoa' },
+      { maxPanelCapacity: 5, reason: 'Điều chỉnh tăng lên tối đa 5 hộ' },
       '127.0.0.1',
     );
 
-    expect(res.maxPanelCapacity).toBe(8);
+    expect(res.maxPanelCapacity).toBe(5);
     expect(mockTx.doctor.update).toHaveBeenCalledWith({
       where: { id: 'doc-1' },
-      data: { maxPanelCapacity: 8 },
+      data: { maxPanelCapacity: 5 },
       select: {
         id: true,
         doctorName: true,
@@ -76,12 +80,30 @@ describe('AdminService.updateDoctorPanelCapacity', () => {
         resourceName: 'Doctor',
         resourceId: 'doc-1',
         metadata: {
-          previousMaxPanel: 5,
-          newMaxPanel: 8,
-          reason: 'Điều chỉnh tăng cho bác sĩ trưởng khoa',
+          previousMaxPanel: 4,
+          newMaxPanel: 5,
+          reason: 'Điều chỉnh tăng lên tối đa 5 hộ',
         },
       }),
     });
+  });
+
+  it('ném 400 BadRequestException khi maxPanelCapacity ngoài khoảng 1..5', async () => {
+    await expect(
+      service.updateDoctorPanelCapacity(adminActor, 'doc-1', {
+        maxPanelCapacity: 6,
+        reason: 'Vượt quá tối đa 5 hộ',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.updateDoctorPanelCapacity(adminActor, 'doc-1', {
+        maxPanelCapacity: 0,
+        reason: 'Nhỏ hơn tối thiểu 1 hộ',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    expect(mockTx.doctor.update).not.toHaveBeenCalled();
   });
 
   it('ném 409 Conflict khi maxPanelCapacity mới nhỏ hơn activeAndHeldCount', async () => {
