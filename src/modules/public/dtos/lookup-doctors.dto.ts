@@ -56,6 +56,14 @@ export class LookupDoctorDirectoryDto {
   specialtyId?: string;
 
   @ApiPropertyOptional({
+    description: 'Lọc theo học hàm / học vị (PGS, CKII, ThS, CKI, BSNT...)',
+    example: 'CKII',
+  })
+  @IsOptional()
+  @IsString()
+  academicTitle?: string;
+
+  @ApiPropertyOptional({
     description: 'Lọc theo tỉnh/thành phố của cơ sở y tế',
     example: 'Hà Nội',
   })

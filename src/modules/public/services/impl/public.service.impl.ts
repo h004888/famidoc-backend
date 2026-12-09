@@ -483,12 +483,62 @@ export class PublicServiceImpl implements IPublicService {
       verificationStatus: 'ACTIVE',
     };
 
+    const andClauses: Record<string, any>[] = [];
+
     if (dto.search?.trim()) {
-      const keyword = dto.search.trim();
-      where.OR = [
-        { facilityName: { contains: keyword, mode: 'insensitive' } },
-        { address: { contains: keyword, mode: 'insensitive' } },
-      ];
+      const keyword = dto.search.trim().replace(/\s+/g, ' ');
+      where.facilityName = { contains: keyword, mode: 'insensitive' };
+    }
+
+    if (dto.city?.trim()) {
+      const cityKeyword = dto.city.trim();
+      const cityAliases: Record<string, string[]> = {
+        'hà nội': ['Hà Nội', 'Ha Noi', 'Hanoi'],
+        'ha noi': ['Hà Nội', 'Ha Noi', 'Hanoi'],
+        'tp. hồ chí minh': [
+          'TP. Hồ Chí Minh',
+          'Hồ Chí Minh',
+          'Ho Chi Minh',
+          'TP.HCM',
+          'TPHCM',
+          'TP HCM',
+        ],
+        'hồ chí minh': [
+          'Hồ Chí Minh',
+          'Ho Chi Minh',
+          'TP.HCM',
+          'TPHCM',
+          'TP HCM',
+        ],
+        'đà nẵng': ['Đà Nẵng', 'Da Nang'],
+        'da nang': ['Đà Nẵng', 'Da Nang'],
+        'cà mau': ['Cà Mau', 'Ca Mau'],
+        'ca mau': ['Cà Mau', 'Ca Mau'],
+      };
+      const variants = cityAliases[cityKeyword.toLowerCase()];
+      if (variants && variants.length > 1) {
+        andClauses.push({
+          OR: variants.map((v) => ({
+            address: { contains: v, mode: 'insensitive' },
+          })),
+        });
+      } else {
+        where.address = { contains: cityKeyword, mode: 'insensitive' };
+      }
+    }
+
+    if (dto.facilityTier) {
+      where.facilityTier = dto.facilityTier;
+    }
+
+    if (dto.onlyWithDoctors === true) {
+      where.doctors = {
+        some: { onboardingStatus: 'ACTIVE' },
+      };
+    }
+
+    if (andClauses.length > 0) {
+      where.AND = andClauses;
     }
 
     const [total, facilities] = await Promise.all([
@@ -501,8 +551,20 @@ export class PublicServiceImpl implements IPublicService {
           id: true,
           facilityName: true,
           licenseNumber: true,
+          taxCode: true,
           address: true,
           hotline: true,
+          facilityTier: true,
+          technicalLevel: true,
+          facilityTierCatalog: {
+            select: {
+              nameVi: true,
+            },
+          },
+          doctors: {
+            where: { onboardingStatus: 'ACTIVE' },
+            select: { specialty: true },
+          },
           _count: {
             select: {
               doctors: {
@@ -516,14 +578,29 @@ export class PublicServiceImpl implements IPublicService {
     ]);
 
     return {
-      items: facilities.map((fac) => ({
-        id: fac.id,
-        facilityName: fac.facilityName,
-        licenseNumber: fac.licenseNumber,
-        address: fac.address,
-        hotline: fac.hotline,
-        totalActiveDoctors: fac._count.doctors,
-      })),
+      items: facilities.map((fac) => {
+        const specialties = Array.from(
+          new Set(
+            (fac.doctors || [])
+              .map((d) => d.specialty?.trim())
+              .filter((s): s is string => Boolean(s)),
+          ),
+        ).sort((a, b) => a.localeCompare(b, 'vi', { sensitivity: 'base' }));
+
+        return {
+          id: fac.id,
+          facilityName: fac.facilityName,
+          licenseNumber: fac.licenseNumber,
+          taxCode: fac.taxCode,
+          address: fac.address,
+          hotline: fac.hotline,
+          facilityTier: fac.facilityTier,
+          technicalLevel: fac.technicalLevel ?? null,
+          facilityTierName: fac.facilityTierCatalog?.nameVi ?? null,
+          totalActiveDoctors: fac._count.doctors,
+          specialties,
+        };
+      }),
       meta: {
         total,
         page,
@@ -542,16 +619,26 @@ export class PublicServiceImpl implements IPublicService {
 
     const where = this.buildDoctorDirectoryWhere(dto);
 
-    const orderBy = {
-      [dto.sortBy || 'ratingAvg']: dto.sortOrder || 'desc',
-    };
+    const sortBy = dto.sortBy || 'ratingAvg';
+    const sortOrder: 'asc' | 'desc' = dto.sortOrder === 'asc' ? 'asc' : 'desc';
+    const isSortByGivenName = sortBy === 'doctorName';
+    const orderBy =
+      sortBy === 'ratingAvg'
+        ? [{ ratingAvg: sortOrder }, { totalReviews: 'desc' as const }, { experienceYears: 'desc' as const }]
+        : sortBy === 'experienceYears'
+          ? [{ experienceYears: sortOrder }, { ratingAvg: 'desc' as const }, { totalReviews: 'desc' as const }]
+          : [{ [sortBy]: sortOrder }];
 
     const [total, doctors] = await Promise.all([
       this.prisma.doctor.count({ where }),
       this.prisma.doctor.findMany({
         where,
-        skip: dto.onlyAvailable ? 0 : skip,
-        take: dto.onlyAvailable ? Math.max(limit * 3, 50) : limit,
+        skip: dto.onlyAvailable || isSortByGivenName ? 0 : skip,
+        take: isSortByGivenName
+          ? undefined
+          : dto.onlyAvailable
+            ? Math.max(limit * 3, 50)
+            : limit,
         select: {
           id: true,
           doctorName: true,
@@ -605,6 +692,13 @@ export class PublicServiceImpl implements IPublicService {
       ),
     );
 
+    if (isSortByGivenName) {
+      mappedItems.sort((a, b) => {
+        const cmp = this.compareVietnameseDoctorNames(a.doctorName, b.doctorName);
+        return sortOrder === 'desc' ? -cmp : cmp;
+      });
+    }
+
     if (dto.onlyAvailable) {
       const available = mappedItems.filter((item) => !item.isQuotaFull);
       mappedItems = available.slice(skip, skip + limit);
@@ -619,6 +713,10 @@ export class PublicServiceImpl implements IPublicService {
       };
     }
 
+    if (isSortByGivenName) {
+      mappedItems = mappedItems.slice(skip, skip + limit);
+    }
+
     return {
       items: mappedItems,
       meta: {
@@ -628,6 +726,32 @@ export class PublicServiceImpl implements IPublicService {
         totalPages: Math.ceil(total / limit) || 1,
       },
     };
+  }
+
+  private extractVietnameseGivenName(fullName: string): {
+    givenName: string;
+    normalizedFullName: string;
+  } {
+    const cleaned = (fullName || '')
+      .replace(/\[[^\]]*\]/g, ' ')
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const parts = cleaned.split(' ').filter(Boolean);
+    const givenName = parts.length > 0 ? parts[parts.length - 1] : cleaned;
+    return { givenName, normalizedFullName: cleaned };
+  }
+
+  private compareVietnameseDoctorNames(aName: string, bName: string): number {
+    const a = this.extractVietnameseGivenName(aName);
+    const b = this.extractVietnameseGivenName(bName);
+    const byGivenName = a.givenName.localeCompare(b.givenName, 'vi', {
+      sensitivity: 'base',
+    });
+    if (byGivenName !== 0) return byGivenName;
+    return a.normalizedFullName.localeCompare(b.normalizedFullName, 'vi', {
+      sensitivity: 'base',
+    });
   }
 
   private buildDoctorDirectoryWhere(
@@ -642,8 +766,10 @@ export class PublicServiceImpl implements IPublicService {
       const keyword = dto.search.trim();
       where.OR = [
         { doctorName: { contains: keyword, mode: 'insensitive' } },
+        { academicTitle: { contains: keyword, mode: 'insensitive' } },
         { specialty: { contains: keyword, mode: 'insensitive' } },
         { bio: { contains: keyword, mode: 'insensitive' } },
+        { facility: { facilityName: { contains: keyword, mode: 'insensitive' } } },
       ];
     }
 
@@ -651,19 +777,66 @@ export class PublicServiceImpl implements IPublicService {
       where.facilityId = dto.facilityId;
     }
 
+    const andClauses: Record<string, any>[] = [];
+
     if (dto.city?.trim()) {
-      where.facility = {
-        ...where.facility,
-        address: { contains: dto.city.trim(), mode: 'insensitive' },
+      const cityKeyword = dto.city.trim();
+      const cityAliases: Record<string, string[]> = {
+        'hà nội': ['Hà Nội', 'Ha Noi'],
+        'ha noi': ['Hà Nội', 'Ha Noi'],
+        'tp. hồ chí minh': ['TP. Hồ Chí Minh', 'Hồ Chí Minh', 'Ho Chi Minh', 'TP.HCM', 'TPHCM'],
+        'hồ chí minh': ['Hồ Chí Minh', 'Ho Chi Minh', 'TP.HCM', 'TPHCM'],
+        'đà nẵng': ['Đà Nẵng', 'Da Nang'],
+        'da nang': ['Đà Nẵng', 'Da Nang'],
+        'cà mau': ['Cà Mau', 'Ca Mau'],
+        'ca mau': ['Cà Mau', 'Ca Mau'],
       };
+      const variants = cityAliases[cityKeyword.toLowerCase()];
+      if (variants && variants.length > 1) {
+        andClauses.push({
+          OR: variants.map((v) => ({
+            facility: { address: { contains: v, mode: 'insensitive' } },
+          })),
+        });
+      } else {
+        where.facility = {
+          ...where.facility,
+          address: { contains: cityKeyword, mode: 'insensitive' },
+        };
+      }
     }
 
     const specialtyWhere = buildSpecialtyWhere(dto.specialtyId, dto.specialty);
     if (specialtyWhere) {
       if (specialtyWhere.OR && where.OR) {
-        where.AND = [...(where.AND ?? []), specialtyWhere];
+        andClauses.push(specialtyWhere);
       } else {
         Object.assign(where, specialtyWhere);
+      }
+    }
+
+    if (dto.academicTitle?.trim()) {
+      const titleKeyword = dto.academicTitle.trim();
+      const titleAliases: Record<string, string[]> = {
+        ths: ['ThS', 'Thạc sĩ'],
+        ts: ['TS', 'Tiến sĩ'],
+        pgs: ['PGS', 'Phó Giáo sư'],
+        gs: ['GS', 'Giáo sư'],
+        bsnt: ['BSNT', 'Bác sĩ nội trú'],
+        bs: ['BS', 'Bác sĩ'],
+      };
+      const variants = titleAliases[titleKeyword.toLowerCase()];
+      if (variants && variants.length > 1) {
+        andClauses.push({
+          OR: variants.map((v) => ({
+            academicTitle: { contains: v, mode: 'insensitive' },
+          })),
+        });
+      } else {
+        where.academicTitle = {
+          contains: titleKeyword,
+          mode: 'insensitive',
+        };
       }
     }
 
@@ -679,7 +852,11 @@ export class PublicServiceImpl implements IPublicService {
       includeCatalog: true,
     });
     if (tierWhere.length > 0) {
-      where.AND = [...(where.AND ?? []), ...tierWhere];
+      andClauses.push(...tierWhere);
+    }
+
+    if (andClauses.length > 0) {
+      where.AND = andClauses;
     }
 
     return where;
@@ -692,12 +869,25 @@ export class PublicServiceImpl implements IPublicService {
         id: true,
         facilityName: true,
         licenseNumber: true,
+        taxCode: true,
         address: true,
         hotline: true,
-        email: true,
+        contactEmail: true,
         verificationStatus: true,
-        operatingStatus: true,
+        facilityTier: true,
+        technicalLevel: true,
+        facilityTierCatalog: {
+          select: {
+            nameVi: true,
+            hospitalGrade: true,
+            facilityCategory: true,
+          },
+        },
         createdAt: true,
+        doctors: {
+          where: { onboardingStatus: 'ACTIVE' },
+          select: { specialty: true },
+        },
         _count: {
           select: {
             doctors: {
@@ -714,16 +904,33 @@ export class PublicServiceImpl implements IPublicService {
       );
     }
 
+    const specialties = Array.from(
+      new Set(
+        (facility.doctors || [])
+          .map((d) => d.specialty?.trim())
+          .filter((s): s is string => Boolean(s)),
+      ),
+    ).sort((a, b) => a.localeCompare(b, 'vi', { sensitivity: 'base' }));
+
     return {
       id: facility.id,
       facilityName: facility.facilityName,
       licenseNumber: facility.licenseNumber,
+      taxCode: facility.taxCode,
       address: facility.address,
       hotline: facility.hotline,
-      email: facility.email,
+      email: facility.contactEmail ?? null,
+      contactEmail: facility.contactEmail ?? null,
       verificationStatus: facility.verificationStatus,
-      operatingStatus: facility.operatingStatus,
+      status: facility.verificationStatus,
+      facilityTier: facility.facilityTier,
+      technicalLevel: facility.technicalLevel ?? null,
+      facilityTierName: facility.facilityTierCatalog?.nameVi ?? null,
+      tier: facility.facilityTierCatalog?.nameVi || facility.facilityTier,
+      hospitalGrade: facility.facilityTierCatalog?.hospitalGrade ?? null,
+      facilityCategory: facility.facilityTierCatalog?.facilityCategory ?? null,
       totalActiveDoctors: facility._count.doctors,
+      specialties,
       createdAt: facility.createdAt,
     };
   }

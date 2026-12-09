@@ -29,10 +29,12 @@ import {
   buildNextComplaintCode,
 } from '../../utils/complaint-code';
 import type { IComplaintsService } from '../interfaces/complaints.service.interface';
-import type {
-  ListComplaintsQueryDto,
-  ResolveComplaintDto,
-  SubmitIncidentComplaintDto,
+import {
+  FACILITY_B2B_COMPLAINT_CATEGORIES,
+  type ListComplaintsQueryDto,
+  type PostComplaintMessageDto,
+  type ResolveComplaintDto,
+  type SubmitIncidentComplaintDto,
 } from '../../dtos/complaint.dto';
 
 function resolveEvidenceExtension(file: Express.Multer.File): string {
@@ -76,7 +78,10 @@ export class ComplaintsServiceImpl implements IComplaintsService {
     } else if (actor.role === 'DOCTOR') {
       where.contract = { doctor: { userId: actor.id } };
     } else if (actor.role === 'HEALTHCARE_FACILITY') {
-      where.contract = { facility: { userId: actor.id } };
+      where.OR = [
+        { contract: { facility: { userId: actor.id } } },
+        { b2bContract: { facility: { userId: actor.id } } },
+      ];
     } else if (actor.role !== 'ADMIN') {
       throw new ForbiddenException(
         'Bạn không có quyền xem danh sách khiếu nại.',
@@ -93,9 +98,13 @@ export class ComplaintsServiceImpl implements IComplaintsService {
     actor: AuthenticatedUser,
     file?: Express.Multer.File,
   ) {
-    if (!['FAMILY_REP', 'DOCTOR'].includes(actor.role)) {
+    if (
+      !['FAMILY_REP', 'DOCTOR', 'HEALTHCARE_FACILITY', 'ADMIN'].includes(
+        actor.role,
+      )
+    ) {
       throw new ForbiddenException(
-        'Chỉ đại diện hộ gia đình hoặc bác sĩ mới được tải bằng chứng khiếu nại.',
+        'Bạn không có quyền tải tệp bằng chứng khiếu nại.',
       );
     }
     if (!file?.buffer?.length || file.buffer.length > 5 * 1024 * 1024) {
@@ -126,11 +135,92 @@ export class ComplaintsServiceImpl implements IComplaintsService {
     actor: AuthenticatedUser,
     dto: SubmitIncidentComplaintDto,
   ) {
-    if (!['FAMILY_REP', 'DOCTOR'].includes(actor.role))
+    if (!['FAMILY_REP', 'DOCTOR', 'HEALTHCARE_FACILITY'].includes(actor.role))
       throw new ForbiddenException(
-        'Chỉ đại diện hộ gia đình hoặc bác sĩ phụ trách mới có thể gửi khiếu nại.',
+        'Chỉ đại diện hộ gia đình, bác sĩ phụ trách hoặc cơ sở y tế mới có thể gửi khiếu nại.',
       );
     return this.repository.transaction(async (session) => {
+      // Bằng chứng chỉ tham chiếu object đã tải trong vùng của người gửi, không nhận link tùy ý.
+      const keys = dto.evidenceKeys ?? [];
+      if (
+        keys.some(
+          (key) =>
+            !key.startsWith(`${actor.id}/complaints/`) ||
+            key.includes('..') ||
+            key.includes('://'),
+        )
+      )
+        throw new BadRequestException(
+          'Đường dẫn tệp bằng chứng không thuộc vùng tải lên hợp lệ của bạn.',
+        );
+      if (keys.length > 0) {
+        const evidenceExists = await Promise.all(
+          keys.map((key) => this.storage.objectExists(key)),
+        );
+        if (evidenceExists.includes(false))
+          throw new BadRequestException('Có tệp bằng chứng chưa được tải lên.');
+      }
+
+      // Nhánh riêng: Cơ sở y tế khiếu nại / thương lượng với Nền tảng về hợp đồng 2 bên B2B (hạng CSYT, giá tiền, sửa đổi điều khoản).
+      if (actor.role === 'HEALTHCARE_FACILITY') {
+        if (!dto.b2bContractId) {
+          throw new BadRequestException(
+            'Vui lòng chọn hợp đồng hợp tác 2 bên (B2B) cần khiếu nại / trao đổi.',
+          );
+        }
+        if (
+          !(FACILITY_B2B_COMPLAINT_CATEGORIES as readonly string[]).includes(
+            dto.category,
+          )
+        ) {
+          throw new BadRequestException(
+            'Danh mục khiếu nại không áp dụng cho hợp đồng 2 bên của Cơ sở y tế.',
+          );
+        }
+        const b2bContract = session.findB2bContract
+          ? await session.findB2bContract(dto.b2bContractId)
+          : null;
+        if (!b2bContract) {
+          throw new NotFoundException('Không tìm thấy hợp đồng 2 bên B2B.');
+        }
+        if (b2bContract.facility.userId !== actor.id) {
+          throw new ForbiddenException(
+            'Bạn chỉ được gửi khiếu nại cho hợp đồng 2 bên của chính cơ sở mình.',
+          );
+        }
+        const facilityName = b2bContract.facility.facilityName;
+        const codePrefix = buildComplaintCodePrefix(facilityName);
+        const existingCodes = session.findComplaintCodesByPrefix
+          ? await session.findComplaintCodesByPrefix(codePrefix)
+          : [];
+        const complaintCode = buildNextComplaintCode(
+          facilityName,
+          existingCodes,
+        );
+        const item = await session.createComplaint({
+          complaintCode,
+          b2bContractId: b2bContract.id,
+          complainantUserId: actor.id,
+          complaintCategory: dto.category,
+          description: dto.description,
+          evidenceAttachments: keys,
+        });
+        if (session.recordB2bComplaintEvent) {
+          await session.recordB2bComplaintEvent(
+            actor.id,
+            item.id,
+            'SUBMIT_B2B_COMPLAINT',
+            b2bContract,
+          );
+        }
+        return item;
+      }
+
+      if (!dto.contractId) {
+        throw new BadRequestException(
+          'Vui lòng chọn hợp đồng dịch vụ y tế liên quan đến khiếu nại.',
+        );
+      }
       const contract = await session.findContract(dto.contractId);
       if (!contract) throw new NotFoundException('Không tìm thấy hợp đồng.');
       getContractSignerRole(contract, actor);
@@ -152,27 +242,9 @@ export class ComplaintsServiceImpl implements IComplaintsService {
       ) {
         await this.assertDoctorAbsentComplaintEligible(session, dto.encounterId);
       }
-      // Bằng chứng chỉ tham chiếu object đã tải trong vùng của người gửi, không nhận link tùy ý.
-      const keys = dto.evidenceKeys ?? [];
-      if (
-        keys.some(
-          (key) =>
-            !key.startsWith(`${actor.id}/complaints/`) ||
-            key.includes('..') ||
-            key.includes('://'),
-        )
-      )
-        throw new BadRequestException(
-          'Đường dẫn tệp bằng chứng không thuộc vùng tải lên hợp lệ của bạn.',
-        );
       if (!contract.doctor) {
         throw new BadRequestException('Hợp đồng chưa có bác sĩ phân công.');
       }
-      const evidenceExists = await Promise.all(
-        keys.map((key) => this.storage.objectExists(key)),
-      );
-      if (evidenceExists.includes(false))
-        throw new BadRequestException('Có tệp bằng chứng chưa được tải lên.');
       const targetUserId =
         actor.role === 'DOCTOR'
           ? contract.familyUnit.representativeUserId
@@ -301,29 +373,51 @@ export class ComplaintsServiceImpl implements IComplaintsService {
       this.assertComplaintAccess(item, actor);
       if (!item) throw new NotFoundException('Không tìm thấy khiếu nại.');
       // Chỉ trả các trường hiển thị công khai của hợp đồng, không trả nguyên đối tượng contract nội bộ.
-      const { contract, ...detail } = item;
+      const { contract, b2bContract, ...detail } = item;
       return {
         ...detail,
-        facilityId: contract.facilityId,
-        doctorId: contract.doctorId,
-        contract: {
-          contractNumber: contract.contractNumber,
-          careGroupName: contract.careGroupName ?? null,
-          facility: { facilityName: contract.facility.facilityName },
-          doctor: contract.doctor
-            ? { doctorName: contract.doctor.doctorName }
-            : null,
-          familyUnit: contract.familyUnit
-            ? {
-                representativeUser: contract.familyUnit.representativeUser
-                  ? {
-                      id: contract.familyUnit.representativeUser.id,
-                      fullName: contract.familyUnit.representativeUser.fullName,
-                    }
-                  : null,
-              }
-            : null,
-        },
+        facilityId: contract?.facilityId ?? b2bContract?.facilityId ?? null,
+        doctorId: contract?.doctorId ?? null,
+        contract: contract
+          ? {
+              contractNumber: contract.contractNumber,
+              careGroupName: contract.careGroupName ?? null,
+              facility: { facilityName: contract.facility.facilityName },
+              doctor: contract.doctor
+                ? { doctorName: contract.doctor.doctorName }
+                : null,
+              familyUnit: contract.familyUnit
+                ? {
+                    representativeUser: contract.familyUnit.representativeUser
+                      ? {
+                          id: contract.familyUnit.representativeUser.id,
+                          fullName:
+                            contract.familyUnit.representativeUser.fullName,
+                        }
+                      : null,
+                  }
+                : null,
+            }
+          : null,
+        b2bContract: b2bContract
+          ? {
+              id: b2bContract.id,
+              contractCode: b2bContract.contractCode,
+              status: b2bContract.status,
+              platformCommissionRate: Number(
+                b2bContract.platformCommissionRate,
+              ),
+              facilityRevenueRate: Number(b2bContract.facilityRevenueRate),
+              startDate: b2bContract.startDate,
+              endDate: b2bContract.endDate,
+              revisionReason: b2bContract.revisionReason ?? null,
+              facility: {
+                id: b2bContract.facility.id,
+                facilityName: b2bContract.facility.facilityName,
+                facilityTier: b2bContract.facility.facilityTier,
+              },
+            }
+          : null,
       };
     });
   }
@@ -342,6 +436,15 @@ export class ComplaintsServiceImpl implements IComplaintsService {
     const rawAttachments = item.evidenceAttachments;
     const rawDoctorAttachments = item.doctorEvidenceAttachments;
     const rawFamilyAttachments = item.familyEvidenceAttachments;
+    const messageAttachments = Array.isArray(item.messages)
+      ? item.messages.flatMap((msg) =>
+          Array.isArray(msg.attachmentKeys)
+            ? msg.attachmentKeys.filter(
+                (entry): entry is string => typeof entry === 'string',
+              )
+            : [],
+        )
+      : [];
     const allowedKeys = [
       ...(Array.isArray(rawAttachments)
         ? rawAttachments.filter((entry): entry is string => typeof entry === 'string')
@@ -356,6 +459,7 @@ export class ComplaintsServiceImpl implements IComplaintsService {
             (entry): entry is string => typeof entry === 'string',
           )
         : []),
+      ...messageAttachments,
     ];
     if (!allowedKeys.includes(key)) {
       throw new NotFoundException(
@@ -408,17 +512,40 @@ export class ComplaintsServiceImpl implements IComplaintsService {
           'Khiếu nại này đã được giải quyết trước đó.',
         );
       const isDoctorFiled = item.complainantUser?.role === 'DOCTOR';
+      const isFacilityB2bFiled =
+        item.complainantUser?.role === 'HEALTHCARE_FACILITY' ||
+        Boolean(item.b2bContractId);
       const isPlatformComplaint =
         item.complaintCategory === 'PLATFORM_SYSTEM_ERROR';
+
+      const recordEvent = async (action: string) => {
+        if (item.b2bContract && session.recordB2bComplaintEvent) {
+          await session.recordB2bComplaintEvent(
+            actor.id,
+            id,
+            action,
+            item.b2bContract,
+          );
+          return;
+        }
+        if (item.contract) {
+          await session.recordComplaintEvent(
+            actor.id,
+            id,
+            action,
+            item.contract,
+          );
+        }
+      };
 
       if (dto.action === 'DOCTOR_RESPONSE') {
         if (actor.role !== 'DOCTOR')
           throw new ForbiddenException(
             'Chỉ bác sĩ phụ trách mới được gửi giải trình cho khiếu nại này.',
           );
-        if (isPlatformComplaint)
+        if (isPlatformComplaint || isFacilityB2bFiled)
           throw new ConflictException(
-            'Khiếu nại lỗi hệ thống/nền tảng do Admin xử lý trực tiếp, bác sĩ không cần gửi giải trình.',
+            'Khiếu nại này do Admin xử lý trực tiếp, bác sĩ không cần gửi giải trình.',
           );
         if (isDoctorFiled)
           throw new ConflictException(
@@ -460,12 +587,7 @@ export class ComplaintsServiceImpl implements IComplaintsService {
           doctorEvidenceAttachments: doctorKeys,
           doctorRespondedAt: new Date(),
         });
-        await session.recordComplaintEvent(
-          actor.id,
-          id,
-          'COMPLAINT_DOCTOR_RESPONSE',
-          item.contract,
-        );
+        await recordEvent('COMPLAINT_DOCTOR_RESPONSE');
         return updated;
       }
       if (dto.action === 'FAMILY_RESPONSE') {
@@ -513,18 +635,17 @@ export class ComplaintsServiceImpl implements IComplaintsService {
           familyEvidenceAttachments: familyKeys,
           familyRespondedAt: new Date(),
         });
-        await session.recordComplaintEvent(
-          actor.id,
-          id,
-          'COMPLAINT_FAMILY_RESPONSE',
-          item.contract,
-        );
+        await recordEvent('COMPLAINT_FAMILY_RESPONSE');
         return updated;
       }
       if (dto.action === 'FACILITY_RESPONSE') {
         if (actor.role !== 'HEALTHCARE_FACILITY')
           throw new ForbiddenException(
             'Chỉ Cơ sở y tế phụ trách mới được gửi biên bản xác minh.',
+          );
+        if (isFacilityB2bFiled)
+          throw new ConflictException(
+            'Với khiếu nại hợp đồng 2 bên do Cơ sở y tế gửi lên nền tảng, vui lòng dùng khung trao đổi trực tiếp với Admin.',
           );
         if (isPlatformComplaint)
           throw new ConflictException(
@@ -547,18 +668,14 @@ export class ComplaintsServiceImpl implements IComplaintsService {
           facilityReviewedById: actor.id,
           facilityReviewedAt: new Date(),
         });
-        await session.recordComplaintEvent(
-          actor.id,
-          id,
-          'COMPLAINT_FACILITY_RESPONSE',
-          item.contract,
-        );
+        await recordEvent('COMPLAINT_FACILITY_RESPONSE');
         return updated;
       }
       if (dto.action === 'CLOSE') {
         const isComplainantConfirming =
-          (actor.role === 'FAMILY_REP' && !isDoctorFiled) ||
-          (actor.role === 'DOCTOR' && isDoctorFiled);
+          (actor.role === 'FAMILY_REP' && !isDoctorFiled && !isFacilityB2bFiled) ||
+          (actor.role === 'DOCTOR' && isDoctorFiled) ||
+          (actor.role === 'HEALTHCARE_FACILITY' && isFacilityB2bFiled);
         if (actor.role !== 'ADMIN' && !isComplainantConfirming)
           throw new ForbiddenException(
             'Chỉ Quản trị viên hoặc người gửi phản ánh mới có quyền xác nhận đóng hồ sơ.',
@@ -574,15 +691,14 @@ export class ComplaintsServiceImpl implements IComplaintsService {
           item,
           item.resolutionOutcome,
         );
-        await session.recordComplaintEvent(
-          actor.id,
-          id,
+        await recordEvent(
           actor.role === 'FAMILY_REP'
             ? 'FAMILY_CONFIRM_CLOSE_COMPLAINT'
             : actor.role === 'DOCTOR'
               ? 'DOCTOR_CONFIRM_CLOSE_COMPLAINT'
-              : 'CLOSE_COMPLAINT',
-          item.contract,
+              : actor.role === 'HEALTHCARE_FACILITY'
+                ? 'FACILITY_CONFIRM_CLOSE_COMPLAINT'
+                : 'CLOSE_COMPLAINT',
         );
         return updated;
       }
@@ -598,19 +714,17 @@ export class ComplaintsServiceImpl implements IComplaintsService {
         const updated = await session.updateComplaint(id, {
           status: 'INVESTIGATING',
         });
-        await session.recordComplaintEvent(
-          actor.id,
-          id,
-          'INVESTIGATE_COMPLAINT',
-          item.contract,
-        );
+        await recordEvent('INVESTIGATE_COMPLAINT');
         return updated;
       }
       // Khiếu nại khám chữa/dịch vụ từ Gia đình bắt buộc CSYT xác minh trước;
-      // lỗi hệ thống/nền tảng (PLATFORM_SYSTEM_ERROR) hoặc phản ánh từ Bác sĩ do Admin giải quyết trực tiếp.
+      // lỗi hệ thống/nền tảng (PLATFORM_SYSTEM_ERROR), phản ánh từ Bác sĩ, hoặc khiếu nại HĐ 2 bên từ CSYT do Admin giải quyết trực tiếp.
       if (
         item.status !== 'INVESTIGATING' ||
-        (!isDoctorFiled && !isPlatformComplaint && !item.facilityReviewedAt)
+        (!isDoctorFiled &&
+          !isPlatformComplaint &&
+          !isFacilityB2bFiled &&
+          !item.facilityReviewedAt)
       )
         throw new ConflictException(
           'Cần có biên bản xác minh từ Cơ sở y tế trước khi giải quyết khiếu nại.',
@@ -623,13 +737,83 @@ export class ComplaintsServiceImpl implements IComplaintsService {
         resolvedByUserId: actor.id,
       });
       await this.releaseDoctorAbsentEncounter(session, item, dto.outcome);
-      await session.recordComplaintEvent(
-        actor.id,
-        id,
-        'RESOLVE_COMPLAINT',
-        item.contract,
-      );
+      await recordEvent('RESOLVE_COMPLAINT');
       return updated;
+    });
+  }
+
+  postComplaintMessage(
+    actor: AuthenticatedUser,
+    id: string,
+    dto: PostComplaintMessageDto,
+  ) {
+    if (!['ADMIN', 'HEALTHCARE_FACILITY'].includes(actor.role)) {
+      throw new ForbiddenException(
+        'Chỉ Cơ sở y tế và Quản trị viên mới được trao đổi trực tiếp trên hồ sơ khiếu nại hợp đồng 2 bên.',
+      );
+    }
+    return this.repository.transaction(async (session) => {
+      const item = await session.findComplaint(id);
+      this.assertComplaintAccess(item, actor);
+      if (!item) throw new NotFoundException('Không tìm thấy khiếu nại.');
+      if (!item.b2bContractId || !item.b2bContract) {
+        throw new ConflictException(
+          'Kênh trao đổi 2 chiều chỉ áp dụng cho khiếu nại hợp đồng 2 bên giữa Cơ sở y tế và Nền tảng.',
+        );
+      }
+      if (item.status === 'CLOSED') {
+        throw new ConflictException(
+          'Hồ sơ khiếu nại đã đóng, không thể gửi thêm tin nhắn trao đổi.',
+        );
+      }
+      const keys = dto.evidenceKeys ?? [];
+      if (
+        keys.some(
+          (key) =>
+            !key.startsWith(`${actor.id}/complaints/`) ||
+            key.includes('..') ||
+            key.includes('://'),
+        )
+      ) {
+        throw new BadRequestException(
+          'Đường dẫn tệp đính kèm không thuộc vùng tải lên hợp lệ của bạn.',
+        );
+      }
+      if (keys.length > 0) {
+        const exists = await Promise.all(
+          keys.map((key) => this.storage.objectExists(key)),
+        );
+        if (exists.includes(false)) {
+          throw new BadRequestException(
+            'Có tệp đính kèm chưa được tải lên hợp lệ.',
+          );
+        }
+      }
+      // Nếu Admin trả lời lần đầu khi hồ sơ còn SUBMITTED, tự động chuyển sang INVESTIGATING để đồng bộ luồng.
+      if (actor.role === 'ADMIN' && item.status === 'SUBMITTED') {
+        await session.updateComplaint(id, { status: 'INVESTIGATING' });
+      }
+      if (!session.createComplaintMessage) {
+        throw new ServiceUnavailableException(
+          'Tính năng trao đổi khiếu nại chưa sẵn sàng.',
+        );
+      }
+      const created = await session.createComplaintMessage({
+        complaintId: id,
+        senderUserId: actor.id,
+        senderRole: actor.role,
+        body: dto.body,
+        attachmentKeys: keys,
+      });
+      if (session.recordB2bComplaintEvent) {
+        await session.recordB2bComplaintEvent(
+          actor.id,
+          id,
+          'B2B_COMPLAINT_MESSAGE',
+          item.b2bContract,
+        );
+      }
+      return created;
     });
   }
 
@@ -662,6 +846,19 @@ export class ComplaintsServiceImpl implements IComplaintsService {
     actor: AuthenticatedUser,
   ) {
     if (!item) throw new NotFoundException('Không tìm thấy khiếu nại.');
+    if (item.b2bContract && !item.contract) {
+      if (
+        actor.role === 'ADMIN' ||
+        (actor.role === 'HEALTHCARE_FACILITY' &&
+          item.b2bContract.facility.userId === actor.id)
+      ) {
+        return;
+      }
+      throw new NotFoundException('Không tìm thấy khiếu nại.');
+    }
+    if (!item.contract) {
+      throw new NotFoundException('Không tìm thấy khiếu nại.');
+    }
     try {
       getContractSignerRole(item.contract, actor);
     } catch {

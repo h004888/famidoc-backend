@@ -32,6 +32,7 @@ import type { AuthenticatedRequest } from '../../../core/auth/authenticated-requ
 import {
   DownloadComplaintEvidenceQueryDto,
   ListComplaintsQueryDto,
+  PostComplaintMessageDto,
   ResolveComplaintDto,
   SubmitIncidentComplaintDto,
 } from '../dtos/complaint.dto';
@@ -168,5 +169,20 @@ export class ComplaintsController {
     @Body() dto: ResolveComplaintDto,
   ) {
     return this.service.resolveComplaint(req.user, id, dto);
+  }
+
+  @Post(':id/messages')
+  @ApiOperation({
+    summary: 'Gửi tin nhắn trao đổi / thương lượng trong hồ sơ khiếu nại (CSYT ↔ Admin)',
+  })
+  @ApiParam({ name: 'id', description: 'UUID của khiếu nại' })
+  @ApiBody({ type: PostComplaintMessageDto })
+  @ApiResponse({ status: 201, description: 'Gửi tin nhắn trao đổi thành công' })
+  postComplaintMessage(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: PostComplaintMessageDto,
+  ) {
+    return this.service.postComplaintMessage(req.user, id, dto);
   }
 }

@@ -161,7 +161,7 @@ export class FacilityComplaintsController {
   @ApiOperation({ summary: 'Danh sách khiếu nại thuộc CSYT đang đăng nhập' })
   complaints(
     @Req() req: AuthenticatedRequest,
-    @Query() query: ComplaintsQuery,
+    @Query() query: AdminComplaintsQuery,
   ) {
     return this.service.complaints(query, req.user.id);
   }

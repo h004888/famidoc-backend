@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
@@ -15,8 +15,12 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 import { B2bContractStatus } from '@prisma/client';
+
+const trimOptionalString = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
 
 export class CreateStaffingContractDto {
   @ApiProperty({
@@ -28,15 +32,15 @@ export class CreateStaffingContractDto {
   facilityId!: string;
 
   @ApiPropertyOptional({
-    description: 'Tỷ lệ hoa hồng nền tảng (%) - Mặc định 15.00',
+    description: 'Tỷ lệ hoa hồng nền tảng (%) - Từ 1% đến 50% (Mặc định 15.00)',
     example: 15.0,
     default: 15.0,
   })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  @Min(0)
-  @Max(100)
+  @Min(1, { message: 'Tỷ lệ phí nền tảng phải từ 1% đến 50%' })
+  @Max(50, { message: 'Tỷ lệ phí nền tảng phải từ 1% đến 50%' })
   platformCommissionRate?: number = 15.0;
 
   @ApiPropertyOptional({
@@ -48,8 +52,8 @@ export class CreateStaffingContractDto {
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  @Min(0)
-  @Max(100)
+  @Min(50, { message: 'Tỷ lệ doanh thu CSYT phải từ 50% đến 99%' })
+  @Max(99, { message: 'Tỷ lệ doanh thu CSYT phải từ 50% đến 99%' })
   facilityRevenueRate?: number = 85.0;
 
   @ApiProperty({
@@ -74,11 +78,16 @@ export class CreateStaffingContractDto {
 
   @ApiPropertyOptional({
     description:
-      'Điều khoản bổ sung hoặc thỏa thuận đặc thù cho hợp đồng B2B (tùy chọn)',
+      'Điều khoản bổ sung hoặc thỏa thuận đặc thù cho hợp đồng B2B (tùy chọn, 5 - 200 ký tự nếu nhập)',
+    minLength: 5,
+    maxLength: 200,
   })
   @IsOptional()
-  @IsString()
-  @MaxLength(20000)
+  @Transform(trimOptionalString)
+  @ValidateIf((_, value) => value !== undefined && value !== null && value !== '')
+  @IsString({ message: 'Điều khoản bổ sung phải là chuỗi ký tự' })
+  @MinLength(5, { message: 'Điều khoản bổ sung phải có từ 5 đến 200 ký tự' })
+  @MaxLength(200, { message: 'Điều khoản bổ sung phải có từ 5 đến 200 ký tự' })
   contractTerms?: string;
 
   @ApiPropertyOptional({
@@ -92,25 +101,25 @@ export class CreateStaffingContractDto {
 
 export class UpdateStaffingContractDto {
   @ApiPropertyOptional({
-    description: 'Tỷ lệ hoa hồng nền tảng (%)',
+    description: 'Tỷ lệ hoa hồng nền tảng (%) - Từ 1% đến 50%',
     example: 15.0,
   })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  @Min(0)
-  @Max(100)
+  @Min(1, { message: 'Tỷ lệ phí nền tảng phải từ 1% đến 50%' })
+  @Max(50, { message: 'Tỷ lệ phí nền tảng phải từ 1% đến 50%' })
   platformCommissionRate?: number;
 
   @ApiPropertyOptional({
-    description: 'Tỷ lệ doanh thu của cơ sở y tế (%)',
+    description: 'Tỷ lệ doanh thu của cơ sở y tế (%) - Từ 50% đến 99%',
     example: 85.0,
   })
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  @Min(0)
-  @Max(100)
+  @Min(50, { message: 'Tỷ lệ doanh thu CSYT phải từ 50% đến 99%' })
+  @Max(99, { message: 'Tỷ lệ doanh thu CSYT phải từ 50% đến 99%' })
   facilityRevenueRate?: number;
 
   @ApiPropertyOptional({
@@ -129,11 +138,16 @@ export class UpdateStaffingContractDto {
 
   @ApiPropertyOptional({
     description:
-      'Điều khoản bổ sung hoặc thỏa thuận đặc thù sau khi chỉnh sửa (tùy chọn)',
+      'Điều khoản bổ sung hoặc thỏa thuận đặc thù sau khi chỉnh sửa (tùy chọn, 5 - 200 ký tự nếu nhập)',
+    minLength: 5,
+    maxLength: 200,
   })
   @IsOptional()
-  @IsString()
-  @MaxLength(20000)
+  @Transform(trimOptionalString)
+  @ValidateIf((_, value) => value !== undefined && value !== null && value !== '')
+  @IsString({ message: 'Điều khoản bổ sung phải là chuỗi ký tự' })
+  @MinLength(5, { message: 'Điều khoản bổ sung phải có từ 5 đến 200 ký tự' })
+  @MaxLength(200, { message: 'Điều khoản bổ sung phải có từ 5 đến 200 ký tự' })
   contractTerms?: string;
 }
 
@@ -158,53 +172,57 @@ export class SignStaffingContractDto {
 
 export class RejectStaffingContractDto {
   @ApiPropertyOptional({
-    description: 'Lý do yêu cầu chỉnh sửa / từ chối dự thảo hợp đồng',
+    description: 'Lý do yêu cầu chỉnh sửa / từ chối dự thảo hợp đồng (5 - 200 ký tự)',
     example:
       'Đề xuất điều chỉnh tỷ lệ hoa hồng nền tảng thành 10% và thời hạn bắt đầu từ ngày 01/03/2026.',
     minLength: 5,
-    maxLength: 500,
+    maxLength: 200,
   })
   @IsOptional()
+  @Transform(trimOptionalString)
   @IsString({ message: 'rejectionReason phải là chuỗi ký tự' })
-  @MinLength(5, { message: 'rejectionReason phải có ít nhất 5 ký tự' })
-  @MaxLength(500, { message: 'rejectionReason không được vượt quá 500 ký tự' })
+  @MinLength(5, { message: 'Lý do phải có từ 5 đến 200 ký tự' })
+  @MaxLength(200, { message: 'Lý do phải có từ 5 đến 200 ký tự' })
   rejectionReason?: string;
 
   @ApiPropertyOptional({
-    description: 'Lý do yêu cầu chỉnh sửa hợp đồng (alias của rejectionReason)',
+    description: 'Lý do yêu cầu chỉnh sửa hợp đồng (alias của rejectionReason, 5 - 200 ký tự)',
     minLength: 5,
-    maxLength: 500,
+    maxLength: 200,
   })
   @IsOptional()
+  @Transform(trimOptionalString)
   @IsString()
-  @MinLength(5, { message: 'reason phải có ít nhất 5 ký tự' })
-  @MaxLength(500, { message: 'reason không được vượt quá 500 ký tự' })
+  @MinLength(5, { message: 'Lý do phải có từ 5 đến 200 ký tự' })
+  @MaxLength(200, { message: 'Lý do phải có từ 5 đến 200 ký tự' })
   reason?: string;
 }
 
 export class RequestStaffingTerminationDto {
   @ApiProperty({
-    description: 'Lý do cơ sở y tế đề nghị chấm dứt hợp đồng B2B đang hiệu lực',
+    description: 'Lý do cơ sở y tế đề nghị chấm dứt hợp đồng B2B đang hiệu lực (5 - 200 ký tự)',
     minLength: 5,
-    maxLength: 1000,
+    maxLength: 200,
   })
+  @Transform(trimOptionalString)
   @IsString()
   @IsNotEmpty({ message: 'Vui lòng cung cấp lý do yêu cầu chấm dứt hợp đồng' })
-  @MinLength(5, { message: 'Lý do phải có ít nhất 5 ký tự' })
-  @MaxLength(1000)
+  @MinLength(5, { message: 'Lý do phải có từ 5 đến 200 ký tự' })
+  @MaxLength(200, { message: 'Lý do phải có từ 5 đến 200 ký tự' })
   reason!: string;
 }
 
 export class TerminateStaffingContractDto {
   @ApiProperty({
-    description: 'Lý do hủy dự thảo hoặc chấm dứt hợp đồng B2B',
+    description: 'Lý do hủy dự thảo hoặc chấm dứt hợp đồng B2B (5 - 200 ký tự)',
     minLength: 5,
-    maxLength: 1000,
+    maxLength: 200,
   })
+  @Transform(trimOptionalString)
   @IsString()
   @IsNotEmpty({ message: 'Vui lòng cung cấp lý do hủy / chấm dứt hợp đồng' })
-  @MinLength(5, { message: 'Lý do phải có ít nhất 5 ký tự' })
-  @MaxLength(1000)
+  @MinLength(5, { message: 'Lý do phải có từ 5 đến 200 ký tự' })
+  @MaxLength(200, { message: 'Lý do phải có từ 5 đến 200 ký tự' })
   reason!: string;
 
   @ApiPropertyOptional({
@@ -218,11 +236,16 @@ export class TerminateStaffingContractDto {
 
   @ApiPropertyOptional({
     description:
-      'Ghi chú kế hoạch bàn giao hộ gia đình / bác sĩ nếu chấm dứt cưỡng chế',
+      'Ghi chú kế hoạch bàn giao hộ gia đình / bác sĩ nếu chấm dứt cưỡng chế (5 - 200 ký tự nếu nhập)',
+    minLength: 5,
+    maxLength: 200,
   })
   @IsOptional()
+  @Transform(trimOptionalString)
+  @ValidateIf((_, value) => value !== undefined && value !== null && value !== '')
   @IsString()
-  @MaxLength(1000)
+  @MinLength(5, { message: 'Ghi chú bàn giao phải có từ 5 đến 200 ký tự' })
+  @MaxLength(200, { message: 'Ghi chú bàn giao phải có từ 5 đến 200 ký tự' })
   handoverNotes?: string;
 }
 
@@ -329,6 +352,12 @@ export class StaffingFacilitySummaryDto {
 
   @ApiProperty({ example: '1900 6868' })
   hotline!: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  facilityTier?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  facilityTierVerifiedAt?: Date | null;
 }
 
 export class StaffingPlatformLegalDto {
@@ -436,4 +465,23 @@ export class StaffingContractResponseDto {
 
   @ApiPropertyOptional({ type: StaffingPlatformLegalDto })
   platformLegal?: StaffingPlatformLegalDto;
+
+  @ApiPropertyOptional({
+    description: 'Phân hạng CSYT & biểu phụ thu áp dụng theo chính sách giá hiện hành',
+    nullable: true,
+  })
+  appliedPricing?: {
+    policyVersion: number | null;
+    facilityTier: string;
+    facilityTierLabel: string;
+    facilityTierVerified: boolean;
+    facilitySurchargeHomeVnd: number;
+    facilitySurchargeVideoVnd: number;
+    doctorGroups: Array<{
+      group: string;
+      label: string;
+      homeVisitVnd: number;
+      videoVnd: number;
+    }>;
+  } | null;
 }
