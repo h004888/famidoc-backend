@@ -40,7 +40,7 @@ function buildComplaintNotificationCopy(
     case 'SUBMIT_INCIDENT_COMPLAINT':
       return {
         title: 'Có khiếu nại / phản ánh dịch vụ mới',
-        content: `Hồ sơ mới chờ Ban quản trị tiếp nhận thụ lý. ${parties}`,
+        content: `Hồ sơ mới chờ Admin xác nhận khiếu nại. ${parties}`,
       };
     case 'COMPLAINT_DOCTOR_RESPONSE':
       return {
@@ -55,17 +55,17 @@ function buildComplaintNotificationCopy(
     case 'COMPLAINT_FACILITY_RESPONSE':
       return {
         title: 'Cơ sở y tế đã hoàn tất xác minh khiếu nại',
-        content: `${facilityName} đã gửi biên bản xác minh, sẵn sàng để Ban quản trị ra phán quyết. ${parties}`,
+        content: `${facilityName} đã gửi biên bản xác minh, sẵn sàng để Admin giải quyết. ${parties}`,
       };
     case 'INVESTIGATE_COMPLAINT':
       return {
-        title: 'Ban quản trị đã thụ lý hồ sơ khiếu nại',
-        content: `Hồ sơ đã chuyển sang bước xác minh & giải trình. ${parties}`,
+        title: 'Admin đã xác nhận khiếu nại',
+        content: `Hồ sơ đã được Admin xác nhận và chuyển sang bước xác minh / giải quyết. ${parties}`,
       };
     case 'RESOLVE_COMPLAINT':
       return {
-        title: 'Ban quản trị đã ban hành phán quyết khiếu nại',
-        content: `Đã có kết luận xử lý khiếu nại, chờ xác nhận đóng hồ sơ. ${parties}`,
+        title: 'Admin đã gửi kết quả giải quyết khiếu nại',
+        content: `Đã có kết quả giải quyết khiếu nại, chờ xác nhận đóng hồ sơ. ${parties}`,
       };
     case 'FAMILY_CONFIRM_CLOSE_COMPLAINT':
       return {

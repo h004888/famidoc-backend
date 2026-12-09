@@ -703,7 +703,7 @@ export class AdminService {
 
   async listFamilies(q?: string) {
     const trimmed = q?.trim();
-    const families = await this.prisma.familyUnit.findMany({
+    const families = await this.db.familyUnit.findMany({
       where: {
         representativeUser: {
           status: 'ACTIVE',
@@ -734,7 +734,7 @@ export class AdminService {
           select: {
             id: true,
             fullName: true,
-            relationship: true,
+            relationshipToHead: true,
           },
           orderBy: { createdAt: 'asc' },
         },
@@ -750,7 +750,11 @@ export class AdminService {
         representativeName: family.representativeUser.fullName,
         representativePhone: family.representativeUser.phone,
         representativeEmail: family.representativeUser.email,
-        patients: family.patients,
+        patients: family.patients.map((patient) => ({
+          id: patient.id,
+          fullName: patient.fullName,
+          relationship: patient.relationshipToHead,
+        })),
       })),
     };
   }

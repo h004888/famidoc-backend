@@ -395,4 +395,81 @@ describe('ComplaintsServiceImpl', () => {
     expect(closed.status).toBe('CLOSED');
     expect(events).toContain('DOCTOR_CONFIRM_CLOSE_COMPLAINT');
   });
+
+  it('nhánh Lỗi hệ thống / nền tảng (PLATFORM_SYSTEM_ERROR): Admin giải quyết trực tiếp cho gia đình không cần CSYT/Bác sĩ xác minh', async () => {
+    const doctorUser: AuthenticatedUser = {
+      id: '88888888-8888-4888-8888-888888888888',
+      role: 'DOCTOR',
+      familyUnitId: null,
+    };
+    let currentComplaint = {
+      id: '99999999-9999-4999-8999-999999999995',
+      complaintCode: 'CP-NGUYENVANA-005',
+      complaintCategory: 'PLATFORM_SYSTEM_ERROR',
+      status: 'INVESTIGATING',
+      complainantUserId: familyUser.id,
+      complainantUser: {
+        id: familyUser.id,
+        fullName: 'Nguyễn Văn A',
+        role: 'FAMILY_REP',
+      },
+      evidenceAttachments: [],
+      doctorRespondedAt: null,
+      facilityReviewedAt: null,
+      resolutionOutcome: null,
+      contract: baseContract,
+    } as unknown as ComplaintDetail;
+
+    const events: string[] = [];
+    const session = {
+      findComplaint: async () => currentComplaint,
+      updateComplaint: async (_id: string, data: Record<string, unknown>) => {
+        currentComplaint = { ...currentComplaint, ...data } as ComplaintDetail;
+        return currentComplaint;
+      },
+      recordComplaintEvent: async (
+        _actorId: string,
+        _id: string,
+        action: string,
+      ) => {
+        events.push(action);
+      },
+    } as unknown as ComplaintsSession;
+    const repo: IComplaintsRepository = {
+      transaction: (work) => work(session),
+    };
+    const storage = {
+      objectExists: async () => true,
+    } as unknown as StorageService;
+
+    const service = new ComplaintsServiceImpl(repo, storage);
+
+    // CSYT và Bác sĩ không xử lý lỗi hệ thống nền tảng
+    await expect(
+      service.resolveComplaint(facilityUser, currentComplaint.id, {
+        action: 'FACILITY_RESPONSE',
+        notes: 'CSYT thử xác minh lỗi hệ thống nền tảng.',
+      }),
+    ).rejects.toThrow(ConflictException);
+
+    await expect(
+      service.resolveComplaint(doctorUser, currentComplaint.id, {
+        action: 'DOCTOR_RESPONSE',
+        notes: 'Bác sĩ thử giải trình lỗi hệ thống nền tảng.',
+      }),
+    ).rejects.toThrow(ConflictException);
+
+    // Admin gửi kết quả giải quyết trực tiếp cho gia đình KHÔNG cần facilityReviewedAt
+    const resolved = await service.resolveComplaint(
+      adminUser,
+      currentComplaint.id,
+      {
+        action: 'RESOLVE',
+        outcome: 'SERVICE_CORRECTION',
+        notes: 'Admin đã khắc phục lỗi hệ thống đặt lịch và cập nhật lại buổi khám cho gia đình.',
+      },
+    );
+    expect(resolved.status).toBe('RESOLVED');
+    expect(events).toContain('RESOLVE_COMPLAINT');
+  });
 });

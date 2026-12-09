@@ -408,11 +408,17 @@ export class ComplaintsServiceImpl implements IComplaintsService {
           'Khiếu nại này đã được giải quyết trước đó.',
         );
       const isDoctorFiled = item.complainantUser?.role === 'DOCTOR';
+      const isPlatformComplaint =
+        item.complaintCategory === 'PLATFORM_SYSTEM_ERROR';
 
       if (dto.action === 'DOCTOR_RESPONSE') {
         if (actor.role !== 'DOCTOR')
           throw new ForbiddenException(
             'Chỉ bác sĩ phụ trách mới được gửi giải trình cho khiếu nại này.',
+          );
+        if (isPlatformComplaint)
+          throw new ConflictException(
+            'Khiếu nại lỗi hệ thống/nền tảng do Admin xử lý trực tiếp, bác sĩ không cần gửi giải trình.',
           );
         if (isDoctorFiled)
           throw new ConflictException(
@@ -520,13 +526,17 @@ export class ComplaintsServiceImpl implements IComplaintsService {
           throw new ForbiddenException(
             'Chỉ Cơ sở y tế phụ trách mới được gửi biên bản xác minh.',
           );
+        if (isPlatformComplaint)
+          throw new ConflictException(
+            'Khiếu nại lỗi hệ thống/nền tảng do Admin xử lý và gửi kết quả giải quyết trực tiếp cho gia đình.',
+          );
         if (isDoctorFiled)
           throw new ConflictException(
-            'Hồ sơ do bác sĩ phản ánh hộ gia đình được Ban quản trị xử lý trực tiếp; Cơ sở y tế chỉ nắm bắt thông tin theo dõi.',
+            'Hồ sơ do bác sĩ phản ánh hộ gia đình được Admin xử lý trực tiếp; Cơ sở y tế chỉ nắm bắt thông tin theo dõi.',
           );
         if (item.status !== 'INVESTIGATING')
           throw new ConflictException(
-            'Quản trị viên cần thụ lý hồ sơ trước khi Cơ sở y tế gửi xác minh.',
+            'Admin cần xác nhận khiếu nại trước khi Cơ sở y tế gửi xác minh.',
           );
         if (item.facilityReviewedAt)
           throw new ConflictException(
@@ -555,10 +565,10 @@ export class ComplaintsServiceImpl implements IComplaintsService {
           );
         if (item.status !== 'RESOLVED')
           throw new ConflictException(
-            'Cần ban hành phán quyết trước khi đóng hồ sơ khiếu nại.',
+            'Cần gửi kết quả giải quyết trước khi đóng hồ sơ khiếu nại.',
           );
         const updated = await session.updateComplaint(id, { status: 'CLOSED' });
-        // Dữ liệu cũ (phán quyết trước khi có bước này) vẫn được giải phóng khi đóng hồ sơ.
+        // Dữ liệu cũ (kết quả giải quyết trước khi có bước này) vẫn được giải phóng khi đóng hồ sơ.
         await this.releaseDoctorAbsentEncounter(
           session,
           item,
@@ -578,12 +588,12 @@ export class ComplaintsServiceImpl implements IComplaintsService {
       }
       if (actor.role !== 'ADMIN')
         throw new ForbiddenException(
-          'Chỉ Quản trị viên mới có quyền ban hành quyết định cuối cùng.',
+          'Chỉ Quản trị viên mới có quyền gửi kết quả giải quyết cuối cùng.',
         );
       if (dto.action === 'INVESTIGATE') {
         if (item.status !== 'SUBMITTED')
           throw new ConflictException(
-            'Khiếu nại không ở trạng thái chờ thụ lý.',
+            'Khiếu nại không ở trạng thái chờ Admin xác nhận.',
           );
         const updated = await session.updateComplaint(id, {
           status: 'INVESTIGATING',
@@ -596,13 +606,14 @@ export class ComplaintsServiceImpl implements IComplaintsService {
         );
         return updated;
       }
-      // Khiếu nại từ Gia đình bắt buộc CSYT xác minh chuyên môn trước; phản ánh từ Bác sĩ gửi thẳng Admin xử lý.
+      // Khiếu nại khám chữa/dịch vụ từ Gia đình bắt buộc CSYT xác minh trước;
+      // lỗi hệ thống/nền tảng (PLATFORM_SYSTEM_ERROR) hoặc phản ánh từ Bác sĩ do Admin giải quyết trực tiếp.
       if (
         item.status !== 'INVESTIGATING' ||
-        (!isDoctorFiled && !item.facilityReviewedAt)
+        (!isDoctorFiled && !isPlatformComplaint && !item.facilityReviewedAt)
       )
         throw new ConflictException(
-          'Cần có biên bản xác minh từ Cơ sở y tế trước khi ra phán quyết.',
+          'Cần có biên bản xác minh từ Cơ sở y tế trước khi giải quyết khiếu nại.',
         );
       const updated = await session.updateComplaint(id, {
         status: 'RESOLVED',

@@ -21,8 +21,13 @@ import { FieldFor } from '../../../core/validation/field-for.decorator';
 export const COMPLAINT_CATEGORIES = [
   'DOCTOR_ABSENT',
   'MISSED_VISIT',
+  'CLINICAL_QUALITY',
+  'ATTITUDE',
   'UNAUTHORIZED_FEE',
+  'PLATFORM_SYSTEM_ERROR',
   'FAMILY_UNCOOPERATIVE',
+  'FAMILY_NO_SHOW',
+  'FAMILY_INAPPROPRIATE_BEHAVIOR',
   'OTHER',
 ] as const;
 
@@ -122,7 +127,7 @@ export class ResolveComplaintDto {
       'CLOSE',
     ],
     description:
-      'Hành động xử lý khiếu nại (INVESTIGATE: thụ lý, DOCTOR_RESPONSE: bác sĩ giải trình, FAMILY_RESPONSE: gia đình giải trình, FACILITY_RESPONSE: CSYT xác minh, RESOLVE: giải quyết, CLOSE: đóng / người gửi xác nhận đóng)',
+      'Hành động xử lý khiếu nại (INVESTIGATE: Admin xác nhận khiếu nại, DOCTOR_RESPONSE: bác sĩ giải trình, FAMILY_RESPONSE: gia đình giải trình, FACILITY_RESPONSE: CSYT xác minh, RESOLVE: giải quyết, CLOSE: đóng / người gửi xác nhận đóng)',
     example: 'RESOLVE',
   })
   @IsIn(
@@ -157,9 +162,9 @@ export class ResolveComplaintDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,
   )
-  @IsString({ message: 'Nội dung ghi chú / giải trình / phán quyết phải là chuỗi ký tự.' })
+  @IsString({ message: 'Nội dung ghi chú / giải trình / giải quyết phải là chuỗi ký tự.' })
   @Length(10, 4000, {
-    message: 'Nội dung ghi chú / giải trình / phán quyết phải từ 10 đến 4000 ký tự.',
+    message: 'Nội dung ghi chú / giải trình / giải quyết phải từ 10 đến 4000 ký tự.',
   })
   notes?: string;
 
