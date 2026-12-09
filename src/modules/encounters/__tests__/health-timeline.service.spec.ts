@@ -17,6 +17,7 @@ describe('MedicalBooksService.patientTimeline', () => {
       patient: { findFirst: jest.fn() },
       encounter: { findMany: jest.fn() },
       prescription: { findMany: jest.fn() },
+      referralOrder: { findMany: jest.fn().mockResolvedValue([]) },
       patientDocument: { findMany: jest.fn() },
       auditLog: { create: jest.fn() },
     };
@@ -93,6 +94,110 @@ describe('MedicalBooksService.patientTimeline', () => {
     });
   });
 
+  it('uses clinicalEmr.finalizedAt for finalized VISIT occurredAt and falls back to scheduled slot otherwise', async () => {
+    const { service, prisma } = makeService();
+    prisma.patient.findFirst.mockResolvedValue({ id: 'pat-1' });
+    prisma.encounter.findMany.mockResolvedValue([
+      {
+        id: 'enc-finalized',
+        encounterType: 'HOME_VISIT',
+        scheduledDate: new Date('2026-12-08T00:00:00.000Z'),
+        scheduledTime: new Date('1970-01-01T13:30:00.000Z'),
+        doctor: { doctorName: 'BS. Minh', userId: 'doc-user-1' },
+        clinicalEmrs: [
+          {
+            isFinalized: true,
+            finalizedAt: new Date('2026-12-08T09:24:00.000Z'),
+            icd10Diagnosis: 'Khám sức khỏe tổng quát',
+          },
+        ],
+      },
+      {
+        id: 'enc-unfinalized',
+        encounterType: 'HOME_VISIT',
+        scheduledDate: new Date('2026-12-08T00:00:00.000Z'),
+        scheduledTime: new Date('1970-01-01T13:30:00.000Z'),
+        doctor: { doctorName: 'BS. Minh', userId: 'doc-user-1' },
+        clinicalEmrs: [
+          {
+            isFinalized: false,
+            finalizedAt: null,
+            icd10Diagnosis: null,
+          },
+        ],
+      },
+    ]);
+    prisma.prescription.findMany.mockResolvedValue([]);
+    prisma.patientDocument.findMany.mockResolvedValue([]);
+
+    const result = await service.patientTimeline(
+      familyActor,
+      'fam-1',
+      'pat-1',
+      { limit: 20 },
+    );
+
+    const encCall = prisma.encounter.findMany.mock.calls[0][0];
+    expect(encCall.select.clinicalEmrs.select).toEqual({
+      isFinalized: true,
+      finalizedAt: true,
+      icd10Diagnosis: true,
+    });
+
+    const finalizedVisit = result.items.find((i) => i.id === 'enc-finalized')!;
+    const unfinalizedVisit = result.items.find(
+      (i) => i.id === 'enc-unfinalized',
+    )!;
+    expect(finalizedVisit.occurredAt).toBe('2026-12-08T09:24:00.000Z');
+    expect(unfinalizedVisit.occurredAt).toBe('2026-12-08T06:30:00.000Z');
+  });
+
+  it('maps referral orders as separate REFERRAL events sorted by issuedAt', async () => {
+    const { service, prisma } = makeService();
+    prisma.patient.findFirst.mockResolvedValue({ id: 'pat-1' });
+    prisma.encounter.findMany.mockResolvedValue([]);
+    prisma.prescription.findMany.mockResolvedValue([]);
+    prisma.referralOrder.findMany.mockResolvedValue([
+      {
+        id: 'ref-1',
+        referralCode: 'REF-2026-001',
+        targetFacilityName: 'Bệnh viện Bạch Mai',
+        issuedAt: new Date('2026-12-08T09:25:00.000Z'),
+        clinicalEmr: {
+          encounterId: 'enc-1',
+          isFinalized: true,
+          encounter: {
+            doctor: { doctorName: 'BS. Minh', userId: 'doc-user-1' },
+            contract: null,
+          },
+        },
+      },
+    ]);
+    prisma.patientDocument.findMany.mockResolvedValue([]);
+
+    const result = await service.patientTimeline(
+      familyActor,
+      'fam-1',
+      'pat-1',
+      { limit: 20 },
+    );
+
+    expect(result.items).toEqual([
+      {
+        id: 'ref-1',
+        type: 'REFERRAL',
+        occurredAt: '2026-12-08T09:25:00.000Z',
+        title: 'Phiếu chuyển tuyến',
+        summary: 'Mã phiếu REF-2026-001 · Bệnh viện Bạch Mai',
+        actorName: 'BS. Minh',
+        source: 'CLINICAL',
+        link: { encounterId: 'enc-1' },
+        canOpenDetail: true,
+        attachments: [],
+      },
+    ]);
+  });
+
   it('maps encounter, document, and prescription events in descending order', async () => {
     const { service, prisma } = makeService();
     prisma.patient.findFirst.mockResolvedValue({ id: 'pat-1' });
@@ -156,7 +261,7 @@ describe('MedicalBooksService.patientTimeline', () => {
     expect(result.items[1]).toEqual({
       id: 'enc-1',
       type: 'VISIT',
-      occurredAt: '2026-11-20T08:30:00.000Z',
+      occurredAt: '2026-11-20T01:30:00.000Z',
       title: 'Khám tại nhà',
       summary: 'Viêm họng cấp',
       actorName: 'BS. Minh',

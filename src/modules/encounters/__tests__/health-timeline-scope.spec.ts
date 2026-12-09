@@ -25,16 +25,30 @@ describe('timelineVisitScope', () => {
     });
   });
 
-  it('allows DOCTOR own visits or finalized visits of other doctors', () => {
+  it('allows DOCTOR own visits or finalized visits of other doctors only after completion', () => {
     const scope = timelineVisitScope(doctorActor, 'fam-1', 'pat-1') as any;
 
     expect(scope.AND).toHaveLength(2);
-    expect(scope.AND[0].OR).toHaveLength(2);
-    expect(scope.AND[0].OR[0]).toMatchObject({
+    expect(scope.AND[0].AND).toHaveLength(2);
+    expect(scope.AND[0].AND[0].OR).toHaveLength(2);
+    expect(scope.AND[0].AND[0].OR[0]).toMatchObject({
       doctor: expect.objectContaining({ userId: 'doc-user-1' }),
     });
-    expect(scope.AND[0].OR[1]).toEqual({
+    expect(scope.AND[0].AND[0].OR[1]).toEqual({
       clinicalEmrs: { some: { patientId: 'pat-1', isFinalized: true } },
+    });
+    expect(scope.AND[0].AND[1]).toEqual({
+      OR: [
+        { encounterType: 'TELEHEALTH' },
+        { encounterType: 'HOME_VISIT', doctorCompletedAt: { not: null } },
+        { encounterStatus: 'COMPLETED' },
+      ],
+      clinicalEmrs: {
+        some: {
+          isFinalized: true,
+          patientId: 'pat-1',
+        },
+      },
     });
     expect(scope.AND[1]).toEqual({
       contract: { familyId: 'fam-1' },
