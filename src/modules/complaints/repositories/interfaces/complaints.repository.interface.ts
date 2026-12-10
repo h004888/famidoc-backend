@@ -109,6 +109,15 @@ export interface ComplaintsSession {
     status: 'NO_SHOW' | 'COMPLETED' | 'PENDING_RECORD',
     refund: { contractId: string; encounterType: string } | null,
   ): Promise<boolean>;
+  /** Tự động xếp lịch khám bù sớm nhất cho ca NO_SHOW khi admin chọn khắc phục sự cố, và gửi thông báo cho cả Gia đình lẫn Bác sĩ. */
+  scheduleMakeupEncounter?(
+    missedEncounterId: string,
+    options?: { complaintId?: string; complaintCode?: string },
+  ): Promise<{
+    makeupEncounterId: string;
+    scheduledDate: Date;
+    slotWindow: 'MORNING' | 'AFTERNOON';
+  } | null>;
 }
 export interface IComplaintsRepository {
   transaction<T>(work: (session: ComplaintsSession) => Promise<T>): Promise<T>;
