@@ -39,7 +39,6 @@ import {
   TimelineQuery,
   UploadBookDocumentDto,
 } from '../dtos/share-prescription.dto';
-import { SaveHomeEnvironmentDto } from '../dtos/home-environment.dto';
 import {
   SubmitReferralResultDto,
   UpdatePatientAdherenceDto,
@@ -259,48 +258,6 @@ export class MedicalBooksController {
     @Body() dto: UpdateVisitPatientProfileDto,
   ) {
     return this.prescriptions.updateVisitPatientProfile(req.user, id, dto);
-  }
-
-  @Get('visits/:id/home-environment/previous')
-  @Roles('DOCTOR')
-  @Header('Cache-Control', 'private, no-store')
-  @ApiOperation({
-    summary:
-      'Lấy thông tin môi trường sống của lần khám trước trong cùng hợp đồng',
-  })
-  previousHomeEnvironment(
-    @Req() req: AuthenticatedRequest,
-    @Param('id', ParseUUIDPipe) id: string,
-  ) {
-    return this.books.previousHomeEnvironment(req.user, id);
-  }
-
-  @Get('visits/:id/home-environment')
-  @Roles('DOCTOR')
-  @Header('Cache-Control', 'private, no-store')
-  @ApiOperation({
-    summary: 'Lấy thông tin môi trường sống và thành viên tham gia buổi khám',
-  })
-  homeEnvironment(
-    @Req() req: AuthenticatedRequest,
-    @Param('id', ParseUUIDPipe) id: string,
-  ) {
-    return this.books.homeEnvironment(req.user, id);
-  }
-
-  @Put('visits/:id/home-environment')
-  @Roles('DOCTOR')
-  @Header('Cache-Control', 'private, no-store')
-  @ApiOperation({
-    summary:
-      'Bác sĩ lưu thông tin môi trường sống và trạng thái tham gia buổi khám',
-  })
-  saveHomeEnvironment(
-    @Req() req: AuthenticatedRequest,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: SaveHomeEnvironmentDto,
-  ) {
-    return this.books.saveHomeEnvironment(req.user, id, dto);
   }
 
   @Post('encounters/:encounterId/patients/:patientId/referral')

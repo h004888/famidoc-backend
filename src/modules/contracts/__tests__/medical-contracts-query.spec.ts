@@ -377,6 +377,34 @@ describe('Medical Contracts Query - List & Detail by Role (Task 5)', () => {
         service.findMedicalContractById(adminUser, 'non-existent-contract'),
       ).rejects.toThrow(NotFoundException);
     });
+
+    it('includes activeChildRenewal when upgrades contains PENDING_PAYMENT or PENDING_ACTIVATION', async () => {
+      const renewalChild = {
+        id: 'renewal-child-1',
+        contractNumber: 'CTR-2027-000001',
+        contractStatus: 'PENDING_ACTIVATION',
+        startDate: new Date('2027-01-01'),
+        endDate: new Date('2028-01-01'),
+        holdExpiresAt: null,
+        totalAmount: '12000000',
+        createdAt: new Date('2026-12-01'),
+      };
+      sessionMock.findMedicalContractById.mockResolvedValueOnce({
+        ...mockContractDetail,
+        upgrades: [renewalChild],
+      });
+
+      const result = await service.findMedicalContractById(
+        familyRepUser,
+        'contract-uuid-1',
+      );
+      expect(result.activeChildRenewal).toEqual(
+        expect.objectContaining({
+          id: 'renewal-child-1',
+          contractStatus: 'PENDING_ACTIVATION',
+        }),
+      );
+    });
   });
 
   describe('ContractsController HTTP Endpoints', () => {

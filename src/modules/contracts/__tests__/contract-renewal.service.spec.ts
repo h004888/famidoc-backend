@@ -558,4 +558,194 @@ describe('Contract Renewal Workflow (R1–R9)', () => {
       ),
     ).toBe(true);
   });
+
+  describe('Family 1-Step Self-Cancellation', () => {
+    it('ACTIVE: FAMILY_REP tự hủy 1 bước -> TERMINATED, xóa hold/panel, cascade childRenewals sang TERMINATED, ghi audit & gửi Notification cho BS + CSYT', async () => {
+      const mockTx = {
+        doctorContinuityIncident: {
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        },
+        notification: {
+          create: jest.fn().mockResolvedValue({ id: 'notif-1' }),
+        },
+      };
+      const slotLedgerMock = {
+        releaseContractHolds: jest.fn().mockResolvedValue(undefined),
+      };
+      const svcWithSlotLedger = new ContractsServiceImpl(
+        {
+          transaction: (work) => work(session as unknown as ContractsSession),
+        },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        slotLedgerMock as any,
+      );
+      (session as any).getTx = jest.fn().mockReturnValue(mockTx);
+      session.findChildRenewalsBySourceId.mockResolvedValueOnce([
+        makeOldContract({
+          id: 'ren-pending-pay',
+          contractStatus: 'PENDING_PAYMENT',
+          upgradedFromId: 'old-ctr-1',
+        }),
+        makeOldContract({
+          id: 'ren-pending-act',
+          contractStatus: 'PENDING_ACTIVATION',
+          upgradedFromId: 'old-ctr-1',
+        }),
+      ]);
+
+      const res = await svcWithSlotLedger.terminateContract(actor, 'old-ctr-1', {
+        action: 'REQUEST',
+        reason: 'Gia đình chuyển nơi sinh sống sang tỉnh khác',
+      });
+
+      expect(res).toEqual({
+        id: 'old-ctr-1',
+        contractStatus: 'TERMINATED',
+        terminationReason: 'Gia đình chuyển nơi sinh sống sang tỉnh khác',
+        refundProcessed: false,
+      });
+      expect(session.updateContractStatus).toHaveBeenCalledWith(
+        'old-ctr-1',
+        'TERMINATED',
+        'Gia đình chuyển nơi sinh sống sang tỉnh khác',
+      );
+      expect(session.cancelUnpaidRights).toHaveBeenCalledWith('old-ctr-1');
+      expect(slotLedgerMock.releaseContractHolds).toHaveBeenCalledWith(
+        mockTx,
+        'old-ctr-1',
+      );
+      expect(mockTx.doctorContinuityIncident.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ contractId: 'old-ctr-1' }),
+          data: expect.objectContaining({ status: 'CANCELLED' }),
+        }),
+      );
+      expect(session.updateContractStatus).toHaveBeenCalledWith(
+        'ren-pending-pay',
+        'TERMINATED',
+        'Hủy kỳ gia hạn chờ hiệu lực do hợp đồng kỳ hiện tại bị chấm dứt',
+      );
+      expect(session.updateContractStatus).toHaveBeenCalledWith(
+        'ren-pending-act',
+        'TERMINATED',
+        'Hủy kỳ gia hạn chờ hiệu lực do hợp đồng kỳ hiện tại bị chấm dứt',
+      );
+      expect(session.refreshDoctorPanel).toHaveBeenCalledWith('doctor-1');
+      expect(session.recordChange).toHaveBeenCalledWith(
+        'user-family-1',
+        expect.objectContaining({ id: 'old-ctr-1' }),
+        'FAMILY_SELF_TERMINATE_CONTRACT',
+        'old-ctr-1',
+      );
+      expect(mockTx.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            userId: 'user-doc-1',
+            type: 'CONTRACT_TERMINATED',
+            referenceId: 'old-ctr-1',
+          }),
+        }),
+      );
+      expect(mockTx.notification.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            userId: 'user-fac-1',
+            type: 'CONTRACT_TERMINATED',
+            referenceId: 'old-ctr-1',
+          }),
+        }),
+      );
+    });
+
+    it('PENDING_ACTIVATION: FAMILY_REP tự hủy kỳ gia hạn chờ hiệu lực -> TERMINATED và không ảnh hưởng hợp đồng cha', async () => {
+      session.findContractForUpdate.mockResolvedValueOnce(
+        makeOldContract({
+          id: 'ren-pending-act',
+          contractStatus: 'PENDING_ACTIVATION',
+          upgradedFromId: 'old-ctr-1',
+        }),
+      );
+
+      const res = await service.terminateContract(actor, 'ren-pending-act', {
+        action: 'REQUEST',
+        reason: 'Không còn nhu cầu gia hạn kỳ tiếp theo',
+      });
+
+      expect(res.contractStatus).toBe('TERMINATED');
+      expect(session.updateContractStatus).toHaveBeenCalledTimes(1);
+      expect(session.updateContractStatus).toHaveBeenCalledWith(
+        'ren-pending-act',
+        'TERMINATED',
+        'Không còn nhu cầu gia hạn kỳ tiếp theo',
+      );
+    });
+
+    it('409 Conflict: chặn tự hủy khi hợp đồng đang có ca khám IN_PROGRESS / PENDING_RECORD / DISPUTED', async () => {
+      session.hasEncounterInProgress.mockResolvedValueOnce(true);
+
+      await expect(
+        service.terminateContract(actor, 'old-ctr-1', {
+          action: 'REQUEST',
+          reason: 'Gia đình muốn hủy gói ngay lập tức',
+        }),
+      ).rejects.toThrow(ConflictException);
+      expect(session.updateContractStatus).not.toHaveBeenCalled();
+    });
+
+    it('createRefundRequest: từ chối 409 Conflict đối với hợp đồng hoặc kỳ gia hạn bị TERMINATED do tự hủy', async () => {
+      const mockPrisma: any = {
+        $transaction: (fn: any) => fn(mockPrisma),
+        medicalContract: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'ren-terminated',
+            familyId: 'family-1',
+            contractStatus: 'TERMINATED',
+            upgradedFromId: 'old-ctr-1',
+            totalAmount: 3_500_000,
+            familyUnit: { representativeUserId: 'user-family-1' },
+            invoices: [{ id: 'inv-paid-1' }],
+            creditTransferTarget: null,
+            refundRequest: null,
+          }),
+        },
+      };
+      const svcWithPrisma = new ContractsServiceImpl({
+        prisma: mockPrisma,
+        transaction: (w: any) => w(session as unknown as ContractsSession),
+      } as any);
+
+      await expect(
+        svcWithPrisma.createRefundRequest(actor, 'ren-terminated', {
+          bankName: 'Vietcombank',
+          accountNumber: '0123456789',
+          accountHolder: 'NGUYEN VAN A',
+        }),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('HEALTHCARE_FACILITY REQUEST vẫn đi qua luồng tạo đề nghị chấm dứt 3 bên như cũ', async () => {
+      (session as any).createTermination = jest.fn().mockResolvedValue({
+        id: 'term-req-1',
+        status: 'PENDING',
+      });
+      const facActor = {
+        id: 'user-fac-1',
+        role: 'HEALTHCARE_FACILITY' as const,
+        familyUnitId: null,
+      };
+
+      const res = await service.terminateContract(facActor, 'old-ctr-1', {
+        action: 'REQUEST',
+        reason: 'Cơ sở y tế đề nghị chấm dứt theo thỏa thuận',
+      });
+
+      expect((session as any).createTermination).toHaveBeenCalled();
+      expect(session.updateContractStatus).not.toHaveBeenCalled();
+      expect(res).toEqual({ id: 'term-req-1', status: 'PENDING' });
+    });
+  });
 });

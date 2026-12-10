@@ -19,7 +19,6 @@ import { PrismaService } from '../../../core/database/prisma.service';
 import { BaseApiException } from '../../../core/exceptions/api.exception';
 import { StorageService } from '../../../core/services/storage.service';
 import { validateUploadedDocumentFile } from '../../../core/validation/document-file.validator';
-import type { SaveHomeEnvironmentDto } from '../dtos/home-environment.dto';
 import type {
   SubmitReferralResultDto,
   UpdatePatientAdherenceDto,
@@ -1117,7 +1116,6 @@ export class MedicalBooksService {
     consultNote?: any;
     encounterStatus?: string | null;
     doctorCompletedAt?: Date | null;
-    homeEnvironment: any;
     prescription: any;
     sameEmrHistory: any[];
     chainedPredecessors: any[];
@@ -1139,7 +1137,6 @@ export class MedicalBooksService {
       consultNote = null,
       encounterStatus = null,
       doctorCompletedAt = null,
-      homeEnvironment,
       prescription,
       sameEmrHistory,
       chainedPredecessors,
@@ -1216,7 +1213,6 @@ export class MedicalBooksService {
         : null,
       diagnoses: clinicalEmr?.diagnoses ?? [],
       homeMedications: clinicalEmr?.homeMedications ?? [],
-      homeEnvironment: homeEnvironment ?? null,
       progression: clinicalEmr?.progression ?? null,
       prescription: prescription ? prescriptionView(prescription) : null,
       prescriptionHistory: [...sameEmrHistory, ...chainedPredecessors].map(
@@ -1251,20 +1247,6 @@ export class MedicalBooksService {
             followUpAdvice: true,
             sharedAt: true,
             updatedAt: true,
-          },
-        },
-        homeEnvironment: {
-          select: {
-            id: true,
-            encounterId: true,
-            visitAddress: true,
-            primaryInformantName: true,
-            housingNotes: true,
-            fallRisk: true,
-            waterSource: true,
-            smokingInHouse: true,
-            pets: true,
-            notes: true,
           },
         },
         participants: {
@@ -1649,7 +1631,6 @@ export class MedicalBooksService {
       isDoctor,
       homeVisitAddress:
         contract.homeVisitAddress ||
-        visit.homeEnvironment?.visitAddress ||
         contract.familyUnit?.homeAddress ||
         null,
       onSiteContactPhone:
@@ -1661,7 +1642,6 @@ export class MedicalBooksService {
       consultNote,
       encounterStatus: encounterStatus ?? null,
       doctorCompletedAt: doctorCompletedAt ?? null,
-      homeEnvironment: visit.homeEnvironment,
       prescription,
       sameEmrHistory,
       chainedPredecessors,
@@ -1728,299 +1708,6 @@ export class MedicalBooksService {
     }
     assertHomeVisitArrivalConfirmed(visit);
     return visit;
-  }
-
-  async previousHomeEnvironment(actor: AuthenticatedUser, encounterId: string) {
-    const visit = await this.prisma.encounter.findFirst({
-      where: {
-        id: encounterId,
-        doctor: activePrescribingDoctor(actor.id),
-      },
-      select: {
-        id: true,
-        contractId: true,
-        scheduledDate: true,
-      },
-    });
-    if (!visit) {
-      throw new NotFoundException(
-        'Không tìm thấy buổi khám trong phạm vi của bạn.',
-      );
-    }
-
-    const previous = await this.prisma.encounterHomeEnvironment.findFirst({
-      where: {
-        encounter: {
-          contractId: visit.contractId,
-          id: { not: visit.id },
-          scheduledDate: { lt: visit.scheduledDate },
-        },
-      },
-      orderBy: [
-        { encounter: { scheduledDate: 'desc' } },
-        { encounter: { scheduledTime: 'desc' } },
-        { updatedAt: 'desc' },
-      ],
-      select: {
-        encounterId: true,
-        housingNotes: true,
-        waterSource: true,
-        pets: true,
-        fallRisk: true,
-        smokingInHouse: true,
-        notes: true,
-        encounter: {
-          select: { scheduledDate: true },
-        },
-      },
-    });
-
-    if (!previous) return null;
-
-    const sourceDate =
-      previous.encounter?.scheduledDate instanceof Date
-        ? previous.encounter.scheduledDate.toISOString().slice(0, 10)
-        : String(previous.encounter?.scheduledDate ?? '').slice(0, 10);
-
-    return {
-      sourceEncounterId: previous.encounterId,
-      sourceDate,
-      housingNotes: previous.housingNotes ?? null,
-      waterSource: previous.waterSource ?? null,
-      pets: previous.pets ?? null,
-      fallRisk: previous.fallRisk ?? null,
-      smokingInHouse: previous.smokingInHouse ?? null,
-      notes: previous.notes ?? null,
-    };
-  }
-
-  async homeEnvironment(actor: AuthenticatedUser, encounterId: string) {
-    const visit = await this.prisma.encounter.findFirst({
-      where: {
-        id: encounterId,
-        doctor: activePrescribingDoctor(actor.id),
-      },
-      select: {
-        id: true,
-        encounterType: true,
-        familyConfirmedArrivalAt: true,
-        homeEnvironment: {
-          select: {
-            id: true,
-            encounterId: true,
-            visitAddress: true,
-            primaryInformantName: true,
-            housingNotes: true,
-            fallRisk: true,
-            waterSource: true,
-            smokingInHouse: true,
-            pets: true,
-            notes: true,
-            updatedAt: true,
-          },
-        },
-        participants: {
-          select: {
-            patientId: true,
-            attendanceStatus: true,
-            absenceReason: true,
-            patient: {
-              select: { id: true, fullName: true },
-            },
-          },
-        },
-      },
-    });
-    if (!visit) {
-      throw new NotFoundException(
-        'Không tìm thấy buổi khám trong phạm vi của bạn.',
-      );
-    }
-    assertHomeVisitArrivalConfirmed(visit);
-    return {
-      encounterId: visit.id,
-      homeEnvironment: visit.homeEnvironment ?? null,
-      participants: visit.participants.map((p) => ({
-        patientId: p.patientId,
-        fullName: p.patient.fullName,
-        attendanceStatus: p.attendanceStatus,
-        absenceReason: p.absenceReason,
-      })),
-    };
-  }
-
-  private validateHomeEnvironmentParticipants(
-    participantsInput: NonNullable<SaveHomeEnvironmentDto['participants']>,
-  ): void {
-    for (let i = 0; i < participantsInput.length; i += 1) {
-      const p = participantsInput[i];
-      if (p.attendanceStatus === 'ABSENT') {
-        const reason = (p.absenceReason ?? '').trim();
-        if (reason.length < 3 || reason.length > 255) {
-          throw new BaseApiException({
-            errorCode: ValidationErrorCode.VALIDATION_FAILED,
-            status: HttpStatus.UNPROCESSABLE_ENTITY,
-            message: 'Vui lòng ghi lý do vắng mặt.',
-            detail: 'Vui lòng ghi lý do vắng mặt.',
-            invalidParams: [
-              {
-                field: `participants[${i}].absenceReason`,
-                issue:
-                  reason.length === 0
-                    ? ValidationIssue.REQUIRED
-                    : reason.length < 3
-                      ? ValidationIssue.MIN_LENGTH
-                      : ValidationIssue.MAX_LENGTH,
-                message: 'Vui lòng ghi lý do vắng mặt.',
-              },
-            ],
-          });
-        }
-      }
-    }
-  }
-
-  private async upsertHomeEnvironmentParticipants(
-    tx: Prisma.TransactionClient,
-    encounterId: string,
-    contractId: string,
-    familyId: string,
-    participantsInput: NonNullable<SaveHomeEnvironmentDto['participants']>,
-  ) {
-    const savedParticipants: Awaited<
-      ReturnType<typeof tx.encounterParticipant.upsert>
-    >[] = [];
-    if (participantsInput.length === 0) return savedParticipants;
-
-    const patientIds = Array.from(
-      new Set(participantsInput.map((p) => p.patientId)),
-    );
-    const members = await tx.patient.findMany({
-      where: {
-        id: { in: patientIds },
-        familyId,
-        status: 'ACTIVE',
-        ...(contractId
-          ? {
-              contractMembers: { some: { contractId } },
-            }
-          : {}),
-      },
-      select: { id: true },
-    });
-    const memberSet = new Set(members.map((m) => m.id));
-    if (patientIds.some((pid) => !memberSet.has(pid))) {
-      throw new NotFoundException(
-        'Không tìm thấy thành viên đang theo dõi thuộc hợp đồng của buổi khám này.',
-      );
-    }
-
-    const existingParticipants = await tx.encounterParticipant.findMany({
-      where: {
-        encounterId,
-        patientId: { in: patientIds },
-      },
-      select: { patientId: true, attendanceStatus: true },
-    });
-    const existingMap = new Map(
-      existingParticipants.map((e) => [e.patientId, e.attendanceStatus]),
-    );
-
-    for (const p of participantsInput) {
-      const existingStatus = existingMap.get(p.patientId);
-      if (existingStatus === 'EXAMINED') {
-        const msg =
-          p.attendanceStatus === 'ABSENT'
-            ? 'Thành viên đã được khám, không thể chuyển sang vắng mặt.'
-            : 'Thành viên đã được khám, không thể thay đổi trạng thái điểm danh.';
-        throw new BaseApiException({
-          errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-          status: HttpStatus.CONFLICT,
-          message: msg,
-          detail: msg,
-          conditions: [
-            {
-              code: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
-              condition: 'Thành viên chưa ở trạng thái đã khám (EXAMINED)',
-              message: msg,
-            },
-          ],
-        });
-      }
-      const absenceReason =
-        p.attendanceStatus === 'ABSENT' ? p.absenceReason!.trim() : null;
-      const saved = await tx.encounterParticipant.upsert({
-        where: {
-          encounterId_patientId: {
-            encounterId,
-            patientId: p.patientId,
-          },
-        },
-        create: {
-          encounterId,
-          patientId: p.patientId,
-          attendanceStatus: p.attendanceStatus,
-          absenceReason,
-        },
-        update: {
-          attendanceStatus: p.attendanceStatus,
-          absenceReason,
-        },
-      });
-      savedParticipants.push(saved);
-    }
-
-    return savedParticipants;
-  }
-
-  async saveHomeEnvironment(
-    actor: AuthenticatedUser,
-    encounterId: string,
-    dto: SaveHomeEnvironmentDto,
-  ) {
-    const participantsInput = dto.participants ?? [];
-    this.validateHomeEnvironmentParticipants(participantsInput);
-
-    return this.prisma.$transaction(async (tx) => {
-      const visit = await this.resolveDoctorVisit(tx, actor, encounterId);
-
-      const envFields = [
-        'visitAddress',
-        'primaryInformantName',
-        'housingNotes',
-        'fallRisk',
-        'waterSource',
-        'smokingInHouse',
-        'pets',
-        'notes',
-      ] as const;
-
-      const envPayload: Record<string, unknown> = {};
-      for (const field of envFields) {
-        if (dto[field] !== undefined) {
-          envPayload[field] = dto[field];
-        }
-      }
-
-      const homeEnvironment = await tx.encounterHomeEnvironment.upsert({
-        where: { encounterId },
-        create: {
-          encounterId,
-          ...envPayload,
-        },
-        update: envPayload,
-      });
-
-      const savedParticipants = await this.upsertHomeEnvironmentParticipants(
-        tx,
-        encounterId,
-        visit.contractId,
-        visit.contract.familyId,
-        participantsInput,
-      );
-
-      return { homeEnvironment, participants: savedParticipants };
-    });
   }
 
   async upsertReferralOrder(

@@ -390,7 +390,6 @@ export class FacilityOversightService {
             familyJoinedAt: encounter.telehealthSession.familyJoinedAt?.toISOString() ?? null,
           }
         : null,
-      homeEnvironment: encounter.homeEnvironment ?? null,
       prescriptionCount: encounter.clinicalEmrs.reduce((sum, emr) => sum + emr.prescriptions.length, 0),
       medicalRecordCount: encounter.clinicalEmrs.length,
       consultNoteCount: encounter.consultNotes.length,

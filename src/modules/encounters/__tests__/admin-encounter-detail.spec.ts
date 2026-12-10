@@ -148,7 +148,6 @@ describe('Admin Encounter Detail (GET /api/v1/encounters/admin/:id/detail)', () 
       },
     ],
     rescheduleRequests: [],
-    homeEnvironment: null,
     telehealthSession: null,
     consultNotes: [],
     clinicalEmrs: [],
@@ -185,18 +184,6 @@ describe('Admin Encounter Detail (GET /api/v1/encounters/admin/:id/detail)', () 
   it('returns comprehensive HOME_VISIT detail with contract period, facility, home environment, EMR and prescriptions', async () => {
     findAdminEncounterDetailMock.mockResolvedValue(
       buildBaseEncounter({
-        homeEnvironment: {
-          id: 'env-1',
-          encounterId: 'enc-home-1',
-          visitAddress: '123 Lê Lợi, Q1, TP.HCM',
-          primaryInformantName: 'Trần Thị Mai',
-          housingNotes: 'Nhà 2 tầng thông thoáng',
-          fallRisk: true,
-          waterSource: 'Nước máy',
-          smokingInHouse: false,
-          pets: 'Không',
-          notes: 'Cần lắp tay vịn nhà tắm',
-        },
         clinicalEmrs: [
           {
             id: 'emr-1',
@@ -307,7 +294,7 @@ describe('Admin Encounter Detail (GET /api/v1/encounters/admin/:id/detail)', () 
     expect(result.doctor.facility.facilityName).toBe(
       'Bệnh viện Đa khoa Quốc tế Bạch Mai',
     );
-    expect(result.homeEnvironment.fallRisk).toBe(true);
+    expect(result).not.toHaveProperty('homeEnvironment');
     expect(result.clinicalEmrs).toHaveLength(1);
     expect(result.clinicalEmrs[0].hasDoctorSignature).toBe(true);
     expect(result.clinicalEmrs[0].doctorSignatureHash).toBeUndefined();
@@ -317,7 +304,6 @@ describe('Admin Encounter Detail (GET /api/v1/encounters/admin/:id/detail)', () 
     expect(result.clinicalEmrs[0].prescriptions[0].doctorSignature).toBeUndefined();
     expect(result.clinicalEmrs[0].prescriptions[0].details).toHaveLength(1);
     expect(result.adminSummary).toMatchObject({
-      hasHomeEnvironment: true,
       hasClinicalEmr: true,
       emrCount: 1,
       finalizedEmrCount: 1,
@@ -328,9 +314,12 @@ describe('Admin Encounter Detail (GET /api/v1/encounters/admin/:id/detail)', () 
       hasHomeMedications: true,
       hasReferralOrder: false,
     });
+    expect(result.adminSummary).not.toHaveProperty('hasHomeEnvironment');
+    expect(result.adminSummary.examinedItems).not.toContain(
+      'Đánh giá môi trường sống tại nhà',
+    );
     expect(result.adminSummary.examinedItems).toEqual(
       expect.arrayContaining([
-        'Đánh giá môi trường sống tại nhà',
         'Đo chỉ số sinh hiệu',
         'Bệnh án lâm sàng (1 hồ sơ)',
         'Rà soát tủ thuốc tại nhà',
@@ -394,7 +383,6 @@ describe('Admin Encounter Detail (GET /api/v1/encounters/admin/:id/detail)', () 
     });
     expect(result.consultNotes).toHaveLength(1);
     expect(result.adminSummary).toMatchObject({
-      hasHomeEnvironment: false,
       hasClinicalEmr: false,
       hasConsultNotes: true,
       consultNoteCount: 1,

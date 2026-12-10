@@ -83,16 +83,6 @@ function buildEncounterDetail(overrides: Partial<EncounterDetailRecord> = {}): E
       },
     ],
     telehealthSession: null,
-    homeEnvironment: {
-      visitAddress: '123 Lê Lợi, Q1',
-      primaryInformantName: 'Anh Minh',
-      housingNotes: 'Nhà sạch sẽ',
-      fallRisk: true,
-      waterSource: 'Nước máy',
-      smokingInHouse: false,
-      pets: 'Không',
-      notes: null,
-    },
     doctorReview: {
       ratingStars: 5,
       reviewComment: 'Bác sĩ khám rất kỹ và tận tâm',
@@ -438,7 +428,7 @@ describe('FacilityOversightService', () => {
         }),
       );
       expect(detail.timeline.arrivedAt).toBe('2026-12-01T09:15:00.000Z');
-      expect(detail.homeEnvironment?.visitAddress).toBe('123 Lê Lợi, Q1');
+      expect(detail).not.toHaveProperty('homeEnvironment');
       expect(detail.review?.reviewComment).toBe('Bác sĩ khám rất kỹ và tận tâm');
       expect(detail.medicalRecords[0]).toMatchObject({
         anamnesis: 'Đau âm ỉ 3 ngày',

@@ -2769,7 +2769,6 @@ export class EncountersServiceImpl implements IEncountersService {
         (rx) => rx.status !== 'CANCELLED',
       );
       const consultNotes = encounter.consultNotes ?? [];
-      const hasHomeEnvironment = Boolean(encounter.homeEnvironment);
       const hasVitalSigns = clinicalEmrs.some(
         (emr) => (emr.vitalSigns?.length ?? 0) > 0,
       );
@@ -2783,9 +2782,6 @@ export class EncountersServiceImpl implements IEncountersService {
         encounter.telehealthSession?._count?.messages ?? 0;
 
       const examinedItems: string[] = [];
-      if (hasHomeEnvironment) {
-        examinedItems.push('Đánh giá môi trường sống tại nhà');
-      }
       if (encounter.telehealthSession) {
         examinedItems.push('Phiên tư vấn trực tuyến (Video/Chat)');
       }
@@ -2841,7 +2837,6 @@ export class EncountersServiceImpl implements IEncountersService {
         clinicalEmrs,
         consultNotes,
         adminSummary: {
-          hasHomeEnvironment,
           hasClinicalEmr: clinicalEmrs.length > 0,
           emrCount: clinicalEmrs.length,
           finalizedEmrCount: clinicalEmrs.filter((e) => e.isFinalized).length,
