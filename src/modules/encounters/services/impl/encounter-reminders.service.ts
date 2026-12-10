@@ -325,12 +325,16 @@ export class EncounterRemindersService
     ) {
       return;
     }
+    const visitLabel =
+      enc.encounterType === 'TELEHEALTH' ? '[Tư vấn Video] ' : '[Khám tại nhà] ';
+    const contractCode = (enc.contract as { contractNumber?: string | null })
+      ?.contractNumber?.trim();
+    const prefix = contractCode ? `[#${contractCode}] ${visitLabel}` : visitLabel;
     if (enc.doctor?.user?.id) {
       notifications.push({
         userId: enc.doctor.user.id,
         title: 'Nhắc hoàn tất hồ sơ khám trước 23:59',
-        content:
-          'Ca khám hôm nay vẫn chưa được bấm Hoàn tất. Vui lòng chốt hồ sơ các thành viên và hoàn tất trước 23:59.',
+        content: `${prefix}Ca khám hôm nay vẫn chưa được bấm Hoàn tất. Vui lòng chốt hồ sơ các thành viên và hoàn tất trước 23:59.`,
         type: 'ENCOUNTER_RECORD_DUE_SOON',
         referenceId: enc.id,
       });
@@ -359,12 +363,16 @@ export class EncounterRemindersService
       return;
     }
     patch.recordOverdueAt = now;
+    const visitLabel =
+      enc.encounterType === 'TELEHEALTH' ? '[Tư vấn Video] ' : '[Khám tại nhà] ';
+    const contractCode = (enc.contract as { contractNumber?: string | null })
+      ?.contractNumber?.trim();
+    const prefix = contractCode ? `[#${contractCode}] ${visitLabel}` : visitLabel;
     if (enc.doctor?.user?.id) {
       notifications.push({
         userId: enc.doctor.user.id,
         title: 'Hồ sơ ca khám đã quá hạn (Mức 1)',
-        content:
-          'Ca khám đã quá hạn nộp hồ sơ 23:59 ngày khám. Vui lòng hoàn tất và nhập lý do nộp trễ.',
+        content: `${prefix}Ca khám đã quá hạn nộp hồ sơ 23:59 ngày khám. Vui lòng hoàn tất và nhập lý do nộp trễ.`,
         type: 'ENCOUNTER_RECORD_OVERDUE',
         referenceId: enc.id,
       });
