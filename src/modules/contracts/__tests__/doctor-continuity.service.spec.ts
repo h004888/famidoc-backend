@@ -635,6 +635,21 @@ describe('DoctorContinuityService', () => {
         },
       );
       expect(escalateRes.status).toBe('ESCALATED_NO_REPLACEMENT');
+
+      // Kiểm tra nội dung thông báo tiếng Việt sạch (không lộ raw enum OPEN / ESCALATED_NO_REPLACEMENT)
+      const allNotifRows = tx.notification.createMany.mock.calls.flatMap(
+        (call: any[]) => call[0]?.data ?? [],
+      );
+      const adminNotifs = allNotifRows.filter(
+        (row: any) => row.userId === ADMIN_USER_ID,
+      );
+      expect(adminNotifs.length).toBeGreaterThanOrEqual(2);
+      for (const row of adminNotifs) {
+        expect(row.content).not.toContain('OPEN');
+        expect(row.content).not.toContain('ESCALATED_NO_REPLACEMENT');
+      }
+      expect(adminNotifs.some((r: any) => r.content.includes('Đang chờ CSYT đề xuất bác sĩ thay thế'))).toBe(true);
+      expect(adminNotifs.some((r: any) => r.content.includes('Đã chuyển Admin điều phối do chưa có bác sĩ thay thế'))).toBe(true);
     });
   });
 

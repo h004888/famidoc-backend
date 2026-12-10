@@ -164,6 +164,7 @@ describe('ContractLifecycleWorkerService (R1, R2, R3)', () => {
           .mockResolvedValueOnce([
             {
               id: 'ren-paused',
+              contractNumber: 'HD-4P-2026-0099',
               upgradedFromId: 'old-1',
               doctorId: 'doc-paused',
               startDate: new Date('2026-12-11T00:00:00.000Z'),
@@ -207,11 +208,13 @@ describe('ContractLifecycleWorkerService (R1, R2, R3)', () => {
             userId: 'u-fac-1',
             type: 'RENEWAL_ACTIVATION_BLOCKED',
             referenceId: 'ren-paused',
+            content: expect.stringContaining('HD-4P-2026-0099'),
           }),
           expect.objectContaining({
             userId: 'admin-1',
             type: 'RENEWAL_ACTIVATION_BLOCKED',
             referenceId: 'ren-paused',
+            content: expect.not.stringContaining('ren-paused'),
           }),
         ]),
       }),

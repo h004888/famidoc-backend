@@ -1253,12 +1253,14 @@ export class EncountersServiceImpl implements IEncountersService {
         const addressSegment = visitAddress
           ? ` (Địa chỉ: ${visitAddress})`
           : '';
+        const titleSuffix = contractLabel ? ` (${contractLabel})` : '';
+        const contentPrefix = contractLabel ? `[${contractLabel}] ` : '';
         await session.createNotification({
           userId: encounter.doctor.user.id,
-          title: `Gia đình đã xác nhận bác sĩ có mặt (${contractLabel})`,
+          title: `Gia đình đã xác nhận bác sĩ có mặt${titleSuffix}`,
           content: hasDoctorCompleted
-            ? `[${contractLabel}] Đại diện gia đình đã xác nhận bạn có mặt tại nhà${addressSegment} và hồ sơ khám đã hoàn tất.`
-            : `[${contractLabel}] Đại diện gia đình đã xác nhận bạn có mặt tại nhà${addressSegment}. Vui lòng hoàn tất ghi bệnh án và đơn thuốc.`,
+            ? `${contentPrefix}Đại diện gia đình đã xác nhận bạn có mặt tại nhà${addressSegment} và hồ sơ khám đã hoàn tất.`
+            : `${contentPrefix}Đại diện gia đình đã xác nhận bạn có mặt tại nhà${addressSegment}. Vui lòng hoàn tất ghi bệnh án và đơn thuốc.`,
           type: 'ENCOUNTER_ARRIVAL_CONFIRMED',
           referenceId: encounter.id,
         });
@@ -1685,20 +1687,6 @@ export class EncountersServiceImpl implements IEncountersService {
       !isForcedReplacementReschedule &&
       now.getTime() > deadlineUtc.getTime()
     ) {
-      await session.createAuditLog(
-        actorId,
-        'RESCHEDULE_REJECTED_PAST_DEADLINE',
-        encounter.id,
-      );
-      await session.createNotification({
-        userId: actorId,
-        title: 'Yêu cầu đổi lịch bị từ chối do quá thời hạn báo trước',
-        content:
-          'Yêu cầu đổi lịch phải được gửi trước 20:00 tối hôm trước ngày khám. Vui lòng liên hệ Hotline hỗ trợ nếu có việc khẩn cấp.',
-        type: 'RESCHEDULE_REJECTED_UNDER_4H',
-        referenceId: encounter.id,
-      });
-
       throw new BadRequestException(
         'Yêu cầu đổi lịch phải được gửi trước 20:00 tối hôm trước ngày khám cũ.',
       );
@@ -2223,16 +2211,19 @@ export class EncountersServiceImpl implements IEncountersService {
       requestId,
     );
 
-    const notifications: Prisma.NotificationUncheckedCreateInput[] = [
-      {
-        userId: encounter.contract.familyUnit.representativeUserId,
+    const isTelehealth = encounter.encounterType === EncounterType.TELEHEALTH;
+    const notifications: Prisma.NotificationUncheckedCreateInput[] = [];
+    const familyRepUserId = encounter.contract.familyUnit.representativeUserId;
+    if (familyRepUserId && familyRepUserId !== actorId) {
+      notifications.push({
+        userId: familyRepUserId,
         title: 'Yêu cầu đổi lịch đã bị từ chối',
         content: `Yêu cầu đổi lịch không được chấp thuận. Lịch khám cũ vẫn được giữ nguyên.`,
         type: 'ENCOUNTER_RESCHEDULE_REJECTED',
         referenceId: encounter.id,
-      },
-    ];
-    if (encounter.doctor.user?.id) {
+      });
+    }
+    if (encounter.doctor.user?.id && encounter.doctor.user.id !== actorId) {
       notifications.push({
         userId: encounter.doctor.user.id,
         title: 'Yêu cầu đổi lịch đã bị từ chối',
@@ -2241,7 +2232,11 @@ export class EncountersServiceImpl implements IEncountersService {
         referenceId: encounter.id,
       });
     }
-    if (encounter.contract.facility.user?.id) {
+    if (
+      !isTelehealth &&
+      encounter.contract.facility.user?.id &&
+      encounter.contract.facility.user.id !== actorId
+    ) {
       notifications.push({
         userId: encounter.contract.facility.user.id,
         title: 'Thông báo đồng bộ: Yêu cầu đổi lịch bị từ chối',
@@ -2250,7 +2245,9 @@ export class EncountersServiceImpl implements IEncountersService {
         referenceId: encounter.id,
       });
     }
-    await session.createNotifications(notifications);
+    if (notifications.length > 0) {
+      await session.createNotifications(notifications);
+    }
     return rejected;
   }
 
@@ -2409,16 +2406,18 @@ export class EncountersServiceImpl implements IEncountersService {
         newDateStr,
         newTimeStr,
       );
-      const notifications: Prisma.NotificationUncheckedCreateInput[] = [
-        {
-          userId: encounter.contract.familyUnit.representativeUserId,
+      const notifications: Prisma.NotificationUncheckedCreateInput[] = [];
+      const familyRepUserId = encounter.contract.familyUnit.representativeUserId;
+      if (familyRepUserId && familyRepUserId !== actor.id) {
+        notifications.push({
+          userId: familyRepUserId,
           title: 'Đổi lịch khám thành công',
           content: `Lịch khám đã được cập nhật sang ${newSlotText}.`,
           type: 'ENCOUNTER_RESCHEDULE_APPROVED',
           referenceId: encounter.id,
-        },
-      ];
-      if (encounter.doctor.user?.id) {
+        });
+      }
+      if (encounter.doctor.user?.id && encounter.doctor.user.id !== actor.id) {
         notifications.push({
           userId: encounter.doctor.user.id,
           title: 'Đổi lịch khám thành công',
@@ -2427,7 +2426,11 @@ export class EncountersServiceImpl implements IEncountersService {
           referenceId: encounter.id,
         });
       }
-      if (encounter.contract.facility.user?.id) {
+      if (
+        !isTelehealth &&
+        encounter.contract.facility.user?.id &&
+        encounter.contract.facility.user.id !== actor.id
+      ) {
         notifications.push({
           userId: encounter.contract.facility.user.id,
           title: 'Đồng bộ lịch khám: Đã đổi giờ thành công',
@@ -2436,7 +2439,9 @@ export class EncountersServiceImpl implements IEncountersService {
           referenceId: encounter.id,
         });
       }
-      await session.createNotifications(notifications);
+      if (notifications.length > 0) {
+        await session.createNotifications(notifications);
+      }
       return approved;
     });
   }
@@ -3147,7 +3152,7 @@ export class EncountersServiceImpl implements IEncountersService {
           userId: familyRepId,
           title: 'Bác sĩ đã chốt kế hoạch khám định kỳ',
           content: `Bác sĩ ${contract.doctor?.user?.fullName || ''} đã chốt khung lịch khám định kỳ ${updated.length} lần trong năm cho gia đình. Vui lòng xem và xác nhận lịch hẹn.`,
-          type: 'ENCOUNTER_FINALIZED_BY_DOCTOR',
+          type: 'ENCOUNTER_CADENCE_FINALIZED',
           referenceId: contractId,
         });
       }

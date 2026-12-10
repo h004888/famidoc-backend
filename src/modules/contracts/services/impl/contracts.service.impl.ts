@@ -719,6 +719,7 @@ export class ContractsServiceImpl
           saved,
           'ACCEPT_CLINICAL_REVIEW',
           contractId,
+          { skipNotification: true },
         );
         return saved;
       });
@@ -869,6 +870,7 @@ export class ContractsServiceImpl
           saved,
           'REJECT_MEDICAL_CONTRACT',
           contractId,
+          { skipNotification: true },
         );
         return saved;
       });
@@ -2251,6 +2253,7 @@ export class ContractsServiceImpl
       item,
       'CREATE_INITIAL_MEDICAL_CONTRACT',
       item.id,
+      { skipNotification: true },
     );
 
     return {

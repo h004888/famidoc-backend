@@ -83,6 +83,28 @@ describe('MedicalBooksService — ReferralOrder & Patient Adherence', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           userId: 'fam-user-1',
+          title: 'Có phiếu chỉ định khám thêm mới',
+          type: 'REFERRAL_ORDER_ISSUED',
+        }),
+      }),
+    );
+
+    // Khi cập nhật phiếu chỉ định đã tồn tại -> dùng tiêu đề cập nhật thay vì "mới"
+    tx.notification.create.mockClear();
+    tx.clinicalEmr.findUnique.mockResolvedValue({
+      id: 'emr-1',
+      referralOrder: { id: 'ref-1', referralCode: 'REF-12345678' },
+    });
+    await service.upsertReferralOrder(doctorActor, 'enc-1', 'pat-1', {
+      targetFacilityName: 'Khoa Tim mạch - BV Bạch Mai',
+      reasonForReferral: 'Siêu âm tim Doppler',
+      clinicalSummary: 'Đau ngực trái khi gắng sức',
+    });
+    expect(tx.notification.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          userId: 'fam-user-1',
+          title: 'Phiếu chỉ định khám thêm đã được cập nhật',
           type: 'REFERRAL_ORDER_ISSUED',
         }),
       }),

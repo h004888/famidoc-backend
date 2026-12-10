@@ -36,6 +36,12 @@ describe('PrismaContractsSession Documenso & legacy signature helpers', () => {
       complaint: {
         count: jest.fn().mockResolvedValue(0),
       },
+      auditLog: {
+        create: jest.fn().mockResolvedValue({ id: 'audit-1' }),
+      },
+      notification: {
+        createMany: jest.fn().mockResolvedValue({ count: 2 }),
+      },
     };
   }
 
@@ -367,5 +373,48 @@ describe('PrismaContractsSession Documenso & legacy signature helpers', () => {
         },
       },
     });
+  });
+
+  it('recordChange(): loại actorId khỏi notifyContractParties và tôn trọng skipNotification', async () => {
+    const tx = makeMockTx();
+    const session = new PrismaContractsSession(tx as any);
+    const contract = {
+      id: 'ctr-1',
+      familyId: 'fam-1',
+      contractNumber: 'MC-2026-001',
+      familyUnit: { representativeUserId: 'user-family' },
+      facility: { userId: 'user-facility' },
+      doctor: { userId: 'user-doctor' },
+    };
+
+    await session.recordChange('user-doctor', contract as any, 'SIGN', 'ctr-1');
+
+    expect(tx.auditLog.create).toHaveBeenCalledTimes(1);
+    expect(tx.notification.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          userId: 'user-family',
+          type: 'CONTRACT',
+          referenceId: 'ctr-1',
+        }),
+        expect.objectContaining({
+          userId: 'user-facility',
+          type: 'CONTRACT',
+          referenceId: 'ctr-1',
+        }),
+      ],
+    });
+
+    tx.notification.createMany.mockClear();
+    await session.recordChange(
+      'user-doctor',
+      contract as any,
+      'ACCEPT_CLINICAL_REVIEW',
+      'ctr-1',
+      { skipNotification: true },
+    );
+
+    expect(tx.auditLog.create).toHaveBeenCalledTimes(2);
+    expect(tx.notification.createMany).not.toHaveBeenCalled();
   });
 });

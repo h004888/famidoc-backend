@@ -66,6 +66,7 @@ export class ContractLifecycleWorkerService
   private async activatePendingRenewal(
     renewal: {
       id: string;
+      contractNumber?: string | null;
       upgradedFromId: string | null;
       doctorId: string | null;
       startDate: Date;
@@ -168,6 +169,7 @@ export class ContractLifecycleWorkerService
         {
           id: renewal.id,
           familyId: '',
+          contractNumber: renewal.contractNumber ?? null,
           familyUnit: renewal.familyUnit,
           facility: renewal.facility,
           doctor: renewal.doctor,
@@ -184,6 +186,7 @@ export class ContractLifecycleWorkerService
     tx: any,
     renewal: {
       id: string;
+      contractNumber?: string | null;
       doctorId: string | null;
       facility: { userId: string };
     },
@@ -215,10 +218,13 @@ export class ContractLifecycleWorkerService
     }
     if (targets.size === 0) return;
 
+    const renewalLabel = renewal.contractNumber?.trim()
+      ? `Hợp đồng gia hạn ${renewal.contractNumber.trim()}`
+      : 'Hợp đồng gia hạn';
     const rows = [...targets].map((userId) => ({
       userId,
       title: 'Cần điều phối hợp đồng gia hạn chưa thể kích hoạt',
-      content: `Hợp đồng gia hạn ${renewal.id} đã đến ngày hiệu lực nhưng chưa thể tự động kích hoạt do bác sĩ phụ trách hiện tạm ngừng tiếp nhận hoặc không còn hoạt động. Vui lòng kiểm tra và điều phối thay thế bác sĩ.`,
+      content: `${renewalLabel} đã đến ngày hiệu lực nhưng chưa thể tự động kích hoạt do bác sĩ phụ trách hiện tạm ngừng tiếp nhận hoặc không còn hoạt động. Vui lòng kiểm tra và điều phối thay thế bác sĩ.`,
       type: 'RENEWAL_ACTIVATION_BLOCKED',
       referenceId: renewal.id,
     }));
@@ -290,6 +296,7 @@ export class ContractLifecycleWorkerService
       },
       select: {
         id: true,
+        contractNumber: true,
         upgradedFromId: true,
         doctorId: true,
         startDate: true,

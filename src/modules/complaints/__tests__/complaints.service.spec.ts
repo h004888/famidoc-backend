@@ -13,6 +13,7 @@ import type {
   IComplaintsRepository,
 } from '../repositories/interfaces/complaints.repository.interface';
 import { ComplaintsServiceImpl } from '../services/impl/complaints.service.impl';
+import { PrismaComplaintsSession } from '../repositories/impl/complaints.repository.impl';
 
 const familyUser: AuthenticatedUser = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -584,5 +585,90 @@ describe('ComplaintsServiceImpl', () => {
       action: 'CLOSE',
     });
     expect(currentComplaint.status).toBe('CLOSED');
+  });
+});
+
+describe('PrismaComplaintsSession notification integrity', () => {
+  it('recordComplaintEvent(): luôn dùng referenceId = complaintId cho 4 vai trò và loại actorId', async () => {
+    const tx = {
+      auditLog: { create: jest.fn().mockResolvedValue({ id: 'audit-1' }) },
+      notification: { createMany: jest.fn().mockResolvedValue({ count: 2 }) },
+      user: {
+        findMany: jest.fn().mockResolvedValue([{ id: adminUser.id }]),
+      },
+    };
+    const session = new PrismaComplaintsSession(tx as any);
+    const complaintId = '99999999-9999-4999-8999-999999999901';
+
+    await session.recordComplaintEvent(
+      familyUser.id,
+      complaintId,
+      'SUBMIT_INCIDENT_COMPLAINT',
+      baseContract,
+    );
+
+    expect(tx.notification.createMany).toHaveBeenNthCalledWith(1, {
+      data: [
+        expect.objectContaining({
+          userId: facilityUser.id,
+          type: 'COMPLAINT',
+          referenceId: complaintId,
+        }),
+        expect.objectContaining({
+          userId: baseContract.doctor!.userId,
+          type: 'COMPLAINT',
+          referenceId: complaintId,
+        }),
+      ],
+    });
+    expect(tx.notification.createMany).toHaveBeenNthCalledWith(2, {
+      data: [
+        expect.objectContaining({
+          userId: adminUser.id,
+          type: 'COMPLAINT',
+          referenceId: complaintId,
+        }),
+      ],
+    });
+    expect(tx.user.findMany).toHaveBeenCalledWith({
+      where: { role: 'ADMIN', status: 'ACTIVE', id: { not: familyUser.id } },
+      select: { id: true },
+    });
+  });
+
+  it('recordB2bComplaintEvent(): luôn dùng referenceId = complaintId và loại actorId', async () => {
+    const tx = {
+      auditLog: { create: jest.fn().mockResolvedValue({ id: 'audit-2' }) },
+      notification: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      user: {
+        findMany: jest.fn().mockResolvedValue([{ id: adminUser.id }]),
+      },
+    };
+    const session = new PrismaComplaintsSession(tx as any);
+    const complaintId = '99999999-9999-4999-8999-999999999902';
+
+    await session.recordB2bComplaintEvent(
+      facilityUser.id,
+      complaintId,
+      'SUBMIT_B2B_COMPLAINT',
+      {
+        id: 'b2b-1',
+        contractCode: 'B2B-2026-001',
+        facility: {
+          userId: facilityUser.id,
+          facilityName: 'Bệnh viện Ánh Dương',
+        },
+      } as any,
+    );
+
+    expect(tx.notification.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          userId: adminUser.id,
+          type: 'COMPLAINT',
+          referenceId: complaintId,
+        }),
+      ],
+    });
   });
 });

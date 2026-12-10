@@ -7,6 +7,10 @@ export interface NotificationsPage {
   page: number;
   limit: number;
 }
+export interface MarkAllNotificationsReadResult {
+  updatedCount: number;
+  unreadCount: number;
+}
 export const NOTIFICATIONS_REPOSITORY_TOKEN = Symbol(
   'NOTIFICATIONS_REPOSITORY',
 );
@@ -19,4 +23,8 @@ export interface INotificationsRepository {
     userId: string,
     id: string,
   ): Promise<Notification | null>;
+  markAllNotificationsAsRead(
+    userId: string,
+    type?: string,
+  ): Promise<MarkAllNotificationsReadResult>;
 }
