@@ -19,4 +19,5 @@ export interface INotificationsRepository {
     userId: string,
     id: string,
   ): Promise<Notification | null>;
+  markAllNotificationsAsRead(userId: string): Promise<{ updatedCount: number }>;
 }

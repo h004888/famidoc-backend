@@ -20,4 +20,7 @@ export class NotificationsServiceImpl implements INotificationsService {
     if (!item) throw new NotFoundException('Notification not found');
     return item;
   }
+  markAllNotificationsAsRead(userId: string) {
+    return this.repository.markAllNotificationsAsRead(userId);
+  }
 }

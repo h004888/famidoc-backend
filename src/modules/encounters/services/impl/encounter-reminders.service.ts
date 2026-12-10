@@ -95,12 +95,15 @@ export class EncounterRemindersService
         ? ` Tại địa chỉ: ${visitAddress}.`
         : '';
 
+    const typeLabel =
+      enc.encounterType === 'TELEHEALTH' ? 'Tư vấn Video' : 'Khám tại nhà';
+
     // Check 24-hour reminder window (23.0h <= diff <= 25.0h)
     if (!enc.reminder24hSentAt && diffHours >= 23 && diffHours <= 25) {
       notificationsToCreate.push({
         userId: enc.contract.familyUnit.representativeUserId,
         title: 'Nhắc lịch khám trước 24 giờ',
-        content: `${contractPrefix}Bạn có lịch khám ${enc.encounterType} cho ${participantLabel} vào ngày mai lúc ${timeStr}.${addressSuffix} Vui lòng kiểm tra lại thời gian.`,
+        content: `${contractPrefix}Bạn có lịch ${typeLabel} cho ${participantLabel} vào ngày mai lúc ${timeStr}.${addressSuffix} Vui lòng kiểm tra lại thời gian.`,
         type: 'ENCOUNTER_REMINDER_24H',
         referenceId: enc.id,
       });
@@ -109,7 +112,7 @@ export class EncounterRemindersService
         notificationsToCreate.push({
           userId: enc.doctor.user.id,
           title: 'Nhắc lịch khám bệnh nhân trước 24 giờ',
-          content: `${contractPrefix}Bác sĩ có lịch khám ${enc.encounterType} cho ${participantLabel} vào ngày mai lúc ${timeStr}.${addressSuffix}`,
+          content: `${contractPrefix}Bác sĩ có lịch ${typeLabel} cho ${participantLabel} vào ngày mai lúc ${timeStr}.${addressSuffix}`,
           type: 'ENCOUNTER_REMINDER_24H',
           referenceId: enc.id,
         });
@@ -126,7 +129,7 @@ export class EncounterRemindersService
       notificationsToCreate.push({
         userId: enc.contract.familyUnit.representativeUserId,
         title: 'Nhắc lịch khám trước 2 giờ',
-        content: `${contractPrefix}Lịch khám ${enc.encounterType} của bạn sẽ bắt đầu sau 2 giờ nữa (${timeStr}).${addressSuffix} Xin chuẩn bị sẵn sàng.`,
+        content: `${contractPrefix}Lịch ${typeLabel} của bạn sẽ bắt đầu sau 2 giờ nữa (${timeStr}).${addressSuffix} Xin chuẩn bị sẵn sàng.`,
         type: 'ENCOUNTER_REMINDER_2H',
         referenceId: enc.id,
       });
@@ -135,7 +138,7 @@ export class EncounterRemindersService
         notificationsToCreate.push({
           userId: enc.doctor.user.id,
           title: 'Nhắc ca khám sắp diễn ra trong 2 giờ',
-          content: `${contractPrefix}Ca khám ${enc.encounterType} cho ${participantLabel} sẽ bắt đầu lúc ${timeStr}.${addressSuffix}`,
+          content: `${contractPrefix}Ca ${typeLabel} cho ${participantLabel} sẽ bắt đầu lúc ${timeStr}.${addressSuffix}`,
           type: 'ENCOUNTER_REMINDER_2H',
           referenceId: enc.id,
         });
@@ -322,12 +325,16 @@ export class EncounterRemindersService
     ) {
       return;
     }
+    const visitLabel =
+      enc.encounterType === 'TELEHEALTH' ? '[Tư vấn Video] ' : '[Khám tại nhà] ';
+    const contractCode = (enc.contract as { contractNumber?: string | null })
+      ?.contractNumber?.trim();
+    const prefix = contractCode ? `[#${contractCode}] ${visitLabel}` : visitLabel;
     if (enc.doctor?.user?.id) {
       notifications.push({
         userId: enc.doctor.user.id,
         title: 'Nhắc hoàn tất hồ sơ khám trước 23:59',
-        content:
-          'Ca khám hôm nay vẫn chưa được bấm Hoàn tất. Vui lòng chốt hồ sơ các thành viên và hoàn tất trước 23:59.',
+        content: `${prefix}Ca khám hôm nay vẫn chưa được bấm Hoàn tất. Vui lòng chốt hồ sơ các thành viên và hoàn tất trước 23:59.`,
         type: 'ENCOUNTER_RECORD_DUE_SOON',
         referenceId: enc.id,
       });
@@ -356,12 +363,16 @@ export class EncounterRemindersService
       return;
     }
     patch.recordOverdueAt = now;
+    const visitLabel =
+      enc.encounterType === 'TELEHEALTH' ? '[Tư vấn Video] ' : '[Khám tại nhà] ';
+    const contractCode = (enc.contract as { contractNumber?: string | null })
+      ?.contractNumber?.trim();
+    const prefix = contractCode ? `[#${contractCode}] ${visitLabel}` : visitLabel;
     if (enc.doctor?.user?.id) {
       notifications.push({
         userId: enc.doctor.user.id,
         title: 'Hồ sơ ca khám đã quá hạn (Mức 1)',
-        content:
-          'Ca khám đã quá hạn nộp hồ sơ 23:59 ngày khám. Vui lòng hoàn tất và nhập lý do nộp trễ.',
+        content: `${prefix}Ca khám đã quá hạn nộp hồ sơ 23:59 ngày khám. Vui lòng hoàn tất và nhập lý do nộp trễ.`,
         type: 'ENCOUNTER_RECORD_OVERDUE',
         referenceId: enc.id,
       });

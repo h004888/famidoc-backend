@@ -134,13 +134,16 @@ export async function notifyContractParties(
   title: string,
   content: string,
   type: string,
+  options?: { excludeUserIds?: string[] },
 ) {
+  const excluded = new Set(options?.excludeUserIds ?? []);
   const userIds = [
     contract.familyUnit.representativeUserId,
     contract.facility.userId,
     contract.doctor?.userId,
-  ].filter((id): id is string => Boolean(id));
+  ].filter((id): id is string => typeof id === 'string' && id.length > 0 && !excluded.has(id));
   const users = new Set(userIds);
+  if (users.size === 0) return;
   const groupLabel = contract.careGroupName?.trim();
   const codeLabel = contract.contractNumber?.trim();
   const contractTag =

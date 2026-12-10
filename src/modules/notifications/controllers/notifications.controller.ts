@@ -69,6 +69,19 @@ export class NotificationsController {
     return this.service.getUserNotifications(req.user.id, query);
   }
 
+  @Patch('read-all')
+  @AllowOnboarding()
+  @ApiOperation({
+    summary: 'Đánh dấu toàn bộ thông báo chưa đọc của người dùng là đã đọc',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Đã đánh dấu toàn bộ thông báo đã đọc',
+  })
+  markAllNotificationsAsRead(@Req() req: AuthenticatedRequest) {
+    return this.service.markAllNotificationsAsRead(req.user.id);
+  }
+
   @Patch(':id/read')
   @AllowOnboarding()
   @ApiOperation({ summary: 'Đánh dấu thông báo đã đọc theo ID' })

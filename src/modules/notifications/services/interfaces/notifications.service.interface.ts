@@ -8,4 +8,5 @@ export interface INotificationsService {
     query: ListNotificationsDto,
   ): Promise<NotificationsPage>;
   markNotificationAsRead(userId: string, id: string): Promise<Notification>;
+  markAllNotificationsAsRead(userId: string): Promise<{ updatedCount: number }>;
 }

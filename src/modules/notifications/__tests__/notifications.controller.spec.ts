@@ -39,6 +39,9 @@ describe('NotificationsController (/me/notifications alias)', () => {
         ...mockNotification,
         isRead: true,
       }),
+      markAllNotificationsAsRead: jest
+        .fn()
+        .mockResolvedValue({ updatedCount: 3 }),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -94,6 +97,14 @@ describe('NotificationsController (/me/notifications alias)', () => {
     expect(service.markNotificationAsRead).toHaveBeenCalledWith(
       'user-uuid-1',
       'notif-uuid-1',
+    );
+  });
+
+  it('should delegate markAllNotificationsAsRead to service', async () => {
+    const result = await controller.markAllNotificationsAsRead(mockReq);
+    expect(result).toEqual({ updatedCount: 3 });
+    expect(service.markAllNotificationsAsRead).toHaveBeenCalledWith(
+      'user-uuid-1',
     );
   });
 

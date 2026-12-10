@@ -616,6 +616,7 @@ export class PrismaComplaintsSession implements ComplaintsSession {
       copy.title,
       copy.content,
       'COMPLAINT',
+      { excludeUserIds: [actorId] },
     );
     const admins = await this.tx.user.findMany({
       where: { role: 'ADMIN', status: 'ACTIVE', id: { not: actorId } },
