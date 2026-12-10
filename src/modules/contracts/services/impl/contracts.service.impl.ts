@@ -3868,8 +3868,17 @@ export class ContractsServiceImpl
       }
 
       // BE-P07: bổ sung breakdown phụ thu (additive) cho màn chi tiết hợp đồng.
+      const activeChildRenewal =
+        found.activeChildRenewal ??
+        found.upgrades?.find(
+          (u) =>
+            u.contractStatus === 'PENDING_PAYMENT' ||
+            u.contractStatus === 'PENDING_ACTIVATION',
+        ) ??
+        null;
       const withBreakdown = {
         ...found,
+        activeChildRenewal,
         pricingBreakdown:
           buildPricingBreakdown(
             found.billingSnapshot as Parameters<
@@ -5572,6 +5581,73 @@ export class ContractsServiceImpl
     return item;
   }
 
+  private async executeImmediateTermination(
+    session: ContractsSession,
+    actor: AuthenticatedUser,
+    id: string,
+    contract: ChangeContract,
+    reason: string,
+    options: { childStatus: 'CANCELLED' | 'TERMINATED' },
+  ) {
+    if (await session.hasEncounterInProgress(id))
+      throw new ConflictException(
+        'Finish the ongoing encounter before terminating the contract',
+      );
+    // Chấm dứt quyền dịch vụ, giải phóng panel & giữ chỗ; giữ nguyên tiền đã nhận và toàn bộ bệnh án.
+    await session.updateContractStatus(id, 'TERMINATED', reason);
+    await session.cancelUnpaidRights(id);
+    const tx = session.getTx?.();
+    if (tx && this.slotLedger?.releaseContractHolds) {
+      await this.slotLedger.releaseContractHolds(tx, id);
+    }
+    if (tx?.doctorContinuityIncident?.updateMany) {
+      await tx.doctorContinuityIncident.updateMany({
+        where: {
+          contractId: id,
+          status: {
+            in: [
+              'OPEN',
+              'PENDING_DOCTOR_ACCEPT',
+              'PENDING_FAMILY_CONSENT',
+              'ESCALATED_NO_REPLACEMENT',
+            ],
+          },
+        },
+        data: {
+          status: 'CANCELLED',
+          resolvedAt: new Date(),
+        },
+      });
+    }
+    const childRenewals =
+      (await session.findChildRenewalsBySourceId?.(id)) ?? [];
+    for (const child of childRenewals) {
+      if (
+        child.contractStatus === 'PENDING_PAYMENT' ||
+        child.contractStatus === 'PENDING_ACTIVATION'
+      ) {
+        await session.updateContractStatus(
+          child.id,
+          options.childStatus,
+          'Hủy kỳ gia hạn chờ hiệu lực do hợp đồng kỳ hiện tại bị chấm dứt',
+        );
+        await session.cancelUnpaidRights(child.id);
+        if (tx && this.slotLedger?.releaseContractHolds) {
+          await this.slotLedger.releaseContractHolds(tx, child.id);
+        }
+        await session.recordChange(
+          actor.id,
+          child,
+          'CANCEL_RENEWAL_ON_SOURCE_TERMINATION',
+          child.id,
+        );
+      }
+    }
+    if (contract.doctorId) {
+      await session.refreshDoctorPanel(contract.doctorId);
+    }
+  }
+
   private async approveContractTermination(
     session: ContractsSession,
     actor: AuthenticatedUser,
@@ -5604,55 +5680,14 @@ export class ContractsServiceImpl
       throw new ConflictException(
         'Family, facility and assigned doctor must agree before Admin approval',
       );
-    if (await session.hasEncounterInProgress(id))
-      throw new ConflictException(
-        'Finish the ongoing encounter before terminating the contract',
-      );
-    // Chấm dứt quyền dịch vụ, giải phóng panel; giữ nguyên tiền đã nhận và toàn bộ bệnh án.
-    await session.updateContractStatus(id, 'TERMINATED', item.reason);
-    await session.cancelUnpaidRights(id);
-    const tx = session.getTx?.();
-    if (tx?.doctorContinuityIncident?.updateMany) {
-      await tx.doctorContinuityIncident.updateMany({
-        where: {
-          contractId: id,
-          status: {
-            in: [
-              'OPEN',
-              'PENDING_DOCTOR_ACCEPT',
-              'PENDING_FAMILY_CONSENT',
-              'ESCALATED_NO_REPLACEMENT',
-            ],
-          },
-        },
-        data: {
-          status: 'CANCELLED',
-          resolvedAt: new Date(),
-        },
-      });
-    }
-    const childRenewals =
-      (await session.findChildRenewalsBySourceId?.(id)) ?? [];
-    for (const child of childRenewals) {
-      if (
-        child.contractStatus === 'PENDING_PAYMENT' ||
-        child.contractStatus === 'PENDING_ACTIVATION'
-      ) {
-        await session.updateContractStatus(
-          child.id,
-          'CANCELLED',
-          'Hủy kỳ gia hạn chờ hiệu lực do hợp đồng kỳ hiện tại bị chấm dứt',
-        );
-        await session.cancelUnpaidRights(child.id);
-        await session.recordChange(
-          actor.id,
-          child,
-          'CANCEL_RENEWAL_ON_SOURCE_TERMINATION',
-          child.id,
-        );
-      }
-    }
-    await session.refreshDoctorPanel(contract.doctorId);
+    await this.executeImmediateTermination(
+      session,
+      actor,
+      id,
+      contract,
+      item.reason,
+      { childStatus: 'CANCELLED' },
+    );
     const updated = await session.updateTermination(id, item.id, {
       status: 'APPROVED',
       decidedByUserId: actor.id,
@@ -5680,7 +5715,8 @@ export class ContractsServiceImpl
     };
   }
 
-  // REQUEST chỉ tạo đề nghị. APPROVE của Admin mới thực sự đóng hợp đồng sau khi đủ đồng ý.
+  // REQUEST chỉ tạo đề nghị (trừ FAMILY_REP tự hủy ngay ACTIVE/PENDING_ACTIVATION).
+  // APPROVE của Admin mới thực sự đóng hợp đồng sau khi đủ đồng ý đối với luồng 3 bên.
   terminateContract(
     actor: AuthenticatedUser,
     id: string,
@@ -5690,6 +5726,65 @@ export class ContractsServiceImpl
       const contract = await this.requirePartyContract(session, id, actor);
       const role = getContractSignerRole(contract, actor);
       if (dto.action === 'REQUEST') {
+        if (
+          actor.role === 'FAMILY_REP' &&
+          (contract.contractStatus === 'ACTIVE' ||
+            contract.contractStatus === 'PENDING_ACTIVATION')
+        ) {
+          const reason = dto.reason?.trim() ?? '';
+          if (!reason) {
+            throw new BadRequestException(
+              'Vui lòng nhập lý do hủy gói dịch vụ',
+            );
+          }
+          await this.executeImmediateTermination(
+            session,
+            actor,
+            id,
+            contract,
+            reason,
+            { childStatus: 'TERMINATED' },
+          );
+          await session.recordChange(
+            actor.id,
+            contract,
+            'FAMILY_SELF_TERMINATE_CONTRACT',
+            id,
+          );
+          const tx = session.getTx?.();
+          if (tx?.notification?.create) {
+            const doctorUserId = contract.doctor?.userId;
+            if (doctorUserId) {
+              await tx.notification.create({
+                data: {
+                  userId: doctorUserId,
+                  title: 'Gia đình đã hủy gói dịch vụ',
+                  content: `Gia đình đã chủ động hủy hợp đồng ${contract.contractNumber}. Lý do: ${reason}`,
+                  type: 'CONTRACT_TERMINATED',
+                  referenceId: id,
+                },
+              });
+            }
+            const facilityUserId = contract.facility?.userId;
+            if (facilityUserId && facilityUserId !== doctorUserId) {
+              await tx.notification.create({
+                data: {
+                  userId: facilityUserId,
+                  title: 'Gia đình đã hủy gói dịch vụ',
+                  content: `Gia đình đã chủ động hủy hợp đồng ${contract.contractNumber}. Lý do: ${reason}`,
+                  type: 'CONTRACT_TERMINATED',
+                  referenceId: id,
+                },
+              });
+            }
+          }
+          return {
+            id,
+            contractStatus: 'TERMINATED' as const,
+            terminationReason: reason,
+            refundProcessed: false as const,
+          };
+        }
         return this.handleContractTerminationRequest(
           session,
           actor,

@@ -267,6 +267,8 @@ describe('PrismaContractsSession Documenso & legacy signature helpers', () => {
         terminationReason: 'Hủy yêu cầu gia hạn',
         terminatedAt: expect.any(Date),
         holdExpiresAt: null,
+        remainingHomeVisits: 0,
+        remainingTelehealth: 0,
       }),
     });
     expect(tx.encounter.updateMany).toHaveBeenCalledWith(
@@ -279,6 +281,68 @@ describe('PrismaContractsSession Documenso & legacy signature helpers', () => {
           encounterStatus: 'CANCELLED',
           cancelReason: 'Hủy yêu cầu gia hạn',
         },
+      }),
+    );
+  });
+
+  it('updateContractStatus(): đặt remainingHomeVisits=0 và remainingTelehealth=0 khi chuyển sang TERMINATED', async () => {
+    const tx = makeMockTx();
+    const session = new PrismaContractsSession(tx as any);
+
+    await session.updateContractStatus(
+      'ctr-term',
+      'TERMINATED',
+      'Gia đình tự hủy gói',
+    );
+
+    expect(tx.medicalContract.update).toHaveBeenCalledWith({
+      where: { id: 'ctr-term' },
+      data: expect.objectContaining({
+        contractStatus: 'TERMINATED',
+        terminationReason: 'Gia đình tự hủy gói',
+        terminatedAt: expect.any(Date),
+        holdExpiresAt: null,
+        remainingHomeVisits: 0,
+        remainingTelehealth: 0,
+      }),
+    });
+  });
+
+  it('findMedicalContractById(): trả về activeChildRenewal mới nhất ở trạng thái PENDING_PAYMENT hoặc PENDING_ACTIVATION', async () => {
+    const tx = makeMockTx() as any;
+    tx.medicalContract.findUnique = jest.fn().mockResolvedValue({
+      id: 'ctr-parent',
+      contractStatus: 'ACTIVE',
+      upgrades: [
+        {
+          id: 'child-cancelled',
+          contractNumber: 'HD-R1',
+          contractStatus: 'CANCELLED',
+          startDate: new Date('2027-01-01'),
+          endDate: new Date('2028-01-01'),
+          holdExpiresAt: null,
+          totalAmount: '5000000',
+          createdAt: new Date('2026-12-02'),
+        },
+        {
+          id: 'child-pending-pay',
+          contractNumber: 'HD-R2',
+          contractStatus: 'PENDING_PAYMENT',
+          startDate: new Date('2027-01-01'),
+          endDate: new Date('2028-01-01'),
+          holdExpiresAt: new Date('2026-12-12'),
+          totalAmount: '5000000',
+          createdAt: new Date('2026-12-01'),
+        },
+      ],
+    });
+    const session = new PrismaContractsSession(tx);
+
+    const detail = await session.findMedicalContractById('ctr-parent');
+    expect(detail?.activeChildRenewal).toEqual(
+      expect.objectContaining({
+        id: 'child-pending-pay',
+        contractStatus: 'PENDING_PAYMENT',
       }),
     );
   });

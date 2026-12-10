@@ -39,58 +39,6 @@ describe('Strict Contract-Scoped PHI Isolation (Doctor A on Contract 1 vs Patien
     expect(whereArg.OR).toBeUndefined();
   });
 
-  it('saveHomeEnvironment từ chối điểm danh bệnh nhân chỉ thuộc Gói 2 trong buổi khám của Gói 1', async () => {
-    const tx: any = {
-      encounter: {
-        findFirst: jest.fn().mockResolvedValue({
-          id: 'enc-contract-1',
-          contractId: 'ctr-1',
-          encounterType: 'HOME_VISIT',
-          encounterStatus: 'ARRIVED',
-          familyConfirmedArrivalAt: new Date(),
-          contract: { familyId: 'fam-1' },
-        }),
-      },
-      encounterHomeEnvironment: {
-        upsert: jest.fn().mockResolvedValue({ id: 'env-1' }),
-      },
-      patient: {
-        // Không tìm thấy patient-father trong contractMembers của ctr-1
-        findMany: jest.fn().mockResolvedValue([]),
-      },
-      encounterParticipant: {
-        findMany: jest.fn(),
-        upsert: jest.fn(),
-      },
-    };
-    const prisma: any = {
-      $transaction: jest.fn((cb: any) => cb(tx)),
-    };
-    const service = new MedicalBooksService(prisma, {} as any);
-
-    await expect(
-      service.saveHomeEnvironment(doctorAActor, 'enc-contract-1', {
-        participants: [
-          {
-            patientId: 'patient-father-in-contract-2',
-            attendanceStatus: 'PRESENT',
-          },
-        ],
-      } as any),
-    ).rejects.toThrow(NotFoundException);
-
-    expect(tx.patient.findMany).toHaveBeenCalledWith({
-      where: {
-        id: { in: ['patient-father-in-contract-2'] },
-        familyId: 'fam-1',
-        status: 'ACTIVE',
-        contractMembers: { some: { contractId: 'ctr-1' } },
-      },
-      select: { id: true },
-    });
-    expect(tx.encounterParticipant.upsert).not.toHaveBeenCalled();
-  });
-
   it('updateVisitPatientProfile từ chối Bác sĩ A sửa nhân khẩu bệnh nhân chỉ thuộc Gói 2', async () => {
     const tx: any = {
       encounter: {

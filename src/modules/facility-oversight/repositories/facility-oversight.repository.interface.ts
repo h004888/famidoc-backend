@@ -169,18 +169,6 @@ export const ENCOUNTER_DETAIL_SELECT = {
       familyJoinedAt: true,
     },
   },
-  homeEnvironment: {
-    select: {
-      visitAddress: true,
-      primaryInformantName: true,
-      housingNotes: true,
-      fallRisk: true,
-      waterSource: true,
-      smokingInHouse: true,
-      pets: true,
-      notes: true,
-    },
-  },
   doctorReview: {
     select: {
       ratingStars: true,

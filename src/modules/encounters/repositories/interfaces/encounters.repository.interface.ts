@@ -134,7 +134,6 @@ export const ADMIN_ENCOUNTER_DETAIL_INCLUDE =
       orderBy: { createdAt: 'desc' },
       take: 25,
     },
-    homeEnvironment: true,
     telehealthSession: {
       include: {
         _count: {

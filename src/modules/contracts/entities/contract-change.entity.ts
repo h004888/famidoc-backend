@@ -154,7 +154,14 @@ export type UpdateTerminationRequest = Partial<
     'status' | 'decisionNotes' | 'decidedByUserId' | 'decidedAt' | 'consents'
   >
 >;
-export type TerminationResult = TerminationRequest & {
-  contractStatus?: 'TERMINATED';
-  refundProcessed?: false;
-};
+export type TerminationResult =
+  | (TerminationRequest & {
+      contractStatus?: 'TERMINATED';
+      refundProcessed?: false;
+    })
+  | {
+      id: string;
+      contractStatus: 'TERMINATED';
+      terminationReason: string;
+      refundProcessed: false;
+    };

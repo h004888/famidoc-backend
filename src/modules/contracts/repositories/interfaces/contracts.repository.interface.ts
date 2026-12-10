@@ -110,14 +110,26 @@ export const MEDICAL_CONTRACT_DETAIL_INCLUDE = {
       startDate: true,
       endDate: true,
       holdExpiresAt: true,
+      totalAmount: true,
       createdAt: true,
     },
     orderBy: { createdAt: 'desc' },
   },
 } as const;
+export type ActiveChildRenewalSummary = {
+  id: string;
+  contractNumber: string;
+  contractStatus: string;
+  startDate: Date;
+  endDate: Date;
+  holdExpiresAt: Date | null;
+  totalAmount: Prisma.Decimal | string | number | null;
+};
 export type DetailedMedicalContract = Prisma.MedicalContractGetPayload<{
   include: typeof MEDICAL_CONTRACT_DETAIL_INCLUDE;
-}>;
+}> & {
+  activeChildRenewal?: ActiveChildRenewalSummary | null;
+};
 export const CHANGE_ADDENDUM_INCLUDE = {
   signatures: true,
   contract: { include: CONTRACT_CHANGE_INCLUDE },
