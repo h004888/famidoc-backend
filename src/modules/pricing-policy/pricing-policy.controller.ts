@@ -51,6 +51,14 @@ export class AdminPricingPolicyController {
     return { active, history };
   }
 
+  @Get('options')
+  @ApiOperation({
+    summary: 'Danh mục hạng CSYT và nhóm trình độ bác sĩ đang áp dụng (từ DB)',
+  })
+  getOptions() {
+    return this.service.getPricingOptions();
+  }
+
   @Post()
   @ApiOperation({ summary: 'Lưu phiên bản chính sách giá mới (hợp đồng cũ giữ nguyên giá đã chốt)' })
   publish(@Req() req: AuthenticatedRequest, @Body() dto: PublishPricingPolicyDto) {

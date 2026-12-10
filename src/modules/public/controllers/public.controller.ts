@@ -5,6 +5,7 @@ import {
   HttpCode,
   HttpStatus,
   Inject,
+  Optional,
   Param,
   ParseUUIDPipe,
   Post,
@@ -48,6 +49,10 @@ import {
 import { SubmitConsultationRequestDto } from '../dtos/submit-consultation-request.dto';
 import { ConsultationRequestResponseDto } from '../dtos/consultation-request-response.dto';
 import { PublicBanksResponseDto } from '../dtos/public-banks-response.dto';
+import {
+  PricingPolicyService,
+  type NormalizedCatalogsResponse,
+} from '../../pricing-policy/pricing-policy.service';
 
 @ApiTags('Public Portal')
 @Controller('api/v1/public')
@@ -62,7 +67,18 @@ export class PublicController {
   constructor(
     @Inject(PUBLIC_SERVICE_TOKEN)
     private readonly publicService: IPublicService,
+    @Optional()
+    private readonly pricingPolicyService?: PricingPolicyService,
   ) {}
+
+  @Get('catalogs')
+  @ApiOperation({
+    summary: 'Lấy toàn bộ danh mục chuẩn hóa (Hạng CSYT, Hạng bác sĩ, Học vị, Học hàm, Chuyên khoa)',
+  })
+  @ResponseMessage('Lấy danh mục chuẩn hóa thành công')
+  async getCatalogs(): Promise<NormalizedCatalogsResponse> {
+    return this.pricingPolicyService!.getCatalogs();
+  }
 
   @Get(['portal-overview', 'overview'])
   @ApiOperation({

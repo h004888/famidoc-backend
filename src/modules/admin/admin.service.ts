@@ -49,6 +49,7 @@ const complaintFields = {
   id: true,
   complaintCode: true,
   contractId: true,
+  b2bContractId: true,
   encounterId: true,
   complaintCategory: true,
   description: true,
@@ -63,6 +64,7 @@ const complaintFields = {
   createdAt: true,
   facilityReviewedAt: true,
   complainantUser: { select: { id: true, fullName: true, role: true } },
+  _count: { select: { messages: true } },
   contract: {
     select: {
       contractNumber: true,
@@ -72,6 +74,24 @@ const complaintFields = {
       familyUnit: {
         select: {
           representativeUser: { select: { id: true, fullName: true } },
+        },
+      },
+    },
+  },
+  b2bContract: {
+    select: {
+      id: true,
+      contractCode: true,
+      status: true,
+      platformCommissionRate: true,
+      facilityRevenueRate: true,
+      startDate: true,
+      endDate: true,
+      facility: {
+        select: {
+          id: true,
+          facilityName: true,
+          facilityTier: true,
         },
       },
     },
@@ -349,35 +369,55 @@ export class AdminService {
     facilityUserId?: string,
   ) {
     const keyword = q?.trim();
+    const facilityOr: Prisma.ComplaintWhereInput[] | null = facilityUserId
+      ? [
+          { contract: { facility: { userId: facilityUserId } } },
+          { b2bContract: { facility: { userId: facilityUserId } } },
+        ]
+      : null;
+    const keywordOr: Prisma.ComplaintWhereInput[] | null = keyword
+      ? [
+          { complaintCode: { contains: keyword, mode: 'insensitive' } },
+          {
+            complainantUser: {
+              fullName: { contains: keyword, mode: 'insensitive' },
+            },
+          },
+          {
+            contract: {
+              familyUnit: {
+                representativeUser: {
+                  fullName: { contains: keyword, mode: 'insensitive' },
+                },
+              },
+            },
+          },
+          {
+            b2bContract: {
+              contractCode: { contains: keyword, mode: 'insensitive' },
+            },
+          },
+          {
+            b2bContract: {
+              facility: {
+                facilityName: { contains: keyword, mode: 'insensitive' },
+              },
+            },
+          },
+        ]
+      : null;
     const where: Prisma.ComplaintWhereInput = {
       status,
       ...(complainantRole
         ? { complainantUser: { role: complainantRole } }
         : {}),
-      ...(facilityUserId
-        ? { contract: { facility: { userId: facilityUserId } } }
-        : {}),
-      ...(keyword
-        ? {
-            OR: [
-              { complaintCode: { contains: keyword, mode: 'insensitive' } },
-              {
-                complainantUser: {
-                  fullName: { contains: keyword, mode: 'insensitive' },
-                },
-              },
-              {
-                contract: {
-                  familyUnit: {
-                    representativeUser: {
-                      fullName: { contains: keyword, mode: 'insensitive' },
-                    },
-                  },
-                },
-              },
-            ],
-          }
-        : {}),
+      ...(facilityOr && keywordOr
+        ? { AND: [{ OR: facilityOr }, { OR: keywordOr }] }
+        : facilityOr
+          ? { OR: facilityOr }
+          : keywordOr
+            ? { OR: keywordOr }
+            : {}),
     };
     const orderBy: Prisma.ComplaintOrderByWithRelationInput[] =
       sort === 'oldest'

@@ -4,6 +4,7 @@ import {
   renderFamiDocEmailLayout,
   renderKeyValueRows,
 } from '../../../core/mailer/templates/famidoc-email-layout';
+import { buildPricingBreakdown } from '../contract-pricing-breakdown';
 
 interface MailerService {
   sendMail(options: Record<string, unknown>): Promise<unknown>;
@@ -17,6 +18,10 @@ interface ContractBillingSnapshot {
 
 const PAYMENT_NOTICE_SUBJECT =
   'FamiDoc - Hợp đồng chăm sóc gia đình đã đủ 4 chữ ký, vui lòng thanh toán';
+
+function formatVndLabel(value: number): string {
+  return `${new Intl.NumberFormat('vi-VN').format(Math.round(value))} đ`;
+}
 
 /**
  * Gửi email nhắc đại diện hộ gia đình thanh toán ngay sau khi hợp đồng 4 bên đủ chữ ký.
@@ -98,6 +103,12 @@ export class ContractPaymentNoticeService {
       const amountVnd =
         snapshot.pricing?.totalPriceVnd ?? Number(contract.totalAmount);
       const amountLabel = `${new Intl.NumberFormat('vi-VN').format(amountVnd)} đ`;
+      const pricingBreakdown = buildPricingBreakdown(
+        snapshot as unknown as Parameters<typeof buildPricingBreakdown>[0],
+      );
+      const tierSurchargeLine = pricingBreakdown
+        ? `Phụ thu hạng: ${pricingBreakdown.facilityTierLabel} · ${pricingBreakdown.doctorGroupLabel} (${pricingBreakdown.homeVisits} lượt tại nhà × ${formatVndLabel(pricingBreakdown.homeVisitPerVisitVnd)} + ${pricingBreakdown.videoConsultations} lượt video × ${formatVndLabel(pricingBreakdown.videoPerVisitVnd)}) = ${formatVndLabel(pricingBreakdown.tierSurchargeTotalVnd)}`
+        : undefined;
       const paymentUrl = `${appUrl.replace(/\/+$/, '')}/booking/tracking?contractId=${contract.id}`;
       const representativeName = representative.fullName ?? 'Quý khách';
       const doctorName = contract.doctor?.user?.fullName;
@@ -114,6 +125,7 @@ export class ContractPaymentNoticeService {
           doctorName,
           termLabel,
           paymentUrl,
+          tierSurchargeLine,
         }),
         html: this.buildHtml({
           representativeName,
@@ -123,6 +135,7 @@ export class ContractPaymentNoticeService {
           doctorName,
           termLabel,
           paymentUrl,
+          tierSurchargeLine,
         }),
       });
     } catch (error) {
@@ -145,6 +158,7 @@ export class ContractPaymentNoticeService {
       `Hợp đồng dịch vụ chăm sóc sức khỏe gia đình số ${data.contractNumber} đã được cả bốn bên ký số thành công.`,
       '',
       `Gói dịch vụ: ${data.packageName}`,
+      data.tierSurchargeLine ?? null,
       `Số tiền cần thanh toán: ${data.amountLabel}`,
       `Kỳ hạn hợp đồng: ${data.termLabel}`,
       data.doctorName ? `Bác sĩ phụ trách: ${data.doctorName}` : null,
@@ -163,6 +177,9 @@ export class ContractPaymentNoticeService {
     const rows = [
       { label: 'Mã hợp đồng', value: data.contractNumber },
       { label: 'Gói dịch vụ', value: data.packageName },
+      ...(data.tierSurchargeLine
+        ? [{ label: 'Phụ thu theo hạng', value: data.tierSurchargeLine }]
+        : []),
       {
         label: 'Số tiền cần thanh toán',
         value: data.amountLabel,
@@ -198,4 +215,5 @@ interface PaymentNoticeData {
   doctorName?: string;
   termLabel: string;
   paymentUrl: string;
+  tierSurchargeLine?: string;
 }

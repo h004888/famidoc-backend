@@ -8,14 +8,29 @@ export const COMPLAINT_CONTRACT_INCLUDE = {
     },
   },
 } as const;
+export const COMPLAINT_B2B_CONTRACT_INCLUDE = {
+  facility: {
+    include: {
+      user: { select: { id: true, fullName: true } },
+    },
+  },
+} as const;
 export const COMPLAINT_INCLUDE = {
   contract: { include: COMPLAINT_CONTRACT_INCLUDE },
+  b2bContract: { include: COMPLAINT_B2B_CONTRACT_INCLUDE },
   complainantUser: { select: { id: true, fullName: true, role: true } },
+  messages: {
+    orderBy: { createdAt: 'asc' as const },
+    include: {
+      senderUser: { select: { id: true, fullName: true, role: true } },
+    },
+  },
 } as const;
 export const COMPLAINT_LIST_SELECT = {
   id: true,
   complaintCode: true,
   contractId: true,
+  b2bContractId: true,
   encounterId: true,
   complaintCategory: true,
   description: true,
@@ -35,6 +50,7 @@ export const COMPLAINT_LIST_SELECT = {
   createdAt: true,
   updatedAt: true,
   complainantUser: { select: { id: true, fullName: true, role: true } },
+  _count: { select: { messages: true } },
   contract: {
     select: {
       contractNumber: true,
@@ -48,10 +64,31 @@ export const COMPLAINT_LIST_SELECT = {
       },
     },
   },
+  b2bContract: {
+    select: {
+      id: true,
+      contractCode: true,
+      status: true,
+      platformCommissionRate: true,
+      facilityRevenueRate: true,
+      startDate: true,
+      endDate: true,
+      facility: {
+        select: {
+          id: true,
+          facilityName: true,
+          facilityTier: true,
+        },
+      },
+    },
+  },
 } as const satisfies Prisma.ComplaintSelect;
 
 export type ComplaintContract = Prisma.MedicalContractGetPayload<{
   include: typeof COMPLAINT_CONTRACT_INCLUDE;
+}>;
+export type ComplaintB2bContract = Prisma.B2bStaffingContractGetPayload<{
+  include: typeof COMPLAINT_B2B_CONTRACT_INCLUDE;
 }>;
 export type ComplaintDetail = Prisma.ComplaintGetPayload<{
   include: typeof COMPLAINT_INCLUDE;
@@ -62,6 +99,25 @@ export type ComplaintListItem = Prisma.ComplaintGetPayload<{
 export const COMPLAINTS_REPOSITORY_TOKEN = Symbol('IComplaintsRepository');
 export interface ComplaintsSession {
   findContract(id: string): Promise<ComplaintContract | null>;
+  findB2bContract?(id: string): Promise<ComplaintB2bContract | null>;
+  createComplaintMessage?(
+    data: Prisma.ComplaintMessageUncheckedCreateInput,
+  ): Promise<{
+    id: string;
+    complaintId: string;
+    senderUserId: string;
+    senderRole: string;
+    body: string;
+    attachmentKeys: Prisma.JsonValue | null;
+    createdAt: Date;
+    senderUser: { id: string; fullName: string; role: string };
+  }>;
+  recordB2bComplaintEvent?(
+    actorId: string,
+    complaintId: string,
+    action: string,
+    b2bContract: ComplaintB2bContract,
+  ): Promise<void>;
   encounterBelongsToContract(
     encounterId: string,
     contractId: string,

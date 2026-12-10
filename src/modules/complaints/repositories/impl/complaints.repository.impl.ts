@@ -14,11 +14,13 @@ import {
 } from '../../../encounters/utils/two-slot-schedule.util';
 import { serializeEncounterScheduleMeta } from '../../../encounters/utils/encounter-schedule-meta.util';
 import {
+  COMPLAINT_B2B_CONTRACT_INCLUDE,
   COMPLAINT_CONTRACT_INCLUDE,
   COMPLAINT_INCLUDE,
   COMPLAINT_LIST_SELECT,
   type IComplaintsRepository,
   type ComplaintsSession,
+  type ComplaintB2bContract,
   type ComplaintContract,
 } from '../interfaces/complaints.repository.interface';
 @Injectable()
@@ -97,12 +99,73 @@ function buildComplaintNotificationCopy(
   }
 }
 
+function buildB2bComplaintNotificationCopy(
+  action: string,
+  b2bContract: ComplaintB2bContract,
+): { title: string; content: string } {
+  const facilityName =
+    b2bContract.facility?.facilityName?.trim() || 'Cơ sở y tế';
+  const suffix = `Cơ sở y tế: ${facilityName} • HĐ 2 bên #${b2bContract.contractCode}.`;
+
+  switch (action) {
+    case 'SUBMIT_B2B_COMPLAINT':
+      return {
+        title: 'CSYT gửi khiếu nại / đề nghị thương lượng HĐ 2 bên',
+        content: `${facilityName} vừa gửi khiếu nại cần Admin xác nhận và trao đổi thống nhất. ${suffix}`,
+      };
+    case 'B2B_COMPLAINT_MESSAGE':
+      return {
+        title: 'Có phản hồi trao đổi mới về khiếu nại HĐ 2 bên',
+        content: `Có tin nhắn trao đổi mới trong hồ sơ thương lượng hợp đồng 2 bên. ${suffix}`,
+      };
+    case 'INVESTIGATE_COMPLAINT':
+      return {
+        title: 'Admin đã xác nhận khiếu nại HĐ 2 bên',
+        content: `Hồ sơ đã được Admin xác nhận và mở trao đổi 2 chiều. ${suffix}`,
+      };
+    case 'RESOLVE_COMPLAINT':
+      return {
+        title: 'Admin đã gửi kết quả giải quyết & thống nhất HĐ 2 bên',
+        content: `Admin đã gửi kết quả giải quyết chính thức, chờ CSYT xác nhận đóng hồ sơ. ${suffix}`,
+      };
+    case 'FACILITY_CONFIRM_CLOSE_COMPLAINT':
+      return {
+        title: 'CSYT đã xác nhận đồng ý & đóng hồ sơ khiếu nại HĐ 2 bên',
+        content: `${facilityName} đã xác nhận thống nhất và đóng hồ sơ khiếu nại. ${suffix}`,
+      };
+    case 'CLOSE_COMPLAINT':
+      return {
+        title: 'Hồ sơ khiếu nại HĐ 2 bên đã được đóng',
+        content: `Hồ sơ khiếu nại giữa CSYT và nền tảng đã hoàn tất lưu trữ. ${suffix}`,
+      };
+    default:
+      return {
+        title: 'Cập nhật khiếu nại hợp đồng 2 bên',
+        content: `Hồ sơ khiếu nại hợp đồng 2 bên có cập nhật mới. ${suffix}`,
+      };
+  }
+}
+
 export class PrismaComplaintsSession implements ComplaintsSession {
   constructor(private readonly tx: Prisma.TransactionClient) {}
   findContract(id: string) {
     return this.tx.medicalContract.findUnique({
       where: { id },
       include: COMPLAINT_CONTRACT_INCLUDE,
+    });
+  }
+  findB2bContract(id: string) {
+    return this.tx.b2bStaffingContract.findUnique({
+      where: { id },
+      include: COMPLAINT_B2B_CONTRACT_INCLUDE,
+    });
+  }
+  createComplaintMessage(data: Prisma.ComplaintMessageUncheckedCreateInput) {
+    return this.tx.complaintMessage.create({
+      data,
+      include: {
+        senderUser: { select: { id: true, fullName: true, role: true } },
+      },
     });
   }
   async encounterBelongsToContract(encounterId: string, contractId: string) {
@@ -562,6 +625,44 @@ export class PrismaComplaintsSession implements ComplaintsSession {
       await this.tx.notification.createMany({
         data: admins.map((a) => ({
           userId: a.id,
+          title: copy.title,
+          content: copy.content,
+          type: 'COMPLAINT',
+          referenceId: complaintId,
+        })),
+      });
+    }
+  }
+  async recordB2bComplaintEvent(
+    actorId: string,
+    complaintId: string,
+    action: string,
+    b2bContract: ComplaintB2bContract,
+  ) {
+    await writeBusinessAudit(
+      this.tx,
+      actorId,
+      action,
+      'complaints',
+      complaintId,
+    );
+    const copy = buildB2bComplaintNotificationCopy(action, b2bContract);
+    const recipientIds = new Set<string>();
+    const facilityUserId = b2bContract.facility?.userId;
+    if (facilityUserId && facilityUserId !== actorId) {
+      recipientIds.add(facilityUserId);
+    }
+    const admins = await this.tx.user.findMany({
+      where: { role: 'ADMIN', status: 'ACTIVE', id: { not: actorId } },
+      select: { id: true },
+    });
+    for (const admin of admins) {
+      recipientIds.add(admin.id);
+    }
+    if (recipientIds.size > 0) {
+      await this.tx.notification.createMany({
+        data: [...recipientIds].map((userId) => ({
+          userId,
           title: copy.title,
           content: copy.content,
           type: 'COMPLAINT',

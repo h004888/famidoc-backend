@@ -4,6 +4,21 @@ import {
   type PlatformAdminSignerLike,
 } from './platform-legal-identity';
 
+export interface B2bAppliedPricingInput {
+  policyVersion?: number | null;
+  facilityTier: string;
+  facilityTierLabel: string;
+  facilityTierVerified: boolean;
+  facilitySurchargeHomeVnd: number;
+  facilitySurchargeVideoVnd: number;
+  doctorGroups: Array<{
+    group: string;
+    label: string;
+    homeVisitVnd: number;
+    videoVnd: number;
+  }>;
+}
+
 export interface BuildB2bStaffingContractHtmlInput {
   contractNumber: string;
   createdAt?: Date | string;
@@ -25,6 +40,7 @@ export interface BuildB2bStaffingContractHtmlInput {
   startDate: Date | string;
   endDate: Date | string;
   contractTerms?: string | null;
+  appliedPricing?: B2bAppliedPricingInput | null;
   admin?: PlatformAdminSignerLike | null;
 }
 
@@ -297,6 +313,61 @@ function buildB2bHeaderAndPartiesHtml(
     </div>`;
 }
 
+function formatVndPdf(amount: number): string {
+  const safe = Number.isFinite(amount) ? Math.max(0, Math.round(amount)) : 0;
+  return safe === 0 ? '0 VNĐ (Mức cơ bản)' : `+${safe.toLocaleString('vi-VN')} VNĐ`;
+}
+
+function buildB2bAppliedPricingHtml(
+  appliedPricing?: B2bAppliedPricingInput | null,
+): string {
+  if (!appliedPricing) return '';
+  const tierStatusText = appliedPricing.facilityTierVerified
+    ? 'Đã được Nền tảng xác nhận'
+    : 'Áp dụng mức mặc định (Phòng khám thông thường)';
+  const versionText = appliedPricing.policyVersion
+    ? ` (Chính sách giá phiên bản v${appliedPricing.policyVersion})`
+    : '';
+  const doctorRows = (appliedPricing.doctorGroups ?? [])
+    .map(
+      (g) => `      <tr>
+        <td>${escapeHtml(g.label)}</td>
+        <td>${escapeHtml(formatVndPdf(g.homeVisitVnd))} / lượt</td>
+        <td>${escapeHtml(formatVndPdf(g.videoVnd))} / lượt</td>
+      </tr>`,
+    )
+    .join('\n');
+
+  return `
+    <div class="section-title">II.B. PHÂN HẠNG CƠ SỞ Y TẾ &amp; BIỂU PHỤ THU ÁP DỤNG${escapeHtml(versionText)}</div>
+    <table class="pricing-table">
+      <tr>
+        <th>Hạng Cơ sở Y tế (Bên B)</th>
+        <td><strong>${escapeHtml(appliedPricing.facilityTierLabel)}</strong> — ${escapeHtml(tierStatusText)}</td>
+      </tr>
+      <tr>
+        <th>Phụ thu hạng CSYT (Khám tại nhà)</th>
+        <td><strong>${escapeHtml(formatVndPdf(appliedPricing.facilitySurchargeHomeVnd))}</strong> / lượt khám tại nhà</td>
+      </tr>
+      <tr>
+        <th>Phụ thu hạng CSYT (Tư vấn Video)</th>
+        <td><strong>${escapeHtml(formatVndPdf(appliedPricing.facilitySurchargeVideoVnd))}</strong> / lượt tư vấn video</td>
+      </tr>
+    </table>
+    ${
+      doctorRows
+        ? `<table class="pricing-table">
+      <tr>
+        <th style="width:40%">Phân hạng trình độ Bác sĩ</th>
+        <th style="width:30%">Phụ thu khám tại nhà</th>
+        <th style="width:30%">Phụ thu tư vấn video</th>
+      </tr>
+${doctorRows}
+    </table>`
+        : ''
+    }`;
+}
+
 function buildB2bClausesAndSignaturesHtml(
   input: BuildB2bStaffingContractHtmlInput,
   platformLegal: ReturnType<typeof resolvePlatformLegalIdentity>,
@@ -304,6 +375,7 @@ function buildB2bClausesAndSignaturesHtml(
   endDateStr: string,
   supplementaryTerms: string,
 ): string {
+  const appliedPricingHtml = buildB2bAppliedPricingHtml(input.appliedPricing);
   return `    <div class="section-title">II. TỶ LỆ PHÂN CHIA DOANH THU &amp; THỜI HẠN HIỆU LỰC</div>
     <table class="pricing-table">
       <tr>
@@ -322,7 +394,7 @@ function buildB2bClausesAndSignaturesHtml(
         <th>Chu kỳ đối soát &amp; Giải ngân</th>
         <td>Định kỳ hằng tháng — chốt quyết toán và chi trả từ <strong>ngày 15 tháng kế tiếp</strong> cho doanh thu trọn tháng dương lịch trước đó</td>
       </tr>
-    </table>
+    </table>${appliedPricingHtml}
 
     <div class="section-title">III. NỘI DUNG CÁC ĐIỀU KHOẢN HỢP TÁC</div>
 

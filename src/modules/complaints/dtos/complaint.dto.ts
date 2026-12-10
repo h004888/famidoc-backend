@@ -28,6 +28,17 @@ export const COMPLAINT_CATEGORIES = [
   'FAMILY_UNCOOPERATIVE',
   'FAMILY_NO_SHOW',
   'FAMILY_INAPPROPRIATE_BEHAVIOR',
+  'B2B_CONTRACT_REVISION',
+  'FACILITY_TIER_DISPUTE',
+  'B2B_PRICING_DISPUTE',
+  'OTHER',
+] as const;
+
+export const FACILITY_B2B_COMPLAINT_CATEGORIES = [
+  'B2B_CONTRACT_REVISION',
+  'FACILITY_TIER_DISPUTE',
+  'B2B_PRICING_DISPUTE',
+  'PLATFORM_SYSTEM_ERROR',
   'OTHER',
 ] as const;
 
@@ -57,12 +68,21 @@ export class ListComplaintsQueryDto {
 }
 
 export class SubmitIncidentComplaintDto {
-  @ApiProperty({
-    description: 'UUID của hợp đồng dịch vụ y tế liên quan đến khiếu nại',
+  @ApiPropertyOptional({
+    description: 'UUID của hợp đồng dịch vụ y tế 4 bên (bắt buộc với Gia đình và Bác sĩ)',
     example: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
   })
+  @IsOptional()
   @IsUUID('4', { message: 'ID hợp đồng không đúng định dạng UUID hợp lệ.' })
-  contractId!: string;
+  contractId?: string;
+
+  @ApiPropertyOptional({
+    description: 'UUID của hợp đồng hợp tác 2 bên B2B (bắt buộc khi Cơ sở y tế gửi khiếu nại lên nền tảng)',
+    example: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
+  })
+  @IsOptional()
+  @IsUUID('4', { message: 'ID hợp đồng 2 bên không đúng định dạng UUID hợp lệ.' })
+  b2bContractId?: string;
 
   @ApiPropertyOptional({
     description: 'UUID lượt khám xảy ra sự cố (nếu có)',
@@ -219,4 +239,37 @@ export class DownloadComplaintEvidenceQueryDto {
   @IsString({ message: 'Đường dẫn tệp bằng chứng không hợp lệ.' })
   @Length(3, 500, { message: 'Đường dẫn tệp bằng chứng không hợp lệ.' })
   key!: string;
+}
+
+export class PostComplaintMessageDto {
+  @ApiProperty({
+    description: 'Nội dung trao đổi / thương lượng giữa Cơ sở y tế và Admin (2 - 4000 ký tự)',
+    example: 'Đề xuất điều chỉnh hạng cơ sở sang Hạng I và cập nhật lại phụ thu hợp đồng 2 bên.',
+  })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString({ message: 'Nội dung trao đổi phải là chuỗi ký tự.' })
+  @Length(2, 4000, {
+    message: 'Nội dung trao đổi phải từ 2 đến 4000 ký tự.',
+  })
+  body!: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Danh sách khóa tệp đính kèm (tối đa 5 tệp)',
+  })
+  @IsOptional()
+  @IsArray({ message: 'Danh sách tệp đính kèm phải là mảng chuỗi.' })
+  @ArrayMaxSize(5, { message: 'Tối đa đính kèm 5 tệp trong mỗi tin nhắn.' })
+  @ArrayUnique({ message: 'Danh sách tệp đính kèm bị trùng lặp.' })
+  @IsString({
+    each: true,
+    message: 'Mỗi khóa tệp đính kèm phải là chuỗi ký tự.',
+  })
+  @Length(1, 300, {
+    each: true,
+    message: 'Khóa tệp đính kèm phải từ 1 đến 300 ký tự.',
+  })
+  evidenceKeys?: string[];
 }

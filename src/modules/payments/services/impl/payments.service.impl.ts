@@ -23,6 +23,7 @@ import {
 } from '../../../../core/exceptions/api.exception';
 import { todayInVietnam } from '../../../../core/business/business-helpers';
 import { DEFAULT_MAX_OPEN_CONTRACTS_PER_FAMILY } from '../../../contracts/pricing/doctor-quota.helper';
+import { buildPricingBreakdown } from '../../../contracts/contract-pricing-breakdown';
 import { moneyToNumber } from '../../../../core/database/prisma-transaction';
 import { randomUUID } from 'node:crypto';
 
@@ -118,6 +119,7 @@ export class PaymentsServiceImpl implements IPaymentsService {
           startDate: true,
           endDate: true,
           memberCount: true,
+          billingSnapshot: true,
           facility: { select: { facilityName: true } },
           doctor: { select: { doctorName: true } },
           servicePackage: {
@@ -198,6 +200,7 @@ export class PaymentsServiceImpl implements IPaymentsService {
       startDate?: Date | null;
       endDate?: Date | null;
       memberCount?: number | null;
+      billingSnapshot?: unknown;
       facility: { facilityName: string };
       doctor?: { doctorName: string } | null;
       servicePackage: {
@@ -318,6 +321,12 @@ export class PaymentsServiceImpl implements IPaymentsService {
       contractStartDate: row.contract.startDate?.toISOString() ?? null,
       contractEndDate: row.contract.endDate?.toISOString() ?? null,
       memberCount: row.contract.memberCount ?? undefined,
+      pricingBreakdown:
+        buildPricingBreakdown(
+          row.contract.billingSnapshot as Parameters<
+            typeof buildPricingBreakdown
+          >[0],
+        ) ?? null,
       status: row.paymentStatus,
       expectedAccountNumber: row.expectedAccountNumber,
       expectedGateway: row.expectedGateway,

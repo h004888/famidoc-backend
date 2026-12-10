@@ -8,6 +8,7 @@ import {
 import { ContractsServiceImpl } from '../services/impl/contracts.service.impl';
 import { CreateMedicalContractDto } from '../dtos/create-medical-contract.dto';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
+import { BaseApiException } from '../../../core/exceptions/api.exception';
 import { calculateContractTermsHash } from '../pricing/contract-terms-hash';
 
 describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family Gate', () => {
@@ -845,9 +846,12 @@ describe('Documenso Contract Initiation, Parallel Signing, Signed PDF & Family G
         documensoMock as any,
       );
 
-      await expect(
-        service.downloadSignedPdf(familyUser, 'contract-1'),
-      ).rejects.toThrow(NotFoundException);
+      const error = await service
+        .downloadSignedPdf(familyUser, 'contract-1')
+        .catch((err) => err);
+      expect(error).toBeInstanceOf(BaseApiException);
+      expect(error.errorCode).toBe('SIGNED_PDF_NOT_PROVISIONED');
+      expect(error.getStatus()).toBe(404);
       expect(documensoMock.downloadSignedItemPdf).not.toHaveBeenCalled();
     });
 

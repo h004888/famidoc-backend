@@ -64,6 +64,8 @@ export interface FamilyPaymentRequestItem {
   contractStartDate?: string | null;
   contractEndDate?: string | null;
   memberCount?: number;
+  /** Breakdown phụ thu theo hạng CSYT/trình độ bác sĩ (additive). */
+  pricingBreakdown?: import('../../../contracts/contract-pricing-breakdown').ContractPricingBreakdown | null;
   status: string;
   expectedAccountNumber: string | null;
   expectedGateway: string | null;

@@ -115,11 +115,14 @@ describe('ComplaintsServiceImpl', () => {
 
   it('rejects unsupported file type and unauthorized role on evidence upload', async () => {
     await expect(
-      service.uploadComplaintEvidence(adminUser, {
-        originalname: 'proof.png',
-        mimetype: 'image/png',
-        buffer: Buffer.from([1]),
-      } as Express.Multer.File),
+      service.uploadComplaintEvidence(
+        { id: '00000000-0000-4000-8000-000000000000', role: 'PATIENT' } as unknown as AuthenticatedUser,
+        {
+          originalname: 'proof.png',
+          mimetype: 'image/png',
+          buffer: Buffer.from([1]),
+        } as Express.Multer.File,
+      ),
     ).rejects.toThrow(ForbiddenException);
 
     await expect(
@@ -471,5 +474,115 @@ describe('ComplaintsServiceImpl', () => {
     );
     expect(resolved.status).toBe('RESOLVED');
     expect(events).toContain('RESOLVE_COMPLAINT');
+  });
+
+  it('nhánh CSYT gửi khiếu nại HĐ 2 bên B2B lên nền tảng: trao đổi 2 chiều CSYT ↔ Admin, Admin giải quyết trực tiếp và CSYT xác nhận đóng', async () => {
+    const b2bContract = {
+      id: '88888888-8888-4888-8888-888888888888',
+      contractCode: 'B2B-2026-001',
+      facilityId: 'fac-1',
+      status: 'REVISION_REQUESTED',
+      platformCommissionRate: 15,
+      facilityRevenueRate: 85,
+      startDate: new Date('2026-01-01'),
+      endDate: new Date('2026-12-31'),
+      revisionReason: 'Cần thống nhất lại hạng CSYT và phụ thu gói.',
+      facility: {
+        id: 'fac-1',
+        userId: facilityUser.id,
+        facilityName: 'Bệnh viện Đa khoa Ánh Dương',
+        facilityTier: 'PREMIUM_PRIVATE',
+        hospitalGrade: 'GRADE_1',
+        user: { id: facilityUser.id, fullName: 'Bệnh viện Đa khoa Ánh Dương' },
+      },
+    };
+    const b2bComplaintId = '77777777-7777-4777-8777-777777777777';
+    let currentComplaint: Record<string, unknown> = {
+      id: b2bComplaintId,
+      complaintCode: 'CP-BENHVIEN-001',
+      contractId: null,
+      b2bContractId: b2bContract.id,
+      complainantUserId: facilityUser.id,
+      targetUserId: null,
+      complaintCategory: 'B2B_PRICING_DISPUTE',
+      description: 'Đề nghị xem xét lại hạng CSYT Hạng I và mức phụ thu gói khám.',
+      evidenceAttachments: [],
+      status: 'SUBMITTED',
+      complainantUser: {
+        id: facilityUser.id,
+        fullName: 'Bệnh viện Đa khoa Ánh Dương',
+        role: 'HEALTHCARE_FACILITY',
+      },
+      contract: null,
+      b2bContract,
+      messages: [],
+    };
+    const postedMessages: Array<Record<string, unknown>> = [];
+    session.findB2bContract = jest.fn().mockResolvedValue(b2bContract);
+    session.findComplaintCodesByPrefix = jest.fn().mockResolvedValue([]);
+    session.createComplaint = jest.fn().mockResolvedValue(currentComplaint);
+    session.recordB2bComplaintEvent = jest.fn().mockResolvedValue(undefined);
+    session.findComplaint = jest
+      .fn()
+      .mockImplementation(() => Promise.resolve(currentComplaint));
+    session.updateComplaint = jest.fn().mockImplementation((_id, data) => {
+      currentComplaint = { ...currentComplaint, ...data };
+      return Promise.resolve(currentComplaint);
+    });
+    session.createComplaintMessage = jest.fn().mockImplementation((data) => {
+      const msg = {
+        id: `msg-${postedMessages.length + 1}`,
+        ...data,
+        createdAt: new Date(),
+        senderUser: {
+          id: data.senderUserId,
+          fullName: data.senderRole === 'ADMIN' ? 'Admin' : 'Bệnh viện Ánh Dương',
+          role: data.senderRole,
+        },
+      };
+      postedMessages.push(msg);
+      return Promise.resolve(msg);
+    });
+
+    // 1. CSYT gửi khiếu nại HĐ 2 bên
+    const created = await service.submitIncidentComplaint(facilityUser, {
+      b2bContractId: b2bContract.id,
+      category: 'B2B_PRICING_DISPUTE',
+      description: 'Đề nghị xem xét lại hạng CSYT Hạng I và mức phụ thu gói khám.',
+    });
+    expect(created.id).toBe(b2bComplaintId);
+    expect(session.recordB2bComplaintEvent).toHaveBeenCalledWith(
+      facilityUser.id,
+      b2bComplaintId,
+      'SUBMIT_B2B_COMPLAINT',
+      b2bContract,
+    );
+
+    // 2. Admin phản hồi tin nhắn lần đầu -> tự chuyển SUBMITTED -> INVESTIGATING
+    await service.postComplaintMessage(adminUser, b2bComplaintId, {
+      body: 'Nền tảng đã nhận hồ sơ, đề xuất áp dụng phụ thu hạng Bệnh viện tư cao cấp.',
+    });
+    expect(currentComplaint.status).toBe('INVESTIGATING');
+    expect(postedMessages).toHaveLength(1);
+
+    // 3. CSYT trao đổi lại để thống nhất giá chung
+    await service.postComplaintMessage(facilityUser, b2bComplaintId, {
+      body: 'CSYT đồng ý với phương án phụ thu mới, đề nghị cập nhật bản hợp đồng 2 bên.',
+    });
+    expect(postedMessages).toHaveLength(2);
+
+    // 4. Admin gửi kết quả giải quyết trực tiếp (không cần facilityReviewedAt)
+    await service.resolveComplaint(adminUser, b2bComplaintId, {
+      action: 'RESOLVE',
+      outcome: 'SERVICE_CORRECTION',
+      notes: 'Hai bên đã thống nhất hạng CSYT và mức giá gói, đã cập nhật hợp đồng 2 bên.',
+    });
+    expect(currentComplaint.status).toBe('RESOLVED');
+
+    // 5. CSYT xác nhận đồng ý & đóng hồ sơ
+    await service.resolveComplaint(facilityUser, b2bComplaintId, {
+      action: 'CLOSE',
+    });
+    expect(currentComplaint.status).toBe('CLOSED');
   });
 });

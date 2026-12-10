@@ -283,14 +283,24 @@ describe('PublicServiceImpl', () => {
   });
 
   describe('lookupHealthcareFacilities', () => {
-    it('should return paginated active facilities with totalActiveDoctors count', async () => {
+    it('should return paginated active facilities with tier and totalActiveDoctors', async () => {
       const mockFacilities = [
         {
           id: 'fac-1',
           facilityName: 'Phòng khám Đa khoa FamiDoc Hà Nội',
           licenseNumber: 'GPHN-01',
+          taxCode: '0101234567',
           address: '10 Phố Huế, Hà Nội',
           hotline: '1900 6868',
+          facilityTier: 'CENTRAL',
+          technicalLevel: 'SPECIALIZED',
+          facilityTierCatalog: { nameVi: 'Bệnh viện Tuyến Trung ương' },
+          doctors: [
+            { specialty: 'Tim mạch' },
+            { specialty: 'Nội tổng quát' },
+            { specialty: 'Tim mạch' },
+            { specialty: '  ' },
+          ],
           _count: { doctors: 5 },
         },
       ];
@@ -307,8 +317,19 @@ describe('PublicServiceImpl', () => {
 
       expect(result).toBeDefined();
       expect(result.items).toHaveLength(1);
-      expect(result.items[0].id).toBe('fac-1');
-      expect(result.items[0].totalActiveDoctors).toBe(5);
+      expect(result.items[0]).toEqual({
+        id: 'fac-1',
+        facilityName: 'Phòng khám Đa khoa FamiDoc Hà Nội',
+        licenseNumber: 'GPHN-01',
+        taxCode: '0101234567',
+        address: '10 Phố Huế, Hà Nội',
+        hotline: '1900 6868',
+        facilityTier: 'CENTRAL',
+        technicalLevel: 'SPECIALIZED',
+        facilityTierName: 'Bệnh viện Tuyến Trung ương',
+        totalActiveDoctors: 5,
+        specialties: ['Nội tổng quát', 'Tim mạch'],
+      });
       expect(result.meta).toEqual({
         total: 1,
         page: 1,
@@ -324,20 +345,24 @@ describe('PublicServiceImpl', () => {
           id: true,
           facilityName: true,
           licenseNumber: true,
+          taxCode: true,
           address: true,
           hotline: true,
+          facilityTier: true,
+          technicalLevel: true,
+          facilityTierCatalog: { select: { nameVi: true } },
           _count: expect.any(Object),
         }),
         orderBy: { facilityName: 'asc' },
       });
     });
 
-    it('should filter facilities by search keyword in facilityName or address', async () => {
+    it('should filter facilities by search keyword on facilityName only', async () => {
       prismaService.healthcareFacility.count.mockResolvedValue(0);
       prismaService.healthcareFacility.findMany.mockResolvedValue([]);
 
       await service.lookupHealthcareFacilities({
-        search: 'Hà Nội',
+        search: '  Bạch   Mai  ',
         page: 2,
         limit: 5,
       });
@@ -345,13 +370,47 @@ describe('PublicServiceImpl', () => {
       expect(prismaService.healthcareFacility.findMany).toHaveBeenCalledWith({
         where: {
           verificationStatus: 'ACTIVE',
-          OR: [
-            { facilityName: { contains: 'Hà Nội', mode: 'insensitive' } },
-            { address: { contains: 'Hà Nội', mode: 'insensitive' } },
-          ],
+          facilityName: { contains: 'Bạch Mai', mode: 'insensitive' },
         },
         skip: 5,
         take: 5,
+        select: expect.any(Object),
+        orderBy: { facilityName: 'asc' },
+      });
+    });
+
+    it('should filter facilities by city variants, facilityTier, and onlyWithDoctors', async () => {
+      prismaService.healthcareFacility.count.mockResolvedValue(0);
+      prismaService.healthcareFacility.findMany.mockResolvedValue([]);
+
+      await service.lookupHealthcareFacilities({
+        city: 'TP. Hồ Chí Minh',
+        facilityTier: 'PROVINCIAL' as any,
+        onlyWithDoctors: true,
+        page: 1,
+        limit: 6,
+      });
+
+      expect(prismaService.healthcareFacility.findMany).toHaveBeenCalledWith({
+        where: {
+          verificationStatus: 'ACTIVE',
+          facilityTier: 'PROVINCIAL',
+          doctors: { some: { onboardingStatus: 'ACTIVE' } },
+          AND: [
+            {
+              OR: [
+                { address: { contains: 'TP. Hồ Chí Minh', mode: 'insensitive' } },
+                { address: { contains: 'Hồ Chí Minh', mode: 'insensitive' } },
+                { address: { contains: 'Ho Chi Minh', mode: 'insensitive' } },
+                { address: { contains: 'TP.HCM', mode: 'insensitive' } },
+                { address: { contains: 'TPHCM', mode: 'insensitive' } },
+                { address: { contains: 'TP HCM', mode: 'insensitive' } },
+              ],
+            },
+          ],
+        },
+        skip: 0,
+        take: 6,
         select: expect.any(Object),
         orderBy: { facilityName: 'asc' },
       });
@@ -402,7 +461,11 @@ describe('PublicServiceImpl', () => {
         skip: 0,
         take: 10,
         select: expect.any(Object),
-        orderBy: { ratingAvg: 'desc' },
+        orderBy: [
+          { ratingAvg: 'desc' },
+          { totalReviews: 'desc' },
+          { experienceYears: 'desc' },
+        ],
       });
     });
 
@@ -425,18 +488,133 @@ describe('PublicServiceImpl', () => {
           acceptingNewContracts: true,
           OR: [
             { doctorName: { contains: 'Nguyễn', mode: 'insensitive' } },
+            { academicTitle: { contains: 'Nguyễn', mode: 'insensitive' } },
             { specialty: { contains: 'Nguyễn', mode: 'insensitive' } },
             { bio: { contains: 'Nguyễn', mode: 'insensitive' } },
+            {
+              facility: {
+                facilityName: { contains: 'Nguyễn', mode: 'insensitive' },
+              },
+            },
           ],
-          specialty: { contains: 'Y học gia đình', mode: 'insensitive' },
+          AND: [
+            {
+              OR: [
+                { specialty: { contains: 'Y học gia đình', mode: 'insensitive' } },
+                {
+                  doctorSpecialties: {
+                    some: {
+                      specialty: {
+                        nameVi: { contains: 'Y học gia đình', mode: 'insensitive' },
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          ],
           facilityId: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
           experienceYears: { gte: 5 },
         },
         skip: 5,
         take: 5,
         select: expect.any(Object),
-        orderBy: { ratingAvg: 'desc' },
+        orderBy: [
+          { ratingAvg: 'desc' },
+          { totalReviews: 'desc' },
+          { experienceYears: 'desc' },
+        ],
       });
+    });
+
+    it('should expand academicTitle and city aliases for diacritic/abbreviation variants', async () => {
+      prismaService.doctor.count.mockResolvedValue(0);
+      prismaService.doctor.findMany.mockResolvedValue([]);
+
+      await service.lookupDoctorDirectory({
+        academicTitle: 'ThS',
+        city: 'Hà Nội',
+        page: 1,
+        limit: 6,
+      });
+
+      expect(prismaService.doctor.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            AND: [
+              {
+                OR: [
+                  { facility: { address: { contains: 'Hà Nội', mode: 'insensitive' } } },
+                  { facility: { address: { contains: 'Ha Noi', mode: 'insensitive' } } },
+                ],
+              },
+              {
+                OR: [
+                  { academicTitle: { contains: 'ThS', mode: 'insensitive' } },
+                  { academicTitle: { contains: 'Thạc sĩ', mode: 'insensitive' } },
+                ],
+              },
+            ],
+          }),
+        }),
+      );
+    });
+
+    it('should sort doctors by Vietnamese given name (last word) when sortBy is doctorName', async () => {
+      const mockDoctors = [
+        {
+          id: 'doc-3',
+          doctorName: 'Bùi Đức Long',
+          specialty: 'Nhi khoa Gia đình',
+          academicTitle: 'ThS.BS',
+          experienceYears: 10,
+          ratingAvg: '4.90',
+          totalReviews: 10,
+          activePanelCount: 0,
+          maxPanelCapacity: 10,
+          facility: { id: 'fac-1', facilityName: 'BV A', address: 'Hà Nội' },
+        },
+        {
+          id: 'doc-1',
+          doctorName: 'BS. CKI Nguyễn Hoàng Anh',
+          specialty: 'Y học gia đình',
+          academicTitle: 'BS.CKI',
+          experienceYears: 8,
+          ratingAvg: '5.00',
+          totalReviews: 0,
+          activePanelCount: 0,
+          maxPanelCapacity: 10,
+          facility: { id: 'fac-1', facilityName: 'BV A', address: 'Hà Nội' },
+        },
+        {
+          id: 'doc-2',
+          doctorName: 'Bùi Lan Hương',
+          specialty: 'Lão khoa & Bệnh Mạn tính',
+          academicTitle: 'BS.CKII',
+          experienceYears: 12,
+          ratingAvg: '4.95',
+          totalReviews: 20,
+          activePanelCount: 0,
+          maxPanelCapacity: 10,
+          facility: { id: 'fac-1', facilityName: 'BV A', address: 'Hà Nội' },
+        },
+      ];
+
+      prismaService.doctor.count.mockResolvedValue(3);
+      prismaService.doctor.findMany.mockResolvedValue(mockDoctors);
+
+      const result = await service.lookupDoctorDirectory({
+        sortBy: 'doctorName' as any,
+        sortOrder: 'asc' as any,
+        page: 1,
+        limit: 6,
+      });
+
+      expect(result.items.map((d) => d.doctorName)).toEqual([
+        'BS. CKI Nguyễn Hoàng Anh',
+        'Bùi Lan Hương',
+        'Bùi Đức Long',
+      ]);
     });
   });
 
@@ -507,29 +685,81 @@ describe('PublicServiceImpl', () => {
   });
 
   describe('getPublicFacilityDetail', () => {
-    it('should return facility details when facility exists and is ACTIVE', async () => {
+    it('should return facility details with valid columns and deduplicated specialties when ACTIVE', async () => {
       prismaService.healthcareFacility.findUnique = jest
         .fn()
         .mockResolvedValue({
           id: 'fac-1',
           facilityName: 'Bệnh viện Đa khoa Quốc tế',
           licenseNumber: 'LIC-001',
+          taxCode: '0109998887',
           address: 'Hà Nội',
           hotline: '1900 6868',
-          email: 'info@bv.vn',
+          contactEmail: 'info@bv.vn',
           verificationStatus: 'ACTIVE',
-          operatingStatus: 'OPERATIONAL',
+          facilityTier: 'CENTRAL',
+          technicalLevel: 'SPECIALIZED',
+          facilityTierCatalog: {
+            nameVi: 'Bệnh viện Tuyến Trung ương',
+            hospitalGrade: 'SPECIAL',
+            facilityCategory: 'HOSPITAL',
+          },
           createdAt: new Date(),
+          doctors: [
+            { specialty: 'Y học gia đình' },
+            { specialty: 'Nội tổng quát' },
+            { specialty: 'Y học gia đình' },
+            { specialty: '  ' },
+          ],
           _count: {
             doctors: 8,
           },
         });
 
-      const result = await (service as any).getPublicFacilityDetail('fac-1');
+      const result = await service.getPublicFacilityDetail('fac-1');
       expect(result).toBeDefined();
       expect(result.id).toBe('fac-1');
+      expect(result.taxCode).toBe('0109998887');
+      expect(result.email).toBe('info@bv.vn');
+      expect(result.contactEmail).toBe('info@bv.vn');
+      expect(result.facilityTier).toBe('CENTRAL');
+      expect(result.facilityTierName).toBe('Bệnh viện Tuyến Trung ương');
       expect(result.totalActiveDoctors).toBe(8);
+      expect(result.specialties).toEqual(['Nội tổng quát', 'Y học gia đình']);
       expect(result.verificationStatus).toBe('ACTIVE');
+
+      const findUniqueArg =
+        prismaService.healthcareFacility.findUnique.mock.calls[0][0];
+      expect(findUniqueArg.select).not.toHaveProperty('email');
+      expect(findUniqueArg.select).not.toHaveProperty('operatingStatus');
+      expect(findUniqueArg.select).toHaveProperty('contactEmail', true);
+      expect(findUniqueArg.select).toHaveProperty('taxCode', true);
+    });
+
+    it('should return empty specialties when ACTIVE facility has 0 active doctors', async () => {
+      prismaService.healthcareFacility.findUnique = jest
+        .fn()
+        .mockResolvedValue({
+          id: 'fac-empty',
+          facilityName: 'Phòng khám Mới',
+          licenseNumber: 'LIC-002',
+          taxCode: '0109998888',
+          address: 'Đà Nẵng',
+          hotline: '1900 1234',
+          contactEmail: null,
+          verificationStatus: 'ACTIVE',
+          facilityTier: 'STANDARD_CLINIC',
+          technicalLevel: 'INITIAL',
+          facilityTierCatalog: null,
+          createdAt: new Date(),
+          doctors: [],
+          _count: { doctors: 0 },
+        });
+
+      const result = await service.getPublicFacilityDetail('fac-empty');
+      expect(result.totalActiveDoctors).toBe(0);
+      expect(result.specialties).toEqual([]);
+      expect(result.tier).toBe('STANDARD_CLINIC');
     });
 
     it('should throw NotFoundException if facility does not exist or not ACTIVE', async () => {
@@ -541,7 +771,7 @@ describe('PublicServiceImpl', () => {
         });
 
       await expect(
-        (service as any).getPublicFacilityDetail('fac-2'),
+        service.getPublicFacilityDetail('fac-2'),
       ).rejects.toThrow(NotFoundException);
     });
   });

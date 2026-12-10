@@ -27,10 +27,10 @@ const PATIENT_NAME_LETTER_REGEX = /\p{L}/gu;
 
 export function isValidPatientFullName(raw: string): boolean {
   const trimmed = raw.trim();
-  if (trimmed.length < 2 || trimmed.length > 100) return false;
+  if (trimmed.length < 5 || trimmed.length > 100) return false;
   if (!PATIENT_NAME_ALLOWED_REGEX.test(trimmed)) return false;
   const letters = trimmed.match(PATIENT_NAME_LETTER_REGEX);
-  return Boolean(letters && letters.length >= 2);
+  return Boolean(letters && letters.length >= 5);
 }
 
 export function isValidBloodType(raw: string): boolean {

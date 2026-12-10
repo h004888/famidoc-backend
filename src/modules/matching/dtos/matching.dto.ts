@@ -74,6 +74,13 @@ export class MatchDoctorsIntakeDto {
   requestedAcademicTitle?: string;
 
   @ApiPropertyOptional({
+    description: 'UUID chuyên khoa chuẩn hóa mong muốn từ danh mục',
+  })
+  @IsOptional()
+  @IsUUID('4')
+  requestedSpecialtyId?: string;
+
+  @ApiPropertyOptional({
     type: [String],
     description:
       'Nhóm đối tượng trong hộ gia đình (ví dụ: Trẻ nhỏ, Người cao tuổi)',

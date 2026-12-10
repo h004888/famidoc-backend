@@ -19,6 +19,7 @@ import {
   parseTimeToDate,
 } from '../services/impl/encounters.service.impl';
 import { serializeEncounterScheduleMeta } from '../utils/encounter-schedule-meta.util';
+import { isDayOffDate } from '../utils/two-slot-schedule.util';
 import * as encountersRepoInterface from '../repositories/interfaces/encounters.repository.interface';
 import type {
   EncountersSession,
@@ -27,9 +28,19 @@ import type {
 import { PrismaEncountersSession } from '../repositories/impl/encounters.repository.impl';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 
-/** Ngày VN (YYYY-MM-DD) cách hôm nay `days` ngày — tránh test hỏng khi ngày cứng trôi về quá khứ. */
-const vnDateInDays = (days: number): string =>
-  new Date(Date.now() + (7 + 24 * days) * 60 * 60 * 1000).toISOString().slice(0, 10);
+/** Ngày làm việc VN (YYYY-MM-DD) cách hôm nay ít nhất `days` ngày — tránh ngày quá khứ và Chủ nhật/ngày lễ. */
+const vnDateInDays = (days: number): string => {
+  let offset = days;
+  while (true) {
+    const iso = new Date(Date.now() + (7 + 24 * offset) * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
+    if (!isDayOffDate(new Date(`${iso}T00:00:00.000Z`)).isDayOff) {
+      return iso;
+    }
+    offset += 1;
+  }
+};
 
 describe('EncountersService (Main Business Flow 2.3)', () => {
   let service: EncountersServiceImpl;

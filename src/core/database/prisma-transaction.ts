@@ -11,8 +11,8 @@ export async function serializable<T>(
     try {
       return await prisma.$transaction(action, {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-        maxWait: 5000,
-        timeout: 10000,
+        maxWait: 10000,
+        timeout: 25000,
       });
     } catch (error) {
       const databaseError = error as {

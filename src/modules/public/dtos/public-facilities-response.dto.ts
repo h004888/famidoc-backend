@@ -1,4 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { FacilityTechnicalLevel, FacilityTier } from '@prisma/client';
 import { PaginationMetaDto } from './public-packages-response.dto';
 
 export class PublicFacilityItemDto {
@@ -11,17 +12,43 @@ export class PublicFacilityItemDto {
   @ApiProperty({ example: 'GPHN-01234/BYT' })
   licenseNumber!: string;
 
+  @ApiProperty({ example: '0101234567' })
+  taxCode!: string;
+
   @ApiProperty({ example: 'Số 10 Phố Huế, Quận Hai Bà Trưng, Hà Nội' })
   address!: string;
 
   @ApiProperty({ example: '1900 6868' })
   hotline!: string;
 
+  @ApiProperty({ enum: FacilityTier, example: FacilityTier.CENTRAL })
+  facilityTier!: FacilityTier;
+
+  @ApiPropertyOptional({
+    enum: FacilityTechnicalLevel,
+    nullable: true,
+    example: FacilityTechnicalLevel.SPECIALIZED,
+  })
+  technicalLevel!: FacilityTechnicalLevel | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    example: 'Bệnh viện Tuyến Trung ương / Hạng Đặc biệt',
+  })
+  facilityTierName!: string | null;
+
   @ApiProperty({
     example: 8,
     description: 'Số lượng bác sĩ gia đình đang hoạt động tại cơ sở',
   })
   totalActiveDoctors!: number;
+
+  @ApiProperty({
+    type: [String],
+    example: ['Nội tổng quát', 'Nhi khoa'],
+    description: 'Danh sách chuyên khoa thực tế từ các bác sĩ đang hoạt động tại cơ sở',
+  })
+  specialties!: string[];
 }
 
 export class PublicFacilitiesResponseDto {
