@@ -29,21 +29,16 @@ describe('EncounterRemindersService', () => {
     service.onModuleDestroy();
   });
 
-  it('runs reminder checks and creates 24h & 2h notifications', async () => {
-    const now = new Date();
-
-    // 1 encounter happening in exactly 24 hours
-    const enc24hDate = new Date(now.getTime() + 24 * 3600_000);
-    // 1 encounter happening in exactly 2 hours
-    const enc2hDate = new Date(now.getTime() + 2 * 3600_000);
-    // 1 encounter happening in 10 days (should be ignored)
-    const encFarDate = new Date(now.getTime() + 240 * 3600_000);
+  it('runs reminder checks using Vietnam timezone (UTC+7) and creates Vietnamese 24h & 2h notifications', async () => {
+    // 09:00 ngày 25/11/2026 giờ Việt Nam (UTC+7) = 02:00Z
+    const now = new Date('2026-11-25T02:00:00.000Z');
 
     const mockEncounters = [
       {
+        // Đúng 24h sau (09:00 ngày 26/11/2026 giờ VN)
         id: 'enc-24h',
-        scheduledDate: enc24hDate,
-        scheduledTime: enc24hDate,
+        scheduledDate: new Date('2026-11-26T00:00:00.000Z'),
+        scheduledTime: new Date('1970-01-01T09:00:00.000Z'),
         encounterType: EncounterType.HOME_VISIT,
         contract: {
           familyUnit: {
@@ -57,9 +52,10 @@ describe('EncounterRemindersService', () => {
         },
       },
       {
+        // Đúng 2h sau (11:00 ngày 25/11/2026 giờ VN)
         id: 'enc-2h',
-        scheduledDate: enc2hDate,
-        scheduledTime: enc2hDate,
+        scheduledDate: new Date('2026-11-25T00:00:00.000Z'),
+        scheduledTime: new Date('1970-01-01T11:00:00.000Z'),
         encounterType: EncounterType.TELEHEALTH,
         contract: {
           familyUnit: {
@@ -73,9 +69,10 @@ describe('EncounterRemindersService', () => {
         },
       },
       {
-        id: 'enc-far',
-        scheduledDate: encFarDate,
-        scheduledTime: encFarDate,
+        // Nếu bị lệch +7h (tính theo UTC) sẽ tưởng còn 24h, nhưng thực tế theo giờ VN là 02:00 ngày 26/11 (chỉ còn 17h -> KHÔNG gửi)
+        id: 'enc-utc-shifted-trap',
+        scheduledDate: new Date('2026-11-26T00:00:00.000Z'),
+        scheduledTime: new Date('1970-01-01T02:00:00.000Z'),
         encounterType: EncounterType.HOME_VISIT,
         contract: {
           familyUnit: {
@@ -83,47 +80,59 @@ describe('EncounterRemindersService', () => {
             representativeUser: { fullName: 'Fam 3' },
           },
         },
-        participants: [{ patient: { fullName: 'Patient Far' } }],
+        participants: [{ patient: { fullName: 'Patient Trap' } }],
         doctor: {
           user: { id: 'doc-user-3' },
         },
       },
     ];
 
-    mockPrisma.encounter.findMany.mockResolvedValueOnce(mockEncounters);
+    mockPrisma.encounter.findMany
+      .mockResolvedValueOnce(mockEncounters)
+      .mockResolvedValueOnce([]);
 
-    const res = await service.runReminders();
+    const res = await service.runReminders(now);
 
     expect(mockPrisma.encounter.findMany).toHaveBeenCalledWith({
       where: expect.objectContaining({ encounterStatus: 'CONFIRMED' }),
       include: expect.any(Object),
     });
 
-    expect(mockPrisma.notification.createMany).toHaveBeenCalledWith({
-      data: expect.arrayContaining([
+    const createdPayload = mockPrisma.notification.createMany.mock.calls[0][0];
+    expect(createdPayload.skipDuplicates).toBe(true);
+    expect(createdPayload.data).toHaveLength(4);
+    expect(createdPayload.data).toEqual(
+      expect.arrayContaining([
         expect.objectContaining({
           userId: 'fam-user-1',
           type: 'ENCOUNTER_REMINDER_24H',
           referenceId: 'enc-24h',
+          content: expect.stringContaining('Khám tại nhà'),
         }),
         expect.objectContaining({
           userId: 'doc-user-1',
           type: 'ENCOUNTER_REMINDER_24H',
           referenceId: 'enc-24h',
+          content: expect.stringContaining('Khám tại nhà'),
         }),
         expect.objectContaining({
           userId: 'fam-user-2',
           type: 'ENCOUNTER_REMINDER_2H',
           referenceId: 'enc-2h',
+          content: expect.stringContaining('Tư vấn Video'),
         }),
         expect.objectContaining({
           userId: 'doc-user-2',
           type: 'ENCOUNTER_REMINDER_2H',
           referenceId: 'enc-2h',
+          content: expect.stringContaining('Tư vấn Video'),
         }),
       ]),
-      skipDuplicates: true,
-    });
+    );
+    for (const row of createdPayload.data) {
+      expect(row.content).not.toContain('HOME_VISIT');
+      expect(row.content).not.toContain('TELEHEALTH');
+    }
 
     expect(res.processed).toBe(4);
   });
@@ -429,6 +438,17 @@ describe('EncounterRemindersService', () => {
         where: { id: 'enc-video-stuck' },
         data: expect.objectContaining({ recordOverdueAt: now }),
       });
+      expect(mockPrisma.notification.createMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.arrayContaining([
+            expect.objectContaining({
+              userId: 'fac-user-1',
+              type: 'ENCOUNTER_RECORD_OVERDUE_ESCALATION',
+              content: expect.stringContaining('tư vấn video'),
+            }),
+          ]),
+        }),
+      );
       expect(escalation).not.toHaveBeenCalled();
     });
   });

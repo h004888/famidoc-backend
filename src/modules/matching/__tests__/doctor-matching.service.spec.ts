@@ -328,14 +328,32 @@ describe('DoctorMatchingService & Admin Queue (Tasks 4.1 & 4.2)', () => {
 
     prismaMock.matchingQueueRequest.findMany.mockResolvedValueOnce([
       { id: 'queue-overdue', userId: 'user-fam-1' },
+      {
+        id: 'queue-overdue-fallback',
+        userId: null,
+        familyUnit: {
+          representativeUserId: 'user-fam-rep-2',
+          representativeUser: { id: 'user-fam-rep-2' },
+        },
+      },
     ]);
     const expired = await service.expireSlaQueueRequests(new Date());
-    expect(expired.expired).toBe(1);
+    expect(expired.expired).toBe(2);
     expect(prismaMock.notification.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
+          userId: 'user-fam-1',
           type: 'MATCHING_QUEUE_EXPIRED',
           referenceId: 'queue-overdue',
+        }),
+      }),
+    );
+    expect(prismaMock.notification.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          userId: 'user-fam-rep-2',
+          type: 'MATCHING_QUEUE_EXPIRED',
+          referenceId: 'queue-overdue-fallback',
         }),
       }),
     );

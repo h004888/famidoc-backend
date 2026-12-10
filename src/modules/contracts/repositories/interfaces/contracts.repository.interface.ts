@@ -249,6 +249,7 @@ export interface ContractsSession {
     contract: ChangeContract,
     action: string,
     resourceId: string,
+    options?: { skipNotification?: boolean },
   ): Promise<void>;
   findFacilityById(id: string): Promise<HealthcareFacility | null>;
   findFacilityById(id: string): Promise<StaffingFacilityWithUser | null>;

@@ -139,7 +139,7 @@ function buildB2bComplaintNotificationCopy(
   }
 }
 
-class PrismaComplaintsSession implements ComplaintsSession {
+export class PrismaComplaintsSession implements ComplaintsSession {
   constructor(private readonly tx: Prisma.TransactionClient) {}
   findContract(id: string) {
     return this.tx.medicalContract.findUnique({
@@ -289,6 +289,10 @@ class PrismaComplaintsSession implements ComplaintsSession {
       copy.title,
       copy.content,
       'COMPLAINT',
+      {
+        excludeUserIds: [actorId],
+        referenceId: complaintId,
+      },
     );
     const admins = await this.tx.user.findMany({
       where: { role: 'ADMIN', status: 'ACTIVE', id: { not: actorId } },
