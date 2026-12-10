@@ -55,7 +55,8 @@ export class EncounterRemindersService
       referenceId: string;
     }>,
   ): Promise<void> {
-    // Calculate appointment exact timestamp
+    // Calculate appointment exact timestamp (scheduledDate + scheduledTime are Vietnam UTC+7 wall clock)
+    const VN_OFFSET_MS = 7 * 3600_000;
     const encDate = new Date(enc.scheduledDate);
     const encTime = new Date(enc.scheduledTime);
     const exactTime = new Date(
@@ -65,13 +66,15 @@ export class EncounterRemindersService
         encDate.getUTCDate(),
         encTime.getUTCHours(),
         encTime.getUTCMinutes(),
-      ),
+      ) - VN_OFFSET_MS,
     );
 
     const diffMs = exactTime.getTime() - now.getTime();
     const diffHours = diffMs / 3600_000;
 
     const timeStr = enc.scheduledTime.toISOString().slice(11, 16);
+    const encounterTypeLabel =
+      enc.encounterType === 'TELEHEALTH' ? 'Tư vấn Video' : 'Khám tại nhà';
     const participantLabel =
       enc.participants.length > 0
         ? enc.participants.map((p: any) => p.patient.fullName).join(', ')
@@ -95,15 +98,12 @@ export class EncounterRemindersService
         ? ` Tại địa chỉ: ${visitAddress}.`
         : '';
 
-    const typeLabel =
-      enc.encounterType === 'TELEHEALTH' ? 'Tư vấn Video' : 'Khám tại nhà';
-
     // Check 24-hour reminder window (23.0h <= diff <= 25.0h)
     if (!enc.reminder24hSentAt && diffHours >= 23 && diffHours <= 25) {
       notificationsToCreate.push({
         userId: enc.contract.familyUnit.representativeUserId,
         title: 'Nhắc lịch khám trước 24 giờ',
-        content: `${contractPrefix}Bạn có lịch ${typeLabel} cho ${participantLabel} vào ngày mai lúc ${timeStr}.${addressSuffix} Vui lòng kiểm tra lại thời gian.`,
+        content: `${contractPrefix}Bạn có lịch ${encounterTypeLabel} cho ${participantLabel} vào ngày mai lúc ${timeStr}.${addressSuffix} Vui lòng kiểm tra lại thời gian.`,
         type: 'ENCOUNTER_REMINDER_24H',
         referenceId: enc.id,
       });
@@ -112,7 +112,7 @@ export class EncounterRemindersService
         notificationsToCreate.push({
           userId: enc.doctor.user.id,
           title: 'Nhắc lịch khám bệnh nhân trước 24 giờ',
-          content: `${contractPrefix}Bác sĩ có lịch ${typeLabel} cho ${participantLabel} vào ngày mai lúc ${timeStr}.${addressSuffix}`,
+          content: `${contractPrefix}Bác sĩ có lịch ${encounterTypeLabel} cho ${participantLabel} vào ngày mai lúc ${timeStr}.${addressSuffix}`,
           type: 'ENCOUNTER_REMINDER_24H',
           referenceId: enc.id,
         });
@@ -129,7 +129,7 @@ export class EncounterRemindersService
       notificationsToCreate.push({
         userId: enc.contract.familyUnit.representativeUserId,
         title: 'Nhắc lịch khám trước 2 giờ',
-        content: `${contractPrefix}Lịch ${typeLabel} của bạn sẽ bắt đầu sau 2 giờ nữa (${timeStr}).${addressSuffix} Xin chuẩn bị sẵn sàng.`,
+        content: `${contractPrefix}Lịch ${encounterTypeLabel} của bạn sẽ bắt đầu sau 2 giờ nữa (${timeStr}).${addressSuffix} Xin chuẩn bị sẵn sàng.`,
         type: 'ENCOUNTER_REMINDER_2H',
         referenceId: enc.id,
       });
@@ -138,7 +138,7 @@ export class EncounterRemindersService
         notificationsToCreate.push({
           userId: enc.doctor.user.id,
           title: 'Nhắc ca khám sắp diễn ra trong 2 giờ',
-          content: `${contractPrefix}Ca ${typeLabel} cho ${participantLabel} sẽ bắt đầu lúc ${timeStr}.${addressSuffix}`,
+          content: `${contractPrefix}Ca ${encounterTypeLabel} cho ${participantLabel} sẽ bắt đầu lúc ${timeStr}.${addressSuffix}`,
           type: 'ENCOUNTER_REMINDER_2H',
           referenceId: enc.id,
         });
@@ -378,11 +378,12 @@ export class EncounterRemindersService
       });
     }
     if (enc.doctor?.facility?.userId) {
+      const encounterKindVi =
+        enc.encounterType === 'TELEHEALTH' ? 'tư vấn video' : 'khám tại nhà';
       notifications.push({
         userId: enc.doctor.facility.userId,
         title: 'Cảnh báo bác sĩ quá hạn hồ sơ ca khám',
-        content:
-          'Một ca khám tại nhà thuộc cơ sở đã quá hạn 23:59 ngày khám nhưng bác sĩ chưa hoàn tất hồ sơ.',
+        content: `Một ca ${encounterKindVi} thuộc cơ sở đã quá hạn 23:59 ngày khám nhưng bác sĩ chưa hoàn tất hồ sơ.`,
         type: 'ENCOUNTER_RECORD_OVERDUE_ESCALATION',
         referenceId: enc.id,
       });

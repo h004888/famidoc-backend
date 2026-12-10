@@ -1,6 +1,8 @@
 import { ContractRemindersService } from '../services/contract-reminders.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { NotificationsController } from '../controllers/notifications.controller';
+import { NotificationsRepositoryImpl } from '../repositories/impl/notifications.repository.impl';
+import type { PrismaService } from '../../../core/database/prisma.service';
 import {
   NOTIFICATIONS_SERVICE_TOKEN,
   INotificationsService,
@@ -39,9 +41,10 @@ describe('NotificationsController (/me/notifications alias)', () => {
         ...mockNotification,
         isRead: true,
       }),
-      markAllNotificationsAsRead: jest
-        .fn()
-        .mockResolvedValue({ updatedCount: 3 }),
+      markAllNotificationsAsRead: jest.fn().mockResolvedValue({
+        updatedCount: 3,
+        unreadCount: 0,
+      }),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -100,11 +103,34 @@ describe('NotificationsController (/me/notifications alias)', () => {
     );
   });
 
-  it('should delegate markAllNotificationsAsRead to service', async () => {
-    const result = await controller.markAllNotificationsAsRead(mockReq);
-    expect(result).toEqual({ updatedCount: 3 });
+  it('should delegate markAllNotificationsAsRead to service (all unread)', async () => {
+    const result = await controller.markAllNotificationsAsRead(mockReq, {}, {});
+    expect(result).toEqual({ updatedCount: 3, unreadCount: 0 });
     expect(service.markAllNotificationsAsRead).toHaveBeenCalledWith(
       'user-uuid-1',
+      undefined,
+    );
+  });
+
+  it('should forward optional type filter from query or body to markAllNotificationsAsRead', async () => {
+    await controller.markAllNotificationsAsRead(
+      mockReq,
+      { type: 'PRESCRIPTION_SHARED' },
+      {},
+    );
+    expect(service.markAllNotificationsAsRead).toHaveBeenLastCalledWith(
+      'user-uuid-1',
+      'PRESCRIPTION_SHARED',
+    );
+
+    await controller.markAllNotificationsAsRead(
+      mockReq,
+      {},
+      { type: 'COMPLAINT' },
+    );
+    expect(service.markAllNotificationsAsRead).toHaveBeenLastCalledWith(
+      'user-uuid-1',
+      'COMPLAINT',
     );
   });
 
@@ -112,5 +138,59 @@ describe('NotificationsController (/me/notifications alias)', () => {
     const result = await controller.runExpiryReminders();
     expect(result).toEqual({ created: 3 });
     expect(remindersService.runExpiryReminders).toHaveBeenCalled();
+  });
+});
+
+describe('NotificationsRepositoryImpl.markAllNotificationsAsRead', () => {
+  it('updates unread notifications in one updateMany and returns updatedCount & unreadCount', async () => {
+    const tx = {
+      notification: {
+        updateMany: jest.fn().mockResolvedValue({ count: 4 }),
+        count: jest.fn().mockResolvedValue(2),
+      },
+    };
+    const prisma = {
+      $transaction: jest.fn((cb: (client: typeof tx) => unknown) => cb(tx)),
+    } as unknown as PrismaService;
+
+    const repo = new NotificationsRepositoryImpl(prisma);
+    const result = await repo.markAllNotificationsAsRead(
+      'user-1',
+      'PRESCRIPTION_SHARED',
+    );
+
+    expect(tx.notification.updateMany).toHaveBeenCalledWith({
+      where: {
+        userId: 'user-1',
+        isRead: false,
+        type: 'PRESCRIPTION_SHARED',
+      },
+      data: { isRead: true },
+    });
+    expect(tx.notification.count).toHaveBeenCalledWith({
+      where: { userId: 'user-1', isRead: false },
+    });
+    expect(result).toEqual({ updatedCount: 4, unreadCount: 2 });
+  });
+
+  it('marks all unread notifications when type is omitted', async () => {
+    const tx = {
+      notification: {
+        updateMany: jest.fn().mockResolvedValue({ count: 5 }),
+        count: jest.fn().mockResolvedValue(0),
+      },
+    };
+    const prisma = {
+      $transaction: jest.fn((cb: (client: typeof tx) => unknown) => cb(tx)),
+    } as unknown as PrismaService;
+
+    const repo = new NotificationsRepositoryImpl(prisma);
+    const result = await repo.markAllNotificationsAsRead('user-1');
+
+    expect(tx.notification.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'user-1', isRead: false },
+      data: { isRead: true },
+    });
+    expect(result).toEqual({ updatedCount: 5, unreadCount: 0 });
   });
 });

@@ -128,20 +128,30 @@ export async function writeBusinessAudit(
     },
   });
 }
+export interface NotifyContractPartiesOptions {
+  excludeUserIds?: Array<string | null | undefined>;
+  referenceId?: string;
+}
+
 export async function notifyContractParties(
   tx: Prisma.TransactionClient,
   contract: ContractParties,
   title: string,
   content: string,
   type: string,
-  options?: { excludeUserIds?: string[] },
+  options?: NotifyContractPartiesOptions,
 ) {
-  const excluded = new Set(options?.excludeUserIds ?? []);
+  const excluded = new Set(
+    (options?.excludeUserIds ?? []).filter((id): id is string => Boolean(id)),
+  );
   const userIds = [
     contract.familyUnit.representativeUserId,
     contract.facility.userId,
     contract.doctor?.userId,
-  ].filter((id): id is string => typeof id === 'string' && id.length > 0 && !excluded.has(id));
+  ].filter(
+    (id): id is string =>
+      typeof id === 'string' && id.length > 0 && !excluded.has(id),
+  );
   const users = new Set(userIds);
   if (users.size === 0) return;
   const groupLabel = contract.careGroupName?.trim();
@@ -165,7 +175,7 @@ export async function notifyContractParties(
       title,
       content: finalContent,
       type,
-      referenceId: contract.id,
+      referenceId: options?.referenceId ?? contract.id,
     })),
   });
 }

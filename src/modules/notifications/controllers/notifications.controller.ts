@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Get,
   Inject,
@@ -25,6 +26,7 @@ import { Roles, RolesGuard } from '../../../core/auth/roles.guard';
 import { ContractRemindersService } from '../services/contract-reminders.service';
 import type { AuthenticatedRequest } from '../../../core/auth/authenticated-request';
 import { ListNotificationsDto } from '../dtos/list-notifications.dto';
+import { MarkAllNotificationsReadDto } from '../dtos/mark-all-notifications-read.dto';
 import {
   NOTIFICATIONS_SERVICE_TOKEN,
   type INotificationsService,
@@ -52,7 +54,8 @@ export class NotificationsController {
   @UseGuards(RolesGuard)
   @Roles('ADMIN')
   @ApiOperation({
-    summary: 'Admin chạy nhắc hết hạn trước 15 ngày; không tạo thông báo trùng',
+    summary:
+      'Admin chạy nhắc hết hạn hợp đồng (trước 7 ngày cho hợp đồng gia đình, trước 30 ngày cho hợp đồng B2B); không tạo thông báo trùng',
   })
   runExpiryReminders() {
     return this.reminders.runExpiryReminders();
@@ -72,14 +75,22 @@ export class NotificationsController {
   @Patch('read-all')
   @AllowOnboarding()
   @ApiOperation({
-    summary: 'Đánh dấu toàn bộ thông báo chưa đọc của người dùng là đã đọc',
+    summary:
+      'Đánh dấu đã đọc toàn bộ thông báo chưa đọc của người dùng hiện tại (có thể lọc theo type)',
   })
   @ApiResponse({
     status: 200,
-    description: 'Đã đánh dấu toàn bộ thông báo đã đọc',
+    description: 'Đã đánh dấu đã đọc toàn bộ thông báo phù hợp',
   })
-  markAllNotificationsAsRead(@Req() req: AuthenticatedRequest) {
-    return this.service.markAllNotificationsAsRead(req.user.id);
+  markAllNotificationsAsRead(
+    @Req() req: AuthenticatedRequest,
+    @Query() query?: MarkAllNotificationsReadDto,
+    @Body() body?: MarkAllNotificationsReadDto,
+  ) {
+    return this.service.markAllNotificationsAsRead(
+      req.user.id,
+      query?.type ?? body?.type,
+    );
   }
 
   @Patch(':id/read')

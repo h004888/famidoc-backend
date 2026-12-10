@@ -40,11 +40,24 @@ export class NotificationsRepositoryImpl implements INotificationsRepository {
         : null;
     });
   }
-  async markAllNotificationsAsRead(userId: string) {
-    const result = await this.prisma.notification.updateMany({
-      where: { userId, isRead: false },
-      data: { isRead: true },
+  async markAllNotificationsAsRead(userId: string, type?: string) {
+    const normalizedType = type?.trim() || undefined;
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.notification.updateMany({
+        where: {
+          userId,
+          isRead: false,
+          ...(normalizedType ? { type: normalizedType } : {}),
+        },
+        data: { isRead: true },
+      });
+      const unreadCount = await tx.notification.count({
+        where: { userId, isRead: false },
+      });
+      return {
+        updatedCount: updated.count,
+        unreadCount,
+      };
     });
-    return { updatedCount: result.count };
   }
 }
