@@ -1286,7 +1286,6 @@ model Encounter {
   telehealthSession  TelehealthSession?
   consultNotes       TelehealthConsultNote[]
   clinicalEmrs       ClinicalEmr[]
-  homeEnvironment    EncounterHomeEnvironment?
   invoices           Invoice[]
   doctorReview       DoctorReview?
   complaints         Complaint[]
@@ -1498,24 +1497,6 @@ model HomeMedication {
   clinicalEmr ClinicalEmr @relation(fields: [emrId], references: [id], onDelete: Cascade)
 
   @@map("home_medications")
-}
-
-model EncounterHomeEnvironment {
-  id                   String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  encounterId          String   @unique @map("encounter_id") @db.Uuid
-  visitAddress         String?  @map("visit_address") @db.VarChar(500)
-  primaryInformantName String?  @map("primary_informant_name") @db.VarChar(150)
-  housingNotes         String?  @map("housing_notes") @db.Text
-  fallRisk             Boolean? @map("fall_risk")
-  waterSource          String?  @map("water_source") @db.VarChar(100)
-  smokingInHouse       Boolean? @map("smoking_in_house")
-  pets                 String?  @db.VarChar(200)
-  notes                String?  @db.Text
-  updatedAt            DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
-
-  encounter Encounter @relation(fields: [encounterId], references: [id], onDelete: Cascade)
-
-  @@map("encounter_home_environments")
 }
 
 model VitalSign {

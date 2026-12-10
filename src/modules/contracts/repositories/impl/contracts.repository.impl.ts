@@ -210,6 +210,8 @@ export class PrismaContractsSession implements ContractsSession {
               terminationReason: reason,
               terminatedAt: new Date(),
               holdExpiresAt: null,
+              remainingHomeVisits: 0,
+              remainingTelehealth: 0,
             }
           : {}),
       },
@@ -1045,11 +1047,24 @@ export class PrismaContractsSession implements ContractsSession {
     return { items, total };
   }
 
-  findMedicalContractById(id: string) {
-    return this.tx.medicalContract.findUnique({
+  async findMedicalContractById(id: string) {
+    const found = await this.tx.medicalContract.findUnique({
       where: { id },
       include: MEDICAL_CONTRACT_DETAIL_INCLUDE,
     });
+    if (!found) {
+      return null;
+    }
+    const activeChildRenewal =
+      found.upgrades?.find(
+        (u) =>
+          u.contractStatus === 'PENDING_PAYMENT' ||
+          u.contractStatus === 'PENDING_ACTIVATION',
+      ) ?? null;
+    return {
+      ...found,
+      activeChildRenewal,
+    };
   }
 
   findPatientsWithClinicalProfile(patientIds: string[]) {

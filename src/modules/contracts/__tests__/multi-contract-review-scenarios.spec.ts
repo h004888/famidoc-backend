@@ -528,54 +528,6 @@ describe('Multi-Contract Family Care Groups — 7 Mandatory Pre-Review Scenarios
     );
     expect(detail.contract.onSiteContactPhone).toBe('0909888777');
     expect(detail.contract.careGroupName).toBe('Bố mẹ Q.3');
-
-    // 2C: Điểm danh saveHomeEnvironment trên Gói 2 chỉ xác nhận p-father & p-mother, không có p-self
-    const upsertParticipant = jest.fn().mockResolvedValue({});
-    const txBooks: any = {
-      encounter: {
-        findFirst: jest.fn().mockResolvedValue({
-          id: 'enc-c2-1',
-          contractId: 'ctr-2',
-          encounterType: 'HOME_VISIT',
-          encounterStatus: 'ARRIVED',
-          familyConfirmedArrivalAt: new Date(),
-          contract: { familyId: 'fam-1' },
-        }),
-      },
-      encounterHomeEnvironment: {
-        upsert: jest.fn().mockResolvedValue({ id: 'env-c2-1' }),
-      },
-      patient: {
-        findMany: jest
-          .fn()
-          .mockResolvedValue([{ id: 'p-father' }, { id: 'p-mother' }]),
-      },
-      encounterParticipant: {
-        findMany: jest.fn().mockResolvedValue([
-          { patientId: 'p-father', attendanceStatus: 'PRESENT' },
-          { patientId: 'p-mother', attendanceStatus: 'PRESENT' },
-        ]),
-        upsert: upsertParticipant,
-      },
-    };
-    const medicalBooks = new MedicalBooksService(
-      { $transaction: jest.fn((cb: any) => cb(txBooks)) } as any,
-      {} as any,
-    );
-
-    await medicalBooks.saveHomeEnvironment(doctorBActor as any, 'enc-c2-1', {
-      participants: [
-        { patientId: 'p-father', attendanceStatus: 'PRESENT' },
-        { patientId: 'p-mother', attendanceStatus: 'PRESENT' },
-      ],
-    } as any);
-
-    expect(upsertParticipant).toHaveBeenCalledTimes(2);
-    const calledIds = upsertParticipant.mock.calls.map(
-      (call) => call[0].where.encounterId_patientId.patientId,
-    );
-    expect(calledIds).toEqual(['p-father', 'p-mother']);
-    expect(calledIds).not.toContain('p-self');
   });
 
   it('Kịch bản 3: Cách ly PHI nghiêm ngặt (403/404) giữa BS A (Gói 1) và BS B (Gói 2)', async () => {
@@ -599,34 +551,6 @@ describe('Multi-Contract Family Care Groups — 7 Mandatory Pre-Review Scenarios
     await expect(
       patientsRepo.hasContractAccessToFamily('fam-1', doctorAActor, 'p-father'),
     ).resolves.toBe(false);
-
-    // 3B: BS A không thể điểm danh p-father trong buổi khám Gói 1 (404 NotFoundException)
-    const txBooks: any = {
-      encounter: {
-        findFirst: jest.fn().mockResolvedValue({
-          id: 'enc-c1-1',
-          contractId: 'ctr-1',
-          encounterType: 'HOME_VISIT',
-          encounterStatus: 'ARRIVED',
-          familyConfirmedArrivalAt: new Date(),
-          contract: { familyId: 'fam-1' },
-        }),
-      },
-      encounterHomeEnvironment: {
-        upsert: jest.fn().mockResolvedValue({ id: 'env-1' }),
-      },
-      patient: { findMany: jest.fn().mockResolvedValue([]) },
-      encounterParticipant: { findMany: jest.fn(), upsert: jest.fn() },
-    };
-    const medicalBooks = new MedicalBooksService(
-      { $transaction: jest.fn((cb: any) => cb(txBooks)) } as any,
-      {} as any,
-    );
-    await expect(
-      medicalBooks.saveHomeEnvironment(doctorAActor as any, 'enc-c1-1', {
-        participants: [{ patientId: 'p-father', attendanceStatus: 'PRESENT' }],
-      } as any),
-    ).rejects.toThrow(NotFoundException);
 
     // 3C: BS A không thể sửa nhân khẩu / kê đơn cho p-father trong buổi khám Gói 1 (BaseApiException 403/404)
     const txRx: any = {
