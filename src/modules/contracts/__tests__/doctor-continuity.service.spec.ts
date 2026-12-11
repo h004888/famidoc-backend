@@ -1413,5 +1413,120 @@ describe('DoctorContinuityService', () => {
         }),
       );
     });
+
+    it('decideFamilyReplacement (APPROVE) đồng bộ bác sĩ mới và chuyển/gắn cờ xung đột lịch hẹn sang hợp đồng gia hạn PENDING_ACTIVATION con', async () => {
+      const validHash = 'a'.repeat(64);
+      const txSync = buildMockTx();
+      txSync.doctorContinuityIncident.findUnique.mockResolvedValue({
+        id: INCIDENT_ID,
+        contractId: CONTRACT_ID,
+        facilityId: FACILITY_ID,
+        originalDoctorId: DOCTOR_ID,
+        proposedDoctorId: CANDIDATE_DOCTOR_ID,
+        status: 'PENDING_FAMILY_CONSENT',
+        familyTermsHash: validHash,
+        proposalHistory: [],
+        contract: {
+          id: CONTRACT_ID,
+          contractNumber: 'HD-001',
+          contractStatus: 'ACTIVE',
+          familyId: 'fam-1',
+          familyUnit: { representativeUserId: FAMILY_USER_ID },
+        },
+        facility: { id: FACILITY_ID, userId: FACILITY_USER_ID, facilityName: 'CSYT' },
+        originalDoctor: { id: DOCTOR_ID, userId: DOCTOR_USER_ID, doctorName: 'BS Cũ', specialty: 'Nội' },
+        proposedDoctor: { id: CANDIDATE_DOCTOR_ID, userId: CANDIDATE_USER_ID, doctorName: 'BS Mới', specialty: 'Nội' },
+      });
+      txSync.doctorContinuityIncident.update.mockResolvedValue({
+        id: INCIDENT_ID,
+        status: 'RESOLVED_REPLACED',
+      });
+      txSync.doctor.findUnique.mockResolvedValue({
+        id: CANDIDATE_DOCTOR_ID,
+        userId: CANDIDATE_USER_ID,
+        facilityId: FACILITY_ID,
+        doctorName: 'BS Mới',
+        specialty: 'Nội',
+        clinicalTier: 'STANDARD',
+        onboardingStatus: 'ACTIVE',
+        acceptingNewContracts: true,
+        activePanelCount: 1,
+        maxPanelCapacity: 5,
+        user: { status: 'ACTIVE' },
+      });
+      txSync.medicalContract.count.mockResolvedValue(1);
+      txSync.medicalContract.findMany = jest.fn().mockResolvedValueOnce([
+        { id: 'child-ren-1', doctorId: DOCTOR_ID },
+      ]);
+      txSync.contractAddendum.create.mockResolvedValue({
+        id: 'add-sync',
+        addendumNumber: 'PL-BS-SYNC',
+      });
+      txSync.encounter.findMany
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([
+          {
+            id: 'child-enc-1',
+            encounterType: 'HOME_VISIT',
+            encounterStatus: 'CONFIRMED',
+            cancelReason: null,
+            scheduledDate: new Date('2099-08-15T00:00:00.000Z'),
+            scheduledTime: new Date('1970-01-01T08:00:00.000Z'),
+            slotWindow: 'MORNING',
+          },
+        ]);
+
+      const slotLedger = {
+        transferContractFutureBookings: jest
+          .fn()
+          .mockResolvedValueOnce({
+            transferredEncounterIds: [],
+            conflictEncounterIds: [],
+          })
+          .mockResolvedValueOnce({
+            transferredEncounterIds: [],
+            conflictEncounterIds: ['child-enc-1'],
+          }),
+      };
+
+      const svc = new DoctorContinuityService(
+        { $transaction: (cb: any) => cb(txSync) } as any,
+        slotLedger as any,
+      );
+
+      await svc.decideFamilyReplacement(
+        { id: FAMILY_USER_ID, role: 'FAMILY_REP' } as any,
+        INCIDENT_ID,
+        { decision: 'APPROVE', termsHash: validHash },
+      );
+
+      expect(txSync.medicalContract.update).toHaveBeenCalledWith({
+        where: { id: 'child-ren-1' },
+        data: { doctorId: CANDIDATE_DOCTOR_ID },
+      });
+      expect(txSync.encounter.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['child-enc-1'] } },
+        data: {
+          doctorId: CANDIDATE_DOCTOR_ID,
+          needsReschedule: false,
+          rescheduleNotice: null,
+        },
+      });
+      expect(slotLedger.transferContractFutureBookings).toHaveBeenNthCalledWith(
+        2,
+        txSync,
+        expect.objectContaining({
+          contractId: 'child-ren-1',
+          fromDoctorId: DOCTOR_ID,
+          toDoctorId: CANDIDATE_DOCTOR_ID,
+        }),
+      );
+      expect(txSync.encounter.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['child-enc-1'] } },
+        data: expect.objectContaining({
+          needsReschedule: true,
+        }),
+      });
+    });
   });
 });

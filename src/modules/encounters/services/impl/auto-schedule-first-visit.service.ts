@@ -341,12 +341,17 @@ export class AutoScheduleFirstVisitService {
 
     const participantIds = this.resolveContractParticipantIds(contract);
 
-    // R7 + R8: chỉ chốt ca khám tại nhà còn hợp lệ — đúng bác sĩ, từ ngày mai (giờ VN).
+    // R7 + R8: chỉ chốt ca khám tại nhà còn hợp lệ — đúng bác sĩ, từ max(ngày mai giờ VN, startDate).
     const tomorrow = tomorrowInVietnamIso(now);
+    const contractStartIso = contract.startDate
+      ? isoDate(new Date(contract.startDate))
+      : tomorrow;
+    const effectiveMinDate =
+      contractStartIso > tomorrow ? contractStartIso : tomorrow;
     let bookings: BookingRow[] = (
       await this.slotLedger.confirmContract(tx, contract.id, {
         doctorId: contract.doctorId,
-        minDate: tomorrow,
+        minDate: effectiveMinDate,
         onlyVisitType: 'HOME_VISIT',
       })
     ).filter((b) => b.visitType === 'HOME_VISIT');
@@ -370,7 +375,7 @@ export class AutoScheduleFirstVisitService {
       contract,
       needed,
       bookings,
-      tomorrow,
+      effectiveMinDate,
       now,
     );
     bookings = planned.bookings;

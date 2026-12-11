@@ -119,7 +119,7 @@ describe('ContractLifecycleWorkerService (R1, R2, R3)', () => {
     );
   });
 
-  it('bỏ qua kích hoạt PENDING_ACTIVATION khi bác sĩ tạm ngừng nhận mới hoặc user SUSPENDED, không cộng activatedRenewals, gửi thông báo điều phối và đóng sự cố mở khi hết hạn hợp đồng', async () => {
+  it('vẫn kích hoạt PENDING_ACTIVATION khi bác sĩ tạm ngừng nhận mới (acceptingNewContracts=false), chỉ chặn khi user SUSPENDED hoặc onboardingStatus !== ACTIVE, và đóng sự cố mở khi hết hạn hợp đồng', async () => {
     const now = new Date('2026-12-11T00:30:00.000Z');
     const tx: any = {
       $queryRaw: jest.fn().mockResolvedValue([]),
@@ -139,8 +139,12 @@ describe('ContractLifecycleWorkerService (R1, R2, R3)', () => {
         update: jest.fn().mockResolvedValue({}),
       },
       medicalContract: {
+        findUnique: jest.fn().mockResolvedValue(null),
         update: jest.fn().mockResolvedValue({}),
-        count: jest.fn().mockResolvedValue(0),
+        count: jest.fn().mockResolvedValue(1),
+      },
+      contractMember: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       doctorContinuityIncident: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -200,21 +204,25 @@ describe('ContractLifecycleWorkerService (R1, R2, R3)', () => {
     const worker = new ContractLifecycleWorkerService(prisma);
     const result = await worker.runDailyLifecycleTransitions(now);
 
-    expect(result).toEqual({ activatedRenewals: 0, expiredContracts: 1 });
+    expect(result).toEqual({ activatedRenewals: 1, expiredContracts: 1 });
+    expect(tx.medicalContract.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'ren-paused' },
+        data: { contractStatus: 'ACTIVE' },
+      }),
+    );
     expect(tx.notification.createMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.arrayContaining([
           expect.objectContaining({
-            userId: 'u-fac-1',
+            userId: 'u-fac-2',
             type: 'RENEWAL_ACTIVATION_BLOCKED',
-            referenceId: 'ren-paused',
-            content: expect.stringContaining('HD-4P-2026-0099'),
+            referenceId: 'ren-suspended',
           }),
           expect.objectContaining({
             userId: 'admin-1',
             type: 'RENEWAL_ACTIVATION_BLOCKED',
-            referenceId: 'ren-paused',
-            content: expect.not.stringContaining('ren-paused'),
+            referenceId: 'ren-suspended',
           }),
         ]),
       }),

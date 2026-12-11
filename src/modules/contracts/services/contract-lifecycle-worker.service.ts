@@ -83,19 +83,17 @@ export class ContractLifecycleWorkerService
           where: { id: renewal.doctorId },
           select: {
             onboardingStatus: true,
-            acceptingNewContracts: true,
             user: { select: { status: true } },
           },
         });
         if (
           renewalDoctor &&
           (renewalDoctor.onboardingStatus !== 'ACTIVE' ||
-            renewalDoctor.acceptingNewContracts === false ||
             (renewalDoctor.user?.status &&
               renewalDoctor.user.status !== 'ACTIVE'))
         ) {
           this.logger.warn(
-            `Bỏ qua tự động kích hoạt hợp đồng gia hạn ${renewal.id} vì bác sĩ ${renewal.doctorId} đang tạm ngừng tiếp nhận, bị khóa tài khoản hoặc không còn ACTIVE`,
+            `Bỏ qua tự động kích hoạt hợp đồng gia hạn ${renewal.id} vì bác sĩ ${renewal.doctorId} bị khóa tài khoản hoặc không còn ACTIVE`,
           );
           await this.notifyBlockedRenewalActivation(tx, renewal);
           return false;

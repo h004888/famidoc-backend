@@ -597,6 +597,15 @@ export class PrismaPaymentsSession implements PaymentsSession {
       );
     }
 
+    if (justPendingActivation) {
+      await this.syncContractMembersOnActivation(
+        contract.id,
+        old.familyId,
+        old.memberCount,
+      );
+      await this.tryAutoScheduleFirstVisit(contract.id);
+    }
+
     if (justActivated) {
       await this.syncContractMembersOnActivation(
         contract.id,

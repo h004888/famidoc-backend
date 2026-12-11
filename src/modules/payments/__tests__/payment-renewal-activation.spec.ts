@@ -32,6 +32,13 @@ describe('Payment Renewal Activation (Case A & Case B, R8–R9)', () => {
       },
       patient: {
         count: jest.fn().mockResolvedValue(2),
+        findMany: jest
+          .fn()
+          .mockResolvedValue([{ id: 'pat-1' }, { id: 'pat-2' }]),
+      },
+      contractMember: {
+        count: jest.fn().mockResolvedValue(0),
+        createMany: jest.fn().mockResolvedValue({ count: 2 }),
       },
       notification: {
         createMany: jest.fn().mockResolvedValue({ count: 3 }),
@@ -94,7 +101,15 @@ describe('Payment Renewal Activation (Case A & Case B, R8–R9)', () => {
     };
 
     mockTx.medicalContract.findUnique.mockResolvedValue(row);
-    const session = new PrismaPaymentsSession(mockTx, 'TEST');
+    const mockAutoSchedule = {
+      scheduleOnContractActivated: jest.fn().mockResolvedValue([]),
+      notifyAutoScheduleFailed: jest.fn().mockResolvedValue(undefined),
+    };
+    const session = new PrismaPaymentsSession(
+      mockTx,
+      'TEST',
+      mockAutoSchedule as any,
+    );
     const entity = await session.findContract('ren-1');
 
     expect(entity).not.toBeNull();
@@ -134,6 +149,17 @@ describe('Payment Renewal Activation (Case A & Case B, R8–R9)', () => {
           }),
         ]),
       }),
+    );
+    expect(mockTx.contractMember.createMany).toHaveBeenCalledWith({
+      data: [
+        { contractId: 'ren-1', patientId: 'pat-1' },
+        { contractId: 'ren-1', patientId: 'pat-2' },
+      ],
+      skipDuplicates: true,
+    });
+    expect(mockAutoSchedule.scheduleOnContractActivated).toHaveBeenCalledWith(
+      mockTx,
+      'ren-1',
     );
   });
 

@@ -1379,93 +1379,39 @@ export class DoctorContinuityService {
       });
 
       // Đồng bộ các lịch hẹn tương lai (REQUESTED / CONFIRMED) và Slot Ledger
-      const futureEncounters = await tx.encounter.findMany({
-        where: {
-          contractId: incident.contractId,
-          scheduledDate: { gte: today },
-          encounterStatus: { in: [...FUTURE_TRANSFERABLE_STATUSES] },
-        },
-        select: {
-          id: true,
-          encounterType: true,
-          encounterStatus: true,
-          cancelReason: true,
-          scheduledDate: true,
-          scheduledTime: true,
-          slotWindow: true,
-        },
-      });
-
-      if (futureEncounters.length > 0) {
-        const futureIds = futureEncounters.map((e) => e.id);
-        await tx.encounter.updateMany({
-          where: { id: { in: futureIds } },
-          data: {
-            doctorId: replacementDoctor.id,
-            needsReschedule: false,
-            rescheduleNotice: null,
-          },
-        });
-        // Tự động hủy các yêu cầu đổi lịch PENDING cũ từ trước bàn giao để tránh chặn dời lịch mới
-        // hoặc áp đặt quyết định cũ của bác sĩ cũ lên bác sĩ thay thế.
-        if (tx.encounterRescheduleRequest?.updateMany) {
-          await tx.encounterRescheduleRequest.updateMany({
-            where: {
-              encounterId: { in: futureIds },
-              status: 'PENDING',
-            },
-            data: {
-              status: 'CANCELLED',
-              resolvedAt: now,
-              facilityNote:
-                'Tự động hủy do hoàn tất bàn giao bác sĩ phụ trách mới',
-            },
-          });
-        }
-      }
-
-      // Chỉ chuyển slot trong doctor_slot_bookings cho các lịch thực sự đã chốt/đặt slot
-      // (CONFIRMED hoặc có dòng booking tương ứng của bác sĩ cũ trong doctor_slot_bookings);
-      // các lịch định kỳ dự thảo chưa đặt slot sẽ chỉ đổi doctorId để gia đình chốt lịch sau không bị lỗi 409 SLOT_TAKEN.
-      const slotTransferEncounters = await this.filterSlotHoldingEncounters(
-        tx,
-        incident.contractId,
-        incident.originalDoctorId,
-        futureEncounters,
-      );
-
-      const transferResult =
-        await this.slotLedger.transferContractFutureBookings(tx, {
+      const scheduleSyncSummary =
+        await this.transferContractEncountersAndSlots(tx, {
           contractId: incident.contractId,
           fromDoctorId: incident.originalDoctorId,
           toDoctorId: replacementDoctor.id,
-          fromDate: todayIso,
-          encounters: slotTransferEncounters.map((enc) => ({
-            encounterId: enc.id,
-            date: formatDateIso(enc.scheduledDate),
-            slotWindow: inferSlotWindow(enc.slotWindow, enc.scheduledTime),
-            visitType: inferVisitType(enc.encounterType),
-          })),
+          today,
+          todayIso,
+          now,
         });
 
-      if (transferResult.conflictEncounterIds.length > 0) {
-        await tx.encounter.updateMany({
-          where: { id: { in: transferResult.conflictEncounterIds } },
-          data: {
-            needsReschedule: true,
-            rescheduleNotice:
-              'Lịch hẹn bị trùng khung giờ với bác sĩ thay thế, vui lòng chọn lại khung giờ phù hợp.',
+      // Đồng bộ sang hợp đồng gia hạn PENDING_ACTIVATION (nếu có) gắn với hợp đồng hiện tại
+      const pendingChildRenewals =
+        (await tx.medicalContract?.findMany?.({
+          where: {
+            upgradedFromId: incident.contractId,
+            contractStatus: 'PENDING_ACTIVATION',
           },
+          select: { id: true, doctorId: true },
+        })) ?? [];
+      for (const childRenewal of pendingChildRenewals) {
+        await tx.medicalContract.update({
+          where: { id: childRenewal.id },
+          data: { doctorId: replacementDoctor.id },
+        });
+        await this.transferContractEncountersAndSlots(tx, {
+          contractId: childRenewal.id,
+          fromDoctorId: childRenewal.doctorId ?? incident.originalDoctorId,
+          toDoctorId: replacementDoctor.id,
+          today,
+          todayIso,
+          now,
         });
       }
-
-      const scheduleSyncSummary = {
-        totalFutureEncounters: slotTransferEncounters.length,
-        transferredCount: transferResult.transferredEncounterIds.length,
-        conflictCount: transferResult.conflictEncounterIds.length,
-        transferredEncounterIds: transferResult.transferredEncounterIds,
-        conflictEncounterIds: transferResult.conflictEncounterIds,
-      };
 
       const updated = await tx.doctorContinuityIncident.update({
         where: { id: incident.id },
@@ -1740,6 +1686,101 @@ export class DoctorContinuityService {
       select: { id: true },
     });
     return Boolean(staffing);
+  }
+
+  private async transferContractEncountersAndSlots(
+    tx: Prisma.TransactionClient,
+    params: {
+      contractId: string;
+      fromDoctorId: string;
+      toDoctorId: string;
+      today: Date;
+      todayIso: string;
+      now: Date;
+    },
+  ) {
+    const futureEncounters = await tx.encounter.findMany({
+      where: {
+        contractId: params.contractId,
+        scheduledDate: { gte: params.today },
+        encounterStatus: { in: [...FUTURE_TRANSFERABLE_STATUSES] },
+      },
+      select: {
+        id: true,
+        encounterType: true,
+        encounterStatus: true,
+        cancelReason: true,
+        scheduledDate: true,
+        scheduledTime: true,
+        slotWindow: true,
+      },
+    });
+
+    if (futureEncounters.length > 0) {
+      const futureIds = futureEncounters.map((e) => e.id);
+      await tx.encounter.updateMany({
+        where: { id: { in: futureIds } },
+        data: {
+          doctorId: params.toDoctorId,
+          needsReschedule: false,
+          rescheduleNotice: null,
+        },
+      });
+      if (tx.encounterRescheduleRequest?.updateMany) {
+        await tx.encounterRescheduleRequest.updateMany({
+          where: {
+            encounterId: { in: futureIds },
+            status: 'PENDING',
+          },
+          data: {
+            status: 'CANCELLED',
+            resolvedAt: params.now,
+            facilityNote:
+              'Tự động hủy do hoàn tất bàn giao bác sĩ phụ trách mới',
+          },
+        });
+      }
+    }
+
+    const slotTransferEncounters = await this.filterSlotHoldingEncounters(
+      tx,
+      params.contractId,
+      params.fromDoctorId,
+      futureEncounters,
+    );
+
+    const transferResult =
+      await this.slotLedger.transferContractFutureBookings(tx, {
+        contractId: params.contractId,
+        fromDoctorId: params.fromDoctorId,
+        toDoctorId: params.toDoctorId,
+        fromDate: params.todayIso,
+        encounters: slotTransferEncounters.map((enc) => ({
+          encounterId: enc.id,
+          date: formatDateIso(enc.scheduledDate),
+          slotWindow: inferSlotWindow(enc.slotWindow, enc.scheduledTime),
+          visitType: inferVisitType(enc.encounterType),
+        })),
+      });
+
+    if (transferResult.conflictEncounterIds.length > 0) {
+      await tx.encounter.updateMany({
+        where: { id: { in: transferResult.conflictEncounterIds } },
+        data: {
+          needsReschedule: true,
+          rescheduleNotice:
+            'Lịch hẹn bị trùng khung giờ với bác sĩ thay thế, vui lòng chọn lại khung giờ phù hợp.',
+        },
+      });
+    }
+
+    return {
+      totalFutureEncounters: slotTransferEncounters.length,
+      transferredCount: transferResult.transferredEncounterIds.length,
+      conflictCount: transferResult.conflictEncounterIds.length,
+      transferredEncounterIds: transferResult.transferredEncounterIds,
+      conflictEncounterIds: transferResult.conflictEncounterIds,
+    };
   }
 
   private async filterSlotHoldingEncounters<

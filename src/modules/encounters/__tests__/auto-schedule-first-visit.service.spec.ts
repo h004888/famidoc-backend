@@ -560,4 +560,62 @@ describe('AutoScheduleFirstVisitService (Two-Slot Auto-Confirm & Exceptions)', (
       { patientId: 'pat-mother' },
     ]);
   });
+
+  it('(l) hợp đồng gia hạn PENDING_ACTIVATION có startDate trong tương lai → clamp minDate và earliestDate >= contract.startDate', async () => {
+    const futureStart = new Date('2026-02-01T00:00:00.000Z');
+    const futureEnd = new Date('2027-02-01T00:00:00.000Z');
+    const now = new Date('2026-01-01T03:00:00.000Z');
+
+    mockTx.medicalContract.findUnique.mockResolvedValueOnce({
+      ...baseContract,
+      contractStatus: 'PENDING_ACTIVATION',
+      startDate: futureStart,
+      endDate: futureEnd,
+    });
+    ledger.confirmContract
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        {
+          id: 'bk-f1',
+          doctorId: 'doctor-1',
+          contractId: 'contract-1',
+          encounterId: null,
+          status: 'BOOKED',
+          date: '2026-02-02',
+          slotWindow: 'MORNING',
+          visitType: 'HOME_VISIT',
+        },
+        {
+          id: 'bk-f2',
+          doctorId: 'doctor-1',
+          contractId: 'contract-1',
+          encounterId: null,
+          status: 'BOOKED',
+          date: '2026-02-10',
+          slotWindow: 'AFTERNOON',
+          visitType: 'HOME_VISIT',
+        },
+      ] as any);
+
+    const result = await service.scheduleOnContractActivated(
+      mockTx,
+      'contract-1',
+      now,
+    );
+
+    expect(ledger.confirmContract).toHaveBeenNthCalledWith(
+      1,
+      mockTx,
+      'contract-1',
+      {
+        doctorId: 'doctor-1',
+        minDate: '2026-02-01',
+        onlyVisitType: 'HOME_VISIT',
+      },
+    );
+    expect(ledger.hold).toHaveBeenCalledTimes(1);
+    const heldSlots = ledger.hold.mock.calls[0][1].slots;
+    expect(heldSlots.every((s: any) => s.date >= '2026-02-01')).toBe(true);
+    expect(result).toHaveLength(2);
+  });
 });
