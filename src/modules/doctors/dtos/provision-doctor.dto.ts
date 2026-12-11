@@ -11,6 +11,7 @@ import {
   IsString,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
   Min,
   MinLength,
@@ -27,6 +28,7 @@ export class ProvisionDoctorDto {
   })
   @IsNotEmpty({ message: 'Email không được để trống' })
   @IsEmail({}, { message: 'Định dạng email không hợp lệ' })
+  @MaxLength(150, { message: 'Email tối đa 150 ký tự' })
   email!: string;
 
   @ApiProperty({
@@ -59,6 +61,7 @@ export class ProvisionDoctorDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(100, { message: 'Chuyên khoa tối đa 100 ký tự' })
   specialty: string = 'Y học gia đình';
 
   @ApiPropertyOptional({
@@ -67,6 +70,7 @@ export class ProvisionDoctorDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(50, { message: 'Học hàm / học vị tối đa 50 ký tự' })
   academicTitle?: string;
 
   @ApiPropertyOptional({
@@ -88,6 +92,7 @@ export class ProvisionDoctorDto {
   @Type(() => Number)
   @IsInt({ message: 'Số năm kinh nghiệm phải là số nguyên' })
   @Min(0, { message: 'Số năm kinh nghiệm không thể âm' })
+  @Max(60, { message: 'Số năm kinh nghiệm tối đa 60' })
   experienceYears?: number = 0;
 
   @ApiPropertyOptional({
@@ -97,6 +102,7 @@ export class ProvisionDoctorDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(2000, { message: 'Tiểu sử chuyên môn tối đa 2000 ký tự' })
   bio?: string;
 
   @ApiPropertyOptional({

@@ -99,10 +99,12 @@ describe('DoctorsServiceImpl', () => {
       },
       doctor: {
         findUnique: jest.fn().mockResolvedValue(mockDoctor),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(mockDoctor),
         findMany: jest.fn().mockResolvedValue([mockDoctor]),
         count: jest.fn().mockResolvedValue(1),
         create: jest.fn().mockResolvedValue(mockDoctor),
         update: jest.fn().mockResolvedValue(mockDoctor),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       doctorCredential: {
         deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -355,6 +357,29 @@ describe('DoctorsServiceImpl', () => {
           }),
         }),
       );
+    });
+
+    it('rejects experienceYears > 60 and bio > 2000 on ProvisionDoctorDto (B7)', async () => {
+      const { facilityId: _, ...baseDto } = dto;
+      const pipe = new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      });
+
+      await expect(
+        pipe.transform(
+          { ...baseDto, experienceYears: 999 },
+          { type: 'body', metatype: ProvisionDoctorDto },
+        ),
+      ).rejects.toMatchObject({ status: 400 });
+
+      await expect(
+        pipe.transform(
+          { ...baseDto, bio: 'a'.repeat(2001) },
+          { type: 'body', metatype: ProvisionDoctorDto },
+        ),
+      ).rejects.toMatchObject({ status: 400 });
     });
   });
 
@@ -715,6 +740,10 @@ describe('DoctorsServiceImpl', () => {
         ...mockDoctor,
         onboardingStatus: DoctorOnboardingStatus.FACILITY_VERIFIED,
       });
+      prismaService.doctor.findUniqueOrThrow.mockResolvedValue({
+        ...mockDoctor,
+        onboardingStatus: DoctorOnboardingStatus.FACILITY_VERIFIED,
+      });
 
       const result = await service.approveDoctorCredentialsByFacility(
         facilityUser,
@@ -813,6 +842,10 @@ describe('DoctorsServiceImpl', () => {
         ...mockDoctor,
         onboardingStatus: DoctorOnboardingStatus.PENDING_SUBMISSION,
       });
+      prismaService.doctor.findUniqueOrThrow.mockResolvedValue({
+        ...mockDoctor,
+        onboardingStatus: DoctorOnboardingStatus.PENDING_SUBMISSION,
+      });
 
       const result = await service.approveDoctorCredentialsByFacility(
         facilityUser,
@@ -897,6 +930,10 @@ describe('DoctorsServiceImpl', () => {
         ...mockDoctor,
         onboardingStatus: DoctorOnboardingStatus.ACTIVE,
       });
+      prismaService.doctor.findUniqueOrThrow.mockResolvedValue({
+        ...mockDoctor,
+        onboardingStatus: DoctorOnboardingStatus.ACTIVE,
+      });
 
       const result = await service.approveDoctorCredentialsByPlatform(
         adminUser,
@@ -950,6 +987,10 @@ describe('DoctorsServiceImpl', () => {
         credentials: [{ id: 'cred-1' }],
       });
       prismaService.doctor.update.mockResolvedValue({
+        ...mockDoctor,
+        onboardingStatus: DoctorOnboardingStatus.ACTIVE,
+      });
+      prismaService.doctor.findUniqueOrThrow.mockResolvedValue({
         ...mockDoctor,
         onboardingStatus: DoctorOnboardingStatus.ACTIVE,
       });
@@ -1043,6 +1084,11 @@ describe('DoctorsServiceImpl', () => {
         credentials: [{ id: 'cred-1' }],
       });
       prismaService.doctor.update.mockResolvedValue({
+        ...mockDoctor,
+        onboardingStatus: DoctorOnboardingStatus.PENDING_SUBMISSION,
+        rejectionReason: 'Số CCHN không hợp lệ',
+      });
+      prismaService.doctor.findUniqueOrThrow.mockResolvedValue({
         ...mockDoctor,
         onboardingStatus: DoctorOnboardingStatus.PENDING_SUBMISSION,
         rejectionReason: 'Số CCHN không hợp lệ',

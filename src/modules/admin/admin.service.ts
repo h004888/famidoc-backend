@@ -668,7 +668,7 @@ export class AdminService {
           resourceName: 'system_configurations',
           resourceId: 'REVENUE_RATES',
           clientIp: (ip ?? 'unknown').slice(0, 45),
-          metadata: {
+          details: {
             previous: {
               facilityRevenueRate: before.facilityRevenueRate,
               platformCommissionRate: before.platformCommissionRate,
@@ -739,7 +739,7 @@ export class AdminService {
           resourceName: 'Doctor',
           resourceId: doctor.id,
           clientIp: (ip ?? 'unknown').slice(0, 45),
-          metadata: {
+          details: {
             previousMaxPanel: doctor.maxPanelCapacity,
             newMaxPanel: dto.maxPanelCapacity,
             reason: dto.reason.trim(),

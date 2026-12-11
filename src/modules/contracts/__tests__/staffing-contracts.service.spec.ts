@@ -374,6 +374,39 @@ describe('ContractsServiceImpl - Staffing Contracts', () => {
       );
     });
 
+    it('blocks facility manual signing when Documenso is enabled (B1 regression)', async () => {
+      (documensoClientMock.isConfigured as jest.Mock).mockReturnValue(true);
+
+      await expect(
+        service.signStaffingContract(
+          facilityUser,
+          'stf-uuid-1',
+          {},
+          '127.0.0.1',
+        ),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('blocks admin manual activation via signedPdfUrl when Documenso is enabled (B1 regression)', async () => {
+      (documensoClientMock.isConfigured as jest.Mock).mockReturnValue(true);
+      (
+        sessionMock.lockStaffingContractForUpdate as jest.Mock
+      ).mockResolvedValue({
+        ...mockStaffingContract,
+        status: 'PENDING_ADMIN_SIGNATURE' as const,
+        facilitySignedAt: new Date(),
+      } as any);
+
+      await expect(
+        service.signStaffingContract(
+          adminUser,
+          'stf-uuid-1',
+          { signedPdfUrl: 'https://example.com/fake.pdf' },
+          '127.0.0.1',
+        ),
+      ).rejects.toThrow(ConflictException);
+    });
+
     it('allows ADMIN fallback Step 2 signing without signedPdfUrl when documensoEnvelopeId is null', async () => {
       (
         sessionMock.lockStaffingContractForUpdate as jest.Mock

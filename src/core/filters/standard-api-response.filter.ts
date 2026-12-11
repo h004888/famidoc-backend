@@ -24,6 +24,7 @@ import {
   CarePackageErrorCode,
   PaymentErrorCode,
   AuthErrorCode,
+  UploadErrorCode,
 } from '../constants/error-codes.constant';
 
 interface DomainRouteRule {
@@ -760,6 +761,8 @@ export class StandardApiResponseFilter implements ExceptionFilter {
         return 'Dữ liệu đang xung đột với trạng thái hiện tại.';
       case HttpStatus.UNPROCESSABLE_ENTITY:
         return 'Dữ liệu đầu vào không hợp lệ.';
+      case HttpStatus.PAYLOAD_TOO_LARGE:
+        return 'Tệp tải lên vượt quá dung lượng tối đa cho phép. Vui lòng chọn tệp nhỏ hơn.';
       case HttpStatus.TOO_MANY_REQUESTS:
         return 'Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau.';
       default:
@@ -781,6 +784,8 @@ export class StandardApiResponseFilter implements ExceptionFilter {
         return 'Conflict';
       case HttpStatus.UNPROCESSABLE_ENTITY:
         return 'Unprocessable Content';
+      case HttpStatus.PAYLOAD_TOO_LARGE:
+        return 'Payload Too Large';
       case HttpStatus.TOO_MANY_REQUESTS:
         return 'Too Many Requests';
       case HttpStatus.INTERNAL_SERVER_ERROR:
@@ -832,6 +837,8 @@ export class StandardApiResponseFilter implements ExceptionFilter {
         return 'AUTH_RATE_LIMIT_EXCEEDED';
       case HttpStatus.UNPROCESSABLE_ENTITY:
         return ValidationErrorCode.VALIDATION_FAILED;
+      case HttpStatus.PAYLOAD_TOO_LARGE:
+        return UploadErrorCode.FILE_TOO_LARGE;
       default:
         return SystemErrorCode.INTERNAL_SERVER_ERROR;
     }

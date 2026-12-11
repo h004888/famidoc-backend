@@ -52,6 +52,10 @@ export enum ValidationIssue {
   INVALID_STATE = 'INVALID_STATE',
 }
 
+export enum UploadErrorCode {
+  FILE_TOO_LARGE = 'FILE_TOO_LARGE',
+}
+
 export enum ContractErrorCode {
   CONTRACT_NOT_FOUND = 'CONTRACT_NOT_FOUND',
   CONTRACT_INVALID_STATUS = 'CONTRACT_INVALID_STATUS',

@@ -3108,6 +3108,12 @@ export class ContractsServiceImpl
           );
         }
 
+        if (this.documensoClient?.isConfigured()) {
+          throw new ConflictException(
+            'Hợp đồng nhân lực B2B đang được ký trên Documenso. Vui lòng ký trực tiếp trên Documenso thay vì ký thủ công.',
+          );
+        }
+
         const updated = session.updateStaffingContract
           ? await session.updateStaffingContract(id, {
               facilitySignedAt: new Date(),
@@ -3156,6 +3162,12 @@ export class ContractsServiceImpl
       if (contract.documensoEnvelopeId && !signedPdfUrl) {
         throw new BadRequestException(
           'Cần hoàn tất ký Documenso hoặc đính kèm link HTTPS của bản hợp đồng B2B đã ký.',
+        );
+      }
+
+      if (this.documensoClient?.isConfigured()) {
+        throw new ConflictException(
+          'Hợp đồng nhân lực B2B đang được ký trên Documenso. Vui lòng hoàn tất ký trên Documenso; hệ thống không hỗ trợ ký thủ công.',
         );
       }
 

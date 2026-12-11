@@ -1408,6 +1408,49 @@ export class DoctorsServiceImpl implements IDoctorsService {
     }
   }
 
+  /**
+   * Chặn kích hoạt bác sĩ khi cơ sở y tế đã ngừng hoạt động hoặc hợp đồng B2B
+   * không còn hiệu lực tại ngày hiện tại (B3).
+   */
+  private async assertFacilityEligibleForDoctorActivation(
+    facilityId: string,
+  ): Promise<void> {
+    const facility = await this.prisma.healthcareFacility.findUnique({
+      where: { id: facilityId },
+      select: {
+        verificationStatus: true,
+        user: { select: { status: true } },
+      },
+    });
+
+    if (
+      !facility ||
+      facility.verificationStatus !== 'ACTIVE' ||
+      facility.user?.status === 'SUSPENDED'
+    ) {
+      throw new ConflictException(
+        'Cơ sở y tế của bác sĩ không còn ở trạng thái hoạt động. Không thể phê duyệt cấp 2.',
+      );
+    }
+
+    const today = todayInVietnam();
+    const activeContract = await this.prisma.b2bStaffingContract.findFirst({
+      where: {
+        facilityId,
+        status: 'ACTIVE',
+        startDate: { lte: today },
+        endDate: { gte: today },
+      },
+      select: { id: true },
+    });
+
+    if (!activeContract) {
+      throw new ConflictException(
+        'Hợp đồng nhân lực B2B của cơ sở y tế không còn hiệu lực. Vui lòng gia hạn hợp đồng trước khi phê duyệt cấp 2.',
+      );
+    }
+  }
+
   private async validateFacilityCredentialReview(
     actor: AuthenticatedUser,
     doctor: any,
@@ -1489,13 +1532,22 @@ export class DoctorsServiceImpl implements IDoctorsService {
         },
       });
 
-      const doc = await tx.doctor.update({
-        where: { id: doctorId },
+      const guarded = await tx.doctor.updateMany({
+        where: { id: doctorId, onboardingStatus: 'PENDING_FACILITY_REVIEW' },
         data: {
           onboardingStatus: 'FACILITY_VERIFIED',
           rejectionReason: null,
           updatedAt: new Date(),
         },
+      });
+      if (guarded.count === 0) {
+        throw new ConflictException(
+          'Hồ sơ bác sĩ vừa được xử lý bởi người khác. Vui lòng tải lại trang để xem trạng thái mới nhất.',
+        );
+      }
+
+      const doc = await tx.doctor.findUniqueOrThrow({
+        where: { id: doctorId },
         include: {
           facility: true,
           credentials: true,
@@ -1543,13 +1595,22 @@ export class DoctorsServiceImpl implements IDoctorsService {
       },
     });
 
-    const doc = await tx.doctor.update({
-      where: { id: doctorId },
+    const guarded = await tx.doctor.updateMany({
+      where: { id: doctorId, onboardingStatus: 'PENDING_FACILITY_REVIEW' },
       data: {
         onboardingStatus: 'PENDING_SUBMISSION',
         rejectionReason,
         updatedAt: new Date(),
       },
+    });
+    if (guarded.count === 0) {
+      throw new ConflictException(
+        'Hồ sơ bác sĩ vừa được xử lý bởi người khác. Vui lòng tải lại trang để xem trạng thái mới nhất.',
+      );
+    }
+
+    const doc = await tx.doctor.findUniqueOrThrow({
+      where: { id: doctorId },
       include: {
         facility: true,
         credentials: true,
@@ -1641,13 +1702,22 @@ export class DoctorsServiceImpl implements IDoctorsService {
         data: { status: 'ACTIVE' },
       });
 
-      const doc = await tx.doctor.update({
-        where: { id: doctorId },
+      const guarded = await tx.doctor.updateMany({
+        where: { id: doctorId, onboardingStatus: 'FACILITY_VERIFIED' },
         data: {
           onboardingStatus: 'ACTIVE',
           rejectionReason: null,
           updatedAt: new Date(),
         },
+      });
+      if (guarded.count === 0) {
+        throw new ConflictException(
+          'Hồ sơ bác sĩ vừa được xử lý bởi người khác. Vui lòng tải lại trang để xem trạng thái mới nhất.',
+        );
+      }
+
+      const doc = await tx.doctor.findUniqueOrThrow({
+        where: { id: doctorId },
         include: {
           facility: true,
           credentials: true,
@@ -1701,13 +1771,22 @@ export class DoctorsServiceImpl implements IDoctorsService {
       },
     });
 
-    const doc = await tx.doctor.update({
-      where: { id: doctorId },
+    const guarded = await tx.doctor.updateMany({
+      where: { id: doctorId, onboardingStatus: 'FACILITY_VERIFIED' },
       data: {
         onboardingStatus: 'PENDING_SUBMISSION',
         rejectionReason,
         updatedAt: new Date(),
       },
+    });
+    if (guarded.count === 0) {
+      throw new ConflictException(
+        'Hồ sơ bác sĩ vừa được xử lý bởi người khác. Vui lòng tải lại trang để xem trạng thái mới nhất.',
+      );
+    }
+
+    const doc = await tx.doctor.findUniqueOrThrow({
+      where: { id: doctorId },
       include: {
         facility: true,
         credentials: true,
@@ -1891,6 +1970,8 @@ export class DoctorsServiceImpl implements IDoctorsService {
           `Hồ sơ chưa đủ 3 loại văn bằng/chứng chỉ bắt buộc kèm bản scan để kích hoạt (thiếu: ${missingLabels.join(', ')}).`,
         );
       }
+
+      await this.assertFacilityEligibleForDoctorActivation(doctor.facility.id);
     }
 
     if (
@@ -3145,6 +3226,32 @@ export class DoctorsServiceImpl implements IDoctorsService {
     return this.formatFacility(updated);
   }
 
+  /**
+   * Cập nhật hồ sơ pháp lý với optimistic lock. Nếu request khác đã xử lý trước
+   * (Prisma P2025) thì trả 409 thay vì để filter map thành 404 (B6).
+   */
+  private async updateFacilityWithLegalLock(
+    tx: Prisma.TransactionClient,
+    facilityId: string,
+    facility: any,
+    data: Prisma.HealthcareFacilityUpdateInput,
+  ) {
+    try {
+      return await tx.healthcareFacility.update({
+        where: { id: facilityId, updatedAt: facility.updatedAt },
+        data,
+        include: { user: true },
+      });
+    } catch (error) {
+      if ((error as { code?: string })?.code === 'P2025') {
+        throw new ConflictException(
+          'Hồ sơ pháp lý vừa được xử lý bởi người khác. Vui lòng tải lại trang để xem trạng thái mới nhất.',
+        );
+      }
+      throw error;
+    }
+  }
+
   private async applyFacilityLegalDecisionInTx(
     tx: Prisma.TransactionClient,
     actorId: string,
@@ -3154,23 +3261,20 @@ export class DoctorsServiceImpl implements IDoctorsService {
     ip: string,
   ) {
     if (dto.approved) {
-      return tx.healthcareFacility.update({
-        where: { id: facilityId, updatedAt: facility.updatedAt },
-        data: {
-          verificationStatus: 'ACTIVE',
-          legalRejectionReason: null,
-          updatedAt: new Date(),
-        },
-        include: { user: true },
+      return this.updateFacilityWithLegalLock(tx, facilityId, facility, {
+        verificationStatus: 'ACTIVE',
+        legalRejectionReason: null,
+        updatedAt: new Date(),
       });
     }
 
     const reason = dto.rejectionReason!.trim();
-    const fac = await tx.healthcareFacility.update({
-      where: { id: facilityId, updatedAt: facility.updatedAt },
-      data: { legalRejectionReason: reason, updatedAt: new Date() },
-      include: { user: true },
-    });
+    const fac = await this.updateFacilityWithLegalLock(
+      tx,
+      facilityId,
+      facility,
+      { legalRejectionReason: reason, updatedAt: new Date() },
+    );
     await tx.auditLog.create({
       data: {
         actorUserId: actorId,
@@ -4083,13 +4187,13 @@ export class DoctorsServiceImpl implements IDoctorsService {
         ],
       };
     }
-    // PENDING_LEGAL: chưa nộp hồ sơ pháp lý
+    // PENDING_LEGAL: chưa nộp hồ sơ pháp lý (loại trừ hồ sơ đã bị từ chối)
     return {
       AND: [
         {
           verificationStatus: 'PENDING',
+          legalRejectionReason: null,
           OR: [
-            { legalRejectionReason: { not: null } },
             { licenseNumber: { startsWith: 'PENDING_' } },
             { taxCode: { startsWith: 'PENDING_' } },
             { bankName: 'CHƯA_CẬP_NHẬT' },
