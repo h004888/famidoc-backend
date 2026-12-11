@@ -413,6 +413,7 @@ export function timelineVisitScope(
   actor: AuthenticatedUser,
   familyId: string,
   patientId: string,
+  contractId?: string,
 ): Prisma.EncounterWhereInput {
   const roleFilter: Prisma.EncounterWhereInput =
     actor.role === 'DOCTOR'
@@ -428,7 +429,13 @@ export function timelineVisitScope(
           ],
         }
       : visitScope(actor, patientId);
-  return { AND: [roleFilter, patientEncounterFilter(familyId, patientId)] };
+  return {
+    AND: [
+      roleFilter,
+      patientEncounterFilter(familyId, patientId),
+      ...(contractId ? [{ contractId }] : []),
+    ],
+  };
 }
 
 function documentScope(
@@ -492,25 +499,69 @@ export class MedicalBooksService {
     private readonly storage: StorageService,
   ) {}
 
-  async families(actor: AuthenticatedUser, page: number) {
+  private async assertFamilyContractOwnership(
+    actor: AuthenticatedUser,
+    contractId?: string,
+  ) {
+    if (!contractId || actor.role !== 'FAMILY_REP') return;
+    const contract = await this.prisma.medicalContract?.findFirst?.({
+      where: { id: contractId },
+      select: {
+        id: true,
+        familyUnit: { select: { representativeUserId: true } },
+      },
+    });
+    if (contract && contract.familyUnit?.representativeUserId !== actor.id) {
+      throw new ForbiddenException(
+        'Hợp đồng không thuộc hộ gia đình hiện tại.',
+      );
+    }
+  }
+
+  async families(
+    actor: AuthenticatedUser,
+    page: number,
+    contractId?: string,
+  ) {
+    await this.assertFamilyContractOwnership(actor, contractId);
+    const contractWhere: Prisma.MedicalContractWhereInput | undefined =
+      actor.role === 'DOCTOR'
+        ? {
+            doctor: { userId: actor.id },
+            ...(contractId ? { id: contractId } : {}),
+          }
+        : contractId
+          ? { id: contractId }
+          : undefined;
     const rows = await this.prisma.familyUnit.findMany({
-      where: familyScope(actor),
+      where: {
+        ...familyScope(actor),
+        ...(contractId
+          ? {
+              medicalContracts: {
+                some: contractWhere ?? { id: contractId },
+              },
+            }
+          : {}),
+      },
       select: {
         id: true,
         homeAddress: true,
         representativeUser: { select: { fullName: true } },
         patients: {
-          where: rosterScope(actor),
+          where: {
+            ...rosterScope(actor),
+            ...(contractId
+              ? { contractMembers: { some: { contractId } } }
+              : {}),
+          },
           select: patientSelect,
           orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
         },
         medicalContracts: {
-          where:
-            actor.role === 'DOCTOR'
-              ? { doctor: { userId: actor.id } }
-              : undefined,
+          where: contractWhere,
           orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }],
-          take: 5,
+          take: contractId ? 1 : 5,
           select: {
             id: true,
             contractNumber: true,
@@ -535,13 +586,19 @@ export class MedicalBooksService {
       take: PAGE_SIZE + 1,
     });
     return {
-      items: rows.slice(0, PAGE_SIZE).map((row) => {
+      items: rows.slice(0, PAGE_SIZE).flatMap((row) => {
         const contracts = row.medicalContracts ?? [];
-        const picked =
-          contracts.find((c) => c.contractStatus === 'ACTIVE') ??
-          contracts[0] ??
-          null;
-        return {
+        const activeContracts = contracts.filter(
+          (c) => c.contractStatus === 'ACTIVE',
+        );
+        // FAMILY_REP không chọn hợp đồng: trả mỗi hợp đồng ACTIVE một mục, không gộp về contracts[0].
+        const picks =
+          actor.role === 'FAMILY_REP' &&
+          !contractId &&
+          activeContracts.length > 1
+            ? activeContracts
+            : [activeContracts[0] ?? contracts[0] ?? null];
+        return picks.map((picked) => ({
           id: row.id,
           representativeName: row.representativeUser.fullName,
           homeAddress: picked?.homeVisitAddress || row.homeAddress || null,
@@ -560,7 +617,7 @@ export class MedicalBooksService {
                 totalTelehealth: picked.servicePackage.telehealthQuota,
               }
             : null,
-        };
+        }));
       }),
       hasNextPage: rows.length > PAGE_SIZE,
     };
@@ -631,13 +688,18 @@ export class MedicalBooksService {
     familyId: string,
     patientId: string,
     page: number,
+    contractId?: string,
   ) {
+    await this.assertFamilyContractOwnership(actor, contractId);
     const patient = await this.prisma.patient.findFirst({
       where: {
         id: patientId,
         familyId,
         familyUnit: familyScope(actor),
         ...rosterScope(actor, familyId),
+        ...(contractId
+          ? { contractMembers: { some: { contractId } } }
+          : {}),
       },
       select: { id: true },
     });
@@ -647,7 +709,11 @@ export class MedicalBooksService {
     const scope = readableVisitScope(actor, patientId);
     const rows = await this.prisma.encounter.findMany({
       where: {
-        AND: [scope, patientEncounterFilter(familyId, patientId)],
+        AND: [
+          scope,
+          patientEncounterFilter(familyId, patientId),
+          ...(contractId ? [{ contractId }] : []),
+        ],
       },
       select: {
         ...visitSelect,
@@ -736,18 +802,29 @@ export class MedicalBooksService {
     actor: AuthenticatedUser,
     familyId: string,
     patientId: string,
-    query: { cursor?: string; limit: number },
+    query: { cursor?: string; limit: number; contractId?: string },
   ) {
+    await this.assertFamilyContractOwnership(actor, query.contractId);
     const cursor = decodeTimelineCursor(query.cursor);
     const patient = await this.prisma.patient.findFirst({
-      where: documentScope(actor, familyId, patientId),
+      where: {
+        ...documentScope(actor, familyId, patientId),
+        ...(query.contractId
+          ? { contractMembers: { some: { contractId: query.contractId } } }
+          : {}),
+      },
       select: { id: true },
     });
     if (!patient) {
       throw new NotFoundException('Không tìm thấy sổ khám của thành viên này.');
     }
 
-    const visitScopeWhere = timelineVisitScope(actor, familyId, patientId);
+    const visitScopeWhere = timelineVisitScope(
+      actor,
+      familyId,
+      patientId,
+      query.contractId,
+    );
     const take = query.limit + 1;
 
     const [encounters, prescriptions, referrals, documents] = await Promise.all([

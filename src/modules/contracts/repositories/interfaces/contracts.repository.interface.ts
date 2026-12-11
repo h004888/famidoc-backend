@@ -193,7 +193,6 @@ export interface ContractsSession {
     renewHold?: boolean | Date,
   ): Promise<void>;
   getRenewalGraceDays?(): Promise<number>;
-  getMaxOpenContractsPerFamily?(): Promise<number>;
   findActivePackageByLineage?(
     lineageCode: string,
   ): Promise<ServicePackage | null>;
@@ -463,7 +462,7 @@ export interface ContractsSession {
       doctorName?: string | null;
     }>;
     openContractCount?: number;
-    maxOpenContracts?: number;
+    maxOpenContracts?: number | null;
     familyUnit?: {
       id: string;
       homeAddress: string;

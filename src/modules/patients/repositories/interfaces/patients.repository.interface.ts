@@ -110,9 +110,6 @@ export interface IPatientsRepository {
     contractId: string,
     data: CreatePatientDto,
   ): Promise<Patient>;
-  findActiveContractByFamilyId?(
-    familyId: string,
-  ): Promise<{ id: string; memberCount: number } | null>;
   countPatientsByFamilyId?(familyId: string): Promise<number>;
   countUnassignedPatientsByFamilyId?(familyId: string): Promise<number>;
   findOpenContractForPatient?(patientId: string): Promise<{
@@ -127,7 +124,7 @@ export interface IPatientsRepository {
     patientId: string,
   ): Promise<void>;
   findById(id: string): Promise<PatientDetail | null>;
-  findByFamilyId(familyId: string): Promise<Patient[]>;
+  findByFamilyId(familyId: string, contractId?: string): Promise<Patient[]>;
   findAll(): Promise<Patient[]>;
   update(id: string, data: UpdatePatientRecordInput): Promise<Patient>;
   softDeactivate?(id: string): Promise<Patient>;

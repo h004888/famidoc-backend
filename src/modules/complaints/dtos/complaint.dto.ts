@@ -65,6 +65,13 @@ export class ListComplaintsQueryDto {
   @Min(1, { message: 'Số bản ghi mỗi trang phải từ 1 trở lên.' })
   @Max(50, { message: 'Số bản ghi mỗi trang tối đa là 50.' })
   limit?: number = 20;
+
+  @ApiPropertyOptional({
+    description: 'Lọc danh sách khiếu nại theo hợp đồng chăm sóc',
+  })
+  @IsOptional()
+  @IsUUID('4', { message: 'ID hợp đồng không đúng định dạng UUID hợp lệ.' })
+  contractId?: string;
 }
 
 export class SubmitIncidentComplaintDto {

@@ -108,6 +108,7 @@ export interface IPaymentsService {
   ): Promise<PaymentEligibility>;
   listMyPaymentRequests(
     actor: AuthenticatedUser,
+    contractId?: string,
   ): Promise<FamilyPaymentRequestItem[]>;
   getPaymentStatus(
     id: string,

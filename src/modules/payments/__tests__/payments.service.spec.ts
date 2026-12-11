@@ -536,7 +536,7 @@ describe('PaymentsServiceImpl (simulation)', () => {
     expect(restored.activation.activated).toBe(true);
   });
 
-  it('allows up to 3 concurrent active contracts per family and blocks the 4th', async () => {
+  it('allows 4 or more concurrent active contracts per family without cap rejection', async () => {
     const familyId = randomUUID();
     const first = await pendingPayment(familyId);
     const second = await pendingPayment(familyId);
@@ -556,11 +556,7 @@ describe('PaymentsServiceImpl (simulation)', () => {
     ]);
     expect(
       results.filter((result) => result.activation?.activated),
-    ).toHaveLength(3);
-    expect(
-      results.find((result) => !result.activation?.activated)?.activation
-        ?.blockingReasons,
-    ).toContain('FAMILY_MAX_ACTIVE_CONTRACTS_REACHED');
+    ).toHaveLength(4);
     expect((await service.getPaymentStatus(first.id)).status).toBe(
       PaymentRequestStatus.PAID,
     );
@@ -574,9 +570,8 @@ describe('PaymentsServiceImpl (simulation)', () => {
       PaymentRequestStatus.PAID,
     );
     const fifth = await readyContract(familyId);
-    await expect(service.createVietQRPayment(fifth.id)).rejects.toBeInstanceOf(
-      ConflictException,
-    );
+    const fifthPayment = await service.createVietQRPayment(fifth.id);
+    expect(fifthPayment.paymentCode).toBeTruthy();
   });
 
   it('cannot force activation, cancel paid requests or edit an active contract', async () => {
@@ -1103,6 +1098,28 @@ describe('PaymentsServiceImpl (simulation)', () => {
       expect(findMany).toHaveBeenCalledTimes(2);
       expect(items.some((item) => item.id === 'inv-paid-old')).toBe(true);
       expect(items).toHaveLength(31);
+    });
+
+    it('scopes both invoice queries by contractId when provided', async () => {
+      const findMany = jest.fn().mockResolvedValue([]);
+      const realService = new RealPaymentsServiceImpl(
+        repository,
+        new PaymentsConfig(),
+        new PaymentsClock(),
+        { invoice: { findMany } } as unknown as PrismaService,
+      );
+
+      const contractId = '22222222-2222-4222-8222-222222222222';
+      await realService.listMyPaymentRequests(familyActor, contractId);
+      expect(findMany).toHaveBeenCalledTimes(2);
+      for (const call of findMany.mock.calls) {
+        expect(call[0].where).toMatchObject({
+          contractId,
+          contract: {
+            familyUnit: { representativeUserId: familyActor.id },
+          },
+        });
+      }
     });
   });
 });

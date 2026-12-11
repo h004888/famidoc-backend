@@ -286,6 +286,7 @@ export class PrismaTelehealthRepository implements ITelehealthRepository {
     familyId: string;
     patientId?: string;
     encounterId?: string;
+    contractId?: string;
     take: number;
   }): Promise<ConsultNoteRecord[]> {
     return this.prisma.telehealthConsultNote.findMany({
@@ -294,6 +295,9 @@ export class PrismaTelehealthRepository implements ITelehealthRepository {
         patient: { familyId: params.familyId },
         ...(params.patientId ? { patientId: params.patientId } : {}),
         ...(params.encounterId ? { encounterId: params.encounterId } : {}),
+        ...(params.contractId
+          ? { encounter: { contractId: params.contractId } }
+          : {}),
       },
       include: CONSULT_NOTE_INCLUDE,
       orderBy: { sharedAt: 'desc' },

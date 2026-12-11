@@ -713,6 +713,10 @@ export class PrescriptionPageQuery {
   @Min(1, { message: 'Số trang phải lớn hơn hoặc bằng 1.' })
   @Max(100000, { message: 'Số trang vượt quá giới hạn cho phép.' })
   page = 1;
+
+  @IsOptional()
+  @IsUUID(undefined, { message: 'Mã hợp đồng không đúng định dạng UUID.' })
+  contractId?: string;
 }
 
 export class FamilyPrescriptionQuery extends PrescriptionPageQuery {
@@ -734,6 +738,10 @@ export class TimelineQuery {
   @Min(1, { message: 'Số bản ghi phải lớn hơn hoặc bằng 1.' })
   @Max(50, { message: 'Số bản ghi tối đa là 50.' })
   limit = 20;
+
+  @IsOptional()
+  @IsUUID(undefined, { message: 'Mã hợp đồng không đúng định dạng UUID.' })
+  contractId?: string;
 }
 
 export class UploadBookDocumentDto {

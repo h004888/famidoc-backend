@@ -194,3 +194,60 @@ describe('NotificationsRepositoryImpl.markAllNotificationsAsRead', () => {
     expect(result).toEqual({ updatedCount: 5, unreadCount: 0 });
   });
 });
+
+describe('NotificationsRepositoryImpl.getUserNotifications contractId', () => {
+  const contractId = '33333333-3333-4333-8333-333333333333';
+
+  function makePrisma(contract: unknown) {
+    const findMany = jest.fn().mockReturnValue('findMany');
+    const count = jest.fn().mockReturnValue('count');
+    const prisma = {
+      medicalContract: { findFirst: jest.fn().mockResolvedValue(contract) },
+      notification: { findMany, count },
+      $transaction: jest.fn().mockResolvedValue([[], 0, 0]),
+    } as unknown as PrismaService;
+    return { prisma, findMany };
+  }
+
+  it('limits notifications to reference ids of the representative-owned contract', async () => {
+    const { prisma, findMany } = makePrisma({
+      id: contractId,
+      encounters: [{ id: 'enc-1' }],
+      invoices: [{ id: 'inv-1' }],
+      addenda: [{ id: 'add-1' }],
+    });
+    const repo = new NotificationsRepositoryImpl(prisma);
+
+    await repo.getUserNotifications('user-1', {
+      page: 1,
+      limit: 10,
+      contractId,
+    });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId: 'user-1',
+          referenceId: { in: [contractId, 'enc-1', 'inv-1', 'add-1'] },
+        },
+      }),
+    );
+  });
+
+  it('returns no matches when the contract is not owned by the user', async () => {
+    const { prisma, findMany } = makePrisma(null);
+    const repo = new NotificationsRepositoryImpl(prisma);
+
+    await repo.getUserNotifications('user-1', {
+      page: 1,
+      limit: 10,
+      contractId,
+    });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { userId: 'user-1', referenceId: { in: [] } },
+      }),
+    );
+  });
+});
