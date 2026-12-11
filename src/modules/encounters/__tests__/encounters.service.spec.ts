@@ -1919,4 +1919,75 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       expect((famDetail as any).doctorReview).toEqual(leakedReview);
     });
   });
+
+  describe('PENDING_ACTIVATION mutation locks', () => {
+    const pendingActivationEncounter = {
+      ...sampleEncounter,
+      encounterStatus: EncounterStatus.CONFIRMED,
+      scheduledDate: new Date('2099-05-10T00:00:00.000Z'),
+      scheduledTime: new Date('1970-01-01T08:00:00.000Z'),
+      slotWindow: 'MORNING',
+      needsReschedule: false,
+      contract: {
+        ...sampleEncounter.contract,
+        contractStatus: 'PENDING_ACTIVATION',
+        startDate: new Date('2099-05-01T00:00:00.000Z'),
+        endDate: new Date('2099-08-01T00:00:00.000Z'),
+      },
+    };
+
+    it('chặn FAMILY_REP requestReschedule khi contractStatus === PENDING_ACTIVATION và needsReschedule !== true', async () => {
+      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce(
+        pendingActivationEncounter,
+      );
+
+      await expect(
+        service.requestReschedule(familyActor, 'encounter-1', {
+          proposedDate: '2099-05-12',
+          proposedTime: '08:00',
+          reason: 'Bận việc gia đình',
+        }),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('cho phép FAMILY_REP requestReschedule khi contractStatus === PENDING_ACTIVATION và needsReschedule === true', async () => {
+      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
+        ...pendingActivationEncounter,
+        needsReschedule: true,
+      });
+
+      const result = await service.requestReschedule(
+        familyActor,
+        'encounter-1',
+        {
+          proposedDate: '2099-05-12',
+          proposedTime: '08:00',
+          reason: 'Dời lịch do đổi bác sĩ',
+        },
+      );
+
+      expect(result).toBeDefined();
+    });
+
+    it('chặn FAMILY_REP cancelEncounter khi contractStatus === PENDING_ACTIVATION', async () => {
+      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce(
+        pendingActivationEncounter,
+      );
+
+      await expect(
+        service.cancelEncounter(familyActor, 'encounter-1', 'Hủy buổi khám'),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('chặn confirmArrival khi contractStatus !== ACTIVE', async () => {
+      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
+        ...pendingActivationEncounter,
+        scheduledDate: new Date('2020-01-01T00:00:00.000Z'),
+      });
+
+      await expect(
+        service.confirmArrival(familyActor, 'encounter-1'),
+      ).rejects.toThrow(ConflictException);
+    });
+  });
 });

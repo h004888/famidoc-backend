@@ -1083,6 +1083,15 @@ export class EncountersServiceImpl implements IEncountersService {
           'You are not authorized to cancel this encounter',
         );
       }
+      if (
+        actor.role === 'FAMILY_REP' &&
+        (encounter.contract as { contractStatus?: string })?.contractStatus ===
+          'PENDING_ACTIVATION'
+      ) {
+        throw new ConflictException(
+          'Hợp đồng gia hạn chưa đến ngày có hiệu lực, không thể hủy từng buổi khám.',
+        );
+      }
       if (actor.role === 'DOCTOR') {
         const doc = await session.findDoctorByUserId(actor.id);
         if (!doc || doc.id !== encounter.doctorId) {
@@ -1164,6 +1173,15 @@ export class EncountersServiceImpl implements IEncountersService {
       ) {
         throw new ForbiddenException(
           'Bạn không có quyền xác nhận ca khám này.',
+        );
+      }
+      if (
+        (encounter.contract as { contractStatus?: string })?.contractStatus &&
+        (encounter.contract as { contractStatus?: string }).contractStatus !==
+          'ACTIVE'
+      ) {
+        throw new ConflictException(
+          'Hợp đồng chưa ở trạng thái hiệu lực (ACTIVE), chưa thể bắt đầu buổi khám.',
         );
       }
       if (encounter.encounterType !== EncounterType.HOME_VISIT) {
@@ -1617,6 +1635,16 @@ export class EncountersServiceImpl implements IEncountersService {
     ) {
       throw new ForbiddenException(
         'You are not authorized to reschedule this encounter',
+      );
+    }
+    if (
+      actor.role === 'FAMILY_REP' &&
+      (encounter.contract as { contractStatus?: string })?.contractStatus ===
+        'PENDING_ACTIVATION' &&
+      !Boolean((encounter as { needsReschedule?: boolean }).needsReschedule)
+    ) {
+      throw new ConflictException(
+        'Hợp đồng gia hạn chưa đến ngày có hiệu lực, không thể đổi lịch khám trừ khi cần dời lịch do thay đổi bác sĩ.',
       );
     }
     if (actor.role === 'DOCTOR') {
