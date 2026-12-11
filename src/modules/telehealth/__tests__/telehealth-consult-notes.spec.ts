@@ -402,6 +402,23 @@ describe('TelehealthService - phòng Video, ghi chú bác sĩ & hoàn tất ca',
       });
       expect(notes[0].medicationAdvice).toContain('Paracetamol');
     });
+
+    it('lời dặn của gia đình lọc theo contractId khi được truyền vào', async () => {
+      repo.listSharedConsultNotesForFamily.mockResolvedValue([
+        buildNoteRecord({ sharedAt: new Date() }),
+      ]);
+
+      await service.listFamilyConsultNotes(familyActor, {
+        contractId: 'contract-b',
+      });
+      expect(repo.listSharedConsultNotesForFamily).toHaveBeenCalledWith({
+        familyId: 'family-1',
+        patientId: undefined,
+        encounterId: undefined,
+        contractId: 'contract-b',
+        take: 100,
+      });
+    });
   });
 
   describe('Kết thúc & hoàn tất ca Video', () => {

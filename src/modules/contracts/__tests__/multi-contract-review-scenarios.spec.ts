@@ -206,7 +206,6 @@ function buildInitiationHarness(opts: {
     upgradedFromId: string | null;
     members: Array<{ patientId: string; fullName?: string | null }>;
   }>;
-  maxOpenContracts?: number;
 }) {
   const createMedicalContract = jest
     .fn()
@@ -269,9 +268,6 @@ function buildInitiationHarness(opts: {
     findOpenContractsWithMembersForFamily: jest
       .fn()
       .mockResolvedValue(opts.openContracts),
-    getMaxOpenContractsPerFamily: jest
-      .fn()
-      .mockResolvedValue(opts.maxOpenContracts ?? 3),
     createMedicalContract,
     createContractMembers,
     updateFamilyHomeAddress,
@@ -628,11 +624,10 @@ describe('Multi-Contract Family Care Groups — 7 Mandatory Pre-Review Scenarios
       }),
     ).rejects.toThrow(ConflictException);
 
-    // 4B: Đã có 3 hợp đồng đang mở -> tạo hợp đồng thứ 4 bị chặn ở bước khởi tạo
+    // 4B: Đã có 3 hợp đồng đang mở -> tạo hợp đồng thứ 4 vẫn được phép khi không trùng thành viên
     const hCap = buildInitiationHarness({
       familyHomeAddress: '10 Nguyễn Thị Thập, Q.7',
       doctor: mockDoctorA,
-      maxOpenContracts: 3,
       openContracts: [
         {
           id: 'ctr-1',
@@ -660,8 +655,9 @@ describe('Multi-Contract Family Care Groups — 7 Mandatory Pre-Review Scenarios
         },
       ],
     });
-    await expect(
-      hCap.service.createInitialMedicalContract(familyRep as any, {
+    const fourthContract = await hCap.service.createInitialMedicalContract(
+      familyRep as any,
+      {
         packageId: 'pkg-std-12',
         doctorId: 'doc-a',
         memberCount: 1,
@@ -670,11 +666,12 @@ describe('Multi-Contract Family Care Groups — 7 Mandatory Pre-Review Scenarios
           { patientId: 'p-uncle', noKnownAllergies: true },
         ],
         homeVisitAddress: '99 Trần Hưng Đạo, Q.5',
-        careGroupName: 'Nhóm thứ 4 vượt trần',
-      }),
-    ).rejects.toThrow(ConflictException);
+        careGroupName: 'Nhóm thứ 4 không giới hạn',
+      },
+    );
+    expect(fourthContract.id).toBeDefined();
 
-    // 4C: Lớp thanh toán cũng chặn kích hoạt / tạo hóa đơn hợp đồng ACTIVE thứ 4
+    // 4C: Lớp thanh toán cũng cho phép thanh toán và kích hoạt hợp đồng ACTIVE thứ 4
     const pay = await createPaymentHarness();
     try {
       const sharedFamilyId = randomUUID();
@@ -723,9 +720,8 @@ describe('Multi-Contract Family Care Groups — 7 Mandatory Pre-Review Scenarios
         doctorVerified: true,
         panelCapacityAvailable: true,
       });
-      await expect(
-        pay.paymentService.createVietQRPayment(c4.id),
-      ).rejects.toThrow(ConflictException);
+      const pr4 = await pay.paymentService.createVietQRPayment(c4.id);
+      expect(pr4.paymentCode).toBeTruthy();
     } finally {
       pay.restore();
     }
@@ -1123,7 +1119,6 @@ describe('Multi-Contract Family Care Groups — 7 Mandatory Pre-Review Scenarios
           ],
         },
       ]),
-      getMaxOpenContractsPerFamily: jest.fn().mockResolvedValue(3),
       countFamilyMembers: jest.fn().mockResolvedValue(5),
       createUpgrade,
       createContractMembers: createRenewalMembers,

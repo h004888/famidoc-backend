@@ -5,6 +5,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -53,4 +54,13 @@ export class ListNotificationsDto {
   @IsString()
   @MaxLength(50)
   type?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Chỉ lấy thông báo gắn với hợp đồng này (chỉ áp dụng cho đại diện hộ gia đình sở hữu hợp đồng)',
+    example: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
+  })
+  @IsOptional()
+  @IsUUID()
+  contractId?: string;
 }

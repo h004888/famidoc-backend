@@ -83,8 +83,14 @@ export class PatientsController {
   @ApiOperation({ summary: 'Lấy danh sách thành viên trong hộ gia đình' })
   @ApiResponse({ status: 200, description: 'Danh sách thành viên' })
   @ApiResponse({ status: 403, description: 'Không có quyền truy cập' })
-  listFamilyMembers(@Req() req: AuthenticatedRequest) {
-    return this.service.listFamilyMembers(req.user);
+  listFamilyMembers(
+    @Req() req: AuthenticatedRequest,
+    @Query('contractId', new ParseUUIDPipe({ version: '4', optional: true }))
+    contractId?: string,
+  ) {
+    return contractId
+      ? this.service.listFamilyMembers(req.user, contractId)
+      : this.service.listFamilyMembers(req.user);
   }
 
   @Get(':id')

@@ -1,10 +1,7 @@
 import { calculateContractTermsHash } from '../../../contracts/pricing/contract-terms-hash';
 import { activateAddendumRights } from '../../../contracts/activation/activate-addendum';
 import { verifyContractMembersOnActivation } from '../../../contracts/activation/verify-contract-members';
-import {
-  OPEN_CONTRACT_STATUSES,
-  resolveMaxOpenContractsPerFamily,
-} from '../../../contracts/pricing/doctor-quota.helper';
+import { OPEN_CONTRACT_STATUSES } from '../../../contracts/pricing/doctor-quota.helper';
 import { PaymentsConfig } from '../../payments.config';
 import {
   notifyContractParties,
@@ -505,9 +502,6 @@ export class PrismaPaymentsSession implements PaymentsSession {
       doctorSigned: signed('ASSIGNED_DOCTOR'),
     };
     return contract;
-  }
-  async getMaxOpenContractsPerFamily(): Promise<number> {
-    return resolveMaxOpenContractsPerFamily(this.tx);
   }
   async listContracts() {
     const rows = await this.tx.medicalContract.findMany({

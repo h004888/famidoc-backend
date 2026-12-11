@@ -359,7 +359,10 @@ export class PatientsServiceImpl implements IPatientsService {
     };
   }
 
-  async listFamilyMembers(user: AuthenticatedUser): Promise<Patient[]> {
+  async listFamilyMembers(
+    user: AuthenticatedUser,
+    contractId?: string,
+  ): Promise<Patient[]> {
     if (user.role === 'ADMIN') {
       const rows = await this.repository.findAll();
       return rows.map((p) => this.serializePatientWithDocuments(p));
@@ -367,7 +370,9 @@ export class PatientsServiceImpl implements IPatientsService {
 
     if (user.role === 'FAMILY_REP') {
       const familyId = await this.resolveFamilyId(user);
-      const rows = await this.repository.findByFamilyId(familyId);
+      const rows = contractId
+        ? await this.repository.findByFamilyId(familyId, contractId)
+        : await this.repository.findByFamilyId(familyId);
       return rows.map((p) => this.serializePatientWithDocuments(p));
     }
 

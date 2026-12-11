@@ -57,7 +57,10 @@ export interface IEncountersService {
     requestId: string,
     dto: DecideRescheduleRequestDto,
   ): Promise<unknown>;
-  getPendingRescheduleRequests(actor: AuthenticatedUser): Promise<unknown>;
+  getPendingRescheduleRequests(
+    actor: AuthenticatedUser,
+    contractId?: string,
+  ): Promise<unknown>;
   getDoctorTimetable(
     actor: AuthenticatedUser,
     query: ListEncountersQueryDto,
