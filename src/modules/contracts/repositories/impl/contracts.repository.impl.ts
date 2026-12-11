@@ -471,6 +471,7 @@ export class PrismaContractsSession implements ContractsSession {
     contract: ChangeContract,
     action: string,
     resourceId: string,
+    options?: { skipNotification?: boolean },
   ) {
     await writeBusinessAudit(
       this.tx,
@@ -479,12 +480,14 @@ export class PrismaContractsSession implements ContractsSession {
       'medical_contracts',
       resourceId,
     );
+    if (options?.skipNotification) return;
     await notifyContractParties(
       this.tx,
       contract,
       'Cập nhật hợp đồng',
       'Hợp đồng hoặc phụ lục có cập nhật. Vui lòng mở hồ sơ để xem điều khoản.',
       'CONTRACT',
+      { excludeUserIds: [actorId] },
     );
   }
 

@@ -168,6 +168,7 @@ describe('ContractLifecycleWorkerService (R1, R2, R3)', () => {
           .mockResolvedValueOnce([
             {
               id: 'ren-paused',
+              contractNumber: 'HD-4P-2026-0099',
               upgradedFromId: 'old-1',
               doctorId: 'doc-paused',
               startDate: new Date('2026-12-11T00:00:00.000Z'),

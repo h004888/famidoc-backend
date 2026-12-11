@@ -1753,6 +1753,7 @@ export class MedicalBooksService {
         );
       }
 
+      const isUpdate = Boolean(emr.referralOrder);
       const referralCode =
         emr.referralOrder?.referralCode ??
         `REF-${randomUUID().replaceAll('-', '').slice(0, 8).toUpperCase()}`;
@@ -1780,8 +1781,12 @@ export class MedicalBooksService {
       await tx.notification.create({
         data: {
           userId: visit.contract.familyUnit.representativeUserId,
-          title: 'Có phiếu chỉ định khám thêm mới',
-          content: `Bác sĩ đã chỉ định khám tại ${saved.targetFacilityName}: ${saved.reasonForReferral}`,
+          title: isUpdate
+            ? 'Phiếu chỉ định khám thêm đã được cập nhật'
+            : 'Có phiếu chỉ định khám thêm mới',
+          content: isUpdate
+            ? `Bác sĩ đã cập nhật phiếu chỉ định khám tại ${saved.targetFacilityName}: ${saved.reasonForReferral}`
+            : `Bác sĩ đã chỉ định khám tại ${saved.targetFacilityName}: ${saved.reasonForReferral}`,
           type: 'REFERRAL_ORDER_ISSUED',
           referenceId: encounterId,
         },

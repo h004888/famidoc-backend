@@ -829,7 +829,7 @@ export class ComplaintsServiceImpl implements IComplaintsService {
     const encounter = await session.findDisputedEncounter(item.encounterId);
     if (!encounter || encounter.encounterStatus !== 'DISPUTED') return;
     const next = resolveDoctorAbsentEncounter(outcome, encounter);
-    await session.settleDisputedEncounter(
+    const settled = await session.settleDisputedEncounter(
       encounter.id,
       next.status,
       next.refundQuota
@@ -839,6 +839,19 @@ export class ComplaintsServiceImpl implements IComplaintsService {
           }
         : null,
     );
+    const shouldAutoScheduleMakeup =
+      outcome === 'SERVICE_CORRECTION' ||
+      (outcome === 'WARNING' && encounter.encounterType === 'HOME_VISIT');
+    if (
+      settled &&
+      shouldAutoScheduleMakeup &&
+      session.scheduleMakeupEncounter
+    ) {
+      await session.scheduleMakeupEncounter(encounter.id, {
+        complaintId: item.id,
+        complaintCode: item.complaintCode,
+      });
+    }
   }
 
   private assertComplaintAccess(

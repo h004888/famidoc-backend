@@ -442,11 +442,8 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         }),
       ).rejects.toThrow(BadRequestException);
 
-      expect(mockSession.createNotification).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: 'RESCHEDULE_REJECTED_UNDER_4H',
-        }),
-      );
+      // Không tạo dead-write thông báo trong transaction sắp bị rollback
+      expect(mockSession.createNotification).not.toHaveBeenCalled();
     });
 
     it('TC-H03: Family creates reschedule request when >= 4 hours -> auto approves family & facility informational, pending doctor', async () => {
@@ -662,22 +659,88 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
           reminder2hSentAt: null,
         }),
       );
-      expect(mockSession.createNotifications).toHaveBeenCalledWith(
-        expect.arrayContaining([
-          expect.objectContaining({
-            userId: 'user-family-1',
-            type: 'ENCOUNTER_RESCHEDULE_APPROVED',
-          }),
-          expect.objectContaining({
-            userId: 'user-doctor-1',
-            type: 'ENCOUNTER_RESCHEDULE_APPROVED',
-          }),
-          expect.objectContaining({
-            userId: 'user-facility-1',
-            type: 'ENCOUNTER_RESCHEDULE_APPROVED',
-          }),
-        ]),
+      expect(mockSession.createNotifications).toHaveBeenCalledWith([
+        expect.objectContaining({
+          userId: 'user-family-1',
+          type: 'ENCOUNTER_RESCHEDULE_APPROVED',
+        }),
+        expect.objectContaining({
+          userId: 'user-facility-1',
+          type: 'ENCOUNTER_RESCHEDULE_APPROVED',
+        }),
+      ]);
+    });
+
+    it('Telehealth reschedule approval excludes actorId and does not notify facility', async () => {
+      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
+        ...sampleEncounter,
+        encounterType: EncounterType.TELEHEALTH,
+        encounterStatus: EncounterStatus.CONFIRMED,
+      });
+      (
+        mockSession.findRescheduleRequestById as jest.Mock
+      ).mockResolvedValueOnce({
+        id: 'req-tele-1',
+        encounterId: 'encounter-1',
+        requestedByRole: 'FAMILY_REP',
+        proposedDate: new Date('2026-12-05T00:00:00.000Z'),
+        proposedTime: new Date('1970-01-01T14:00:00.000Z'),
+        familyDecision: 'APPROVED',
+        doctorDecision: 'PENDING',
+        facilityDecision: 'APPROVED',
+        status: 'PENDING',
+      });
+
+      const finalRes: any = await service.decideRescheduleRequest(
+        doctorActor,
+        'encounter-1',
+        'req-tele-1',
+        { decision: 'APPROVE' },
       );
+
+      expect(finalRes.status).toBe('APPROVED');
+      expect(mockSession.createNotifications).toHaveBeenCalledWith([
+        expect.objectContaining({
+          userId: 'user-family-1',
+          type: 'ENCOUNTER_RESCHEDULE_APPROVED',
+        }),
+      ]);
+    });
+
+    it('Telehealth reschedule rejection excludes actorId and does not notify facility', async () => {
+      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
+        ...sampleEncounter,
+        encounterType: EncounterType.TELEHEALTH,
+        encounterStatus: EncounterStatus.CONFIRMED,
+      });
+      (
+        mockSession.findRescheduleRequestById as jest.Mock
+      ).mockResolvedValueOnce({
+        id: 'req-tele-2',
+        encounterId: 'encounter-1',
+        requestedByRole: 'DOCTOR',
+        proposedDate: new Date('2026-12-06T00:00:00.000Z'),
+        proposedTime: new Date('1970-01-01T10:30:00.000Z'),
+        familyDecision: 'PENDING',
+        doctorDecision: 'APPROVED',
+        facilityDecision: 'APPROVED',
+        status: 'PENDING',
+      });
+
+      const rejected: any = await service.decideRescheduleRequest(
+        familyActor,
+        'encounter-1',
+        'req-tele-2',
+        { decision: 'REJECT', rejectionReason: 'Bận đột xuất' },
+      );
+
+      expect(rejected.status).toBe('REJECTED');
+      expect(mockSession.createNotifications).toHaveBeenCalledWith([
+        expect.objectContaining({
+          userId: 'user-doctor-1',
+          type: 'ENCOUNTER_RESCHEDULE_REJECTED',
+        }),
+      ]);
     });
 
     it('Doctor request: Family approves -> immediately updates Encounter & notifies 3 parties', async () => {
@@ -998,6 +1061,8 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       expect(mockSession.createNotification).toHaveBeenCalledWith(
         expect.objectContaining({
           userId: 'user-family-1',
+          type: 'ENCOUNTER_CADENCE_FINALIZED',
+          referenceId: 'contract-1',
           title: expect.stringContaining('chốt kế hoạch khám định kỳ'),
         }),
       );
@@ -1319,6 +1384,28 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         }),
       );
       expect(result.encounterStatus).toBe(EncounterStatus.COMPLETED);
+    });
+
+    it('không chèn ngoặc () hoặc [] rỗng trong thông báo ENCOUNTER_ARRIVAL_CONFIRMED khi thiếu tên nhóm và mã hợp đồng', async () => {
+      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
+        ...pastConfirmedHomeVisit,
+        contract: {
+          ...pastConfirmedHomeVisit.contract,
+          careGroupName: null,
+          contractNumber: null,
+          homeVisitAddress: null,
+        },
+      });
+
+      await service.confirmArrival(familyActor, 'encounter-1');
+
+      expect(mockSession.createNotification).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'ENCOUNTER_ARRIVAL_CONFIRMED',
+          title: 'Gia đình đã xác nhận bác sĩ có mặt',
+          content: expect.not.stringMatching(/\(\)|\[\]/),
+        }),
+      );
     });
   });
 

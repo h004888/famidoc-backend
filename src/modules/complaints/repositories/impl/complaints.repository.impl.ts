@@ -7,6 +7,13 @@ import {
   writeBusinessAudit,
 } from '../../../../core/business/business-helpers';
 import {
+  isDayOffDate,
+  mapTimeToSlotWindow,
+  slotWindowToScheduledTime,
+  type SlotWindow,
+} from '../../../encounters/utils/two-slot-schedule.util';
+import { serializeEncounterScheduleMeta } from '../../../encounters/utils/encounter-schedule-meta.util';
+import {
   COMPLAINT_B2B_CONTRACT_INCLUDE,
   COMPLAINT_CONTRACT_INCLUDE,
   COMPLAINT_INCLUDE,
@@ -139,7 +146,7 @@ function buildB2bComplaintNotificationCopy(
   }
 }
 
-class PrismaComplaintsSession implements ComplaintsSession {
+export class PrismaComplaintsSession implements ComplaintsSession {
   constructor(private readonly tx: Prisma.TransactionClient) {}
   findContract(id: string) {
     return this.tx.medicalContract.findUnique({
@@ -233,6 +240,326 @@ class PrismaComplaintsSession implements ComplaintsSession {
     }
     return true;
   }
+  async scheduleMakeupEncounter(
+    missedEncounterId: string,
+    options?: { complaintId?: string; complaintCode?: string },
+  ) {
+    // Giải phóng slot cũ của ca NO_SHOW để tránh chặn lịch bác sĩ/hợp đồng.
+    await this.tx.doctorSlotBooking.deleteMany({
+      where: { encounterId: missedEncounterId },
+    });
+
+    const missed = await this.tx.encounter.findUnique({
+      where: { id: missedEncounterId },
+      select: {
+        id: true,
+        contractId: true,
+        doctorId: true,
+        encounterType: true,
+        category: true,
+        visitScope: true,
+        participants: { select: { patientId: true } },
+        contract: {
+          select: {
+            id: true,
+            contractNumber: true,
+            contractStatus: true,
+            careGroupName: true,
+            startDate: true,
+            endDate: true,
+            servicePackage: { select: { videoQuotaPolicy: true } },
+            familyUnit: { select: { representativeUserId: true } },
+            doctor: { select: { userId: true, doctorName: true } },
+            members: {
+              select: { patientId: true },
+            },
+          },
+        },
+      },
+    });
+    if (!missed || !missed.contract || !missed.doctorId) return null;
+
+    if (typeof (this.tx as { $executeRaw?: unknown }).$executeRaw === 'function') {
+      await this.tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${missed.doctorId}))`;
+    }
+
+    const contract = missed.contract;
+    const isTelehealth = missed.encounterType === 'TELEHEALTH';
+    const picked =
+      contract.contractStatus === 'ACTIVE'
+        ? await this.findEarliestFreeMakeupSlot(
+            missed.doctorId,
+            missed.contractId,
+            contract.startDate,
+            contract.endDate,
+          )
+        : null;
+
+    if (!picked) {
+      await this.notifyMakeupFallback(contract, isTelehealth, options);
+      return null;
+    }
+
+    await this.consumeMakeupQuota(
+      missed.contractId,
+      missed.encounterType,
+      contract.servicePackage?.videoQuotaPolicy,
+    );
+
+    const participantIds = resolveMakeupParticipantIds(
+      missed.participants,
+      contract.members,
+    );
+    const scheduledTime = isTelehealth
+      ? telehealthDefaultTime(picked.slotWindow)
+      : slotWindowToScheduledTime(picked.slotWindow);
+    const complaintNote = options?.complaintCode
+      ? `Lịch khám bù tự động sau giải quyết khiếu nại ${options.complaintCode}.`
+      : 'Lịch khám bù tự động sau khi Admin phê duyệt bù lượt khám.';
+
+    const makeup = await this.tx.encounter.create({
+      data: {
+        contractId: missed.contractId,
+        doctorId: missed.doctorId,
+        encounterType: missed.encounterType,
+        category: missed.category,
+        visitScope: missed.visitScope,
+        scheduledDate: picked.slotDate,
+        scheduledTime,
+        slotWindow: picked.slotWindow,
+        encounterStatus: 'CONFIRMED',
+        confirmedAt: new Date(),
+        cancelReason: serializeEncounterScheduleMeta(
+          { stage: 'AUTO_CONFIRMED', slotWindow: picked.slotWindow },
+          complaintNote,
+        ),
+        ...(participantIds.length > 0
+          ? {
+              participants: {
+                create: participantIds.map((patientId) => ({
+                  patientId,
+                  attendanceStatus: 'PLANNED',
+                })),
+              },
+            }
+          : {}),
+      },
+      select: { id: true },
+    });
+
+    await this.tx.doctorSlotBooking.create({
+      data: {
+        doctorId: missed.doctorId,
+        slotDate: picked.slotDate,
+        slotWindow: picked.slotWindow,
+        contractId: missed.contractId,
+        encounterId: makeup.id,
+        visitType: isTelehealth ? 'VIDEO' : 'HOME_VISIT',
+        status: 'BOOKED',
+      },
+    });
+
+    await this.notifyMakeupScheduled(
+      contract,
+      makeup.id,
+      picked.slotDate,
+      picked.slotWindow,
+      isTelehealth,
+      options,
+    );
+
+    return {
+      makeupEncounterId: makeup.id,
+      scheduledDate: picked.slotDate,
+      slotWindow: picked.slotWindow,
+    };
+  }
+  private async findEarliestFreeMakeupSlot(
+    doctorId: string,
+    contractId: string,
+    contractStartDate: Date | null,
+    contractEndDate: Date | null,
+    now = new Date(),
+  ): Promise<{ slotDate: Date; slotWindow: SlotWindow } | null> {
+    const startUtc = resolveMakeupSearchStartDate(contractStartDate, now);
+    const endExclusive = resolveMakeupSearchEndExclusive(
+      startUtc,
+      contractEndDate,
+    );
+    if (startUtc >= endExclusive) return null;
+
+    const [bookings, encounters] = await Promise.all([
+      this.tx.doctorSlotBooking.findMany({
+        where: {
+          slotDate: { gte: startUtc, lt: endExclusive },
+          OR: [{ doctorId }, { contractId }],
+        },
+        select: {
+          doctorId: true,
+          contractId: true,
+          slotDate: true,
+          slotWindow: true,
+        },
+      }),
+      this.tx.encounter.findMany({
+        where: {
+          scheduledDate: { gte: startUtc, lt: endExclusive },
+          encounterStatus: { notIn: ['CANCELLED', 'NO_SHOW'] },
+          OR: [{ doctorId }, { contractId }],
+        },
+        select: {
+          doctorId: true,
+          contractId: true,
+          scheduledDate: true,
+          scheduledTime: true,
+          slotWindow: true,
+        },
+      }),
+    ]);
+
+    const contractBusyDays = new Set<string>();
+    const doctorBusySlots = new Set<string>();
+
+    for (const row of bookings) {
+      const iso = toUtcIsoDate(row.slotDate);
+      if (row.contractId === contractId) contractBusyDays.add(iso);
+      if (row.doctorId === doctorId && row.slotWindow) {
+        doctorBusySlots.add(`${iso}:${row.slotWindow}`);
+      }
+    }
+    for (const enc of encounters) {
+      const iso = toUtcIsoDate(enc.scheduledDate);
+      if (enc.contractId === contractId) contractBusyDays.add(iso);
+      if (enc.doctorId === doctorId) {
+        const win =
+          enc.slotWindow === 'MORNING' || enc.slotWindow === 'AFTERNOON'
+            ? enc.slotWindow
+            : mapTimeToSlotWindow(enc.scheduledTime);
+        doctorBusySlots.add(`${iso}:${win}`);
+      }
+    }
+
+    for (
+      let cursor = new Date(startUtc);
+      cursor < endExclusive;
+      cursor = new Date(cursor.getTime() + 86400000)
+    ) {
+      if (isDayOffDate(cursor).isDayOff) continue;
+      const iso = toUtcIsoDate(cursor);
+      if (contractBusyDays.has(iso)) continue;
+      for (const slotWindow of ['MORNING', 'AFTERNOON'] as const) {
+        if (!doctorBusySlots.has(`${iso}:${slotWindow}`)) {
+          return { slotDate: cursor, slotWindow };
+        }
+      }
+    }
+    return null;
+  }
+  private async consumeMakeupQuota(
+    contractId: string,
+    encounterType: string,
+    videoQuotaPolicy?: string | null,
+  ) {
+    if (encounterType === 'HOME_VISIT') {
+      await this.tx.medicalContract.update({
+        where: { id: contractId },
+        data: { remainingHomeVisits: { decrement: 1 } },
+      });
+    } else if (
+      encounterType === 'TELEHEALTH' &&
+      (videoQuotaPolicy ?? 'FIXED') === 'FIXED'
+    ) {
+      await this.tx.medicalContract.update({
+        where: { id: contractId },
+        data: { remainingTelehealth: { decrement: 1 } },
+      });
+    }
+  }
+  private async notifyMakeupScheduled(
+    contract: MakeupContractNotifyTarget,
+    makeupEncounterId: string,
+    slotDate: Date,
+    slotWindow: SlotWindow,
+    isTelehealth: boolean,
+    options?: { complaintCode?: string },
+  ) {
+    const code = contract.contractNumber?.trim() || contract.id.slice(0, 8);
+    const familyName = contract.careGroupName?.trim() || 'Gia đình';
+    const doctorName = contract.doctor?.doctorName?.trim() || 'Bác sĩ phụ trách';
+    const typeLabel = isTelehealth ? 'khám trực tuyến (Video)' : 'khám tại nhà';
+    const slotLabel = isTelehealth
+      ? slotWindow === 'MORNING'
+        ? 'khung Sáng (09:00)'
+        : 'khung Chiều (14:00)'
+      : slotWindow === 'MORNING'
+        ? 'khung Sáng (08:00 - 11:30)'
+        : 'khung Chiều (13:30 - 17:30)';
+    const dateLabel = formatUtcDateVi(slotDate);
+    const refText = options?.complaintCode ? ` (${options.complaintCode})` : '';
+
+    const notifications: Prisma.NotificationUncheckedCreateInput[] = [];
+    const repId = contract.familyUnit?.representativeUserId;
+    const doctorUserId = contract.doctor?.userId;
+
+    if (repId) {
+      notifications.push({
+        userId: repId,
+        title: 'Đã xếp lịch khám bù tự động',
+        content: `Hợp đồng #${code}${refText}: Hệ thống đã tự động xếp lịch ${typeLabel} bù với ${doctorName} vào ${slotLabel} ngày ${dateLabel}.`,
+        type: 'ENCOUNTER_CONFIRMED',
+        referenceId: makeupEncounterId,
+      });
+    }
+    if (doctorUserId && doctorUserId !== repId) {
+      notifications.push({
+        userId: doctorUserId,
+        title: 'Lịch khám bù đã được tự động xếp',
+        content: `Hợp đồng #${code} (${familyName})${refText}: Admin đã giải quyết khiếu nại và hệ thống đã xếp lịch ${typeLabel} bù vào ${slotLabel} ngày ${dateLabel}.`,
+        type: 'ENCOUNTER_CONFIRMED',
+        referenceId: makeupEncounterId,
+      });
+    }
+    if (notifications.length > 0) {
+      await this.tx.notification.createMany({ data: notifications });
+    }
+  }
+  private async notifyMakeupFallback(
+    contract: MakeupContractNotifyTarget,
+    isTelehealth: boolean,
+    options?: { complaintId?: string; complaintCode?: string },
+  ) {
+    const code = contract.contractNumber?.trim() || contract.id.slice(0, 8);
+    const familyName = contract.careGroupName?.trim() || 'Gia đình';
+    const typeLabel = isTelehealth ? 'khám trực tuyến (Video)' : 'khám tại nhà';
+    const refText = options?.complaintCode ? ` (${options.complaintCode})` : '';
+    const refId = options?.complaintId ?? contract.id;
+
+    const notifications: Prisma.NotificationUncheckedCreateInput[] = [];
+    const repId = contract.familyUnit?.representativeUserId;
+    const doctorUserId = contract.doctor?.userId;
+
+    if (repId) {
+      notifications.push({
+        userId: repId,
+        title: 'Đã hoàn +1 lượt khám (chưa xếp được lịch bù tự động)',
+        content: `Hợp đồng #${code}${refText}: Hiện không còn khung giờ trống phù hợp trong thời hạn hợp đồng, hệ thống đã hoàn +1 lượt ${typeLabel} để gia đình hoặc bác sĩ đặt lại lịch mới.`,
+        type: 'COMPLAINT',
+        referenceId: refId,
+      });
+    }
+    if (doctorUserId && doctorUserId !== repId) {
+      notifications.push({
+        userId: doctorUserId,
+        title: 'Chưa xếp được lịch khám bù tự động — đã hoàn lượt',
+        content: `Hợp đồng #${code} (${familyName})${refText}: Chưa có khung giờ trống phù hợp để hệ thống xếp lịch ${typeLabel} bù tự động. Lượt khám đã được hoàn lại vào hợp đồng.`,
+        type: 'COMPLAINT',
+        referenceId: refId,
+      });
+    }
+    if (notifications.length > 0) {
+      await this.tx.notification.createMany({ data: notifications });
+    }
+  }
   async findComplaintCodesByPrefix(prefix: string) {
     const rows = await this.tx.complaint.findMany({
       where: { complaintCode: { startsWith: prefix } },
@@ -289,6 +616,10 @@ class PrismaComplaintsSession implements ComplaintsSession {
       copy.title,
       copy.content,
       'COMPLAINT',
+      {
+        excludeUserIds: [actorId],
+        referenceId: complaintId,
+      },
     );
     const admins = await this.tx.user.findMany({
       where: { role: 'ADMIN', status: 'ACTIVE', id: { not: actorId } },
@@ -344,4 +675,79 @@ class PrismaComplaintsSession implements ComplaintsSession {
       });
     }
   }
+}
+
+type MakeupContractNotifyTarget = {
+  id: string;
+  contractNumber: string | null;
+  careGroupName: string | null;
+  familyUnit: { representativeUserId: string } | null;
+  doctor: { userId: string; doctorName: string } | null;
+};
+
+function resolveMakeupParticipantIds(
+  missedParticipants: Array<{ patientId: string }>,
+  activeMembers: Array<{ patientId: string }>,
+): string[] {
+  const fromMissed = missedParticipants.map((p) => p.patientId);
+  const raw =
+    fromMissed.length > 0
+      ? fromMissed
+      : activeMembers.map((m) => m.patientId);
+  return Array.from(new Set(raw));
+}
+
+function telehealthDefaultTime(slotWindow: SlotWindow): Date {
+  const hour = slotWindow === 'MORNING' ? 9 : 14;
+  return new Date(Date.UTC(1970, 0, 1, hour, 0, 0, 0));
+}
+
+function resolveMakeupSearchStartDate(
+  contractStartDate: Date | null,
+  now = new Date(),
+): Date {
+  const vnNow = new Date(now.getTime() + 7 * 3600000);
+  const vnToday = Date.UTC(
+    vnNow.getUTCFullYear(),
+    vnNow.getUTCMonth(),
+    vnNow.getUTCDate(),
+  );
+  const offsetDays = vnNow.getUTCHours() >= 20 ? 2 : 1;
+  const earliest = new Date(vnToday + offsetDays * 86400000);
+  if (!contractStartDate) return earliest;
+  const contractStartUtc = new Date(
+    Date.UTC(
+      contractStartDate.getUTCFullYear(),
+      contractStartDate.getUTCMonth(),
+      contractStartDate.getUTCDate(),
+    ),
+  );
+  return earliest >= contractStartUtc ? earliest : contractStartUtc;
+}
+
+function resolveMakeupSearchEndExclusive(
+  startUtc: Date,
+  contractEndDate: Date | null,
+): Date {
+  const horizonEnd = new Date(startUtc.getTime() + 30 * 86400000);
+  if (!contractEndDate) return horizonEnd;
+  const contractEndUtc = new Date(
+    Date.UTC(
+      contractEndDate.getUTCFullYear(),
+      contractEndDate.getUTCMonth(),
+      contractEndDate.getUTCDate(),
+    ),
+  );
+  return contractEndUtc < horizonEnd ? contractEndUtc : horizonEnd;
+}
+
+function toUtcIsoDate(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function formatUtcDateVi(date: Date): string {
+  const dd = String(date.getUTCDate()).padStart(2, '0');
+  const mm = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = date.getUTCFullYear();
+  return `${dd}/${mm}/${yyyy}`;
 }

@@ -364,7 +364,7 @@ export class DoctorContinuityService {
         notificationsToSend.push({
           userId: doctor.facility.userId,
           title: 'Bác sĩ gặp sự cố bất khả kháng — Cần bố trí thay thế',
-          content: `Bác sĩ ${doctor.doctorName} đã tạm ngừng tiếp nhận hợp đồng mới (${dto.reasonDetail}). Có ${createdIncidents.length} hợp đồng ACTIVE cần bố trí bác sĩ thay thế trong vòng ${slaHours} giờ.${warningText}`,
+          content: `Bác sĩ ${doctor.doctorName} đã tạm ngừng tiếp nhận hợp đồng mới (${dto.reasonDetail}). Có ${createdIncidents.length} hợp đồng đang hiệu lực cần bố trí bác sĩ thay thế trong vòng ${slaHours} giờ.${warningText}`,
           type: 'DOCTOR_INCIDENT_REPORTED',
           referenceId: defaultIncidentReferenceId,
         });
@@ -374,7 +374,7 @@ export class DoctorContinuityService {
         notificationsToSend.push({
           userId: admin.id,
           title: 'Sự cố gián đoạn bác sĩ cần theo dõi SLA',
-          content: `Bác sĩ ${doctor.doctorName} (${doctor.facility?.facilityName ?? 'CSYT'}) phát sinh sự cố bất khả kháng, ảnh hưởng ${createdIncidents.length} hợp đồng ACTIVE.${warningText}`,
+          content: `Bác sĩ ${doctor.doctorName} (${doctor.facility?.facilityName ?? 'CSYT'}) phát sinh sự cố bất khả kháng, ảnh hưởng ${createdIncidents.length} hợp đồng đang hiệu lực.${warningText}`,
           type: 'DOCTOR_INCIDENT_REPORTED',
           referenceId: defaultIncidentReferenceId,
         });
@@ -384,7 +384,7 @@ export class DoctorContinuityService {
         notificationsToSend.push({
           userId: doctor.userId,
           title: 'Đã ghi nhận sự cố tạm ngừng phụ trách hợp đồng',
-          content: `${actor.role === 'ADMIN' ? 'Quản trị viên' : 'Cơ sở y tế'} đã ghi nhận sự cố bất khả kháng thay cho bạn (${dto.reasonDetail}). Trạng thái nhận hợp đồng mới đã được tạm dừng và ${createdIncidents.length} hợp đồng ACTIVE đang được điều phối bàn giao.`,
+          content: `${actor.role === 'ADMIN' ? 'Quản trị viên' : 'Cơ sở y tế'} đã ghi nhận sự cố bất khả kháng thay cho bạn (${dto.reasonDetail}). Trạng thái nhận hợp đồng mới đã được tạm dừng và ${createdIncidents.length} hợp đồng đang hiệu lực đang được điều phối bàn giao.`,
           type: 'DOCTOR_INCIDENT_REPORTED',
           referenceId: defaultIncidentReferenceId,
         });
@@ -1217,14 +1217,20 @@ export class DoctorContinuityService {
           where: { role: 'ADMIN', status: 'ACTIVE' },
           select: { id: true },
         });
+        const reasonText = normalizedFamilyReason?.trim();
+        const reasonClause = reasonText ? ` (Lý do: ${reasonText})` : '';
+        const nextStatusLabel =
+          nextStatus === 'ESCALATED_NO_REPLACEMENT'
+            ? 'Đã chuyển Admin điều phối do chưa có bác sĩ thay thế'
+            : 'Đang chờ CSYT đề xuất bác sĩ thay thế';
         const notifications = [
           {
             userId: incident.facility.userId,
             title: 'Gia đình từ chối bác sĩ thay thế được đề xuất',
             content:
               nextStatus === 'OPEN'
-                ? `Gia đình đã từ chối bác sĩ ${incident.proposedDoctor?.doctorName ?? ''} cho hợp đồng ${incident.contract.contractNumber} (Lý do: ${normalizedFamilyReason ?? ''}) và đề nghị chọn bác sĩ khác.`
-                : `Gia đình đã từ chối bác sĩ ${incident.proposedDoctor?.doctorName ?? ''} cho hợp đồng ${incident.contract.contractNumber} và chuyển sang trạng thái chờ xử lý tiếp theo.`,
+                ? `Gia đình đã từ chối bác sĩ ${incident.proposedDoctor?.doctorName ?? ''} cho hợp đồng ${incident.contract.contractNumber}${reasonClause} và đề nghị chọn bác sĩ khác.`
+                : `Gia đình đã từ chối bác sĩ ${incident.proposedDoctor?.doctorName ?? ''} cho hợp đồng ${incident.contract.contractNumber}${reasonClause} và chuyển sang trạng thái chờ xử lý tiếp theo.`,
             type: 'DOCTOR_REPLACEMENT_REJECTED_BY_FAMILY',
             referenceId: incident.id,
           },
@@ -1234,7 +1240,7 @@ export class DoctorContinuityService {
               nextStatus === 'ESCALATED_NO_REPLACEMENT'
                 ? 'Hồ sơ sự cố bác sĩ chuyển chờ xử lý tiếp theo'
                 : 'Gia đình yêu cầu đề xuất bác sĩ thay thế khác',
-            content: `Hợp đồng ${incident.contract.contractNumber}: Gia đình từ chối bác sĩ đề xuất (${normalizedFamilyReason ?? ''}). Trạng thái hiện tại: ${nextStatus}.`,
+            content: `Hợp đồng ${incident.contract.contractNumber}: Gia đình từ chối bác sĩ đề xuất${reasonClause}. Trạng thái hiện tại: ${nextStatusLabel}.`,
             type: 'DOCTOR_REPLACEMENT_REJECTED_BY_FAMILY',
             referenceId: incident.id,
           })),

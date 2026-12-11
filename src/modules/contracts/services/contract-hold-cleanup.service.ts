@@ -110,11 +110,14 @@ export class ContractHoldCleanupService
             await this.slotLedger?.releaseContractHolds(tx, draft.id);
             const repUserId = draft.familyUnit?.representativeUserId;
             if (repUserId && tx.notification?.create) {
+              const draftLabel = draft.contractNumber?.trim()
+                ? `mã ${draft.contractNumber.trim()}`
+                : 'hồ sơ đăng ký';
               await tx.notification.create({
                 data: {
                   userId: repUserId,
                   title: 'Yêu cầu thẩm định bác sĩ đã quá hạn 24 giờ',
-                  content: `Hồ sơ yêu cầu tiếp nhận ${draft.contractNumber || draft.id} đã quá thời hạn phản hồi 24 giờ của bác sĩ. Hồ sơ sức khỏe của gia đình bạn vẫn được giữ nguyên, bạn có thể chọn bác sĩ khác phù hợp hơn.`,
+                  content: `Hồ sơ yêu cầu tiếp nhận (${draftLabel}) đã quá thời hạn phản hồi 24 giờ của bác sĩ. Hồ sơ sức khỏe của gia đình bạn vẫn được giữ nguyên, bạn có thể chọn bác sĩ khác phù hợp hơn.`,
                   type: 'CONTRACT_CLINICAL_REVIEW_EXPIRED',
                   referenceId: draft.id,
                 },

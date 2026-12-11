@@ -1762,6 +1762,12 @@ export class DoctorMatchingService
       select: {
         id: true,
         userId: true,
+        familyUnit: {
+          select: {
+            representativeUserId: true,
+            representativeUser: { select: { id: true } },
+          },
+        },
       },
       take: 100,
     });
@@ -1778,10 +1784,14 @@ export class DoctorMatchingService
           data: { status: 'EXPIRED' },
         });
         if (res.count === 0) return false;
-        if (item.userId) {
+        const recipientUserId =
+          item.userId ??
+          item.familyUnit?.representativeUser?.id ??
+          item.familyUnit?.representativeUserId;
+        if (recipientUserId) {
           await tx.notification.create({
             data: {
-              userId: item.userId,
+              userId: recipientUserId,
               title: 'Yêu cầu tìm bác sĩ trong hàng chờ đã hết hạn SLA',
               content:
                 'Yêu cầu điều phối bác sĩ của bạn đã quá thời hạn xử lý SLA. Bạn có thể gửi lại yêu cầu ghép nối mới hoặc chọn trực tiếp bác sĩ đang còn slot.',
