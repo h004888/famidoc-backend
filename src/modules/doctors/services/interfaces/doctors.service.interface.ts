@@ -28,6 +28,25 @@ export interface UploadedFacilityLegalFiles {
   operatingLicenseFile?: Express.Multer.File[];
   file?: Express.Multer.File[];
   businessLicenseFile?: Express.Multer.File[];
+  operatingLicenseFiles?: Express.Multer.File[];
+  businessLicenseFiles?: Express.Multer.File[];
+}
+
+export interface FacilityLegalDocumentEntry {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  uploadedAt: string;
+}
+
+export interface FacilityLegalDocumentDto extends FacilityLegalDocumentEntry {
+  fileUrl: string;
+}
+
+export interface FacilityLegalDocumentsResponse {
+  operating: FacilityLegalDocumentDto[];
+  business: FacilityLegalDocumentDto[];
 }
 
 export type FacilityLegalDocumentType = 'operating' | 'business';
@@ -86,6 +105,23 @@ export interface IDoctorsService {
     actor?: AuthenticatedUser,
     docType?: FacilityLegalDocumentType,
   ): Promise<{ bytes: Buffer; contentType: string }>;
+
+  listFacilityLegalDocuments(
+    actor: AuthenticatedUser,
+    facilityId?: string,
+  ): Promise<FacilityLegalDocumentsResponse>;
+
+  getFacilityLegalDocumentById(
+    actor: AuthenticatedUser,
+    documentId: string,
+    facilityId?: string,
+  ): Promise<{ bytes: Buffer; contentType: string; fileName: string }>;
+
+  deleteFacilityLegalDocument(
+    actor: AuthenticatedUser,
+    documentId: string,
+    ip: string,
+  ): Promise<{ id: string; deleted: boolean }>;
 
   verifyFacilityLegal(
     actor: AuthenticatedUser,

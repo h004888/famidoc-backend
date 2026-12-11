@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Inject,
   Param,
@@ -48,6 +49,8 @@ const FACILITY_LEGAL_UPLOAD_FIELDS = [
   { name: 'operatingLicenseFile', maxCount: 1 },
   { name: 'file', maxCount: 1 },
   { name: 'businessLicenseFile', maxCount: 1 },
+  { name: 'operatingLicenseFiles', maxCount: 5 },
+  { name: 'businessLicenseFiles', maxCount: 5 },
 ];
 
 @ApiTags('Healthcare Facilities Management')
@@ -106,7 +109,7 @@ export class FacilitiesController {
   @Put('me/legal-profile')
   @UseInterceptors(
     FileFieldsInterceptor(FACILITY_LEGAL_UPLOAD_FIELDS, {
-      limits: { fileSize: 10 * 1024 * 1024, files: 2 },
+      limits: { fileSize: 10 * 1024 * 1024, files: 12 },
     }),
   )
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -174,6 +177,53 @@ export class FacilitiesController {
       docType,
     );
     return createLegalDocumentStream(bytes, contentType);
+  }
+
+  @Get('me/legal-documents')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('HEALTHCARE_FACILITY')
+  @AllowOnboarding()
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'Danh sách tệp scan hồ sơ pháp lý của cơ sở y tế đang đăng nhập',
+  })
+  listMyLegalDocuments(@Req() req: AuthenticatedRequest) {
+    return this.service.listFacilityLegalDocuments(req.user);
+  }
+
+  @Get('me/legal-documents/:documentId/file')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('HEALTHCARE_FACILITY')
+  @AllowOnboarding()
+  @BypassTransform()
+  @ApiBearerAuth('JWT-auth')
+  @ApiParam({ name: 'documentId', description: 'UUID tệp scan hồ sơ pháp lý' })
+  @ApiOperation({ summary: 'Xem/tải một tệp scan hồ sơ pháp lý' })
+  async getMyLegalDocumentFile(
+    @Req() req: AuthenticatedRequest,
+    @Param('documentId') documentId: string,
+  ) {
+    const { bytes, contentType, fileName } =
+      await this.service.getFacilityLegalDocumentById(req.user, documentId);
+    return createLegalDocumentStream(bytes, contentType, fileName);
+  }
+
+  @Delete('me/legal-documents/:documentId')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('HEALTHCARE_FACILITY')
+  @AllowOnboarding()
+  @ApiBearerAuth('JWT-auth')
+  @ApiParam({ name: 'documentId', description: 'UUID tệp scan hồ sơ pháp lý' })
+  @ApiOperation({ summary: 'Xoá một tệp scan hồ sơ pháp lý đã tải lên' })
+  deleteMyLegalDocument(
+    @Req() req: AuthenticatedRequest,
+    @Param('documentId') documentId: string,
+  ) {
+    return this.service.deleteFacilityLegalDocument(
+      req.user,
+      documentId,
+      req.ip ?? 'unknown',
+    );
   }
 
   @Get(':id/legal-document')

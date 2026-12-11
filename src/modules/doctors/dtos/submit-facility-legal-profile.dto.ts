@@ -22,6 +22,21 @@ export class SubmitFacilityLegalProfileDto {
   @MaxLength(255, { message: 'Tên pháp nhân cơ sở y tế tối đa 255 ký tự' })
   facilityName!: string;
 
+  @ApiPropertyOptional({
+    description:
+      'Họ và tên người đại diện pháp luật / liên hệ của cơ sở y tế (CSYT được phép chỉnh sửa)',
+    example: 'Nguyễn Văn Tuấn',
+  })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsOptional()
+  @IsString()
+  @MinLength(5, { message: 'Tên người đại diện tối thiểu 5 ký tự' })
+  @MaxLength(100, { message: 'Tên người đại diện tối đa 100 ký tự' })
+  @Matches(/^(?=.*\p{L})[\p{L}\p{M}\s'.-]+$/u, {
+    message: "Tên người đại diện chỉ gồm chữ cái, khoảng trắng và dấu . ' -",
+  })
+  representativeName?: string;
+
   @ApiProperty({
     description:
       'Số Giấy phép hoạt động khám bệnh, chữa bệnh (GPHĐ) do Bộ Y tế / Sở Y tế cấp',
@@ -162,6 +177,9 @@ export class SubmitFacilityLegalProfileDto {
   @IsString()
   @MinLength(2, { message: 'Cơ quan cấp giấy phép tối thiểu 2 ký tự' })
   @MaxLength(255, { message: 'Cơ quan cấp giấy phép tối đa 255 ký tự' })
+  @Matches(/\p{L}/u, {
+    message: 'Cơ quan cấp giấy phép phải chứa chữ cái',
+  })
   licenseIssuer!: string;
 
   @ApiProperty({

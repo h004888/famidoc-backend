@@ -539,6 +539,8 @@ model HealthcareFacility {
   legalDocumentsUrl    String?                    @map("legal_documents_url") @db.Text
   legalDocumentKey     String?                    @map("legal_document_key") @db.Text
   businessLicenseKey   String?                    @map("business_license_key") @db.Text
+  legalDocumentFiles   Json?                      @map("legal_document_files") @db.JsonB
+  businessLicenseFiles Json?                      @map("business_license_files") @db.JsonB
   contactEmail         String?                    @map("contact_email") @db.VarChar(150)
   representativeName   String?                    @map("representative_name") @db.VarChar(100)
   licenseIssuer        String?                    @map("license_issuer") @db.VarChar(255)

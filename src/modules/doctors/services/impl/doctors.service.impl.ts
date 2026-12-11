@@ -35,6 +35,9 @@ import {
 } from '@prisma/client';
 import type {
   DoctorStatusCounts,
+  FacilityLegalDocumentDto,
+  FacilityLegalDocumentEntry,
+  FacilityLegalDocumentsResponse,
   FacilityLegalDocumentType,
   IDoctorsService,
   UploadedDoctorCredentialFiles,
@@ -117,6 +120,10 @@ import {
   normalizeVietnameseMobilePhone,
   VN_MOBILE_PHONE_REGEX,
 } from '../../utils/vietnamese-phone.util';
+
+type FacilityLegalStoredEntry = FacilityLegalDocumentEntry & {
+  fileKey: string;
+};
 
 @Injectable()
 export class DoctorsServiceImpl implements IDoctorsService {
@@ -2924,21 +2931,157 @@ export class DoctorsServiceImpl implements IDoctorsService {
   private resolveFacilityLegalFiles(
     filesOrSingle?: Express.Multer.File | UploadedFacilityLegalFiles,
   ): {
-    operatingLicenseFile?: Express.Multer.File;
-    businessLicenseFile?: Express.Multer.File;
+    operatingLicenseFiles: Express.Multer.File[];
+    businessLicenseFiles: Express.Multer.File[];
   } {
     if (!filesOrSingle) {
-      return {};
+      return { operatingLicenseFiles: [], businessLicenseFiles: [] };
     }
     if ('buffer' in filesOrSingle && 'originalname' in filesOrSingle) {
-      return { operatingLicenseFile: filesOrSingle };
+      return {
+        operatingLicenseFiles: [filesOrSingle],
+        businessLicenseFiles: [],
+      };
     }
     const grouped = filesOrSingle as UploadedFacilityLegalFiles;
     return {
-      operatingLicenseFile:
-        grouped.operatingLicenseFile?.[0] || grouped.file?.[0],
-      businessLicenseFile: grouped.businessLicenseFile?.[0],
+      operatingLicenseFiles: [
+        ...(grouped.operatingLicenseFiles ?? []),
+        ...(grouped.operatingLicenseFile ?? []),
+        ...(grouped.file ?? []),
+      ],
+      businessLicenseFiles: [
+        ...(grouped.businessLicenseFiles ?? []),
+        ...(grouped.businessLicenseFile ?? []),
+      ],
     };
+  }
+
+  /**
+   * Đọc danh sách tệp scan đã lưu (JSON) và tự sinh bản ghi cho dữ liệu cũ
+   * chỉ có 1 fileKey (trước khi hỗ trợ nhiều tệp).
+   */
+  private readFacilityLegalEntries(
+    facility: {
+      legalDocumentFiles?: unknown;
+      businessLicenseFiles?: unknown;
+      legalDocumentKey?: string | null;
+      businessLicenseKey?: string | null;
+    },
+    type: FacilityLegalDocumentType,
+  ): FacilityLegalStoredEntry[] {
+    const raw =
+      type === 'business'
+        ? facility.businessLicenseFiles
+        : facility.legalDocumentFiles;
+    const parsed = Array.isArray(raw) ? raw : [];
+    const entries = parsed
+      .filter((item) => item && typeof item === 'object')
+      .map((item) => {
+        const record = item as Record<string, unknown>;
+        return {
+          id: String(record.id ?? ''),
+          fileKey: String(record.fileKey ?? ''),
+          fileName: String(record.fileName ?? 'tai-lieu.pdf'),
+          mimeType: String(record.mimeType ?? 'application/pdf'),
+          size: Number(record.size ?? 0),
+          uploadedAt: String(record.uploadedAt ?? new Date(0).toISOString()),
+        };
+      })
+      .filter((entry) => entry.id && entry.fileKey);
+
+    if (entries.length > 0) {
+      return entries;
+    }
+
+    const legacyKey =
+      type === 'business'
+        ? facility.businessLicenseKey
+        : facility.legalDocumentKey;
+    if (!legacyKey) {
+      return [];
+    }
+    return [
+      {
+        id: `legacy-${type}`,
+        fileKey: legacyKey,
+        fileName:
+          type === 'business'
+            ? 'giay-phep-kinh-doanh.pdf'
+            : 'giay-phep-hoat-dong.pdf',
+        mimeType: 'application/pdf',
+        size: 0,
+        uploadedAt: new Date(0).toISOString(),
+      },
+    ];
+  }
+
+  private toFacilityLegalDocumentDtos(
+    entries: FacilityLegalStoredEntry[],
+    baseUrl: string,
+    type: FacilityLegalDocumentType,
+  ): FacilityLegalDocumentDto[] {
+    return entries.map((entry) => ({
+      id: entry.id,
+      fileName: entry.fileName,
+      mimeType: entry.mimeType,
+      size: entry.size,
+      uploadedAt: entry.uploadedAt,
+      fileUrl: entry.id.startsWith('legacy-')
+        ? `${baseUrl}/legal-document?type=${type}`
+        : `${baseUrl}/legal-documents/${entry.id}/file`,
+    }));
+  }
+
+  private async loadFacilityForLegalDocuments(
+    actor: AuthenticatedUser,
+    facilityId?: string,
+  ) {
+    const select = {
+      id: true,
+      userId: true,
+      facilityName: true,
+      verificationStatus: true,
+      legalRejectionReason: true,
+      legalSubmittedAt: true,
+      licenseNumber: true,
+      taxCode: true,
+      bankName: true,
+      legalDocumentKey: true,
+      businessLicenseKey: true,
+      legalDocumentFiles: true,
+      businessLicenseFiles: true,
+    } as const;
+
+    if (actor.role === 'HEALTHCARE_FACILITY') {
+      const facility = await this.prisma.healthcareFacility.findUnique({
+        where: { userId: actor.id },
+        select,
+      });
+      if (!facility) {
+        throw new NotFoundException(
+          'Không tìm thấy thông tin cơ sở y tế liên kết với tài khoản này',
+        );
+      }
+      return facility;
+    }
+
+    if (actor.role !== 'ADMIN') {
+      throw new ForbiddenException(
+        'Bạn không có quyền truy cập hồ sơ pháp lý cơ sở y tế.',
+      );
+    }
+    if (!facilityId) {
+      throw new BadRequestException('Thiếu mã cơ sở y tế cần tra cứu');
+    }
+    const facility = await this.prisma.healthcareFacility.findUnique({
+      where: { id: facilityId },
+      select,
+    });
+    if (!facility) {
+      throw new NotFoundException('Không tìm thấy cơ sở y tế');
+    }
+    return facility;
   }
 
   private isFacilityWaitingLegalReview(facility: {
@@ -2961,63 +3104,58 @@ export class DoctorsServiceImpl implements IDoctorsService {
     );
   }
 
-  private async uploadFacilityLegalDocuments(
+  private async uploadFacilityLegalFiles(
     facilityId: string,
-    operatingLicenseFile: Express.Multer.File | undefined,
-    validatedOperating: ReturnType<typeof validateUploadedDocumentFile> | null,
-    businessLicenseFile: Express.Multer.File | undefined,
-    validatedBusiness: ReturnType<typeof validateUploadedDocumentFile> | null,
-  ) {
-    let operatingDocumentKey: string | undefined;
-    let businessDocumentKey: string | undefined;
+    files: Express.Multer.File[],
+    type: FacilityLegalDocumentType,
+  ): Promise<FacilityLegalStoredEntry[]> {
+    if (files.length === 0) return [];
+    if (!this.storage) {
+      throw new ServiceUnavailableException('Kho lưu trữ chưa sẵn sàng.');
+    }
+    const label =
+      type === 'business'
+        ? 'Bản scan Giấy phép kinh doanh'
+        : 'Bản scan Giấy phép hoạt động KBCB';
+    const entries: FacilityLegalStoredEntry[] = [];
 
-    if (operatingLicenseFile && validatedOperating) {
-      if (!this.storage) {
-        throw new ServiceUnavailableException('Kho lưu trữ chưa sẵn sàng.');
-      }
+    for (const file of files) {
+      const validated = validateUploadedDocumentFile(file, {
+        maxBytes: 10 * 1024 * 1024,
+        label,
+      });
+      const originalName =
+        typeof file.originalname === 'string' && file.originalname.trim()
+          ? file.originalname.trim().slice(0, 240)
+          : `${type}-license.${validated.extension}`;
       try {
-        operatingDocumentKey = await this.storage.uploadFile(
+        const fileKey = await this.storage.uploadFile(
           {
-            ...operatingLicenseFile,
-            mimetype: validatedOperating.contentType,
-            originalname: `operating-license.${validatedOperating.extension}`,
+            ...file,
+            mimetype: validated.contentType,
+            originalname: `${type}-license-${randomUUID()}.${validated.extension}`,
           },
           `facility-legal/${facilityId}`,
         );
+        entries.push({
+          id: randomUUID(),
+          fileKey,
+          fileName: originalName,
+          mimeType: validated.contentType,
+          size: Number(file.size ?? 0),
+          uploadedAt: new Date().toISOString(),
+        });
       } catch (err: any) {
         this.logger.error(
-          `Upload GPHĐ CSYT (${facilityId}) thất bại: ${err?.message || err}`,
+          `Upload ${label} CSYT (${facilityId}) thất bại: ${err?.message || err}`,
         );
         throw new ServiceUnavailableException(
-          'Không thể lưu bản scan Giấy phép hoạt động KBCB.',
+          `Không thể lưu ${label.toLowerCase()}.`,
         );
       }
     }
 
-    if (businessLicenseFile && validatedBusiness) {
-      if (!this.storage) {
-        throw new ServiceUnavailableException('Kho lưu trữ chưa sẵn sàng.');
-      }
-      try {
-        businessDocumentKey = await this.storage.uploadFile(
-          {
-            ...businessLicenseFile,
-            mimetype: validatedBusiness.contentType,
-            originalname: `business-license.${validatedBusiness.extension}`,
-          },
-          `facility-legal/${facilityId}`,
-        );
-      } catch (err: any) {
-        this.logger.error(
-          `Upload Giấy phép kinh doanh CSYT (${facilityId}) thất bại: ${err?.message || err}`,
-        );
-        throw new ServiceUnavailableException(
-          'Không thể lưu bản scan Giấy phép kinh doanh.',
-        );
-      }
-    }
-
-    return { operatingDocumentKey, businessDocumentKey };
+    return entries;
   }
 
   private async persistFacilityLegalProfileInTx(
@@ -3026,19 +3164,13 @@ export class DoctorsServiceImpl implements IDoctorsService {
     facility: any,
     dto: SubmitFacilityLegalProfileDto,
     parsedLicenseDate: Date,
-    operatingDocumentKey: string | undefined,
-    businessDocumentKey: string | undefined,
+    operatingEntries: FacilityLegalStoredEntry[],
+    businessEntries: FacilityLegalStoredEntry[],
     ip: string,
   ) {
-    const hasProvisionedFacilityName = Boolean(
-      typeof facility.facilityName === 'string' &&
-        facility.facilityName.trim().length > 0,
-    );
-    const hasProvisionedAddress = Boolean(
-      typeof facility.address === 'string' &&
-        facility.address.trim().length > 0 &&
-        facility.address.trim() !== 'Chưa cập nhật địa chỉ',
-    );
+    const facilityName = dto.facilityName.trim();
+    const address = dto.address.trim();
+    const representativeName = dto.representativeName?.trim();
 
     const fac = await tx.healthcareFacility.update({
       where: { id: facility.id, verificationStatus: { not: 'ACTIVE' } },
@@ -3051,14 +3183,18 @@ export class DoctorsServiceImpl implements IDoctorsService {
         bankCode: dto.bankCode?.trim().toUpperCase() || null,
         bankAccountNumber: dto.bankAccountNumber.trim(),
         bankAccountHolder: dto.bankAccountHolder.trim(),
-        facilityName: hasProvisionedFacilityName
-          ? facility.facilityName
-          : dto.facilityName.trim(),
-        address: hasProvisionedAddress ? facility.address : dto.address.trim(),
+        facilityName,
+        address,
+        ...(representativeName
+          ? { representativeName }
+          : {}),
         legalDocumentsUrl: null,
-        legalDocumentKey: operatingDocumentKey ?? facility.legalDocumentKey,
+        legalDocumentFiles: operatingEntries as unknown as Prisma.InputJsonValue,
+        businessLicenseFiles: businessEntries as unknown as Prisma.InputJsonValue,
+        legalDocumentKey:
+          operatingEntries[0]?.fileKey ?? facility.legalDocumentKey,
         businessLicenseKey:
-          businessDocumentKey ?? facility.businessLicenseKey,
+          businessEntries[0]?.fileKey ?? facility.businessLicenseKey,
         licenseIssuer: dto.licenseIssuer.trim(),
         licenseDate: parsedLicenseDate,
         legalRejectionReason: null,
@@ -3068,6 +3204,13 @@ export class DoctorsServiceImpl implements IDoctorsService {
       },
       include: { user: true },
     });
+
+    if (representativeName) {
+      await tx.user.update({
+        where: { id: facility.userId },
+        data: { fullName: representativeName },
+      });
+    }
 
     await tx.auditLog.create({
       data: {
@@ -3146,34 +3289,40 @@ export class DoctorsServiceImpl implements IDoctorsService {
       );
     }
 
-    const { operatingLicenseFile, businessLicenseFile } =
+    const { operatingLicenseFiles, businessLicenseFiles } =
       this.resolveFacilityLegalFiles(filesOrSingle);
 
-    if (!operatingLicenseFile && !facility.legalDocumentKey) {
+    const existingOperating = this.readFacilityLegalEntries(
+      facility,
+      'operating',
+    );
+    const existingBusiness = this.readFacilityLegalEntries(
+      facility,
+      'business',
+    );
+
+    if (existingOperating.length + operatingLicenseFiles.length > 5) {
+      throw new BadRequestException(
+        'Chỉ được tải lên tối đa 5 tệp cho Giấy phép hoạt động KBCB.',
+      );
+    }
+    if (existingBusiness.length + businessLicenseFiles.length > 5) {
+      throw new BadRequestException(
+        'Chỉ được tải lên tối đa 5 tệp cho Giấy phép kinh doanh.',
+      );
+    }
+
+    if (existingOperating.length === 0 && operatingLicenseFiles.length === 0) {
       throw new BadRequestException(
         'Vui lòng tải lên bản scan Giấy phép hoạt động KBCB (PDF, PNG hoặc JPEG).',
       );
     }
 
-    if (!businessLicenseFile && !facility.businessLicenseKey) {
+    if (existingBusiness.length === 0 && businessLicenseFiles.length === 0) {
       throw new BadRequestException(
         'Vui lòng tải lên bản scan Giấy phép kinh doanh (PDF, PNG hoặc JPEG).',
       );
     }
-
-    const validatedOperating = operatingLicenseFile
-      ? validateUploadedDocumentFile(operatingLicenseFile, {
-          maxBytes: 10 * 1024 * 1024,
-          label: 'Bản scan Giấy phép hoạt động KBCB',
-        })
-      : null;
-
-    const validatedBusiness = businessLicenseFile
-      ? validateUploadedDocumentFile(businessLicenseFile, {
-          maxBytes: 10 * 1024 * 1024,
-          label: 'Bản scan Giấy phép kinh doanh',
-        })
-      : null;
 
     const duplicateLicense = await this.prisma.healthcareFacility.findFirst({
       where: {
@@ -3201,14 +3350,38 @@ export class DoctorsServiceImpl implements IDoctorsService {
       );
     }
 
-    const { operatingDocumentKey, businessDocumentKey } =
-      await this.uploadFacilityLegalDocuments(
-        facility.id,
-        operatingLicenseFile,
-        validatedOperating,
-        businessLicenseFile,
-        validatedBusiness,
+    const duplicateName = await this.prisma.healthcareFacility.findFirst({
+      where: {
+        facilityName: {
+          equals: dto.facilityName.trim(),
+          mode: 'insensitive',
+        },
+        id: { not: facility.id },
+      },
+      select: { id: true },
+    });
+
+    if (duplicateName) {
+      throw new ConflictException(
+        'Tên cơ sở y tế đã được đăng ký bởi cơ sở y tế khác',
       );
+    }
+
+    const [newOperatingEntries, newBusinessEntries] = await Promise.all([
+      this.uploadFacilityLegalFiles(
+        facility.id,
+        operatingLicenseFiles,
+        'operating',
+      ),
+      this.uploadFacilityLegalFiles(
+        facility.id,
+        businessLicenseFiles,
+        'business',
+      ),
+    ]);
+
+    const operatingEntries = [...newOperatingEntries, ...existingOperating];
+    const businessEntries = [...newBusinessEntries, ...existingBusiness];
 
     const updated = await this.prisma.$transaction((tx) =>
       this.persistFacilityLegalProfileInTx(
@@ -3217,8 +3390,8 @@ export class DoctorsServiceImpl implements IDoctorsService {
         facility,
         dto,
         parsedLicenseDate,
-        operatingDocumentKey,
-        businessDocumentKey,
+        operatingEntries,
+        businessEntries,
         ip,
       ),
     );
@@ -3877,21 +4050,9 @@ export class DoctorsServiceImpl implements IDoctorsService {
       facilityId === 'me' && actor
         ? await this.prisma.healthcareFacility.findUnique({
             where: { userId: actor.id },
-            select: {
-              id: true,
-              userId: true,
-              legalDocumentKey: true,
-              businessLicenseKey: true,
-            },
           })
         : await this.prisma.healthcareFacility.findUnique({
             where: { id: facilityId },
-            select: {
-              id: true,
-              userId: true,
-              legalDocumentKey: true,
-              businessLicenseKey: true,
-            },
           });
 
     if (actor) {
@@ -3908,12 +4069,11 @@ export class DoctorsServiceImpl implements IDoctorsService {
       }
     }
 
-    const targetKey =
-      docType === 'business'
-        ? facility?.businessLicenseKey
-        : facility?.legalDocumentKey;
+    const firstEntry = facility
+      ? this.readFacilityLegalEntries(facility, docType)[0]
+      : undefined;
 
-    if (!targetKey) {
+    if (!firstEntry) {
       throw new NotFoundException(
         docType === 'business'
           ? 'CSYT chưa có bản scan Giấy phép kinh doanh.'
@@ -3923,8 +4083,157 @@ export class DoctorsServiceImpl implements IDoctorsService {
     if (!this.storage) {
       throw new ServiceUnavailableException('Kho lưu trữ chưa sẵn sàng.');
     }
-    return this.storage.downloadFile(targetKey);
+    return this.storage.downloadFile(firstEntry.fileKey);
   }
+
+  async listFacilityLegalDocuments(
+    actor: AuthenticatedUser,
+    facilityId?: string,
+  ): Promise<FacilityLegalDocumentsResponse> {
+    const facility = await this.loadFacilityForLegalDocuments(actor, facilityId);
+    const baseUrl =
+      actor.role === 'HEALTHCARE_FACILITY'
+        ? '/api/v1/facilities/me'
+        : `/api/v1/admin/facilities/${facility.id}`;
+
+    return {
+      operating: this.toFacilityLegalDocumentDtos(
+        this.readFacilityLegalEntries(facility, 'operating'),
+        baseUrl,
+        'operating',
+      ),
+      business: this.toFacilityLegalDocumentDtos(
+        this.readFacilityLegalEntries(facility, 'business'),
+        baseUrl,
+        'business',
+      ),
+    };
+  }
+
+  async getFacilityLegalDocumentById(
+    actor: AuthenticatedUser,
+    documentId: string,
+    facilityId?: string,
+  ): Promise<{ bytes: Buffer; contentType: string; fileName: string }> {
+    const facility = await this.loadFacilityForLegalDocuments(actor, facilityId);
+    const entries = [
+      ...this.readFacilityLegalEntries(facility, 'operating'),
+      ...this.readFacilityLegalEntries(facility, 'business'),
+    ];
+    const entry = entries.find((item) => item.id === documentId);
+    if (!entry) {
+      throw new NotFoundException(
+        'Không tìm thấy tệp scan hồ sơ pháp lý yêu cầu',
+      );
+    }
+    if (!this.storage) {
+      throw new ServiceUnavailableException('Kho lưu trữ chưa sẵn sàng.');
+    }
+    const { bytes, contentType } = await this.storage.downloadFile(
+      entry.fileKey,
+    );
+    return {
+      bytes,
+      contentType: contentType || entry.mimeType,
+      fileName: entry.fileName,
+    };
+  }
+
+  async deleteFacilityLegalDocument(
+    actor: AuthenticatedUser,
+    documentId: string,
+    ip: string,
+  ): Promise<{ id: string; deleted: boolean }> {
+    if (actor.role !== 'HEALTHCARE_FACILITY') {
+      throw new ForbiddenException(
+        'Chỉ Cơ sở y tế mới có quyền xoá tệp hồ sơ pháp lý của mình.',
+      );
+    }
+
+    const facility = await this.loadFacilityForLegalDocuments(actor);
+    if (facility.verificationStatus === 'ACTIVE') {
+      throw new BadRequestException(
+        'Cơ sở y tế đã hoàn tất thẩm định pháp lý (ACTIVE), không thể xoá tệp.',
+      );
+    }
+    if (this.isFacilityWaitingLegalReview(facility)) {
+      throw new ConflictException(
+        'Hồ sơ pháp lý đang chờ Quản trị viên thẩm định, không thể xoá tệp.',
+      );
+    }
+
+    const operatingEntries = this.readFacilityLegalEntries(
+      facility,
+      'operating',
+    );
+    const businessEntries = this.readFacilityLegalEntries(
+      facility,
+      'business',
+    );
+    const operatingTarget = operatingEntries.find(
+      (entry) => entry.id === documentId,
+    );
+    const businessTarget = businessEntries.find(
+      (entry) => entry.id === documentId,
+    );
+    const target = operatingTarget ?? businessTarget;
+    if (!target) {
+      throw new NotFoundException(
+        'Không tìm thấy tệp scan hồ sơ pháp lý yêu cầu',
+      );
+    }
+
+    const remainingOperating = operatingTarget
+      ? operatingEntries.filter((entry) => entry.id !== documentId)
+      : operatingEntries;
+    const remainingBusiness = businessTarget
+      ? businessEntries.filter((entry) => entry.id !== documentId)
+      : businessEntries;
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.healthcareFacility.update({
+        where: { id: facility.id },
+        data: {
+          legalDocumentFiles:
+            remainingOperating as unknown as Prisma.InputJsonValue,
+          businessLicenseFiles:
+            remainingBusiness as unknown as Prisma.InputJsonValue,
+          legalDocumentKey: remainingOperating[0]?.fileKey ?? null,
+          businessLicenseKey: remainingBusiness[0]?.fileKey ?? null,
+          updatedAt: new Date(),
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorUserId: actor.id,
+          action: 'FACILITY_LEGAL_DOCUMENT_DELETED',
+          resourceName: 'HealthcareFacility',
+          resourceId: facility.id,
+          clientIp: ip || '127.0.0.1',
+          details: {
+            documentId,
+            fileName: target.fileName,
+            documentType: operatingTarget ? 'operating' : 'business',
+          },
+          timestamp: new Date(),
+        },
+      });
+    });
+
+    if (this.storage && !target.id.startsWith('legacy-')) {
+      try {
+        await this.storage.deleteFile(target.fileKey);
+      } catch (err: any) {
+        this.logger.warn(
+          `Xoá tệp pháp lý ${target.fileKey} thất bại: ${err?.message || err}`,
+        );
+      }
+    }
+
+    return { id: documentId, deleted: true };
+  }
+
 
   async listFacilitiesForAdmin(
     actor: AuthenticatedUser,

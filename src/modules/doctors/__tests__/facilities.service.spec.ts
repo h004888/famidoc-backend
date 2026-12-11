@@ -723,14 +723,18 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
       expect(storageService.uploadFile).toHaveBeenCalledWith(
         expect.objectContaining({
           mimetype: 'application/pdf',
-          originalname: 'operating-license.pdf',
+          originalname: expect.stringMatching(
+            /^operating-license-[0-9a-f-]+\.pdf$/,
+          ),
         }),
         'facility-legal/fac-uuid-1',
       );
       expect(storageService.uploadFile).toHaveBeenCalledWith(
         expect.objectContaining({
           mimetype: 'application/pdf',
-          originalname: 'business-license.pdf',
+          originalname: expect.stringMatching(
+            /^business-license-[0-9a-f-]+\.pdf$/,
+          ),
         }),
         'facility-legal/fac-uuid-1',
       );
@@ -739,7 +743,7 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
           data: expect.objectContaining({
             licenseNumber: '01293/BYT-GPHĐ',
             licenseIssuer: 'Bộ Y tế - Cục Quản lý Khám chữa bệnh',
-            address: '123 Giải Phóng, Hà Nội',
+            address: '123 Giải Phóng, Phường Đồng Tâm, Quận Hai Bà Trưng, Hà Nội',
             bankName: 'Vietcombank',
             bankBin: null,
             bankCode: null,
