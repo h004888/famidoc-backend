@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
@@ -13,6 +14,7 @@ import {
   todayInVietnam,
 } from '../../../core/business/business-helpers';
 import { PrismaService } from '../../../core/database/prisma.service';
+import { CareChatService } from '../../care-chat/care-chat.service';
 import {
   SlotLedgerService,
   type SlotVisitType,
@@ -147,6 +149,7 @@ export class DoctorContinuityService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly slotLedger: SlotLedgerService,
+    @Optional() private readonly careChatService?: CareChatService,
   ) {}
 
   async reportIncident(
@@ -1145,7 +1148,7 @@ export class DoctorContinuityService {
     const normalizedFamilyReason =
       typeof dto.reason === 'string' ? dto.reason.trim() || null : null;
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       // Khóa dòng sự cố ngay đầu transaction để chống double-APPROVE / race với escalate
       if (typeof tx.$queryRaw === 'function') {
         await tx.$queryRaw`SELECT id FROM doctor_continuity_incidents WHERE id=${incidentId}::uuid FOR UPDATE`;
@@ -1505,6 +1508,32 @@ export class DoctorContinuityService {
 
       return this.serializeIncident(updated, now);
     });
+
+    if (
+      this.careChatService &&
+      dto.decision === 'APPROVE' &&
+      result &&
+      typeof result === 'object' &&
+      'contractId' in result &&
+      typeof (result as { contractId?: unknown }).contractId === 'string'
+    ) {
+      const replacementName =
+        (
+          result as {
+            replacementDoctor?: { doctorName?: string | null } | null;
+          }
+        ).replacementDoctor?.doctorName?.trim() || 'bác sĩ mới';
+      try {
+        await this.careChatService.appendSystemMessage(
+          (result as { contractId: string }).contractId,
+          `Bác sĩ phụ trách đã được chuyển sang ${replacementName}. Toàn bộ lịch sử trò chuyện trước đó được giữ nguyên.`,
+        );
+      } catch {
+        // Giữ nguyên kết quả bàn giao bác sĩ ngay cả khi ghi system message chat thất bại.
+      }
+    }
+
+    return result;
   }
 
   async escalateNoReplacement(

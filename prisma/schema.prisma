@@ -450,6 +450,8 @@ model User {
   reportedDoctorIncidents           DoctorContinuityIncident[] @relation("IncidentReporter")
   proposedDoctorIncidents           DoctorContinuityIncident[] @relation("IncidentProposer")
   paymentSettingsRevisions          PaymentSettingsRevision[]  @relation("PaymentSettingsRevisionActor")
+  careMessages                      CareMessage[]              @relation("CareMessageSender")
+  careReadCursors                   CareReadCursor[]
 
   @@map("users")
 }
@@ -907,6 +909,7 @@ model FamilyUnit {
   doctorReviews         DoctorReview[]
   matchingSessions      MatchingSession[]
   matchingQueueRequests MatchingQueueRequest[]
+  careConversations     CareConversation[]
 
   @@map("family_units")
 }
@@ -1077,6 +1080,7 @@ model MedicalContract {
   matchingQueueRequest MatchingQueueRequest?
   refundRequest        ContractRefundRequest?
   continuityIncidents  DoctorContinuityIncident[]
+  careConversation     CareConversation?
 
   // Đa hợp đồng chăm sóc: 1 FamilyUnit có tối đa MAX_OPEN_CONTRACTS_PER_FAMILY (mặc định 3) hợp đồng đang mở,
   // mỗi Patient thuộc tối đa 1 hợp đồng đang mở (kiểm soát dưới khóa FOR UPDATE trên family_units).
@@ -1409,6 +1413,62 @@ model TelehealthMessage {
 
   @@index([sessionId, createdAt], map: "idx_telehealth_messages_session_created")
   @@map("telehealth_messages")
+}
+
+model CareConversation {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  contractId         String    @unique @map("contract_id") @db.Uuid
+  familyId           String    @map("family_id") @db.Uuid
+  lastMessageAt      DateTime? @map("last_message_at") @db.Timestamptz()
+  lastMessagePreview String?   @map("last_message_preview") @db.VarChar(255)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt          DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  // Relations
+  contract    MedicalContract  @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  familyUnit  FamilyUnit       @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  messages    CareMessage[]
+  readCursors CareReadCursor[]
+
+  @@index([familyId, lastMessageAt(sort: Desc)], map: "idx_care_conversations_family_last_msg")
+  @@map("care_conversations")
+}
+
+model CareMessage {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  conversationId      String   @map("conversation_id") @db.Uuid
+  senderUserId        String?  @map("sender_user_id") @db.Uuid
+  senderRole          String   @map("sender_role") @db.VarChar(20)
+  senderName          String   @map("sender_name") @db.VarChar(150)
+  content             String?  @db.Text
+  attachmentKey       String?  @map("attachment_key") @db.VarChar(500)
+  attachmentName      String?  @map("attachment_name") @db.VarChar(255)
+  attachmentMimeType  String?  @map("attachment_mime_type") @db.VarChar(100)
+  attachmentSizeBytes Int?     @map("attachment_size_bytes")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  // Relations
+  conversation CareConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderUser   User?            @relation("CareMessageSender", fields: [senderUserId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId, createdAt, id], map: "idx_care_messages_conv_created_id")
+  @@map("care_messages")
+}
+
+model CareReadCursor {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  conversationId    String   @map("conversation_id") @db.Uuid
+  userId            String   @map("user_id") @db.Uuid
+  lastReadMessageId String?  @map("last_read_message_id") @db.Uuid
+  lastReadAt        DateTime @default(now()) @map("last_read_at") @db.Timestamptz()
+
+  // Relations
+  conversation CareConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId], map: "uq_care_read_cursors_conv_user")
+  @@index([userId], map: "idx_care_read_cursors_user_id")
+  @@map("care_read_cursors")
 }
 
 // =========================================================================
