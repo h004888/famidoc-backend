@@ -98,4 +98,29 @@ describe('TelehealthService - Persistent Chat', () => {
       service.listMessages('enc-1', { id: 'intruder', role: 'FAMILY_REP' }),
     ).rejects.toThrow(ForbiddenException);
   });
+
+  it('tạo session để chat trước giờ gọi giữ startedAt: null và shouldStartEncounter: false', async () => {
+    repo.findEncounterForTelehealth.mockResolvedValue({
+      ...activeEncounter,
+      encounterStatus: EncounterStatus.CONFIRMED,
+      telehealthSession: null,
+    });
+    const chatSession = {
+      id: 'sess-new',
+      encounterId: 'enc-1',
+      roomSid: 'telehealth-enc-1',
+      startedAt: null,
+    } as any;
+    repo.upsertSessionAndStartEncounter.mockResolvedValue(chatSession);
+    repo.createMessage.mockResolvedValue({ id: 'msg-early', content: 'Chào bác sĩ' } as any);
+
+    await service.sendMessage('enc-1', { id: 'fam-user-1', role: 'FAMILY_REP' }, 'Chào bác sĩ');
+
+    expect(repo.upsertSessionAndStartEncounter).toHaveBeenCalledWith({
+      encounterId: 'enc-1',
+      roomSid: 'telehealth-enc-1',
+      startedAt: null,
+      shouldStartEncounter: false,
+    });
+  });
 });

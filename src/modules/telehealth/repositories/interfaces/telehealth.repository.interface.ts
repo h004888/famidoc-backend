@@ -82,7 +82,7 @@ export interface ITelehealthRepository {
   upsertSessionAndStartEncounter(params: {
     encounterId: string;
     roomSid: string;
-    startedAt: Date;
+    startedAt?: Date | null;
     shouldStartEncounter: boolean;
     actorRole?: string;
     joinedAt?: Date;

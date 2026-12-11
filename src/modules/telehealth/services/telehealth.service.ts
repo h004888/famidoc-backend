@@ -470,11 +470,12 @@ export class TelehealthService {
       return encounter.telehealthSession;
     }
 
+    // Chỉ khởi tạo phòng để lưu tin nhắn; chưa gán startedAt vì chưa có người vào gọi Video.
     this.assertTelehealthJoinable(encounter);
     return this.telehealthRepository.upsertSessionAndStartEncounter({
       encounterId,
       roomSid: this.buildRoomSid(encounterId),
-      startedAt: new Date(),
+      startedAt: null,
       shouldStartEncounter: false,
     });
   }
