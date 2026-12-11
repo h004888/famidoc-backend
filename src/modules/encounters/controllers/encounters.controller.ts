@@ -272,8 +272,12 @@ export class EncountersController {
     summary: 'Danh sách yêu cầu đổi lịch đang chờ duyệt theo vai trò',
   })
   @ResponseMessage('Lấy danh sách yêu cầu đổi lịch thành công')
-  getPendingRescheduleRequests(@Req() req: AuthenticatedRequest) {
-    return this.service.getPendingRescheduleRequests(req.user);
+  getPendingRescheduleRequests(
+    @Req() req: AuthenticatedRequest,
+    @Query('contractId', new ParseUUIDPipe({ optional: true }))
+    contractId?: string,
+  ) {
+    return this.service.getPendingRescheduleRequests(req.user, contractId);
   }
 
   @Get('timetable/doctor')

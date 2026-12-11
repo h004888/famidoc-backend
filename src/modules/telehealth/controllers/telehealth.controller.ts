@@ -236,10 +236,12 @@ export class TelehealthConsultNotesController {
     @Req() req: { user: TelehealthActor },
     @Query('patientId') patientId?: string,
     @Query('encounterId') encounterId?: string,
+    @Query('contractId') contractId?: string,
   ) {
     return this.telehealthService.listFamilyConsultNotes(req.user, {
       patientId: patientId || undefined,
       encounterId: encounterId || undefined,
+      ...(contractId ? { contractId } : {}),
     });
   }
 }

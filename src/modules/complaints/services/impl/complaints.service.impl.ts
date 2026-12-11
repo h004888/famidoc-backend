@@ -74,7 +74,10 @@ export class ComplaintsServiceImpl implements IComplaintsService {
       : {};
 
     if (actor.role === 'FAMILY_REP') {
-      where.contract = { familyUnit: { representativeUserId: actor.id } };
+      where.contract = {
+        familyUnit: { representativeUserId: actor.id },
+        ...(query.contractId ? { id: query.contractId } : {}),
+      };
     } else if (actor.role === 'DOCTOR') {
       where.contract = { doctor: { userId: actor.id } };
     } else if (actor.role === 'HEALTHCARE_FACILITY') {

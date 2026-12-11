@@ -137,6 +137,7 @@ export interface ITelehealthRepository {
     familyId: string;
     patientId?: string;
     encounterId?: string;
+    contractId?: string;
     take: number;
   }): Promise<ConsultNoteRecord[]>;
 

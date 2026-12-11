@@ -122,7 +122,6 @@ function buildService(opts: {
             ]
           : []),
     ),
-    getMaxOpenContractsPerFamily: jest.fn().mockResolvedValue(3),
     recordChange: jest.fn().mockResolvedValue(undefined),
   };
   const service = new ContractsServiceImpl(
@@ -242,7 +241,7 @@ describe('mua gói → lập kế hoạch và giữ chỗ ca', () => {
     expect(slotLedger.hold).not.toHaveBeenCalled();
   });
 
-  it('gia đình đã đạt trần 3 hợp đồng đang mở → FAMILY_MAX_OPEN_CONTRACTS_REACHED, không tạo hợp đồng/hold', async () => {
+  it('gia đình đã có 3 hợp đồng đang mở vẫn khởi tạo được hợp đồng thứ 4 nếu thành viên không trùng', async () => {
     const { service, slotLedger, createMedicalContract } = buildService({
       openContracts: [
         {
@@ -271,20 +270,20 @@ describe('mua gói → lập kế hoạch và giữ chỗ ca', () => {
         },
       ],
     });
-    await expect(
-      service.createInitialMedicalContract(
-        familyRep as any,
-        {
-          packageId: 'pkg-1',
-          doctorId: 'doc-1',
-          memberCount: 1,
-          patientIds: ['p-4'],
-        } as any,
-      ),
-    ).rejects.toMatchObject({
-      response: { code: 'FAMILY_MAX_OPEN_CONTRACTS_REACHED' },
-    });
-    expect(createMedicalContract).not.toHaveBeenCalled();
-    expect(slotLedger.hold).not.toHaveBeenCalled();
+    const res = await service.createInitialMedicalContract(
+      familyRep as any,
+      {
+        packageId: 'pkg-1',
+        doctorId: 'doc-1',
+        memberCount: 1,
+        patientIds: ['p-4'],
+        memberHealthDeclarations: [
+          { patientId: 'p-4', noKnownAllergies: true },
+        ],
+      } as any,
+    );
+    expect(res.id).toBe('contract-1');
+    expect(createMedicalContract).toHaveBeenCalledTimes(1);
+    expect(slotLedger.hold).toHaveBeenCalledTimes(1);
   });
 });

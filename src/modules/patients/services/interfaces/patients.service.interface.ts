@@ -27,7 +27,10 @@ export interface IPatientsService {
     user: AuthenticatedUser,
     dto: CreatePatientDto,
   ): Promise<Patient>;
-  listFamilyMembers(user: AuthenticatedUser): Promise<Patient[]>;
+  listFamilyMembers(
+    user: AuthenticatedUser,
+    contractId?: string,
+  ): Promise<Patient[]>;
   getPatientById(user: AuthenticatedUser, id: string): Promise<PatientDetail>;
   updatePatient(
     user: AuthenticatedUser,

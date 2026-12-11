@@ -203,9 +203,6 @@ describe('PatientsServiceImpl', () => {
     });
 
     it('cho phép tạo bệnh nhân tiền-hợp-đồng khi hộ gia đình chưa có hợp đồng ACTIVE (chưa vượt trần 10 người)', async () => {
-      repository.findActiveContractByFamilyId = jest
-        .fn()
-        .mockResolvedValue(null);
       repository.countPatientsByFamilyId = jest.fn().mockResolvedValue(2);
       repository.createAndAttachToContract = jest.fn();
       repository.create.mockResolvedValue(mockPatient);
@@ -218,9 +215,6 @@ describe('PatientsServiceImpl', () => {
     });
 
     it('chặn tạo bệnh nhân tiền-hợp-đồng với HTTP 400 khi đạt trần 10 thành viên', async () => {
-      repository.findActiveContractByFamilyId = jest
-        .fn()
-        .mockResolvedValue(null);
       repository.countPatientsByFamilyId = jest.fn().mockResolvedValue(10);
 
       await expect(service.createPatient(mockFamilyRep, dto)).rejects.toThrow(
@@ -274,9 +268,6 @@ describe('PatientsServiceImpl', () => {
     });
 
     it('cho phép tạo hồ sơ thành viên mới ở trạng thái AVAILABLE ngay cả khi gói hiện tại đã đủ suất (không tự gắn gói)', async () => {
-      repository.findActiveContractByFamilyId = jest
-        .fn()
-        .mockResolvedValue({ id: 'contract-active-1', memberCount: 3 });
       repository.countUnassignedPatientsByFamilyId = jest
         .fn()
         .mockResolvedValue(0);

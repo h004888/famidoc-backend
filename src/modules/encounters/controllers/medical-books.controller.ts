@@ -69,7 +69,7 @@ export class MedicalBooksController {
     @Req() req: AuthenticatedRequest,
     @Query() query: PrescriptionPageQuery,
   ) {
-    return this.books.families(req.user, query.page);
+    return this.books.families(req.user, query.page, query.contractId);
   }
 
   @Get('families/:familyId/prescription-visits')
@@ -110,7 +110,13 @@ export class MedicalBooksController {
     @Param('patientId', ParseUUIDPipe) patientId: string,
     @Query() query: PrescriptionPageQuery,
   ) {
-    return this.books.patientVisits(req.user, familyId, patientId, query.page);
+    return this.books.patientVisits(
+      req.user,
+      familyId,
+      patientId,
+      query.page,
+      query.contractId,
+    );
   }
 
   @Get('families/:familyId/patients/:patientId/documents')

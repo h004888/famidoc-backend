@@ -87,7 +87,6 @@ function createHarness(opts?: {
     upgradedFromId: string | null;
     members: Array<{ patientId: string; fullName?: string | null }>;
   }>;
-  maxOpenContracts?: number;
   patients?: ReturnType<typeof makePatient>[];
 }) {
   const patients = opts?.patients ?? [
@@ -155,9 +154,6 @@ function createHarness(opts?: {
     findOpenContractsWithMembersForFamily: jest
       .fn()
       .mockResolvedValue(opts?.openContracts ?? []),
-    getMaxOpenContractsPerFamily: jest
-      .fn()
-      .mockResolvedValue(opts?.maxOpenContracts ?? 3),
     createMedicalContract,
     createContractMembers,
     updateFamilyHomeAddress,

@@ -116,8 +116,12 @@ export class PaymentsController {
     summary:
       'Gia đình xem danh sách các yêu cầu thanh toán gần đây kèm giao dịch SePay mới nhất và trạng thái hỗ trợ chuyển khoản',
   })
-  listMyPaymentRequests(@Req() req: AuthenticatedRequest) {
-    return this.service.listMyPaymentRequests(req.user);
+  listMyPaymentRequests(
+    @Req() req: AuthenticatedRequest,
+    @Query('contractId', new ParseUUIDPipe({ optional: true }))
+    contractId?: string,
+  ) {
+    return this.service.listMyPaymentRequests(req.user, contractId);
   }
 
   @Get([':paymentId/status', 'requests/:paymentId'])

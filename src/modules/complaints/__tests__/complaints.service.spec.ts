@@ -97,6 +97,26 @@ describe('ComplaintsServiceImpl', () => {
     expect(result).toEqual({ items: [], total: 0, page: 2, limit: 10 });
   });
 
+  it('scopes listComplaints to specific contractId when provided by FAMILY_REP', async () => {
+    session.listComplaints.mockResolvedValue({ items: [], total: 0 });
+    await service.listComplaints(familyUser, {
+      contractId: '11111111-1111-4111-8111-111111111111',
+      page: 1,
+      limit: 20,
+    });
+
+    expect(session.listComplaints).toHaveBeenCalledWith(
+      {
+        contract: {
+          familyUnit: { representativeUserId: familyUser.id },
+          id: '11111111-1111-4111-8111-111111111111',
+        },
+      },
+      0,
+      20,
+    );
+  });
+
   it('uploads valid complaint evidence under actor complaint namespace', async () => {
     const file = {
       originalname: 'proof.png',

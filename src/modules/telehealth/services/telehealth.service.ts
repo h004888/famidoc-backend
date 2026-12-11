@@ -881,7 +881,7 @@ export class TelehealthService {
 
   async listFamilyConsultNotes(
     actor: TelehealthActor,
-    params: { patientId?: string; encounterId?: string },
+    params: { patientId?: string; encounterId?: string; contractId?: string },
   ): Promise<ConsultNoteView[]> {
     if (actor.role !== 'FAMILY_REP' || !actor.familyUnitId) {
       throw new ForbiddenException(
@@ -893,6 +893,7 @@ export class TelehealthService {
         familyId: actor.familyUnitId,
         patientId: params.patientId,
         encounterId: params.encounterId,
+        ...(params.contractId ? { contractId: params.contractId } : {}),
         take: 100,
       });
     return notes.map((n) => this.toNoteView(n));

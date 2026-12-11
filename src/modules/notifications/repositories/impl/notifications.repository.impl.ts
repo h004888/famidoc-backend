@@ -6,11 +6,42 @@ import type { ListNotificationsDto } from '../../dtos/list-notifications.dto';
 @Injectable()
 export class NotificationsRepositoryImpl implements INotificationsRepository {
   constructor(private readonly prisma: PrismaService) {}
+
+  // Notification.referenceId là polymorphic (hợp đồng, lịch khám, hóa đơn, phụ lục);
+  // gom các id thuộc hợp đồng của chính đại diện hộ để lọc, không đổi schema.
+  private async resolveContractReferenceIds(
+    userId: string,
+    contractId: string,
+  ): Promise<string[]> {
+    const contract = await this.prisma.medicalContract.findFirst({
+      where: {
+        id: contractId,
+        familyUnit: { representativeUserId: userId },
+      },
+      select: {
+        id: true,
+        encounters: { select: { id: true } },
+        invoices: { select: { id: true } },
+        addenda: { select: { id: true } },
+      },
+    });
+    if (!contract) return [];
+    return [
+      contract.id,
+      ...contract.encounters.map((row) => row.id),
+      ...contract.invoices.map((row) => row.id),
+      ...contract.addenda.map((row) => row.id),
+    ];
+  }
   async getUserNotifications(userId: string, query: ListNotificationsDto) {
-    const where = {
+    const contractRefIds = query.contractId
+      ? await this.resolveContractReferenceIds(userId, query.contractId)
+      : null;
+    const where: Prisma.NotificationWhereInput = {
       userId,
       ...(query.unreadOnly === 'true' ? { isRead: false } : {}),
       ...(query.type ? { type: query.type } : {}),
+      ...(contractRefIds ? { referenceId: { in: contractRefIds } } : {}),
     };
     // Một snapshot DB cho danh sách và số lượng, tránh lệch trang khi có thông báo mới.
     const [items, total, unreadCount] = await this.prisma.$transaction(

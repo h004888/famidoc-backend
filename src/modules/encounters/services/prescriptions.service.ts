@@ -1909,17 +1909,19 @@ export class PrescriptionsService {
   }
 
   async familyList(actor: AuthenticatedUser, query: FamilyPrescriptionQuery) {
+    const filters: Prisma.PrescriptionWhereInput[] = [
+      familyPrescriptionScope(actor),
+    ];
+    if (query.patientId) {
+      filters.push({ clinicalEmr: { patientId: query.patientId } });
+    }
+    if (query.contractId) {
+      filters.push({
+        clinicalEmr: { encounter: { contractId: query.contractId } },
+      });
+    }
     const records = await this.prisma.prescription.findMany({
-      where: {
-        ...familyPrescriptionScope(actor),
-        ...(query.patientId
-          ? {
-              AND: {
-                clinicalEmr: { patientId: query.patientId },
-              },
-            }
-          : {}),
-      },
+      where: filters.length === 1 ? filters[0] : { AND: filters },
       select: prescriptionSelect,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip: (query.page - 1) * PAGE_SIZE,

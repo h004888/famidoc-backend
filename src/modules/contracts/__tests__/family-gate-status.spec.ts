@@ -151,7 +151,7 @@ describe('Family Gate Status (hasHistoricalContracts)', () => {
         packageName: 'Gói Đồng Hành Gia Đình',
       },
       openContractCount: 1,
-      maxOpenContracts: 3,
+      maxOpenContracts: null,
     });
   });
 
@@ -251,6 +251,6 @@ describe('Family Gate Status (hasHistoricalContracts)', () => {
     expect(result.pendingContract?.id).toBe('ctr-pending-1');
     // 2 active + 1 non-renewal pending = 3 (ctr-renew-1 is sequential renewal of ctr-active-1)
     expect(result.openContractCount).toBe(3);
-    expect(result.maxOpenContracts).toBe(3);
+    expect(result.maxOpenContracts).toBeNull();
   });
 });

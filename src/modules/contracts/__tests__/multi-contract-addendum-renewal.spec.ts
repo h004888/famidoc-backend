@@ -159,7 +159,6 @@ describe('Multi-contract addenda & renewal', () => {
           ],
         },
       ]),
-      getMaxOpenContractsPerFamily: jest.fn().mockResolvedValue(3),
       countFamilyMembers: jest.fn().mockResolvedValue(6),
       createAddendum,
       recordChange: jest.fn().mockResolvedValue(undefined),
@@ -223,7 +222,6 @@ describe('Multi-contract addenda & renewal', () => {
           members: [{ patientId: 'p-self', fullName: 'Minh' }],
         },
       ]),
-      getMaxOpenContractsPerFamily: jest.fn().mockResolvedValue(3),
       countFamilyMembers: jest.fn().mockResolvedValue(6),
     };
     const service = new ContractsServiceImpl({
@@ -404,7 +402,6 @@ describe('Multi-contract addenda & renewal', () => {
           ],
         },
       ]),
-      getMaxOpenContractsPerFamily: jest.fn().mockResolvedValue(3),
       countFamilyMembers: jest.fn().mockResolvedValue(4),
       createUpgrade,
       createContractMembers,

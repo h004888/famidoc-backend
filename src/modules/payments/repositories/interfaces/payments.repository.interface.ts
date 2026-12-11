@@ -14,7 +14,6 @@ export interface PaymentsSession {
   listContracts(): Promise<
     Pick<BillingContract, 'id' | 'familyId' | 'status'>[]
   >;
-  getMaxOpenContractsPerFamily?(): Promise<number>;
   saveContract(contract: BillingContract): Promise<void>;
   findRequest(id: string): Promise<PaymentRequest | null>;
   findRequestByCode(code: string): Promise<PaymentRequest | null>;

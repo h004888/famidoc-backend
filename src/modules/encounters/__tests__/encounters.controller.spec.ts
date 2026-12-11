@@ -136,7 +136,17 @@ describe('EncountersController', () => {
     );
 
     await controller.getPendingRescheduleRequests(req);
-    expect(service.getPendingRescheduleRequests).toHaveBeenCalledWith(req.user);
+    expect(service.getPendingRescheduleRequests).toHaveBeenCalledWith(
+      req.user,
+      undefined,
+    );
+
+    const contractId = '11111111-1111-4111-8111-111111111111';
+    await controller.getPendingRescheduleRequests(req, contractId);
+    expect(service.getPendingRescheduleRequests).toHaveBeenCalledWith(
+      req.user,
+      contractId,
+    );
   });
 
   it('delegates timetable and detail queries', async () => {

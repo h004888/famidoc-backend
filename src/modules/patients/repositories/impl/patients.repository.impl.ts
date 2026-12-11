@@ -292,16 +292,6 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
     });
   }
 
-  async findActiveContractByFamilyId(
-    familyId: string,
-  ): Promise<{ id: string; memberCount: number } | null> {
-    return this.prisma.medicalContract.findFirst({
-      where: { familyId, contractStatus: 'ACTIVE' },
-      select: { id: true, memberCount: true },
-      orderBy: { createdAt: 'desc' },
-    });
-  }
-
   countPatientsByFamilyId(familyId: string): Promise<number> {
     return this.prisma.patient.count({
       where: { familyId, status: 'ACTIVE' },
@@ -557,9 +547,15 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
     });
   }
 
-  findByFamilyId(familyId: string): Promise<Patient[]> {
+  findByFamilyId(familyId: string, contractId?: string): Promise<Patient[]> {
     return this.prisma.patient.findMany({
-      where: { familyId, status: 'ACTIVE' },
+      where: {
+        familyId,
+        status: 'ACTIVE',
+        ...(contractId
+          ? { contractMembers: { some: { contractId } } }
+          : {}),
+      },
       include: {
         allergies: {
           orderBy: { createdAt: 'desc' },

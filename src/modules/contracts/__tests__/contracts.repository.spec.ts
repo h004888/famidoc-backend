@@ -238,24 +238,6 @@ describe('PrismaContractsSession Documenso & legacy signature helpers', () => {
     await expect((session as any).getRenewalGraceDays()).resolves.toBe(7);
   });
 
-  it('getMaxOpenContractsPerFamily(): đọc đúng giá trị DB và fallback về 3', async () => {
-    const tx = makeMockTx();
-    const session = new PrismaContractsSession(tx as any);
-
-    tx.systemConfiguration.findUnique.mockResolvedValueOnce(null);
-    await expect(session.getMaxOpenContractsPerFamily()).resolves.toBe(3);
-
-    tx.systemConfiguration.findUnique.mockResolvedValueOnce({
-      configValue: '5',
-    });
-    await expect(session.getMaxOpenContractsPerFamily()).resolves.toBe(5);
-
-    tx.systemConfiguration.findUnique.mockResolvedValueOnce({
-      configValue: '0',
-    });
-    await expect(session.getMaxOpenContractsPerFamily()).resolves.toBe(3);
-  });
-
   it('updateContractStatus(): hỗ trợ CANCELLED, clear holdExpiresAt và hủy lịch hẹn tương lai', async () => {
     const tx = makeMockTx();
     const session = new PrismaContractsSession(tx as any);

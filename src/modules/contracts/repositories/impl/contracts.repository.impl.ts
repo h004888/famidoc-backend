@@ -19,7 +19,6 @@ import {
   clampRenewalGraceDays,
   computeContractHoldExpiresAt,
   OPEN_CONTRACT_STATUSES,
-  resolveMaxOpenContractsPerFamily,
 } from '../../pricing/doctor-quota.helper';
 import { queueSigningNotices } from '../../services/signing-deadline';
 import {
@@ -251,10 +250,6 @@ export class PrismaContractsSession implements ContractsSession {
     return clampRenewalGraceDays(
       row?.configValue ?? process.env.CONTRACT_RENEWAL_GRACE_DAYS,
     );
-  }
-
-  async getMaxOpenContractsPerFamily(): Promise<number> {
-    return resolveMaxOpenContractsPerFamily(this.tx);
   }
 
   findActivePackageByLineage(lineageCode: string) {
@@ -847,7 +842,6 @@ export class PrismaContractsSession implements ContractsSession {
       familyUnitRow,
       patientCount,
       historicalCount,
-      maxOpenContracts,
     ] = await Promise.all([
       hasFindMany
         ? this.tx.medicalContract.findMany({
@@ -902,7 +896,6 @@ export class PrismaContractsSession implements ContractsSession {
       this.tx.medicalContract.count({
         where: { familyId, contractStatus: { in: ['EXPIRED', 'TERMINATED'] } },
       }),
-      this.getMaxOpenContractsPerFamily(),
     ]);
 
     const activeContracts = activeContractRows
@@ -951,7 +944,7 @@ export class PrismaContractsSession implements ContractsSession {
       pendingContract,
       pendingContracts,
       openContractCount,
-      maxOpenContracts,
+      maxOpenContracts: null,
       familyUnit,
       patientCount,
       hasHistoricalContracts: historicalCount > 0,

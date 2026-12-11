@@ -14,7 +14,6 @@ import {
 import { calculateContractTermsHash } from '../../pricing/contract-terms-hash';
 import {
   clampRenewalGraceDays,
-  DEFAULT_MAX_OPEN_CONTRACTS_PER_FAMILY,
   DEFAULT_MAX_PANEL_CAPACITY,
 } from '../../pricing/doctor-quota.helper';
 import { SlotLedgerService } from '../../../scheduling/slot-ledger.service';
@@ -5986,8 +5985,8 @@ export class ContractsServiceImpl
   // Chỉ bản nháp chưa thanh toán mới được hủy/thay thế; hóa đơn PAID khóa vĩnh viễn.
   /**
    * Luật đa hợp đồng dưới khóa FOR UPDATE trên family_units:
-   * (a) Số hợp đồng đang mở (trừ hợp đồng thay thế và hợp đồng gia hạn tuần tự của nguồn đang mở) < MAX_OPEN_CONTRACTS_PER_FAMILY (mặc định 3)
-   * (b) Không trùng patientId với bất kỳ hợp đồng đang mở nào khác (trừ hợp đồng nguồn khi gia hạn).
+   * Không trùng patientId với bất kỳ hợp đồng đang mở nào khác (trừ hợp đồng nguồn khi gia hạn).
+   * Không giới hạn số hợp đồng đang mở trên mỗi tài khoản gia đình.
    */
   private async assertFamilyContractCapacityAndNoPatientOverlap(
     session: ContractsSession,
@@ -6006,35 +6005,6 @@ export class ContractsServiceImpl
       familyId,
       options?.exceptContractId,
     );
-    const maxOpenContracts =
-      (await session.getMaxOpenContractsPerFamily?.()) ??
-      DEFAULT_MAX_OPEN_CONTRACTS_PER_FAMILY;
-
-    const openIds = new Set(openContracts.map((c) => c.id));
-    const relevantForCapacity = openContracts.filter((c) => {
-      if (
-        options?.excludeSourceContractId &&
-        c.id === options.excludeSourceContractId
-      ) {
-        return false;
-      }
-      if (c.upgradedFromId && openIds.has(c.upgradedFromId)) {
-        return false;
-      }
-      return true;
-    });
-
-    if (
-      !options?.skipCapacityCheck &&
-      relevantForCapacity.length >= maxOpenContracts
-    ) {
-      throw new ConflictException({
-        code: 'FAMILY_MAX_OPEN_CONTRACTS_REACHED',
-        message: `Tài khoản đã đạt giới hạn tối đa ${maxOpenContracts} hợp đồng chăm sóc đang mở. Vui lòng hoàn tất hoặc hủy bớt hợp đồng chờ xử lý trước khi đăng ký thêm.`,
-        openContractCount: relevantForCapacity.length,
-        maxOpenContracts,
-      });
-    }
 
     if (patientIds.length > 0) {
       const requestedSet = new Set(patientIds);
@@ -6816,7 +6786,7 @@ export class ContractsServiceImpl
           pendingContract: null,
           pendingContracts: [],
           openContractCount: 0,
-          maxOpenContracts: DEFAULT_MAX_OPEN_CONTRACTS_PER_FAMILY,
+          maxOpenContracts: null,
           familyUnit: null,
           patientCount: 0,
         };
@@ -6827,7 +6797,7 @@ export class ContractsServiceImpl
         pendingContract: null,
         pendingContracts: [],
         openContractCount: 0,
-        maxOpenContracts: DEFAULT_MAX_OPEN_CONTRACTS_PER_FAMILY,
+        maxOpenContracts: null,
         familyUnit: null,
         patientCount: 0,
         hasHistoricalContracts: false,
@@ -6843,8 +6813,7 @@ export class ContractsServiceImpl
       const openContractCount =
         gate.openContractCount ??
         activeContracts.length + pendingContracts.length;
-      const maxOpenContracts =
-        gate.maxOpenContracts ?? DEFAULT_MAX_OPEN_CONTRACTS_PER_FAMILY;
+      const maxOpenContracts = gate.maxOpenContracts ?? null;
       return {
         hasActiveContract: activeContracts.length > 0,
         hasHistoricalContracts: Boolean(gate.hasHistoricalContracts),

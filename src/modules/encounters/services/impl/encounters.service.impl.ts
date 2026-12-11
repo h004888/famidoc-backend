@@ -2524,7 +2524,11 @@ export class EncountersServiceImpl implements IEncountersService {
     });
   }
 
-  async getPendingRescheduleRequests(actor: AuthenticatedUser) {
+  async getPendingRescheduleRequests(
+    actor: AuthenticatedUser,
+    contractId?: string,
+  ) {
+    const contractFilter = contractId ? { contractId } : {};
     return this.repository.transaction(async (session) => {
       if (actor.role === 'HEALTHCARE_FACILITY') {
         const fac = await session.findFacilityByUserId(actor.id);
@@ -2541,6 +2545,7 @@ export class EncountersServiceImpl implements IEncountersService {
         return session.findPendingRescheduleRequests({
           encounter: {
             contract: { familyUnit: { representativeUserId: actor.id } },
+            ...contractFilter,
           },
         });
       }
@@ -2548,7 +2553,7 @@ export class EncountersServiceImpl implements IEncountersService {
         const doc = await session.findDoctorByUserId(actor.id);
         if (!doc) throw new NotFoundException('Doctor profile not found');
         return session.findPendingRescheduleRequests({
-          encounter: { doctorId: doc.id },
+          encounter: { doctorId: doc.id, ...contractFilter },
         });
       }
       if (actor.role === 'HEALTHCARE_FACILITY') {
@@ -2556,10 +2561,15 @@ export class EncountersServiceImpl implements IEncountersService {
         if (!fac) throw new NotFoundException('Facility profile not found');
         await this.assertFacilityHasOperationalB2bContract(session, fac.id);
         return session.findPendingRescheduleRequests({
-          encounter: { contract: { facilityId: fac.id } },
+          encounter: {
+            contract: { facilityId: fac.id },
+            ...contractFilter,
+          },
         });
       }
-      return session.findPendingRescheduleRequests({});
+      return session.findPendingRescheduleRequests(
+        contractId ? { encounter: { contractId } } : {},
+      );
     });
   }
 

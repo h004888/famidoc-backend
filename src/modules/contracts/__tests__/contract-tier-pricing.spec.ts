@@ -171,7 +171,6 @@ function buildService(opts: {
         allPatients.filter((p) => ids.includes(p.id)),
       ),
     findOpenContractsWithMembersForFamily: jest.fn().mockResolvedValue([]),
-    getMaxOpenContractsPerFamily: jest.fn().mockResolvedValue(3),
     createContractMembers: jest.fn().mockResolvedValue(undefined),
     createMedicalContract,
     findOpenContractForFamily: jest.fn().mockResolvedValue(null),

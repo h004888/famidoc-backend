@@ -22,7 +22,6 @@ import {
   ForbiddenApiException,
 } from '../../../../core/exceptions/api.exception';
 import { todayInVietnam } from '../../../../core/business/business-helpers';
-import { DEFAULT_MAX_OPEN_CONTRACTS_PER_FAMILY } from '../../../contracts/pricing/doctor-quota.helper';
 import { buildPricingBreakdown } from '../../../contracts/contract-pricing-breakdown';
 import { moneyToNumber } from '../../../../core/database/prisma-transaction';
 import { randomUUID } from 'node:crypto';
@@ -358,6 +357,7 @@ export class PaymentsServiceImpl implements IPaymentsService {
 
   async listMyPaymentRequests(
     actor: AuthenticatedUser,
+    contractId?: string,
   ): Promise<FamilyPaymentRequestItem[]> {
     if (actor.role !== 'FAMILY_REP') {
       throw new ForbiddenException(
@@ -372,6 +372,7 @@ export class PaymentsServiceImpl implements IPaymentsService {
       contract: {
         familyUnit: { representativeUserId: actor.id },
       },
+      ...(contractId ? { contractId } : {}),
     };
     const [priorityRows, archiveRows] = await Promise.all([
       this.prisma.invoice.findMany({
@@ -508,14 +509,6 @@ export class PaymentsServiceImpl implements IPaymentsService {
           ? 'Phụ lục hợp đồng chưa đủ điều kiện thanh toán.'
           : 'Hợp đồng chưa đủ điều kiện thanh toán.',
         blockingReasons: missing,
-      };
-    }
-    if (await this.activeContractLimitExceeded(session, contract)) {
-      return {
-        eligible: false,
-        message:
-          'Hộ gia đình đã đạt giới hạn tối đa số hợp đồng chăm sóc đang hiệu lực.',
-        blockingReasons: ['FAMILY_MAX_ACTIVE_CONTRACTS_REACHED'],
       };
     }
     const requests = await session.listRequests(
@@ -1321,8 +1314,6 @@ export class PaymentsServiceImpl implements IPaymentsService {
       await session.listRequests(contract.id, contract.addendumId)
     ).some((item) => item.status === PaymentRequestStatus.PAID);
     if (!paid) reasons.push('VERIFIED_PAYMENT_REQUIRED');
-    if (await this.activeContractLimitExceeded(session, contract))
-      reasons.push('FAMILY_MAX_ACTIVE_CONTRACTS_REACHED');
     return { paid, blockingReasons: reasons };
   }
 
@@ -1475,23 +1466,6 @@ export class PaymentsServiceImpl implements IPaymentsService {
       throw new NotFoundException(
         'Không tìm thấy hợp đồng hoặc yêu cầu thanh toán.',
       );
-  }
-  private async activeContractLimitExceeded(
-    session: PaymentsSession,
-    contract: BillingContract,
-  ): Promise<boolean> {
-    if (contract.addendumId) return false;
-    const otherActiveCount = (await session.listContracts()).filter(
-      (item) =>
-        item.id !== contract.id &&
-        item.id !== contract.upgradedFromId &&
-        item.familyId === contract.familyId &&
-        item.status === BillingContractStatus.ACTIVE,
-    ).length;
-    const maxActiveContracts =
-      (await session.getMaxOpenContractsPerFamily?.()) ??
-      DEFAULT_MAX_OPEN_CONTRACTS_PER_FAMILY;
-    return otherActiveCount >= maxActiveContracts;
   }
 
   private async requireContract(
