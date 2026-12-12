@@ -1,6 +1,9 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -13,6 +16,7 @@ import {
 } from 'class-validator';
 
 export type SystemOneQuestionType = 'score' | 'noul';
+export type MatchingTieBreakerMode = 'FIT_AND_AREA_FIRST' | 'LOAD_BALANCE';
 
 export class UpdateMatchingConfigDto {
   @ApiPropertyOptional({
@@ -123,7 +127,7 @@ export class UpdateMatchingConfigDto {
 
   @ApiPropertyOptional({
     description: 'Trọng số độ trống slot đối tác [0..1]',
-    example: 0.3,
+    example: 0.1,
     minimum: 0,
     maximum: 1,
   })
@@ -133,6 +137,104 @@ export class UpdateMatchingConfigDto {
   @Min(0)
   @Max(1)
   vacancyWeight?: number;
+
+  @ApiPropertyOptional({
+    description: 'Chiến lược xếp hạng khi ưu tiên độ phù hợp hoặc chia đều slot',
+    enum: ['FIT_AND_AREA_FIRST', 'LOAD_BALANCE'],
+    example: 'FIT_AND_AREA_FIRST',
+  })
+  @IsOptional()
+  @IsIn(['FIT_AND_AREA_FIRST', 'LOAD_BALANCE'])
+  tieBreakerMode?: MatchingTieBreakerMode;
+
+  @ApiPropertyOptional({
+    description: 'Mặc định bật gợi ý quận/khu vực lân cận khi gia đình tìm bác sĩ',
+    example: true,
+  })
+  @IsOptional()
+  @IsBoolean()
+  defaultIncludeNearbyAreas?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Trọng số độ gần địa chỉ khi dùng chấm điểm fallback [0..1]',
+    example: 0.5,
+    minimum: 0,
+    maximum: 1,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  fallbackAreaWeight?: number;
+
+  @ApiPropertyOptional({
+    description: 'Số lượng bác sĩ thay thế tối đa trả về ngoài Top 1 [0..10]',
+    example: 3,
+    minimum: 0,
+    maximum: 10,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(10)
+  maxAlternatives?: number;
+
+  @ApiPropertyOptional({
+    description: 'Thời hạn hiệu lực của phiên matching (giờ) [1..168]',
+    example: 24,
+    minimum: 1,
+    maximum: 168,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(168)
+  sessionTtlHours?: number;
+
+  @ApiPropertyOptional({
+    description: 'Ngưỡng số ứng viên tối thiểu trước khi nới lỏng học vị [1..20]',
+    example: 4,
+    minimum: 1,
+    maximum: 20,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  minCandidatesBeforeRelax?: number;
+
+  @ApiPropertyOptional({
+    description: 'Cho phép tự động nạp hồ sơ bệnh nền gia đình khi mở wizard',
+    example: true,
+  })
+  @IsOptional()
+  @IsBoolean()
+  allowFamilyProfilePrefill?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Chỉ dẫn bổ sung cho AI khi chấm điểm ứng viên (tối đa 255 ký tự)',
+    maxLength: 255,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  promptInstruction?: string;
+
+  @ApiPropertyOptional({
+    description: 'Mô tả 5 mức điểm score (0..4) gửi cho AI',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(5)
+  @ArrayMaxSize(5)
+  @IsString({ each: true })
+  @MaxLength(255, { each: true })
+  scoreCriteriaDescriptions?: string[];
 }
 
 export class TestMatchingConfigDto {

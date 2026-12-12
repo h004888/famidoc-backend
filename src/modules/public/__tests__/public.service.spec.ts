@@ -398,14 +398,15 @@ describe('PublicServiceImpl', () => {
           doctors: { some: { onboardingStatus: 'ACTIVE' } },
           AND: [
             {
-              OR: [
+              OR: expect.arrayContaining([
+                { provinceName: { contains: 'TP. Hồ Chí Minh', mode: 'insensitive' } },
                 { address: { contains: 'TP. Hồ Chí Minh', mode: 'insensitive' } },
                 { address: { contains: 'Hồ Chí Minh', mode: 'insensitive' } },
                 { address: { contains: 'Ho Chi Minh', mode: 'insensitive' } },
                 { address: { contains: 'TP.HCM', mode: 'insensitive' } },
                 { address: { contains: 'TPHCM', mode: 'insensitive' } },
                 { address: { contains: 'TP HCM', mode: 'insensitive' } },
-              ],
+              ]),
             },
           ],
         },
@@ -527,6 +528,34 @@ describe('PublicServiceImpl', () => {
       });
     });
 
+    it('should filter doctors by provinceName and address variants for any Vietnam province', async () => {
+      prismaService.doctor.count.mockResolvedValue(0);
+      prismaService.doctor.findMany.mockResolvedValue([]);
+
+      await service.lookupDoctorDirectory({
+        city: 'Tỉnh Bắc Ninh',
+        page: 1,
+        limit: 10,
+      });
+
+      expect(prismaService.doctor.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            AND: expect.arrayContaining([
+              {
+                OR: expect.arrayContaining([
+                  { facility: { provinceName: { contains: 'Tỉnh Bắc Ninh', mode: 'insensitive' } } },
+                  { facility: { provinceName: { contains: 'Bắc Ninh', mode: 'insensitive' } } },
+                  { facility: { address: { contains: 'Tỉnh Bắc Ninh', mode: 'insensitive' } } },
+                  { facility: { address: { contains: 'Bắc Ninh', mode: 'insensitive' } } },
+                ]),
+              },
+            ]),
+          }),
+        }),
+      );
+    });
+
     it('should expand academicTitle and city aliases for diacritic/abbreviation variants', async () => {
       prismaService.doctor.count.mockResolvedValue(0);
       prismaService.doctor.findMany.mockResolvedValue([]);
@@ -543,10 +572,11 @@ describe('PublicServiceImpl', () => {
           where: expect.objectContaining({
             AND: [
               {
-                OR: [
+                OR: expect.arrayContaining([
+                  { facility: { provinceName: { contains: 'Hà Nội', mode: 'insensitive' } } },
                   { facility: { address: { contains: 'Hà Nội', mode: 'insensitive' } } },
                   { facility: { address: { contains: 'Ha Noi', mode: 'insensitive' } } },
-                ],
+                ]),
               },
               {
                 OR: [

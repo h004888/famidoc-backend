@@ -1236,6 +1236,7 @@ export class EncountersServiceImpl implements IEncountersService {
         scheduledDate: encounter.scheduledDate,
         scheduledTime: encounter.scheduledTime,
         slotWindow: encounter.slotWindow,
+        cancelReason: encounter.cancelReason,
       });
       if (now.getTime() < deadlines.sessionStartAt.getTime()) {
         const msg = 'Chưa đến khung giờ ca khám, chưa thể xác nhận bác sĩ đến.';
@@ -1445,6 +1446,7 @@ export class EncountersServiceImpl implements IEncountersService {
         scheduledDate: encounter.scheduledDate,
         scheduledTime: encounter.scheduledTime,
         slotWindow: encounter.slotWindow,
+        cancelReason: encounter.cancelReason,
       });
       const overdue =
         isRecordOverdue(deadlines, now) ||

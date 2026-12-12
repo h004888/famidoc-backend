@@ -10,6 +10,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../../core/database/prisma.service';
+import { buildCitySearchVariants } from '../../../../core/services/vietnam-address.service';
 import { DoctorClinicalTier, type ServicePackage } from '@prisma/client';
 import {
   computeQuotaMetrics,
@@ -491,39 +492,14 @@ export class PublicServiceImpl implements IPublicService {
     }
 
     if (dto.city?.trim()) {
-      const cityKeyword = dto.city.trim();
-      const cityAliases: Record<string, string[]> = {
-        'hà nội': ['Hà Nội', 'Ha Noi', 'Hanoi'],
-        'ha noi': ['Hà Nội', 'Ha Noi', 'Hanoi'],
-        'tp. hồ chí minh': [
-          'TP. Hồ Chí Minh',
-          'Hồ Chí Minh',
-          'Ho Chi Minh',
-          'TP.HCM',
-          'TPHCM',
-          'TP HCM',
-        ],
-        'hồ chí minh': [
-          'Hồ Chí Minh',
-          'Ho Chi Minh',
-          'TP.HCM',
-          'TPHCM',
-          'TP HCM',
-        ],
-        'đà nẵng': ['Đà Nẵng', 'Da Nang'],
-        'da nang': ['Đà Nẵng', 'Da Nang'],
-        'cà mau': ['Cà Mau', 'Ca Mau'],
-        'ca mau': ['Cà Mau', 'Ca Mau'],
-      };
-      const variants = cityAliases[cityKeyword.toLowerCase()];
-      if (variants && variants.length > 1) {
+      const variants = buildCitySearchVariants(dto.city);
+      if (variants.length > 0) {
         andClauses.push({
-          OR: variants.map((v) => ({
-            address: { contains: v, mode: 'insensitive' },
-          })),
+          OR: variants.flatMap((v) => [
+            { provinceName: { contains: v, mode: 'insensitive' } },
+            { address: { contains: v, mode: 'insensitive' } },
+          ]),
         });
-      } else {
-        where.address = { contains: cityKeyword, mode: 'insensitive' };
       }
     }
 
@@ -780,29 +756,14 @@ export class PublicServiceImpl implements IPublicService {
     const andClauses: Record<string, any>[] = [];
 
     if (dto.city?.trim()) {
-      const cityKeyword = dto.city.trim();
-      const cityAliases: Record<string, string[]> = {
-        'hà nội': ['Hà Nội', 'Ha Noi'],
-        'ha noi': ['Hà Nội', 'Ha Noi'],
-        'tp. hồ chí minh': ['TP. Hồ Chí Minh', 'Hồ Chí Minh', 'Ho Chi Minh', 'TP.HCM', 'TPHCM'],
-        'hồ chí minh': ['Hồ Chí Minh', 'Ho Chi Minh', 'TP.HCM', 'TPHCM'],
-        'đà nẵng': ['Đà Nẵng', 'Da Nang'],
-        'da nang': ['Đà Nẵng', 'Da Nang'],
-        'cà mau': ['Cà Mau', 'Ca Mau'],
-        'ca mau': ['Cà Mau', 'Ca Mau'],
-      };
-      const variants = cityAliases[cityKeyword.toLowerCase()];
-      if (variants && variants.length > 1) {
+      const variants = buildCitySearchVariants(dto.city);
+      if (variants.length > 0) {
         andClauses.push({
-          OR: variants.map((v) => ({
-            facility: { address: { contains: v, mode: 'insensitive' } },
-          })),
+          OR: variants.flatMap((v) => [
+            { facility: { provinceName: { contains: v, mode: 'insensitive' } } },
+            { facility: { address: { contains: v, mode: 'insensitive' } } },
+          ]),
         });
-      } else {
-        where.facility = {
-          ...where.facility,
-          address: { contains: cityKeyword, mode: 'insensitive' },
-        };
       }
     }
 

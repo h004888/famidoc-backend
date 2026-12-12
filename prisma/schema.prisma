@@ -528,6 +528,8 @@ model HealthcareFacility {
   licenseNumber      String                     @unique @map("license_number") @db.VarChar(50)
   taxCode            String                     @unique @map("tax_code") @db.VarChar(20)
   address            String                     @db.Text
+  provinceName       String?                    @map("province_name") @db.VarChar(120)
+  wardName           String?                    @map("ward_name") @db.VarChar(120)
   hotline            String                     @db.VarChar(15)
   bankName           String                     @map("bank_name") @db.VarChar(100)
   bankBin            String?                    @map("bank_bin") @db.VarChar(20)
@@ -567,6 +569,7 @@ model HealthcareFacility {
   supportCases        SupportCase[]
 
   @@index([facilityTierId])
+  @@index([provinceName])
   @@map("healthcare_facilities")
 }
 

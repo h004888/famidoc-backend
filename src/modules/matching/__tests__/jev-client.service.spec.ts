@@ -235,4 +235,152 @@ describe('sanitizeMatchingText & JevClientService (Tasks 4.1 & 4.3)', () => {
     expect(res.scores[0].fitScore).toBeCloseTo(0.9995, 4);
     expect(res.scores[1].fitScore).toBeCloseTo(0.0001, 4);
   });
+
+  it('includes specialties and familyHealthSummary in buildSystemOneStateText and omits empty treatedCases noise', () => {
+    const client = new JevClientService();
+    const stateText = client.buildSystemOneStateText({
+      packageName: 'Đồng hành',
+      durationMonths: 3,
+      periodicVisitsQuota: 3,
+      telehealthQuota: 20,
+      memberCount: 4,
+      ageGroups: ['Người cao tuổi (≥60 tuổi)'],
+      careCategories: ['Tim mạch · Huyết áp'],
+      districtArea: 'Quận 1, Hồ Chí Minh',
+      sanitizedDescription: 'Theo dõi định kỳ',
+      familyHealthSummary: 'Bệnh nền gia đình: Tăng huyết áp, Đái tháo đường',
+      candidates: [
+        {
+          ...sampleCandidates[0],
+          specialties: ['Nhi khoa', 'Y học gia đình'],
+        },
+        {
+          ...sampleCandidates[1],
+          treatedCases: [],
+        },
+      ],
+    } as any);
+
+    expect(stateText).toContain('Bệnh nền gia đình: Tăng huyết áp, Đái tháo đường');
+    expect(stateText).toContain('Nhi khoa, Y học gia đình');
+    expect(stateText).not.toContain('Chưa ghi nhận ca điển hình');
+  });
+
+  it('prints areaMatchLabel and Địa chỉ phòng khám clearly in buildSystemOneStateText', () => {
+    const client = new JevClientService();
+    const stateText = client.buildSystemOneStateText({
+      packageName: 'Đồng hành',
+      durationMonths: 3,
+      periodicVisitsQuota: 3,
+      telehealthQuota: 20,
+      memberCount: 4,
+      ageGroups: ['Người cao tuổi'],
+      careCategories: ['Tim mạch'],
+      districtArea: 'Quận 3, TP.HCM',
+      sanitizedDescription: 'Theo dõi định kỳ',
+      candidates: [
+        {
+          ...sampleCandidates[0],
+          areaMatchLabel: 'Cùng quận/phường',
+        } as any,
+      ],
+    });
+
+    expect(stateText).toContain('Địa chỉ/Khu vực gia đình: Quận 3, TP.HCM');
+    expect(stateText).toContain('Độ gần địa chỉ=Cùng quận/phường');
+    expect(stateText).toContain('Địa chỉ phòng khám=Quận 3, TP.HCM');
+  });
+
+  it('injects 5-level score criteria descriptions and promptInstruction from MatchingConfigService', async () => {
+    const configMock: any = {
+      getEffectiveConfig: jest.fn().mockResolvedValue({
+        enabled: true,
+        endpointUrl: 'http://localhost:11434/v1/systemone',
+        modelName: 'd3:4b',
+        questionType: 'score',
+        apiKey: '',
+        apiKeySource: 'none',
+        timeoutMs: 25000,
+        maxCandidates: 10,
+        minFitThreshold: 0.6,
+        fitWeight: 0.9,
+        vacancyWeight: 0.1,
+        tieBreakerMode: 'FIT_AND_AREA_FIRST',
+        defaultIncludeNearbyAreas: true,
+        fallbackAreaWeight: 0.5,
+        maxAlternatives: 3,
+        sessionTtlHours: 24,
+        minCandidatesBeforeRelax: 4,
+        allowFamilyProfilePrefill: true,
+        promptInstruction: 'Ưu tiên bác sĩ cùng quận với gia đình',
+        scoreCriteriaDescriptions: [
+          '0: Không phù hợp — Lệch chuyên khoa và xa khu vực',
+          '1: Ít phù hợp — Chưa sát nhu cầu',
+          '2: Trung bình — Đáp ứng cơ bản',
+          '3: Phù hợp tốt — Sát chuyên khoa và gần nhà',
+          '4: Rất phù hợp — Đúng chuyên khoa và cùng quận/phường',
+        ],
+        updatedAt: null,
+      }),
+    };
+
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        model: 'd3:4b',
+        answers: {
+          'doc-1': { type: 'score', score: 3.8, legend: { 0: '0', 1: '1', 2: '2', 3: '3', 4: '4' } },
+        },
+      }),
+    } as any);
+
+    const client = new JevClientService(configMock);
+    await client.scoreCandidates({
+      packageName: 'Đồng hành',
+      durationMonths: 3,
+      periodicVisitsQuota: 3,
+      telehealthQuota: 20,
+      memberCount: 4,
+      ageGroups: ['Trẻ nhỏ'],
+      careCategories: ['Nhi khoa'],
+      districtArea: 'Quận 3, TP.HCM',
+      sanitizedDescription: 'Khám định kỳ',
+      candidates: [sampleCandidates[0]],
+    });
+
+    const parsedBody = JSON.parse(fetchSpy.mock.calls[0][1]?.body as string);
+    const q = parsedBody.questions['doc-1'];
+    expect(q.instructions).toContain('Ưu tiên bác sĩ cùng quận với gia đình');
+    expect(q.criteria).toHaveLength(5);
+    expect(q.criteria[0]).toContain('0: Không phù hợp');
+    expect(q.criteria[4]).toContain('4: Rất phù hợp');
+  });
+
+  it('testSystemOneConnection works normally without areaMatchLabel on sample candidates', async () => {
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        model: 'd3:4b',
+        answers: {
+          'doc-match': { type: 'score', score: 3.9, legend: { 0: '0', 1: '1', 2: '2', 3: '3', 4: '4' } },
+          'doc-mismatch': { type: 'score', score: 0.4, legend: { 0: '0', 1: '1', 2: '2', 3: '3', 4: '4' } },
+        },
+      }),
+    } as any);
+
+    const client = new JevClientService();
+    const res = await client.testSystemOneConnection(
+      { id: 'admin-1', role: 'ADMIN', familyUnitId: null },
+      {
+        endpointUrl: 'http://localhost:11434/v1/systemone',
+        modelName: 'd3:4b',
+        questionType: 'score',
+      },
+    );
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(res.ok).toBe(true);
+    expect(res.sampleScores).toHaveLength(2);
+  });
 });

@@ -110,8 +110,28 @@ export class CreateFacilityDto {
   phone!: string;
 
   @ApiProperty({
-    description: 'Địa chỉ trụ sở của cơ sở y tế (bắt buộc)',
-    example: '123 Giải Phóng, Phường Đồng Tâm, Quận Hai Bà Trưng, Hà Nội',
+    description: 'Tỉnh / Thành phố của cơ sở y tế (bắt buộc chọn từ danh mục)',
+    example: 'Thành phố Hà Nội',
+  })
+  @Transform(({ value }) => cleanFacilityText(value))
+  @IsNotEmpty({ message: 'Vui lòng chọn Tỉnh/Thành phố' })
+  @IsString({ message: 'Tỉnh/Thành phố phải là chuỗi ký tự' })
+  @MaxLength(120, { message: 'Tỉnh/Thành phố tối đa 120 ký tự' })
+  provinceName!: string;
+
+  @ApiProperty({
+    description: 'Phường / Xã của cơ sở y tế (bắt buộc chọn từ danh mục theo Tỉnh/Thành phố)',
+    example: 'Phường Đồng Tâm',
+  })
+  @Transform(({ value }) => cleanFacilityText(value))
+  @IsNotEmpty({ message: 'Vui lòng chọn Phường/Xã' })
+  @IsString({ message: 'Phường/Xã phải là chuỗi ký tự' })
+  @MaxLength(120, { message: 'Phường/Xã tối đa 120 ký tự' })
+  wardName!: string;
+
+  @ApiProperty({
+    description: 'Địa chỉ cụ thể (số nhà, tên đường) của cơ sở y tế (bắt buộc)',
+    example: '123 Giải Phóng',
   })
   @Transform(({ value }) => cleanFacilityText(value))
   @IsNotEmpty({ message: 'Địa chỉ trụ sở không được để trống' })
