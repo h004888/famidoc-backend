@@ -47,6 +47,7 @@ import {
 } from '../utils/legal-document-stream.util';
 import { ProfileBasicService } from '../services/profile-basic.service';
 import { UpdateFacilityBasicProfileDto } from '../dtos/basic-profile.dto';
+import { UploadSizeLimitMessage } from '../../../core/interceptors/upload-size-limit.interceptor';
 
 const FACILITY_LEGAL_UPLOAD_FIELDS = [
   { name: 'operatingLicenseFile', maxCount: 1 },
@@ -128,6 +129,10 @@ export class FacilitiesController {
 
   @Put('me/legal-profile')
   @UseInterceptors(
+    UploadSizeLimitMessage(
+      'files',
+      'Tệp tải lên quá lớn: ảnh đại diện tối đa 5 MB, tệp hồ sơ tối đa 10 MB.',
+    ),
     FileFieldsInterceptor(FACILITY_LEGAL_UPLOAD_FIELDS, {
       limits: { fileSize: 10 * 1024 * 1024, files: 12 },
     }),

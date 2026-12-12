@@ -72,7 +72,7 @@ import { assertProfileIsActive, profileRuleError } from './profile-state';
 const DOCTOR_INCLUDE = {
   facility: true,
   credentials: true,
-  doctorSpecialties: true,
+  doctorSpecialties: { include: { specialty: { select: { nameVi: true } } } },
 } as const;
 
 const REVISION_INCLUDE = {
@@ -87,6 +87,10 @@ const dateOnly = (value: Date | null | undefined) =>
 function doctorSnapshot(doctor: any) {
   return {
     specialty: doctor?.specialty ?? null,
+    specialtyNames: [...(doctor?.doctorSpecialties ?? [])]
+      .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary))
+      .map((row) => row.specialty?.nameVi)
+      .filter(Boolean) as string[],
     academicTitle: doctor?.academicTitle ?? null,
     credentials: (doctor?.credentials ?? []).map(
       (c: any): RevisionCredential => ({
@@ -167,6 +171,7 @@ export class ProfileRevisionService {
       if (specialtySent && this.isSpecialtyChanged(doctor, profile)) {
         changes.specialty = profile.specialty;
         changes.specialtyIds = profile.specialtyIds;
+        changes.specialtyNames = await this.specialtyNamesOf(profile.specialtyIds);
       }
       if (
         titleSent &&
@@ -887,6 +892,17 @@ export class ProfileRevisionService {
       );
     }
     return facility;
+  }
+
+  private async specialtyNamesOf(ids: string[]): Promise<string[]> {
+    if (!ids.length) return [];
+    const rows =
+      (await this.prisma.medicalSpecialty?.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, nameVi: true },
+      })) ?? [];
+    const names = new Map(rows.map((row) => [row.id, row.nameVi]));
+    return ids.map((id) => names.get(id)).filter(Boolean) as string[];
   }
 
   private isSpecialtyChanged(

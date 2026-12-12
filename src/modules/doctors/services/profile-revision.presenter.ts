@@ -67,6 +67,15 @@ const toFileViews = (
  * Bảng so sánh cũ/mới cho màn duyệt. `current` là giá trị hiện hành lúc mở khi
  * bản còn chờ duyệt, hoặc giá trị lúc gửi với bản đã đóng.
  */
+/** Liệt kê đủ chuyên khoa để thay đổi chuyên khoa phụ không bị ẩn. */
+function describeSpecialties(names: unknown, primary: unknown): string {
+  if (Array.isArray(names) && names.length > 1) {
+    return [`${names[0]} (chính)`, ...names.slice(1)].join(', ');
+  }
+  if (Array.isArray(names) && names.length === 1) return String(names[0]);
+  return typeof primary === 'string' && primary ? primary : 'Chưa có';
+}
+
 export function buildRevisionChanges(
   revision: { id: string; subjectType: string; proposedChanges: unknown },
   current: Record<string, unknown>,
@@ -81,8 +90,11 @@ export function buildRevisionChanges(
       views.push({
         field: 'specialty',
         label: 'Chuyên khoa',
-        currentValue: text(current.specialty),
-        proposedValue: text(changes.specialty),
+        currentValue: describeSpecialties(current.specialtyNames, current.specialty),
+        proposedValue: describeSpecialties(
+          changes.specialtyNames,
+          changes.specialty,
+        ),
       });
     }
     if (changes.academicTitle !== undefined) {

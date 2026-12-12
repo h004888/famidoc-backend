@@ -48,6 +48,7 @@ import {
 } from '../services/interfaces/doctors.service.interface';
 import { ProfileBasicService } from '../services/profile-basic.service';
 import { UpdateDoctorBasicProfileDto } from '../dtos/basic-profile.dto';
+import { UploadSizeLimitMessage } from '../../../core/interceptors/upload-size-limit.interceptor';
 
 const CREDENTIAL_UPLOAD_FIELDS = [
   { name: 'cchnFiles', maxCount: 5 },
@@ -84,6 +85,10 @@ export class DoctorsController {
   @Roles('DOCTOR')
   @AllowOnboarding()
   @UseInterceptors(
+    UploadSizeLimitMessage(
+      'files',
+      'Tệp tải lên quá lớn: ảnh đại diện tối đa 5 MB, tệp hồ sơ tối đa 10 MB.',
+    ),
     FileFieldsInterceptor(CREDENTIAL_UPLOAD_FIELDS, {
       limits: { fileSize: 10 * 1024 * 1024, files: 15 },
     }),
@@ -131,6 +136,10 @@ export class DoctorsController {
   @Roles('DOCTOR', 'ADMIN')
   @AllowOnboarding()
   @UseInterceptors(
+    UploadSizeLimitMessage(
+      'files',
+      'Tệp tải lên quá lớn: ảnh đại diện tối đa 5 MB, tệp hồ sơ tối đa 10 MB.',
+    ),
     FileFieldsInterceptor(CREDENTIAL_UPLOAD_FIELDS, {
       limits: { fileSize: 10 * 1024 * 1024, files: 15 },
     }),

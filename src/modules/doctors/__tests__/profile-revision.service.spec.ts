@@ -1,3 +1,4 @@
+import { buildRevisionChanges } from '../services/profile-revision.presenter';
 import { ProfileRevisionService } from '../services/profile-revision.service';
 import { cancelPendingProfileRevisions } from '../utils/profile-revision-cancel.util';
 
@@ -418,6 +419,22 @@ describe('ProfileRevisionService', () => {
         submitterNotice('doc-user', 'PROFILE_REVISION_REJECTED'),
       );
     });
+  });
+
+  it('người duyệt thấy được thay đổi chỉ ở chuyên khoa phụ', () => {
+    const [change] = buildRevisionChanges(
+      {
+        id: 'rev-1',
+        subjectType: 'DOCTOR',
+        proposedChanges: {
+          specialty: 'Y học gia đình',
+          specialtyNames: ['Y học gia đình', 'Nhi khoa'],
+        },
+      },
+      { specialty: 'Y học gia đình', specialtyNames: ['Y học gia đình'] },
+    );
+    expect(change!.currentValue).toBe('Y học gia đình');
+    expect(change!.proposedValue).toBe('Y học gia đình (chính), Nhi khoa');
   });
 
   describe('rút lại', () => {
