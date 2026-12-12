@@ -4,23 +4,15 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
-  IsEmail,
   IsInt,
-  IsNotEmpty,
   IsOptional,
   IsString,
-  Matches,
-  Max,
   MaxLength,
   Min,
-  MinLength,
   ValidateNested,
 } from 'class-validator';
 import type { DoctorResponseDto } from './doctor-response.dto';
-import {
-  normalizeVietnameseMobilePhone,
-  VN_MOBILE_PHONE_REGEX,
-} from '../utils/vietnamese-phone.util';
+import { VN_MOBILE_PHONE_REGEX } from '../utils/vietnamese-phone.util';
 
 export { VN_MOBILE_PHONE_REGEX };
 export const MAX_BULK_IMPORT_FILE_BYTES = 2 * 1024 * 1024;
@@ -79,6 +71,12 @@ export interface BulkImportDoctorsPreviewResponseDto {
   invalidRows: BulkDoctorInvalidRowDto[];
 }
 
+/**
+ * Mỗi dòng xác nhận chỉ kiểm tra kiểu dữ liệu & độ dài an toàn ở tầng DTO.
+ * Quy tắc nghiệp vụ (email, SĐT, họ tên, chuyên khoa, học vị...) được kiểm tra
+ * TỪNG DÒNG trong service bằng cùng bộ quy tắc với bước xem trước: dòng lỗi được
+ * trả về trong failedRows, các dòng hợp lệ khác vẫn được tạo.
+ */
 export class ConfirmBulkDoctorItemDto {
   @ApiPropertyOptional({
     description:
@@ -95,41 +93,35 @@ export class ConfirmBulkDoctorItemDto {
     description: 'Địa chỉ email đăng nhập của bác sĩ',
     example: 'bs.nguyenvanan@famidoc.vn',
   })
-  @IsNotEmpty({ message: 'Email không được để trống' })
-  @IsEmail({}, { message: 'Định dạng email không hợp lệ' })
+  @IsString({ message: 'Email phải là chuỗi ký tự' })
+  @MaxLength(320, { message: 'Email quá dài' })
   email!: string;
 
   @ApiProperty({
-    description: 'Số điện thoại di động Việt Nam đã chuẩn hóa của bác sĩ',
+    description: 'Số điện thoại di động Việt Nam của bác sĩ',
     example: '0912345678',
   })
-  @Transform(({ value }) =>
-    typeof value === 'string' ? normalizeVietnameseMobilePhone(value) : value,
-  )
-  @IsNotEmpty({ message: 'Số điện thoại không được để trống' })
-  @Matches(VN_MOBILE_PHONE_REGEX, {
-    message: 'Số điện thoại không đúng định dạng di động Việt Nam',
-  })
+  @Transform(({ value }) => (typeof value === 'number' ? String(value) : value))
+  @IsString({ message: 'Số điện thoại phải là chuỗi ký tự' })
+  @MaxLength(30, { message: 'Số điện thoại quá dài' })
   phone!: string;
 
   @ApiProperty({
     description: 'Họ và tên đầy đủ của bác sĩ',
-    example: 'BS. CKI Nguyễn Văn An',
+    example: 'Nguyễn Văn An',
   })
-  @IsNotEmpty({ message: 'Tên bác sĩ không được để trống' })
-  @IsString()
-  @MinLength(2, { message: 'Tên bác sĩ tối thiểu 2 ký tự' })
-  @MaxLength(100, { message: 'Tên bác sĩ tối đa 100 ký tự' })
+  @IsString({ message: 'Tên bác sĩ phải là chuỗi ký tự' })
+  @MaxLength(300, { message: 'Tên bác sĩ quá dài' })
   doctorName!: string;
 
   @ApiPropertyOptional({
-    description: 'Chuyên khoa y tế',
+    description: 'Chuyên khoa y tế (theo danh mục hệ thống)',
     example: 'Y học gia đình',
     default: 'Y học gia đình',
   })
   @IsOptional()
-  @IsString()
-  @MaxLength(100, { message: 'Chuyên khoa tối đa 100 ký tự' })
+  @IsString({ message: 'Chuyên khoa phải là chuỗi ký tự' })
+  @MaxLength(300, { message: 'Chuyên khoa quá dài' })
   specialty?: string;
 
   @ApiPropertyOptional({
@@ -137,28 +129,27 @@ export class ConfirmBulkDoctorItemDto {
     example: 'BS.CKI',
   })
   @IsOptional()
-  @IsString()
-  @MaxLength(50, { message: 'Học hàm / học vị tối đa 50 ký tự' })
+  @IsString({ message: 'Học hàm / học vị phải là chuỗi ký tự' })
+  @MaxLength(300, { message: 'Học hàm / học vị quá dài' })
   academicTitle?: string;
 
   @ApiPropertyOptional({
-    description: 'Số năm kinh nghiệm hành nghề lâm sàng',
+    description: 'Số năm kinh nghiệm hành nghề lâm sàng (0–60)',
     example: 5,
     default: 0,
   })
   @IsOptional()
-  @Type(() => Number)
-  @IsInt({ message: 'Số năm kinh nghiệm phải là số nguyên' })
-  @Min(0, { message: 'Số năm kinh nghiệm không thể âm' })
-  @Max(60, { message: 'Số năm kinh nghiệm tối đa 60 năm' })
-  experienceYears?: number;
+  @Transform(({ value }) =>
+    value === null || value === '' ? undefined : value,
+  )
+  experienceYears?: number | string;
 
   @ApiPropertyOptional({
     description: 'Tóm tắt tiểu sử chuyên môn',
   })
   @IsOptional()
-  @IsString()
-  @MaxLength(2000, { message: 'Tiểu sử chuyên môn tối đa 2000 ký tự' })
+  @IsString({ message: 'Tiểu sử chuyên môn phải là chuỗi ký tự' })
+  @MaxLength(10000, { message: 'Tiểu sử chuyên môn quá dài' })
   bio?: string;
 }
 

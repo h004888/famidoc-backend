@@ -283,6 +283,15 @@ export class CreateMedicalContractDto {
   @IsString()
   @MaxLength(50)
   onSiteContactRelation?: string;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'Hình thức đăng ký gia đình đã chọn: true = Đăng ký hộ cho người thân (không gồm Chủ hộ), false = Chủ hộ trực tiếp tham gia. Máy chủ đối chiếu với danh sách patientIds.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  isProxyRegistration?: boolean;
 }
 
 export class CreateFourPartyContractDto extends CreateMedicalContractDto {}

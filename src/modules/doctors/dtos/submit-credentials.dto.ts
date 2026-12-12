@@ -1,7 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { plainToInstance, Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsEnum,
   IsInt,
@@ -10,11 +12,29 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Max,
   MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
 import { DoctorCredentialType, DoctorDegree } from '@prisma/client';
+import {
+  cleanMultiline,
+  cleanSingleLine,
+  DOCTOR_ACADEMIC_TITLE_MAX,
+  DOCTOR_BIO_MAX,
+  DOCTOR_EXPERIENCE_MAX,
+  DOCTOR_SPECIALTY_MAX,
+} from '../utils/doctor-provision-validation.util';
+import {
+  CREDENTIAL_ISSUER_MAX,
+  CREDENTIAL_NUMBER_MAX,
+  DOCTOR_CREDENTIAL_MAX_FILES,
+  DOCTOR_MAX_SPECIALTIES,
+} from '../utils/doctor-credential-validation.util';
+
+const toCleanString = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? cleanSingleLine(value) : value;
 
 export class CredentialItemDto {
   @ApiProperty({
@@ -29,118 +49,179 @@ export class CredentialItemDto {
   credentialType!: DoctorCredentialType;
 
   @ApiProperty({
-    example: 'CCHN-001234/BYT',
-    description: 'Số chứng chỉ / mã hiệu bằng cấp',
+    example: '004128/BYT-CCHN',
+    description: 'Số chứng chỉ / mã hiệu bằng cấp (tối đa 100 ký tự)',
   })
-  @IsNotEmpty({ message: 'Số chứng chỉ không được để trống' })
-  @IsString()
+  @Transform(toCleanString)
+  @IsString({ message: 'Số hiệu giấy tờ phải là chuỗi ký tự' })
+  @IsNotEmpty({ message: 'Số hiệu giấy tờ không được để trống' })
+  @MaxLength(CREDENTIAL_NUMBER_MAX, {
+    message: `Số hiệu giấy tờ tối đa ${CREDENTIAL_NUMBER_MAX} ký tự`,
+  })
   certificateNumber!: string;
 
   @ApiProperty({
     example: '2020-05-15',
-    description: 'Ngày cấp (định dạng YYYY-MM-DD hoặc ISO8601)',
+    description: 'Ngày cấp (định dạng YYYY-MM-DD)',
   })
+  @Transform(toCleanString)
+  @IsNotEmpty({ message: 'Ngày cấp không được để trống' })
   @IsISO8601(
-    { strict: false },
-    { message: 'Ngày cấp phải theo định dạng ISO8601' },
+    { strict: true },
+    { message: 'Ngày cấp phải theo định dạng YYYY-MM-DD' },
   )
   issueDate!: string;
 
   @ApiProperty({
-    example: 'Bộ Y tế Việt Nam',
-    description: 'Cơ quan có thẩm quyền cấp chứng chỉ',
+    example: 'Sở Y tế Hà Nội',
+    description: 'Cơ quan có thẩm quyền cấp (tối đa 200 ký tự)',
   })
+  @Transform(toCleanString)
+  @IsString({ message: 'Cơ quan cấp phải là chuỗi ký tự' })
   @IsNotEmpty({ message: 'Cơ quan cấp không được để trống' })
-  @IsString()
+  @MaxLength(CREDENTIAL_ISSUER_MAX, {
+    message: `Cơ quan cấp tối đa ${CREDENTIAL_ISSUER_MAX} ký tự`,
+  })
   issuingAuthority!: string;
 
   @ApiPropertyOptional({
+    type: [String],
+    description: `ID các tệp scan đã nộp trước đó muốn GIỮ LẠI (tối đa ${DOCTOR_CREDENTIAL_MAX_FILES}). Bỏ trống: giữ toàn bộ nếu không tải tệp mới, thay toàn bộ nếu có tải tệp mới.`,
+  })
+  @IsOptional()
+  @IsArray({ message: 'Danh sách tệp giữ lại không hợp lệ' })
+  @ArrayMaxSize(DOCTOR_CREDENTIAL_MAX_FILES, {
+    message: `Mỗi giấy tờ chỉ được tối đa ${DOCTOR_CREDENTIAL_MAX_FILES} tệp scan`,
+  })
+  @IsString({ each: true, message: 'Mã tệp giữ lại không hợp lệ' })
+  @MaxLength(64, { each: true, message: 'Mã tệp giữ lại không hợp lệ' })
+  keepFileIds?: string[];
+
+  @ApiPropertyOptional({
     description:
-      'Đường dẫn file chứng chỉ (hệ thống tự sinh từ tệp scan tải lên)',
+      'Không dùng — đường dẫn tệp do hệ thống tự sinh từ tệp scan tải lên',
   })
   @IsOptional()
   @IsString()
+  @MaxLength(255)
   fileUrl?: string;
 }
 
 export class SubmitDoctorCredentialsDto {
   @ApiPropertyOptional({
-    description: 'Học hàm / học vị (BS, ThS.BS, BS.CKI, PGS.TS...)',
+    description:
+      'Học hàm / học vị chuẩn: BS, BSNT, ThS.BS, BS.CKI, BS.CKII, TS.BS, PGS.TS.BS, GS.TS.BS. Bỏ trống thì giữ giá trị hiện tại.',
     example: 'BS.CKI',
   })
   @IsOptional()
-  @IsString()
-  @MaxLength(100)
+  @Transform(toCleanString)
+  @IsString({ message: 'Học hàm / học vị phải là chuỗi ký tự' })
+  @MaxLength(DOCTOR_ACADEMIC_TITLE_MAX, {
+    message: `Học hàm / học vị tối đa ${DOCTOR_ACADEMIC_TITLE_MAX} ký tự`,
+  })
   academicTitle?: string;
 
   @ApiPropertyOptional({
     enum: DoctorDegree,
     description:
-      'Trình độ chuẩn để tính giá (BS, BSNT, THS, CKI, CKII, TS, PGS, GS). Bỏ trống thì suy ra từ học hàm/học vị.',
+      'Chỉ Quản trị viên được đặt. Với bác sĩ, hệ thống luôn tự suy ra từ học hàm/học vị.',
   })
   @IsOptional()
-  @IsEnum(DoctorDegree)
+  @IsEnum(DoctorDegree, { message: 'Trình độ chuẩn không hợp lệ' })
   doctorDegree?: DoctorDegree;
 
   @ApiPropertyOptional({
-    description: 'Chuyên khoa hành nghề',
+    description:
+      'Chuyên khoa hành nghề (phải khớp danh mục chuyên khoa). Ưu tiên dùng specialtyIds.',
     example: 'Y học gia đình',
   })
   @IsOptional()
-  @IsString()
-  @MaxLength(150)
+  @Transform(toCleanString)
+  @IsString({ message: 'Chuyên khoa phải là chuỗi ký tự' })
+  @MaxLength(DOCTOR_SPECIALTY_MAX, {
+    message: `Chuyên khoa tối đa ${DOCTOR_SPECIALTY_MAX} ký tự`,
+  })
   specialty?: string;
 
-  @ApiPropertyOptional({ description: 'UUID hạng lâm sàng bác sĩ từ danh mục' })
+  @ApiPropertyOptional({
+    description: 'Chỉ Quản trị viên được đặt: UUID hạng lâm sàng từ danh mục',
+  })
   @IsOptional()
-  @IsUUID('4', { message: 'clinicalTierId phải là UUID hợp lệ' })
+  @IsUUID('4', { message: 'Hạng lâm sàng không hợp lệ' })
   clinicalTierId?: string;
 
   @ApiPropertyOptional({ description: 'UUID học vị bác sĩ từ danh mục' })
   @IsOptional()
-  @IsUUID('4', { message: 'degreeId phải là UUID hợp lệ' })
+  @IsUUID('4', { message: 'Học vị đã chọn không hợp lệ' })
   degreeId?: string;
 
   @ApiPropertyOptional({ description: 'UUID học hàm bác sĩ từ danh mục' })
   @IsOptional()
-  @IsUUID('4', { message: 'academicTitleId phải là UUID hợp lệ' })
+  @IsUUID('4', { message: 'Học hàm đã chọn không hợp lệ' })
   academicTitleId?: string;
 
   @ApiPropertyOptional({
-    description: 'Danh sách UUID chuyên khoa từ danh mục (phần tử đầu là chuyên khoa chính)',
+    description: `Danh sách UUID chuyên khoa từ danh mục (phần tử đầu là chuyên khoa chính, tối đa ${DOCTOR_MAX_SPECIALTIES})`,
     type: [String],
   })
   @IsOptional()
   @Transform(({ value }) => {
+    let parsed = value;
     if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (!trimmed) return undefined;
       try {
-        return JSON.parse(value);
+        parsed = JSON.parse(trimmed);
       } catch {
-        return [value];
+        parsed = [trimmed];
       }
     }
-    return value;
+    if (Array.isArray(parsed)) {
+      return parsed
+        .map((item) => (typeof item === 'string' ? item.trim() : item))
+        .filter((item) => item !== '');
+    }
+    return parsed;
   })
-  @IsArray()
-  @IsUUID('4', { each: true, message: 'Mỗi specialtyId phải là UUID hợp lệ' })
+  @IsArray({ message: 'Danh sách chuyên khoa không hợp lệ' })
+  @ArrayMaxSize(DOCTOR_MAX_SPECIALTIES, {
+    message: `Chỉ được chọn tối đa ${DOCTOR_MAX_SPECIALTIES} chuyên khoa`,
+  })
+  @ArrayUnique({ message: 'Danh sách chuyên khoa bị trùng lặp' })
+  @IsUUID('4', { each: true, message: 'Chuyên khoa đã chọn không hợp lệ' })
   specialtyIds?: string[];
 
   @ApiPropertyOptional({
-    description: 'Số năm kinh nghiệm hành nghề',
+    description: `Số năm kinh nghiệm hành nghề (0 - ${DOCTOR_EXPERIENCE_MAX})`,
     example: 6,
   })
   @IsOptional()
-  @Type(() => Number)
+  @Transform(({ value }) => {
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if (trimmed === '') return undefined;
+      return /^-?\d+(\.\d+)?$/.test(trimmed) ? Number(trimmed) : trimmed;
+    }
+    return value;
+  })
   @IsInt({ message: 'Số năm kinh nghiệm phải là số nguyên' })
   @Min(0, { message: 'Số năm kinh nghiệm không thể âm' })
+  @Max(DOCTOR_EXPERIENCE_MAX, {
+    message: `Số năm kinh nghiệm tối đa ${DOCTOR_EXPERIENCE_MAX} năm`,
+  })
   experienceYears?: number;
 
   @ApiPropertyOptional({
-    description: 'Tiểu sử chuyên môn & kinh nghiệm công tác của bác sĩ',
+    description: `Tiểu sử chuyên môn & kinh nghiệm công tác (tối đa ${DOCTOR_BIO_MAX} ký tự). Gửi chuỗi rỗng để xoá.`,
   })
   @IsOptional()
-  @IsString()
-  @MaxLength(2000)
+  @Transform(({ value }) =>
+    typeof value === 'string' ? cleanMultiline(value) : value,
+  )
+  @IsString({ message: 'Tiểu sử phải là chuỗi ký tự' })
+  @MaxLength(DOCTOR_BIO_MAX, {
+    message: `Tiểu sử tối đa ${DOCTOR_BIO_MAX} ký tự`,
+  })
   bio?: string;
 
   @ApiProperty({
@@ -158,14 +239,21 @@ export class SubmitDoctorCredentialsDto {
       }
     }
     if (Array.isArray(parsed)) {
-      return parsed.map((item) => plainToInstance(CredentialItemDto, item));
+      return parsed.map((item) =>
+        item && typeof item === 'object'
+          ? plainToInstance(CredentialItemDto, item)
+          : item,
+      );
     }
     return parsed;
   })
-  @IsArray({ message: 'credentials phải là một mảng danh sách' })
+  @IsArray({ message: 'Danh sách giấy tờ chuyên môn không hợp lệ' })
   @ArrayMinSize(3, {
     message:
       'Bác sĩ phải nộp đủ 3 loại giấy tờ: CCHN, Bằng chuyên môn và Chứng chỉ Y học gia đình',
+  })
+  @ArrayMaxSize(3, {
+    message: 'Chỉ nộp đúng 3 loại giấy tờ: CCHN, Bằng chuyên môn và Chứng chỉ Y học gia đình',
   })
   @ValidateNested({ each: true })
   @Type(() => CredentialItemDto)

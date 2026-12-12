@@ -327,6 +327,7 @@ describe('PublicServiceImpl', () => {
         facilityTier: 'CENTRAL',
         technicalLevel: 'SPECIALIZED',
         facilityTierName: 'Bệnh viện Tuyến Trung ương',
+        imageUrl: null,
         totalActiveDoctors: 5,
         specialties: ['Nội tổng quát', 'Tim mạch'],
       });
@@ -355,6 +356,27 @@ describe('PublicServiceImpl', () => {
         }),
         orderBy: { facilityName: 'asc' },
       });
+    });
+
+    it('trả ảnh đại diện của CSYT trong danh sách và chi tiết', async () => {
+      const facility = {
+        id: 'fac-1',
+        verificationStatus: 'ACTIVE',
+        user: { avatarUrl: '/images/medsev/facility.png' },
+        doctors: [],
+        _count: { doctors: 0 },
+      };
+      prismaService.healthcareFacility.count.mockResolvedValue(1);
+      prismaService.healthcareFacility.findMany.mockResolvedValue([facility]);
+      prismaService.healthcareFacility.findUnique = jest
+        .fn()
+        .mockResolvedValue(facility);
+
+      const list = await service.lookupHealthcareFacilities({});
+      const detail = await service.getPublicFacilityDetail('fac-1');
+
+      expect(list.items[0].imageUrl).toBe('/images/medsev/facility.png');
+      expect(detail.imageUrl).toBe('/images/medsev/facility.png');
     });
 
     it('should filter facilities by search keyword on facilityName only', async () => {

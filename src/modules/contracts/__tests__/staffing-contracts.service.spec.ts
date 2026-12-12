@@ -275,6 +275,35 @@ describe('ContractsServiceImpl - Staffing Contracts', () => {
       );
     });
 
+    it('only allows a PENDING facility when called from the legal approval flow (allowPendingLegalApproval)', async () => {
+      sessionMock.findFacilityById!.mockResolvedValue({
+        ...mockFacility,
+        verificationStatus: 'PENDING',
+      } as any);
+
+      await expect(
+        service.createStaffingContract(adminUser, validDto, '127.0.0.1'),
+      ).rejects.toThrow(BadRequestException);
+
+      const result = await service.createStaffingContract(
+        adminUser,
+        validDto,
+        '127.0.0.1',
+        { allowPendingLegalApproval: true },
+      );
+      expect(result.status).toBe('PENDING_FACILITY_SIGNATURE');
+
+      sessionMock.findFacilityById!.mockResolvedValue({
+        ...mockFacility,
+        verificationStatus: 'SUSPENDED',
+      } as any);
+      await expect(
+        service.createStaffingContract(adminUser, validDto, '127.0.0.1', {
+          allowPendingLegalApproval: true,
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
     it('rejects HEALTHCARE_FACILITY or DOCTOR attempting to create B2B contract', async () => {
       await expect(
         service.createStaffingContract(facilityUser, validDto, '127.0.0.1'),
@@ -372,6 +401,39 @@ describe('ContractsServiceImpl - Staffing Contracts', () => {
           referenceId: 'stf-uuid-1',
         }),
       );
+    });
+
+    it('blocks facility manual signing when Documenso is enabled (B1 regression)', async () => {
+      (documensoClientMock.isConfigured as jest.Mock).mockReturnValue(true);
+
+      await expect(
+        service.signStaffingContract(
+          facilityUser,
+          'stf-uuid-1',
+          {},
+          '127.0.0.1',
+        ),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('blocks admin manual activation via signedPdfUrl when Documenso is enabled (B1 regression)', async () => {
+      (documensoClientMock.isConfigured as jest.Mock).mockReturnValue(true);
+      (
+        sessionMock.lockStaffingContractForUpdate as jest.Mock
+      ).mockResolvedValue({
+        ...mockStaffingContract,
+        status: 'PENDING_ADMIN_SIGNATURE' as const,
+        facilitySignedAt: new Date(),
+      } as any);
+
+      await expect(
+        service.signStaffingContract(
+          adminUser,
+          'stf-uuid-1',
+          { signedPdfUrl: 'https://example.com/fake.pdf' },
+          '127.0.0.1',
+        ),
+      ).rejects.toThrow(ConflictException);
     });
 
     it('allows ADMIN fallback Step 2 signing without signedPdfUrl when documensoEnvelopeId is null', async () => {

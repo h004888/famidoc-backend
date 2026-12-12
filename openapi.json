@@ -2752,6 +2752,36 @@
         ]
       }
     },
+    "/api/v1/doctors/me/basic-profile": {
+      "patch": {
+        "operationId": "DoctorsController_updateMyBasicProfile",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDoctorBasicProfileDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Bác sĩ ACTIVE tự sửa giới thiệu và số năm kinh nghiệm (lưu ngay)",
+        "tags": [
+          "Doctors Management"
+        ]
+      }
+    },
     "/api/v1/doctors/{id}/credentials": {
       "put": {
         "description": "Bác sĩ cập nhật thông tin chuyên môn và nộp đủ 3 tệp scan PDF/PNG/JPEG: CCHN, Bằng tốt nghiệp chuyên môn và Chứng chỉ Y học gia đình.",
@@ -2866,6 +2896,88 @@
           }
         ],
         "summary": "Bác sĩ xem lại tệp chứng chỉ đã tải lên của chính mình",
+        "tags": [
+          "Doctors Management"
+        ]
+      }
+    },
+    "/api/v1/doctors/me/credentials/{credentialId}/files/{fileId}": {
+      "get": {
+        "operationId": "DoctorsController_getMyCredentialFileById",
+        "parameters": [
+          {
+            "name": "credentialId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Bác sĩ xem lại một tệp scan cụ thể của giấy tờ chuyên môn",
+        "tags": [
+          "Doctors Management"
+        ]
+      }
+    },
+    "/api/v1/doctors/{id}/credentials/{credentialId}/files/{fileId}": {
+      "get": {
+        "operationId": "DoctorsController_getDoctorCredentialFileById",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "credentialId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Xem một tệp scan cụ thể trong giấy tờ chuyên môn của bác sĩ",
         "tags": [
           "Doctors Management"
         ]
@@ -3538,6 +3650,36 @@
         ]
       }
     },
+    "/api/v1/facilities/me/basic-profile": {
+      "patch": {
+        "operationId": "FacilitiesController_updateMyBasicProfile",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFacilityBasicProfileDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "CSYT ACTIVE tự sửa hotline và email liên hệ (lưu ngay)",
+        "tags": [
+          "Healthcare Facilities Management"
+        ]
+      }
+    },
     "/api/v1/facilities/me/legal-profile": {
       "put": {
         "description": "Sau khi được Admin tạo tài khoản và đăng nhập, CSYT nộp GPHĐ KBCB, Mã số thuế, Địa chỉ trụ sở, Tài khoản ngân hàng thụ hưởng và 2 tệp scan riêng (GPHĐ KBCB & Giấy phép kinh doanh, tối đa 10MB/tệp) để Admin thẩm định.",
@@ -3645,6 +3787,86 @@
           }
         ],
         "summary": "Cơ sở y tế xem lại bản scan hồ sơ pháp lý của chính mình",
+        "tags": [
+          "Healthcare Facilities Management"
+        ]
+      }
+    },
+    "/api/v1/facilities/me/legal-documents": {
+      "get": {
+        "operationId": "FacilitiesController_listMyLegalDocuments",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Danh sách tệp scan hồ sơ pháp lý của cơ sở y tế đang đăng nhập",
+        "tags": [
+          "Healthcare Facilities Management"
+        ]
+      }
+    },
+    "/api/v1/facilities/me/legal-documents/{documentId}/file": {
+      "get": {
+        "operationId": "FacilitiesController_getMyLegalDocumentFile",
+        "parameters": [
+          {
+            "name": "documentId",
+            "required": true,
+            "in": "path",
+            "description": "UUID tệp scan hồ sơ pháp lý",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Xem/tải một tệp scan hồ sơ pháp lý",
+        "tags": [
+          "Healthcare Facilities Management"
+        ]
+      }
+    },
+    "/api/v1/facilities/me/legal-documents/{documentId}": {
+      "delete": {
+        "operationId": "FacilitiesController_deleteMyLegalDocument",
+        "parameters": [
+          {
+            "name": "documentId",
+            "required": true,
+            "in": "path",
+            "description": "UUID tệp scan hồ sơ pháp lý",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Xoá một tệp scan hồ sơ pháp lý đã tải lên",
         "tags": [
           "Healthcare Facilities Management"
         ]
@@ -4039,6 +4261,75 @@
         ]
       }
     },
+    "/api/v1/admin/facilities/{id}/legal-documents": {
+      "get": {
+        "operationId": "AdminFacilitiesController_listLegalDocuments",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "UUID của cơ sở y tế",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Danh sách toàn bộ tệp scan hồ sơ pháp lý của CSYT",
+        "tags": [
+          "Healthcare Facilities Management (Admin)"
+        ]
+      }
+    },
+    "/api/v1/admin/facilities/{id}/legal-documents/{documentId}/file": {
+      "get": {
+        "operationId": "AdminFacilitiesController_getLegalDocumentById",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "UUID của cơ sở y tế",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "documentId",
+            "required": true,
+            "in": "path",
+            "description": "UUID tệp scan hồ sơ pháp lý",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Xem/tải một tệp scan hồ sơ pháp lý của CSYT",
+        "tags": [
+          "Healthcare Facilities Management (Admin)"
+        ]
+      }
+    },
     "/api/v1/admin/facilities/{id}/verify-legal": {
       "patch": {
         "description": "Quản trị viên đối soát Giấy phép hoạt động (GPHĐ), Mã số thuế và bản scan hồ sơ pháp lý của CSYT. Khi duyệt thành công, CSYT chuyển sang ACTIVE và đủ điều kiện ký Hợp đồng B2B.",
@@ -4370,6 +4661,440 @@
         "summary": "Quản trị viên phê duyệt hoặc từ chối đề xuất điều chỉnh quota",
         "tags": [
           "Doctor Quota Governance"
+        ]
+      }
+    },
+    "/api/v1/doctors/me/profile-revisions": {
+      "post": {
+        "operationId": "DoctorRevisionsController_submit",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitDoctorRevisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Gửi bản chỉnh sửa chuyên môn & chứng chỉ (duyệt 2 cấp)",
+        "tags": [
+          "Profile Revisions"
+        ]
+      }
+    },
+    "/api/v1/doctors/me/profile-revisions/current": {
+      "get": {
+        "operationId": "DoctorRevisionsController_current",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Bản chỉnh sửa gần nhất của chính bác sĩ",
+        "tags": [
+          "Profile Revisions"
+        ]
+      }
+    },
+    "/api/v1/doctors/me/profile-revisions/{id}/cancel": {
+      "post": {
+        "operationId": "DoctorRevisionsController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Rút bản chỉnh sửa khi còn chờ CSYT duyệt",
+        "tags": [
+          "Profile Revisions"
+        ]
+      }
+    },
+    "/api/v1/facilities/me/profile-revisions": {
+      "post": {
+        "operationId": "FacilityRevisionsController_submit",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitFacilityRevisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Gửi bản chỉnh sửa hồ sơ pháp lý & ngân hàng",
+        "tags": [
+          "Profile Revisions"
+        ]
+      }
+    },
+    "/api/v1/facilities/me/profile-revisions/current": {
+      "get": {
+        "operationId": "FacilityRevisionsController_current",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Bản chỉnh sửa gần nhất của chính cơ sở",
+        "tags": [
+          "Profile Revisions"
+        ]
+      }
+    },
+    "/api/v1/facilities/me/profile-revisions/{id}/cancel": {
+      "post": {
+        "operationId": "FacilityRevisionsController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Rút bản chỉnh sửa khi còn chờ Admin duyệt",
+        "tags": [
+          "Profile Revisions"
+        ]
+      }
+    },
+    "/api/v1/facilities/me/doctor-profile-revisions": {
+      "get": {
+        "operationId": "FacilityDoctorRevisionsController_list",
+        "parameters": [
+          {
+            "name": "subjectType",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "DOCTOR",
+                "FACILITY"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING_FACILITY_REVIEW",
+                "PENDING_ADMIN_REVIEW",
+                "APPROVED",
+                "REJECTED",
+                "CANCELLED"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Bản chỉnh sửa của bác sĩ trực thuộc",
+        "tags": [
+          "Profile Revisions"
+        ]
+      }
+    },
+    "/api/v1/facilities/me/doctor-profile-revisions/{id}/review": {
+      "post": {
+        "operationId": "FacilityDoctorRevisionsController_review",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewProfileRevisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "CSYT duyệt cấp 1 bản chỉnh sửa của bác sĩ",
+        "tags": [
+          "Profile Revisions"
+        ]
+      }
+    },
+    "/api/v1/admin/profile-revisions": {
+      "get": {
+        "operationId": "AdminRevisionsController_list",
+        "parameters": [
+          {
+            "name": "subjectType",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "DOCTOR",
+                "FACILITY"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING_FACILITY_REVIEW",
+                "PENDING_ADMIN_REVIEW",
+                "APPROVED",
+                "REJECTED",
+                "CANCELLED"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Hàng chờ bản chỉnh sửa hồ sơ (lọc loại, trạng thái)",
+        "tags": [
+          "Profile Revisions"
+        ]
+      }
+    },
+    "/api/v1/admin/profile-revisions/{id}": {
+      "get": {
+        "operationId": "AdminRevisionsController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Chi tiết bản chỉnh sửa: giá trị hiện hành và đề xuất",
+        "tags": [
+          "Profile Revisions"
+        ]
+      }
+    },
+    "/api/v1/admin/profile-revisions/{id}/review": {
+      "post": {
+        "operationId": "AdminRevisionsController_review",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewProfileRevisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Admin duyệt cấp cuối hoặc từ chối",
+        "tags": [
+          "Profile Revisions"
+        ]
+      }
+    },
+    "/api/v1/profile-revisions/{id}/files/{fileId}": {
+      "get": {
+        "operationId": "RevisionFilesController_file",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Xem tệp scan đề xuất trong bản chỉnh sửa",
+        "tags": [
+          "Profile Revisions"
         ]
       }
     },
@@ -6945,6 +7670,126 @@
           }
         ],
         "summary": "Xác nhận chưa thể bố trí bác sĩ thay thế -> chuyển trạng thái ESCALATED_NO_REPLACEMENT",
+        "tags": [
+          "Contracts - Doctor Continuity"
+        ]
+      }
+    },
+    "/api/v1/contracts/doctor-incidents/{incidentId}/terminate-contract": {
+      "post": {
+        "operationId": "DoctorContinuityController_terminateContractFromIncident",
+        "parameters": [
+          {
+            "name": "incidentId",
+            "required": true,
+            "in": "path",
+            "description": "UUID hồ sơ sự cố",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TerminateIncidentContractDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Quản trị viên chấm dứt hợp đồng từ hồ sơ ESCALATED_NO_REPLACEMENT",
+        "tags": [
+          "Contracts - Doctor Continuity"
+        ]
+      }
+    },
+    "/api/v1/contracts/doctor-incidents/{incidentId}/withdraw-proposal": {
+      "post": {
+        "operationId": "DoctorContinuityController_withdrawProposal",
+        "parameters": [
+          {
+            "name": "incidentId",
+            "required": true,
+            "in": "path",
+            "description": "UUID hồ sơ sự cố",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawReplacementProposalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "CSYT rút đề xuất đang chờ bác sĩ thay thế phản hồi",
+        "tags": [
+          "Contracts - Doctor Continuity"
+        ]
+      }
+    },
+    "/api/v1/contracts/doctor-incidents/{incidentId}/close-doctor-resumed": {
+      "post": {
+        "operationId": "DoctorContinuityController_closeDoctorResumed",
+        "parameters": [
+          {
+            "name": "incidentId",
+            "required": true,
+            "in": "path",
+            "description": "UUID hồ sơ sự cố",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseIncidentDoctorResumedDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Đóng hồ sơ sự cố vì bác sĩ đã hồi phục và tiếp tục phụ trách",
         "tags": [
           "Contracts - Doctor Continuity"
         ]
@@ -11604,6 +12449,48 @@
         ]
       }
     },
+    "/api/v1/users/me/avatar": {
+      "put": {
+        "operationId": "AvatarController_updateMyAvatar",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "avatar"
+                ],
+                "properties": {
+                  "avatar": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Đổi ảnh đại diện thành công"
+          },
+          "422": {
+            "description": "Tệp ảnh không hợp lệ"
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Bác sĩ hoặc cơ sở y tế đổi ảnh đại diện (hiệu lực ngay)",
+        "tags": [
+          "Users"
+        ]
+      }
+    },
     "/api/v1/notifications/reminders/run": {
       "post": {
         "operationId": "NotificationsController_runExpiryReminders[0]",
@@ -14630,6 +15517,21 @@
         ]
       }
     },
+    "/api/v1/matching/family-context": {
+      "get": {
+        "operationId": "MatchingController_getFamilyMatchingContext",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Lấy bối cảnh sức khỏe gia đình đã ẩn danh (nếu đã đăng nhập) để gợi ý trước thông số tìm bác sĩ",
+        "tags": [
+          "Doctor Matching & Coordination Queue"
+        ]
+      }
+    },
     "/api/v1/matching/doctors": {
       "post": {
         "operationId": "MatchingController_matchDoctors",
@@ -15089,6 +15991,36 @@
         ]
       }
     },
+    "/api/v1/support-cases/facility-request": {
+      "post": {
+        "operationId": "SupportCasesController_createFacilityRequestCase",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFacilityRequestCaseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Tạo yêu cầu từ Cơ sở y tế thành công"
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Cơ sở y tế gửi yêu cầu hỗ trợ / trao đổi trực tiếp đến Nền tảng",
+        "tags": [
+          "Support Cases"
+        ]
+      }
+    },
     "/api/v1/support-cases/{id}": {
       "get": {
         "operationId": "SupportCasesController_getCaseDetail",
@@ -15226,6 +16158,122 @@
         "summary": "Admin cập nhật trạng thái xử lý và chốt kết luận cho hồ sơ hỗ trợ",
         "tags": [
           "Support Cases"
+        ]
+      }
+    },
+    "/api/v1/technical-issues": {
+      "post": {
+        "operationId": "TechnicalIssuesController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTechnicalIssueDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Báo lỗi kỹ thuật của nền tảng cho Admin",
+        "tags": [
+          "Technical Issues"
+        ]
+      },
+      "get": {
+        "operationId": "TechnicalIssuesController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Danh sách báo lỗi: người báo xem của mình, Admin xem tất cả",
+        "tags": [
+          "Technical Issues"
+        ]
+      }
+    },
+    "/api/v1/technical-issues/{id}": {
+      "get": {
+        "operationId": "TechnicalIssuesController_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Chi tiết một báo lỗi kỹ thuật",
+        "tags": [
+          "Technical Issues"
+        ]
+      }
+    },
+    "/api/v1/technical-issues/{id}/status": {
+      "patch": {
+        "operationId": "TechnicalIssuesController_updateStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTechnicalIssueStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "JWT-auth": []
+          }
+        ],
+        "summary": "Admin cập nhật trạng thái xử lý báo lỗi",
+        "tags": [
+          "Technical Issues"
         ]
       }
     },
@@ -16054,6 +17102,11 @@
             "type": "object",
             "nullable": true,
             "example": "Bệnh viện Tuyến Trung ương / Hạng Đặc biệt"
+          },
+          "imageUrl": {
+            "type": "object",
+            "nullable": true,
+            "description": "Ảnh đại diện của cơ sở y tế (URL dùng được ngay)"
           },
           "totalActiveDoctors": {
             "type": "number",
@@ -17122,6 +18175,20 @@
             "type": "string",
             "example": "https://cdn.famidoc.vn/cchn.pdf"
           },
+          "files": {
+            "type": "array",
+            "description": "Danh sách tệp scan của giấy tờ (tối đa 5)",
+            "example": [
+              {
+                "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "fileName": "cchn-trang-1.jpg",
+                "mimeType": "image/jpeg",
+                "size": 377856,
+                "uploadedAt": "2026-12-12T08:00:00.000Z",
+                "fileUrl": "/api/v1/doctors/{id}/credentials/{credentialId}/files/{fileId}"
+              }
+            ]
+          },
           "facilityVerified": {
             "type": "boolean",
             "example": true,
@@ -17162,6 +18229,11 @@
       "DoctorResponseDto": {
         "type": "object",
         "properties": {
+          "avatarUrl": {
+            "type": "object",
+            "nullable": true,
+            "description": "Ảnh đại diện (URL dùng được ngay)"
+          },
           "id": {
             "type": "string",
             "example": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
@@ -17408,17 +18480,17 @@
           },
           "phone": {
             "type": "string",
-            "description": "Số điện thoại di động Việt Nam đã chuẩn hóa của bác sĩ",
+            "description": "Số điện thoại di động Việt Nam của bác sĩ",
             "example": "0912345678"
           },
           "doctorName": {
             "type": "string",
             "description": "Họ và tên đầy đủ của bác sĩ",
-            "example": "BS. CKI Nguyễn Văn An"
+            "example": "Nguyễn Văn An"
           },
           "specialty": {
             "type": "string",
-            "description": "Chuyên khoa y tế",
+            "description": "Chuyên khoa y tế (theo danh mục hệ thống)",
             "example": "Y học gia đình",
             "default": "Y học gia đình"
           },
@@ -17428,8 +18500,8 @@
             "example": "BS.CKI"
           },
           "experienceYears": {
-            "type": "number",
-            "description": "Số năm kinh nghiệm hành nghề lâm sàng",
+            "type": "object",
+            "description": "Số năm kinh nghiệm hành nghề lâm sàng (0–60)",
             "example": 5,
             "default": 0
           },
@@ -17496,22 +18568,29 @@
           },
           "certificateNumber": {
             "type": "string",
-            "example": "CCHN-001234/BYT",
-            "description": "Số chứng chỉ / mã hiệu bằng cấp"
+            "example": "004128/BYT-CCHN",
+            "description": "Số chứng chỉ / mã hiệu bằng cấp (tối đa 100 ký tự)"
           },
           "issueDate": {
             "type": "string",
             "example": "2020-05-15",
-            "description": "Ngày cấp (định dạng YYYY-MM-DD hoặc ISO8601)"
+            "description": "Ngày cấp (định dạng YYYY-MM-DD)"
           },
           "issuingAuthority": {
             "type": "string",
-            "example": "Bộ Y tế Việt Nam",
-            "description": "Cơ quan có thẩm quyền cấp chứng chỉ"
+            "example": "Sở Y tế Hà Nội",
+            "description": "Cơ quan có thẩm quyền cấp (tối đa 200 ký tự)"
+          },
+          "keepFileIds": {
+            "description": "ID các tệp scan đã nộp trước đó muốn GIỮ LẠI (tối đa 5). Bỏ trống: giữ toàn bộ nếu không tải tệp mới, thay toàn bộ nếu có tải tệp mới.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "fileUrl": {
             "type": "string",
-            "description": "Đường dẫn file chứng chỉ (hệ thống tự sinh từ tệp scan tải lên)"
+            "description": "Không dùng — đường dẫn tệp do hệ thống tự sinh từ tệp scan tải lên"
           }
         },
         "required": [
@@ -17526,7 +18605,7 @@
         "properties": {
           "academicTitle": {
             "type": "string",
-            "description": "Học hàm / học vị (BS, ThS.BS, BS.CKI, PGS.TS...)",
+            "description": "Học hàm / học vị chuẩn: BS, BSNT, ThS.BS, BS.CKI, BS.CKII, TS.BS, PGS.TS.BS, GS.TS.BS. Bỏ trống thì giữ giá trị hiện tại.",
             "example": "BS.CKI"
           },
           "doctorDegree": {
@@ -17541,16 +18620,16 @@
               "PGS",
               "GS"
             ],
-            "description": "Trình độ chuẩn để tính giá (BS, BSNT, THS, CKI, CKII, TS, PGS, GS). Bỏ trống thì suy ra từ học hàm/học vị."
+            "description": "Chỉ Quản trị viên được đặt. Với bác sĩ, hệ thống luôn tự suy ra từ học hàm/học vị."
           },
           "specialty": {
             "type": "string",
-            "description": "Chuyên khoa hành nghề",
+            "description": "Chuyên khoa hành nghề (phải khớp danh mục chuyên khoa). Ưu tiên dùng specialtyIds.",
             "example": "Y học gia đình"
           },
           "clinicalTierId": {
             "type": "string",
-            "description": "UUID hạng lâm sàng bác sĩ từ danh mục"
+            "description": "Chỉ Quản trị viên được đặt: UUID hạng lâm sàng từ danh mục"
           },
           "degreeId": {
             "type": "string",
@@ -17561,7 +18640,7 @@
             "description": "UUID học hàm bác sĩ từ danh mục"
           },
           "specialtyIds": {
-            "description": "Danh sách UUID chuyên khoa từ danh mục (phần tử đầu là chuyên khoa chính)",
+            "description": "Danh sách UUID chuyên khoa từ danh mục (phần tử đầu là chuyên khoa chính, tối đa 5)",
             "type": "array",
             "items": {
               "type": "string"
@@ -17569,12 +18648,12 @@
           },
           "experienceYears": {
             "type": "number",
-            "description": "Số năm kinh nghiệm hành nghề",
+            "description": "Số năm kinh nghiệm hành nghề (0 - 60)",
             "example": 6
           },
           "bio": {
             "type": "string",
-            "description": "Tiểu sử chuyên môn & kinh nghiệm công tác của bác sĩ"
+            "description": "Tiểu sử chuyên môn & kinh nghiệm công tác (tối đa 2000 ký tự). Gửi chuỗi rỗng để xoá."
           },
           "credentials": {
             "description": "Danh sách đầy đủ 3 loại văn bằng chứng chỉ: CCHN, Bằng tốt nghiệp, Chứng nhận Y học gia đình",
@@ -17587,6 +18666,20 @@
         "required": [
           "credentials"
         ]
+      },
+      "UpdateDoctorBasicProfileDto": {
+        "type": "object",
+        "properties": {
+          "bio": {
+            "type": "string",
+            "description": "Giới thiệu (tối đa 2000 ký tự). Gửi chuỗi rỗng để xoá."
+          },
+          "experienceYears": {
+            "type": "number",
+            "description": "Số năm kinh nghiệm (0 - 60)",
+            "example": 8
+          }
+        }
       },
       "FacilityVerifyCredentialsDto": {
         "type": "object",
@@ -17711,6 +18804,11 @@
       "FacilityResponseDto": {
         "type": "object",
         "properties": {
+          "avatarUrl": {
+            "type": "object",
+            "nullable": true,
+            "description": "Ảnh đại diện (URL dùng được ngay)"
+          },
           "id": {
             "type": "string",
             "example": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
@@ -17735,9 +18833,21 @@
             "type": "string",
             "example": "123 Giải Phóng, Phường Đồng Tâm, Quận Hai Bà Trưng, Hà Nội"
           },
+          "provinceName": {
+            "type": "object",
+            "nullable": true
+          },
+          "wardName": {
+            "type": "object",
+            "nullable": true
+          },
           "hotline": {
             "type": "string",
             "example": "19001234"
+          },
+          "contactEmail": {
+            "type": "object",
+            "nullable": true
           },
           "bankName": {
             "type": "string",
@@ -18146,6 +19256,19 @@
           "pendingRescheduleCount"
         ]
       },
+      "UpdateFacilityBasicProfileDto": {
+        "type": "object",
+        "properties": {
+          "hotline": {
+            "type": "string",
+            "example": "19001234"
+          },
+          "contactEmail": {
+            "type": "string",
+            "example": "contact@ansinhhospital.vn"
+          }
+        }
+      },
       "SubmitFacilityLegalProfileDto": {
         "type": "object",
         "properties": {
@@ -18153,6 +19276,11 @@
             "type": "string",
             "description": "Tên pháp nhân cơ sở y tế theo Giấy phép hoạt động",
             "example": "Bệnh viện Đa khoa Quốc tế An Sinh"
+          },
+          "representativeName": {
+            "type": "string",
+            "description": "Họ và tên người đại diện pháp luật / liên hệ của cơ sở y tế (CSYT được phép chỉnh sửa)",
+            "example": "Nguyễn Văn Tuấn"
           },
           "licenseNumber": {
             "type": "string",
@@ -18168,6 +19296,16 @@
             "type": "string",
             "description": "Địa chỉ trụ sở chính thức của cơ sở y tế theo Giấy phép",
             "example": "123 Giải Phóng, Phường Đồng Tâm, Quận Hai Bà Trưng, Hà Nội"
+          },
+          "provinceName": {
+            "type": "string",
+            "description": "Tỉnh/Thành phố; bắt buộc khi đổi địa chỉ",
+            "example": "Thành phố Hà Nội"
+          },
+          "wardName": {
+            "type": "string",
+            "description": "Phường/Xã; bắt buộc khi đổi địa chỉ",
+            "example": "Phường Bạch Mai"
           },
           "hotline": {
             "type": "string",
@@ -18355,6 +19493,134 @@
           "action"
         ]
       },
+      "SubmitDoctorRevisionDto": {
+        "type": "object",
+        "properties": {
+          "academicTitle": {
+            "type": "string",
+            "description": "Học hàm / học vị chuẩn: BS, BSNT, ThS.BS, BS.CKI, BS.CKII, TS.BS, PGS.TS.BS, GS.TS.BS. Bỏ trống thì giữ giá trị hiện tại.",
+            "example": "BS.CKI"
+          },
+          "specialty": {
+            "type": "string",
+            "description": "Chuyên khoa hành nghề (phải khớp danh mục chuyên khoa). Ưu tiên dùng specialtyIds.",
+            "example": "Y học gia đình"
+          },
+          "degreeId": {
+            "type": "string",
+            "description": "UUID học vị bác sĩ từ danh mục"
+          },
+          "academicTitleId": {
+            "type": "string",
+            "description": "UUID học hàm bác sĩ từ danh mục"
+          },
+          "specialtyIds": {
+            "description": "Danh sách UUID chuyên khoa từ danh mục (phần tử đầu là chuyên khoa chính, tối đa 5)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "credentials": {
+            "description": "Danh sách đầy đủ 3 loại văn bằng chứng chỉ: CCHN, Bằng tốt nghiệp, Chứng nhận Y học gia đình",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CredentialItemDto"
+            }
+          }
+        }
+      },
+      "SubmitFacilityRevisionDto": {
+        "type": "object",
+        "properties": {
+          "facilityName": {
+            "type": "string",
+            "description": "Tên pháp nhân cơ sở y tế theo Giấy phép hoạt động",
+            "example": "Bệnh viện Đa khoa Quốc tế An Sinh"
+          },
+          "representativeName": {
+            "type": "string",
+            "description": "Họ và tên người đại diện pháp luật / liên hệ của cơ sở y tế (CSYT được phép chỉnh sửa)",
+            "example": "Nguyễn Văn Tuấn"
+          },
+          "licenseNumber": {
+            "type": "string",
+            "description": "Số Giấy phép hoạt động khám bệnh, chữa bệnh (GPHĐ) do Bộ Y tế / Sở Y tế cấp",
+            "example": "01293/BYT-GPHĐ"
+          },
+          "taxCode": {
+            "type": "string",
+            "description": "Mã số thuế doanh nghiệp (10 hoặc 13 chữ số)",
+            "example": "0102030405"
+          },
+          "address": {
+            "type": "string",
+            "description": "Địa chỉ trụ sở chính thức của cơ sở y tế theo Giấy phép",
+            "example": "123 Giải Phóng, Phường Đồng Tâm, Quận Hai Bà Trưng, Hà Nội"
+          },
+          "provinceName": {
+            "type": "string",
+            "description": "Tỉnh/Thành phố; bắt buộc khi đổi địa chỉ",
+            "example": "Thành phố Hà Nội"
+          },
+          "wardName": {
+            "type": "string",
+            "description": "Phường/Xã; bắt buộc khi đổi địa chỉ",
+            "example": "Phường Bạch Mai"
+          },
+          "bankName": {
+            "type": "string",
+            "description": "Tên ngân hàng mở tài khoản phục vụ quyết toán doanh thu B2B",
+            "example": "Ngân hàng TMCP Ngoại thương Việt Nam (Vietcombank)"
+          },
+          "bankBin": {
+            "type": "string",
+            "description": "Mã BIN ngân hàng theo chuẩn NAPAS / VietQR (VD: 970436)",
+            "example": "970436"
+          },
+          "bankCode": {
+            "type": "string",
+            "description": "Mã viết tắt ngân hàng theo chuẩn NAPAS / VietQR (VD: VCB)",
+            "example": "VCB"
+          },
+          "bankAccountNumber": {
+            "type": "string",
+            "description": "Số tài khoản ngân hàng thụ hưởng của cơ sở y tế (tối đa 19 ký tự chữ/số)",
+            "example": "0011002233445"
+          },
+          "bankAccountHolder": {
+            "type": "string",
+            "description": "Tên chủ tài khoản (phải đúng tên pháp nhân hoặc người đại diện hợp pháp)",
+            "example": "CONG TY CO PHAN BENH VIEN AN SINH"
+          },
+          "licenseIssuer": {
+            "type": "string",
+            "description": "Cơ quan cấp Giấy phép hoạt động KBCB",
+            "example": "Bộ Y tế - Cục Quản lý Khám chữa bệnh"
+          },
+          "licenseDate": {
+            "type": "string",
+            "description": "Ngày cấp Giấy phép hoạt động KBCB (YYYY-MM-DD)",
+            "example": "2024-05-15"
+          }
+        }
+      },
+      "ReviewProfileRevisionDto": {
+        "type": "object",
+        "properties": {
+          "approved": {
+            "type": "boolean",
+            "example": true
+          },
+          "rejectionReason": {
+            "type": "string",
+            "description": "Bắt buộc khi từ chối"
+          }
+        },
+        "required": [
+          "approved"
+        ]
+      },
       "MemberHealthDeclarationDto": {
         "type": "object",
         "properties": {
@@ -18503,6 +19769,10 @@
             "type": "string",
             "description": "Mối quan hệ của đầu mối liên hệ tại điểm khám với bệnh nhân/người đại diện",
             "example": "Bố / Người chăm sóc tại nhà"
+          },
+          "isProxyRegistration": {
+            "type": "boolean",
+            "description": "Hình thức đăng ký gia đình đã chọn: true = Đăng ký hộ cho người thân (không gồm Chủ hộ), false = Chủ hộ trực tiếp tham gia. Máy chủ đối chiếu với danh sách patientIds."
           }
         },
         "required": [
@@ -18602,6 +19872,10 @@
             "type": "string",
             "description": "Mối quan hệ của đầu mối liên hệ tại điểm khám với bệnh nhân/người đại diện",
             "example": "Bố / Người chăm sóc tại nhà"
+          },
+          "isProxyRegistration": {
+            "type": "boolean",
+            "description": "Hình thức đăng ký gia đình đã chọn: true = Đăng ký hộ cho người thân (không gồm Chủ hộ), false = Chủ hộ trực tiếp tham gia. Máy chủ đối chiếu với danh sách patientIds."
           }
         },
         "required": [
@@ -19815,15 +21089,19 @@
             "description": "Mã băm SHA-256 của bản điều khoản bàn giao bác sĩ thay thế (bắt buộc khi APPROVE)",
             "example": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
           },
+          "rejectAction": {
+            "type": "string",
+            "enum": [
+              "WAIT_ANOTHER",
+              "TERMINATE"
+            ],
+            "description": "Bắt buộc khi REJECT: WAIT_ANOTHER chờ CSYT đề xuất bác sĩ khác, TERMINATE chấm dứt hợp đồng ngay",
+            "example": "WAIT_ANOTHER"
+          },
           "reason": {
             "type": "string",
-            "description": "Lý do từ chối bác sĩ thay thế (bắt buộc khi REJECT; tùy chọn tối đa 1000 ký tự khi APPROVE)",
-            "example": "Gia đình mong muốn bác sĩ có chuyên sâu hơn về nội tim mạch"
-          },
-          "requestAnotherDoctor": {
-            "type": "boolean",
-            "description": "Khi từ chối: true để yêu cầu CSYT đề xuất bác sĩ khác (quay lại OPEN), false để chuyển trạng thái ESCALATED_NO_REPLACEMENT",
-            "default": true
+            "description": "Lý do / ghi chú của gia đình. Bắt buộc từ 10 đến 2000 ký tự khi chấm dứt hợp đồng (TERMINATE), tùy chọn trong các trường hợp còn lại",
+            "example": "Gia đình không còn nhu cầu tiếp tục gói chăm sóc với bác sĩ khác"
           }
         },
         "required": [
@@ -19841,6 +21119,42 @@
         },
         "required": [
           "reason"
+        ]
+      },
+      "TerminateIncidentContractDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Lý do Quản trị viên chấm dứt hợp đồng từ hồ sơ sự cố",
+            "example": "Cơ sở y tế xác nhận không còn bác sĩ phù hợp để tiếp nhận"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "WithdrawReplacementProposalDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "description": "Ghi chú của Cơ sở y tế khi rút đề xuất",
+            "example": "Cơ sở muốn đề xuất bác sĩ có lịch trống phù hợp hơn"
+          }
+        }
+      },
+      "CloseIncidentDoctorResumedDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "description": "Ghi chú xác nhận bác sĩ đã hồi phục và tiếp tục phụ trách",
+            "example": "Bác sĩ đã xuất viện và quay lại làm việc"
+          }
+        },
+        "required": [
+          "note"
         ]
       },
       "SendCareMessageDto": {
@@ -21439,10 +22753,21 @@
               "NO_VIOLATION",
               "WARNING",
               "SERVICE_CORRECTION",
-              "REFERRED_TO_FACILITY"
+              "REFERRED_TO_FACILITY",
+              "ACCEPTED_REASON"
             ],
             "description": "Kết quả phân định khiếu nại (bắt buộc khi action là RESOLVE)",
             "example": "SERVICE_CORRECTION"
+          },
+          "skipFacilityReview": {
+            "type": "boolean",
+            "description": "Chỉ với action RESOLVE: Admin giải quyết khi CSYT chưa gửi biên bản xác minh sau 24 giờ kể từ lúc xác nhận khiếu nại."
+          },
+          "makeupGraceDays": {
+            "type": "number",
+            "description": "Chỉ với action RESOLVE (DOCTOR_ABSENT, kết quả WARNING/SERVICE_CORRECTION/ACCEPTED_REASON): số ngày (1-7) cho phép xếp/đổi lịch khám bù sau ngày hết hạn hợp đồng. Không thay đổi endDate của hợp đồng.",
+            "minimum": 1,
+            "maximum": 7
           }
         },
         "required": [
@@ -21477,12 +22802,6 @@
             "description": "Họ và tên hiển thị của người dùng",
             "example": "Nguyễn Văn A",
             "maxLength": 100
-          },
-          "avatarUrl": {
-            "type": "string",
-            "description": "Đường dẫn ảnh đại diện (phải bắt đầu bằng https://)",
-            "example": "https://storage.famidoc.vn/avatars/user_123.jpg",
-            "maxLength": 255
           },
           "address": {
             "type": "string",
@@ -22281,13 +23600,16 @@
               "CENTRAL"
             ]
           },
+          "facilityTierId": {
+            "type": "string",
+            "description": "UUID hạng CSYT trong bảng facility_tier_catalogs (tự đồng bộ facilityTier & technicalLevel)"
+          },
           "verified": {
             "type": "boolean",
             "description": "true = xác nhận hạng (có hiệu lực tính giá); false = bỏ xác nhận"
           }
         },
         "required": [
-          "facilityTier",
           "verified"
         ]
       },
@@ -22434,6 +23756,16 @@
             "type": "string",
             "description": "Mô tả nhu cầu chăm sóc sức khỏe (không nhập thông tin định danh PII)",
             "example": "Gia đình có ông bà bị tăng huyết áp nhẹ cần bác sĩ theo dõi định kỳ tại nhà."
+          },
+          "includeNearbyAreas": {
+            "type": "boolean",
+            "description": "Cho phép gợi ý bác sĩ ở quận/phường lân cận trong cùng thành phố",
+            "default": true
+          },
+          "useFamilyHealthProfile": {
+            "type": "boolean",
+            "description": "Sử dụng tóm tắt sức khỏe gia đình đã ẩn danh (không PII) để chấm điểm",
+            "default": true
           }
         },
         "required": [
@@ -22533,9 +23865,68 @@
           "vacancyWeight": {
             "type": "number",
             "description": "Trọng số độ trống slot đối tác [0..1]",
-            "example": 0.3,
+            "example": 0.1,
             "minimum": 0,
             "maximum": 1
+          },
+          "tieBreakerMode": {
+            "type": "string",
+            "description": "Chiến lược xếp hạng khi ưu tiên độ phù hợp hoặc chia đều slot",
+            "enum": [
+              "FIT_AND_AREA_FIRST",
+              "LOAD_BALANCE"
+            ],
+            "example": "FIT_AND_AREA_FIRST"
+          },
+          "defaultIncludeNearbyAreas": {
+            "type": "boolean",
+            "description": "Mặc định bật gợi ý quận/khu vực lân cận khi gia đình tìm bác sĩ",
+            "example": true
+          },
+          "fallbackAreaWeight": {
+            "type": "number",
+            "description": "Trọng số độ gần địa chỉ khi dùng chấm điểm fallback [0..1]",
+            "example": 0.5,
+            "minimum": 0,
+            "maximum": 1
+          },
+          "maxAlternatives": {
+            "type": "number",
+            "description": "Số lượng bác sĩ thay thế tối đa trả về ngoài Top 1 [0..10]",
+            "example": 3,
+            "minimum": 0,
+            "maximum": 10
+          },
+          "sessionTtlHours": {
+            "type": "number",
+            "description": "Thời hạn hiệu lực của phiên matching (giờ) [1..168]",
+            "example": 24,
+            "minimum": 1,
+            "maximum": 168
+          },
+          "minCandidatesBeforeRelax": {
+            "type": "number",
+            "description": "Ngưỡng số ứng viên tối thiểu trước khi nới lỏng học vị [1..20]",
+            "example": 4,
+            "minimum": 1,
+            "maximum": 20
+          },
+          "allowFamilyProfilePrefill": {
+            "type": "boolean",
+            "description": "Cho phép tự động nạp hồ sơ bệnh nền gia đình khi mở wizard",
+            "example": true
+          },
+          "promptInstruction": {
+            "type": "string",
+            "description": "Chỉ dẫn bổ sung cho AI khi chấm điểm ứng viên (tối đa 255 ký tự)",
+            "maxLength": 255
+          },
+          "scoreCriteriaDescriptions": {
+            "description": "Mô tả 5 mức điểm score (0..4) gửi cho AI",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -22585,6 +23976,10 @@
         "type": "object",
         "properties": {}
       },
+      "CreateFacilityRequestCaseDto": {
+        "type": "object",
+        "properties": {}
+      },
       "PostSupportMessageDto": {
         "type": "object",
         "properties": {}
@@ -22592,6 +23987,61 @@
       "UpdateSupportCaseStatusDto": {
         "type": "object",
         "properties": {}
+      },
+      "CreateTechnicalIssueDto": {
+        "type": "object",
+        "properties": {
+          "area": {
+            "type": "string",
+            "enum": [
+              "VIDEO_CALL",
+              "CHAT",
+              "MEDICAL_RECORD",
+              "OTHER"
+            ]
+          },
+          "issueType": {
+            "type": "string",
+            "example": "NO_AUDIO"
+          },
+          "encounterId": {
+            "type": "string",
+            "description": "Ca khám đang gặp lỗi (nếu có)"
+          },
+          "description": {
+            "type": "string",
+            "description": "Mô tả ngắn gọn lỗi gặp phải (10 - 1000 ký tự)"
+          },
+          "context": {
+            "type": "object",
+            "description": "Ngữ cảnh kỹ thuật tự thu thập (trình duyệt, trạng thái kết nối...). Không gửi nội dung bệnh án."
+          }
+        },
+        "required": [
+          "area",
+          "issueType",
+          "description"
+        ]
+      },
+      "UpdateTechnicalIssueStatusDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "IN_REVIEW",
+              "RESOLVED",
+              "CLOSED"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "description": "Bắt buộc khi RESOLVED hoặc CLOSED: nội dung đã xử lý gửi lại cho người báo lỗi."
+          }
+        },
+        "required": [
+          "status"
+        ]
       },
       "SubmitManualDrugDto": {
         "type": "object",

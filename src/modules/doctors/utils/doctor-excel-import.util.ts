@@ -10,27 +10,154 @@ import {
   normalizeVietnameseMobilePhone,
   VN_MOBILE_PHONE_REGEX,
 } from './vietnamese-phone.util';
+import {
+  CANONICAL_DOCTOR_TITLE_OPTIONS,
+  cleanMultiline,
+  cleanSingleLine,
+  DEFAULT_DOCTOR_SPECIALTY_NAME,
+  DOCTOR_ACADEMIC_TITLE_MAX,
+  DOCTOR_BIO_MAX,
+  DOCTOR_TITLE_HINT,
+  normalizeDoctorEmail,
+  parseDoctorTitle,
+  parseExperienceYears,
+  validateDoctorEmail,
+  validateDoctorName,
+  validateSpecialtyText,
+} from './doctor-provision-validation.util';
 
 export { normalizeVietnameseMobilePhone };
 
-export const DEFAULT_DOCTOR_SPECIALTY = 'Y học gia đình';
+export const DEFAULT_DOCTOR_SPECIALTY = DEFAULT_DOCTOR_SPECIALTY_NAME;
 
+/** Danh sách dự phòng khi chưa đọc được danh mục chuyên khoa từ CSDL. */
 export const SUGGESTED_SPECIALTIES = [
-  'Khoa Y học Gia đình',
-  'Khoa Nội Tổng quát',
-  'Khoa Nhi',
-  'Khoa Cấp cứu & Y tế Gia đình',
-  'Khoa Nội tiết',
+  'Y học gia đình',
+  'Nội tổng quát',
+  'Nhi khoa',
+  'Lão khoa & Bệnh mạn tính',
+  'Tim mạch & Chuyển hóa',
+  'Nội tiết & Đái tháo đường',
 ] as const;
 
-export const SUGGESTED_ACADEMIC_TITLES = [
-  'BS',
-  'ThS.BS',
-  'BS.CKI',
-  'BS.CKII',
-  'TS.BS',
-  'PGS.TS.BS',
-] as const;
+export const SUGGESTED_ACADEMIC_TITLES = CANONICAL_DOCTOR_TITLE_OPTIONS;
+
+export interface DoctorImportTemplateOptions {
+  /** Tên chuyên khoa đang hoạt động trong danh mục CSDL */
+  specialties?: readonly string[];
+  /** Học hàm / học vị chuẩn */
+  academicTitles?: readonly string[];
+}
+
+/** Một dòng thông tin bác sĩ đã được kiểm tra (chưa đối chiếu danh mục chuyên khoa). */
+export interface ValidatedDoctorFields {
+  doctorName: string;
+  email: string;
+  phone: string;
+  /** Chuyên khoa người dùng nhập (đã làm sạch); rỗng → mặc định */
+  specialty: string;
+  /** Nhãn học hàm/học vị chuẩn hoá, VD "BS.CKI" */
+  academicTitle?: string;
+  experienceYears: number;
+  bio?: string;
+}
+
+/**
+ * Validate các trường của 1 bác sĩ (dùng chung cho Excel preview & confirm).
+ * Trả về danh sách lỗi tiếng Việt; rỗng nghĩa là hợp lệ.
+ */
+export function validateDoctorProvisionFields(raw: {
+  doctorName?: unknown;
+  email?: unknown;
+  phone?: unknown;
+  specialty?: unknown;
+  academicTitle?: unknown;
+  experienceYears?: unknown;
+  bio?: unknown;
+}): {
+  errors: string[];
+  fieldErrors: Array<{ field: keyof ValidatedDoctorFields; message: string }>;
+  value: ValidatedDoctorFields;
+} {
+  const fieldErrors: Array<{
+    field: keyof ValidatedDoctorFields;
+    message: string;
+  }> = [];
+  const errors = {
+    push: (field: keyof ValidatedDoctorFields, message: string) =>
+      fieldErrors.push({ field, message }),
+  };
+  const doctorName = cleanSingleLine(raw.doctorName);
+  const email = normalizeDoctorEmail(raw.email);
+  const phone = normalizeVietnameseMobilePhone(
+    typeof raw.phone === 'string' || typeof raw.phone === 'number'
+      ? String(raw.phone)
+      : '',
+  );
+  const specialtyInput = cleanSingleLine(raw.specialty);
+  const titleInput = cleanSingleLine(raw.academicTitle);
+  const bio = cleanMultiline(raw.bio);
+
+  const nameError = validateDoctorName(doctorName);
+  if (nameError) errors.push('doctorName', nameError);
+
+  const emailError = validateDoctorEmail(email);
+  if (emailError) errors.push('email', emailError);
+
+  if (!phone) {
+    errors.push('phone', 'Thiếu số điện thoại');
+  } else if (!VN_MOBILE_PHONE_REGEX.test(phone)) {
+    errors.push(
+      'phone',
+      'Số điện thoại không đúng định dạng di động Việt Nam (10 số, bắt đầu 03/05/07/08/09)',
+    );
+  }
+
+  if (specialtyInput) {
+    const specialtyError = validateSpecialtyText(specialtyInput);
+    if (specialtyError) errors.push('specialty', specialtyError);
+  }
+
+  let academicTitle: string | undefined;
+  if (titleInput) {
+    if (titleInput.length > DOCTOR_ACADEMIC_TITLE_MAX) {
+      errors.push(
+        'academicTitle',
+        `Học hàm / học vị tối đa ${DOCTOR_ACADEMIC_TITLE_MAX} ký tự`,
+      );
+    } else {
+      const parsedTitle = parseDoctorTitle(titleInput);
+      if (!parsedTitle) errors.push('academicTitle', DOCTOR_TITLE_HINT);
+      else academicTitle = parsedTitle.label;
+    }
+  }
+
+  if (bio.length > DOCTOR_BIO_MAX) {
+    errors.push('bio', `Tiểu sử chuyên môn tối đa ${DOCTOR_BIO_MAX} ký tự`);
+  }
+
+  const experience = parseExperienceYears(
+    typeof raw.experienceYears === 'number' ||
+      typeof raw.experienceYears === 'string'
+      ? raw.experienceYears
+      : undefined,
+  );
+  if (experience.error) errors.push('experienceYears', experience.error);
+
+  return {
+    errors: fieldErrors.map((e) => e.message),
+    fieldErrors,
+    value: {
+      doctorName,
+      email,
+      phone,
+      specialty: specialtyInput,
+      ...(academicTitle ? { academicTitle } : {}),
+      experienceYears: experience.value,
+      ...(bio ? { bio } : {}),
+    },
+  };
+}
 
 export type ParsedExcelRowResult =
   | {
@@ -87,8 +214,6 @@ const HEADER_ALIASES: Record<string, MappedColumnField> = {
   bio: 'bio',
 };
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 function normalizeHeaderKey(raw: string): string {
   return raw
     .normalize('NFD')
@@ -143,7 +268,11 @@ export function normalizeEmailValue(raw: string): string {
   return raw.trim().toLowerCase();
 }
 
-function appendDoctorImportGuideSheet(workbook: ExcelJS.Workbook): void {
+function appendDoctorImportGuideSheet(
+  workbook: ExcelJS.Workbook,
+  specialties: readonly string[],
+  academicTitles: readonly string[],
+): void {
   const guideSheet = workbook.addWorksheet('Hướng dẫn');
   guideSheet.columns = [
     { header: 'Mục', key: 'topic', width: 28 },
@@ -174,27 +303,53 @@ function appendDoctorImportGuideSheet(workbook: ExcelJS.Workbook): void {
       'Nếu bạn giữ nguyên bác sĩ đã tạo ở lần trước trong file này (trùng cả Email và Số điện thoại tại chính CSYT), hệ thống sẽ tự động bỏ qua an toàn.',
     ],
     [
-      'Số điện thoại',
-      'Định dạng di động Việt Nam (10 số bắt đầu 03, 05, 07, 08, 09). Cột đã cài sẵn định dạng Text để không bị mất số 0 đầu.',
+      'Họ và tên',
+      '2–100 ký tự, chỉ gồm chữ cái (có dấu), khoảng trắng và dấu . \' -. Không chứa chữ số/ký tự đặc biệt. Không cần ghi học vị vào tên (đã có cột Học hàm / Học vị).',
     ],
     [
-      'Chuyên khoa & Học vị',
-      'Có danh sách gợi ý sẵn; bạn vẫn có thể nhập chuyên khoa hoặc học vị khác phù hợp. Nếu để trống Chuyên khoa, mặc định là "Y học gia đình".',
+      'Email',
+      'Email đăng nhập duy nhất, tối đa 150 ký tự, đúng định dạng (VD: ten.bacsi@benhvien.vn). Không trùng với tài khoản đã có trên hệ thống.',
+    ],
+    [
+      'Số điện thoại',
+      'Định dạng di động Việt Nam (10 số bắt đầu 03, 05, 07, 08, 09). Cột đã cài sẵn định dạng Text để không bị mất số 0 đầu. Không trùng với tài khoản đã có.',
+    ],
+    [
+      'Chuyên khoa',
+      `Chọn từ danh sách thả xuống (theo danh mục hệ thống): ${specialties.join('; ')}. Nếu để trống, mặc định là "${DEFAULT_DOCTOR_SPECIALTY}".`,
+    ],
+    [
+      'Học hàm / Học vị',
+      `Không bắt buộc. Chọn từ danh sách thả xuống: ${academicTitles.join('; ')}.`,
     ],
     [
       'Số năm kinh nghiệm',
       'Số nguyên từ 0 đến 60. Nếu để trống, mặc định là 0.',
     ],
     [
+      'Tiểu sử chuyên môn',
+      'Không bắt buộc, tối đa 2000 ký tự.',
+    ],
+    [
       'Ví dụ 1 dòng hợp lệ',
-      'BS. CKI Nguyễn Văn An | bs.an@benhvien.vn | 0912345678 | Khoa Y học Gia đình | BS.CKI | 8 | 8 năm kinh nghiệm khám gia đình',
+      `Nguyễn Văn An | bs.an@benhvien.vn | 0912345678 | ${specialties[0] ?? DEFAULT_DOCTOR_SPECIALTY} | BS.CKI | 8 | 8 năm kinh nghiệm khám gia đình`,
     ],
   ];
 
   guideRows.forEach((row) => guideSheet.addRow(row));
 }
 
-export async function buildDoctorImportTemplateWorkbookBuffer(): Promise<Buffer> {
+export async function buildDoctorImportTemplateWorkbookBuffer(
+  options: DoctorImportTemplateOptions = {},
+): Promise<Buffer> {
+  const specialties =
+    options.specialties && options.specialties.length > 0
+      ? options.specialties
+      : SUGGESTED_SPECIALTIES;
+  const academicTitles =
+    options.academicTitles && options.academicTitles.length > 0
+      ? options.academicTitles
+      : SUGGESTED_ACADEMIC_TITLES;
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'FamiDoc';
   workbook.created = new Date();
@@ -240,8 +395,18 @@ export async function buildDoctorImportTemplateWorkbookBuffer(): Promise<Buffer>
     };
   });
 
-  const specialtyFormula = `"${SUGGESTED_SPECIALTIES.join(',')}"`;
-  const academicFormula = `"${SUGGESTED_ACADEMIC_TITLES.join(',')}"`;
+  // Danh mục đặt ở sheet ẩn để dropdown không bị giới hạn 255 ký tự của Excel
+  const listSheet = workbook.addWorksheet('DanhMuc', { state: 'veryHidden' });
+  listSheet.getCell(1, 1).value = 'Chuyên khoa';
+  listSheet.getCell(1, 2).value = 'Học hàm / Học vị';
+  specialties.forEach((name, idx) => {
+    listSheet.getCell(idx + 2, 1).value = name;
+  });
+  academicTitles.forEach((title, idx) => {
+    listSheet.getCell(idx + 2, 2).value = title;
+  });
+  const specialtyFormula = `DanhMuc!$A$2:$A$${specialties.length + 1}`;
+  const academicFormula = `DanhMuc!$B$2:$B$${academicTitles.length + 1}`;
 
   for (let rowIdx = 2; rowIdx <= MAX_BULK_IMPORT_READ_ROWS + 1; rowIdx += 1) {
     const phoneCell = sheet.getCell(rowIdx, 3);
@@ -251,7 +416,10 @@ export async function buildDoctorImportTemplateWorkbookBuffer(): Promise<Buffer>
     specialtyCell.dataValidation = {
       type: 'list',
       allowBlank: true,
-      showErrorMessage: false,
+      showErrorMessage: true,
+      errorStyle: 'stop',
+      errorTitle: 'Chuyên khoa không hợp lệ',
+      error: 'Vui lòng chọn chuyên khoa trong danh sách thả xuống.',
       formulae: [specialtyFormula],
     };
 
@@ -259,12 +427,27 @@ export async function buildDoctorImportTemplateWorkbookBuffer(): Promise<Buffer>
     academicCell.dataValidation = {
       type: 'list',
       allowBlank: true,
-      showErrorMessage: false,
+      showErrorMessage: true,
+      errorStyle: 'stop',
+      errorTitle: 'Học hàm / học vị không hợp lệ',
+      error: 'Vui lòng chọn học hàm / học vị trong danh sách thả xuống.',
       formulae: [academicFormula],
+    };
+
+    const expCell = sheet.getCell(rowIdx, 6);
+    expCell.dataValidation = {
+      type: 'whole',
+      operator: 'between',
+      allowBlank: true,
+      showErrorMessage: true,
+      errorStyle: 'stop',
+      errorTitle: 'Số năm kinh nghiệm không hợp lệ',
+      error: 'Nhập số nguyên từ 0 đến 60.',
+      formulae: [0, 60],
     };
   }
 
-  appendDoctorImportGuideSheet(workbook);
+  appendDoctorImportGuideSheet(workbook, specialties, academicTitles);
 
   const output = await workbook.xlsx.writeBuffer();
   return Buffer.isBuffer(output) ? output : Buffer.from(output);
@@ -316,57 +499,7 @@ function validateAndBuildParsedDoctorRow(
   rowNumber: number,
   rawValues: Record<MappedColumnField, string>,
 ): ParsedExcelRowResult {
-  const errors: string[] = [];
-  const doctorName = rawValues.doctorName.trim();
-  const email = normalizeEmailValue(rawValues.email);
-  const phone = normalizeVietnameseMobilePhone(rawValues.phone);
-  const specialty = rawValues.specialty.trim() || DEFAULT_DOCTOR_SPECIALTY;
-  const academicTitle = rawValues.academicTitle.trim() || undefined;
-  const bio = rawValues.bio.trim() || undefined;
-
-  if (!doctorName) {
-    errors.push('Thiếu họ và tên bác sĩ');
-  } else if (doctorName.length < 2 || doctorName.length > 100) {
-    errors.push('Họ và tên bác sĩ phải từ 2 đến 100 ký tự');
-  }
-
-  if (!email) {
-    errors.push('Thiếu email');
-  } else if (!EMAIL_REGEX.test(email) || email.length > 150) {
-    errors.push('Email không đúng định dạng hợp lệ');
-  }
-
-  if (!phone) {
-    errors.push('Thiếu số điện thoại');
-  } else if (!VN_MOBILE_PHONE_REGEX.test(phone)) {
-    errors.push('Số điện thoại không đúng định dạng di động Việt Nam');
-  }
-
-  if (specialty.length > 100) {
-    errors.push('Chuyên khoa tối đa 100 ký tự');
-  }
-
-  if (academicTitle && academicTitle.length > 50) {
-    errors.push('Học hàm / học vị tối đa 50 ký tự');
-  }
-
-  if (bio && bio.length > 2000) {
-    errors.push('Tiểu sử chuyên môn tối đa 2000 ký tự');
-  }
-
-  let experienceYears = 0;
-  if (rawValues.experienceYears !== '') {
-    if (!/^-?\d+$/.test(rawValues.experienceYears)) {
-      errors.push('Số năm kinh nghiệm phải là số nguyên');
-    } else {
-      const parsedExp = Number(rawValues.experienceYears);
-      if (!Number.isInteger(parsedExp) || parsedExp < 0 || parsedExp > 60) {
-        errors.push('Số năm kinh nghiệm phải từ 0 đến 60');
-      } else {
-        experienceYears = parsedExp;
-      }
-    }
-  }
+  const { errors, value } = validateDoctorProvisionFields(rawValues);
 
   if (errors.length > 0) {
     return {
@@ -391,13 +524,13 @@ function validateAndBuildParsedDoctorRow(
     isValid: true,
     row: {
       rowNumber,
-      doctorName,
-      email,
-      phone,
-      specialty,
-      ...(academicTitle ? { academicTitle } : {}),
-      experienceYears,
-      ...(bio ? { bio } : {}),
+      doctorName: value.doctorName,
+      email: value.email,
+      phone: value.phone,
+      specialty: value.specialty || DEFAULT_DOCTOR_SPECIALTY,
+      ...(value.academicTitle ? { academicTitle: value.academicTitle } : {}),
+      experienceYears: value.experienceYears,
+      ...(value.bio ? { bio: value.bio } : {}),
     },
   };
 }

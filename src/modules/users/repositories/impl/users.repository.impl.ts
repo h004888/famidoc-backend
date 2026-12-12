@@ -7,6 +7,7 @@ import {
   type UserProfile,
 } from '../interfaces/users.repository.interface';
 import type { UpdateProfileDto } from '../../dtos/update-profile.dto';
+import { resolveAvatarUrl } from '../../../../shared/utils/avatar-url.util';
 
 const profileWithFamilySelect = {
   ...profileSelect,
@@ -57,6 +58,7 @@ function formatUserProfile(raw: RawUserProfileWithFamily): UserProfile {
 
   return {
     ...base,
+    avatarUrl: resolveAvatarUrl(base.avatarUrl),
     address: familyUnit?.homeAddress ?? null,
     birthDate: selfPatient?.dateOfBirth
       ? selfPatient.dateOfBirth.toISOString().slice(0, 10)
@@ -85,7 +87,6 @@ export class UsersRepositoryImpl implements IUsersRepository {
     return this.prisma.$transaction(async (tx) => {
       const userData: Prisma.UserUpdateInput = {};
       if (dto.fullName !== undefined) userData.fullName = dto.fullName;
-      if (dto.avatarUrl !== undefined) userData.avatarUrl = dto.avatarUrl;
 
       if (Object.keys(userData).length > 0) {
         await tx.user.update({

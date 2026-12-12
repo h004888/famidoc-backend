@@ -44,6 +44,7 @@ import {
   computeProfileCompleteness,
   isValidBloodType,
   isValidPatientFullName,
+  isYoungerThan,
 } from '../../utils/profile-completeness.util';
 
 const DUPLICATE_CONFLICT_MESSAGES: Record<DuplicatePatientConflict, string> = {
@@ -233,6 +234,19 @@ export class PatientsServiceImpl implements IPatientsService {
     }
   }
 
+  /** Chủ hộ (SELF) là người đại diện ký hợp đồng nên phải đủ 18 tuổi. */
+  private assertHouseholdHeadAdult(
+    relationship: string | null | undefined,
+    dateOfBirth: string | Date | null | undefined,
+  ): void {
+    if ((relationship || '').trim().toUpperCase() !== 'SELF') return;
+    const raw =
+      dateOfBirth instanceof Date ? dateOfBirth.toISOString() : dateOfBirth;
+    if (typeof raw === 'string' && raw.trim() && isYoungerThan(raw, 18)) {
+      throw new BadRequestException('Chủ hộ phải từ 18 tuổi trở lên.');
+    }
+  }
+
   private validateIdentityFields(fields: {
     fullName?: string;
     dateOfBirth?: string;
@@ -262,6 +276,10 @@ export class PatientsServiceImpl implements IPatientsService {
       dateOfBirth: dto.dateOfBirth,
       bloodType: dto.bloodType,
     });
+    this.assertHouseholdHeadAdult(
+      dto.relationshipToRepresentative ?? dto.relationshipToHead,
+      dto.dateOfBirth,
+    );
     const familyId = await this.resolveFamilyId(user, dto.familyId);
 
     if (this.repository.createWithActiveContractLock) {
@@ -414,6 +432,13 @@ export class PatientsServiceImpl implements IPatientsService {
       .trim()
       .toUpperCase();
     const incomingRelUpper = incomingRelationship?.toUpperCase();
+
+    this.assertHouseholdHeadAdult(
+      incomingRelUpper ?? existingRelUpper,
+      dto.dateOfBirth !== undefined && dto.dateOfBirth !== ''
+        ? dto.dateOfBirth
+        : existing.dateOfBirth,
+    );
 
     if (incomingRelationship !== undefined) {
       if (!incomingRelationship) {

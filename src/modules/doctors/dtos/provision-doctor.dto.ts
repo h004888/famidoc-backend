@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { DoctorDegree } from '@prisma/client';
 import {
+  ArrayMaxSize,
   IsArray,
   IsEmail,
   IsEnum,
@@ -11,6 +12,7 @@ import {
   IsString,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
   Min,
   MinLength,
@@ -19,14 +21,29 @@ import {
   normalizeVietnameseMobilePhone,
   VN_MOBILE_PHONE_REGEX,
 } from '../utils/vietnamese-phone.util';
+import {
+  cleanMultiline,
+  cleanSingleLine,
+  DOCTOR_EMAIL_REGEX,
+  DOCTOR_NAME_REGEX,
+  normalizeDoctorEmail,
+} from '../utils/doctor-provision-validation.util';
 
 export class ProvisionDoctorDto {
   @ApiProperty({
     description: 'Địa chỉ email đăng nhập của bác sĩ',
     example: 'bs.nguyenvanan@famidoc.vn',
   })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? normalizeDoctorEmail(value) : value,
+  )
   @IsNotEmpty({ message: 'Email không được để trống' })
-  @IsEmail({}, { message: 'Định dạng email không hợp lệ' })
+  @IsString({ message: 'Email phải là chuỗi ký tự' })
+  @MaxLength(150, { message: 'Email tối đa 150 ký tự' })
+  @IsEmail({}, { message: 'Email không đúng định dạng hợp lệ (VD: ten.bacsi@benhvien.vn)' })
+  @Matches(DOCTOR_EMAIL_REGEX, {
+    message: 'Email không đúng định dạng hợp lệ (VD: ten.bacsi@benhvien.vn)',
+  })
   email!: string;
 
   @ApiProperty({
@@ -37,8 +54,10 @@ export class ProvisionDoctorDto {
     typeof value === 'string' ? normalizeVietnameseMobilePhone(value) : value,
   )
   @IsNotEmpty({ message: 'Số điện thoại không được để trống' })
+  @IsString({ message: 'Số điện thoại phải là chuỗi ký tự' })
   @Matches(VN_MOBILE_PHONE_REGEX, {
-    message: 'Số điện thoại không đúng định dạng di động Việt Nam',
+    message:
+      'Số điện thoại không đúng định dạng di động Việt Nam (10 số, bắt đầu 03/05/07/08/09)',
   })
   phone!: string;
 
@@ -46,10 +65,17 @@ export class ProvisionDoctorDto {
     description: 'Họ và tên đầy đủ của bác sĩ',
     example: 'BS. CKI Nguyễn Văn An',
   })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? cleanSingleLine(value) : value,
+  )
   @IsNotEmpty({ message: 'Tên bác sĩ không được để trống' })
-  @IsString()
+  @IsString({ message: 'Tên bác sĩ phải là chuỗi ký tự' })
   @MinLength(2, { message: 'Tên bác sĩ tối thiểu 2 ký tự' })
   @MaxLength(100, { message: 'Tên bác sĩ tối đa 100 ký tự' })
+  @Matches(DOCTOR_NAME_REGEX, {
+    message:
+      "Họ và tên bác sĩ chỉ gồm chữ cái, khoảng trắng và dấu . ' - (không chứa chữ số hoặc ký tự đặc biệt)",
+  })
   doctorName!: string;
 
   @ApiPropertyOptional({
@@ -57,16 +83,24 @@ export class ProvisionDoctorDto {
     example: 'Y học gia đình',
     default: 'Y học gia đình',
   })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? cleanSingleLine(value) : value,
+  )
   @IsOptional()
-  @IsString()
-  specialty: string = 'Y học gia đình';
+  @IsString({ message: 'Chuyên khoa phải là chuỗi ký tự' })
+  @MaxLength(100, { message: 'Chuyên khoa tối đa 100 ký tự' })
+  specialty?: string;
 
   @ApiPropertyOptional({
     description: 'Học hàm / học vị (BS, ThS.BS, BSCKI, PGS.TS...)',
     example: 'BS.CKI',
   })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? cleanSingleLine(value) : value,
+  )
   @IsOptional()
-  @IsString()
+  @IsString({ message: 'Học hàm / học vị phải là chuỗi ký tự' })
+  @MaxLength(50, { message: 'Học hàm / học vị tối đa 50 ký tự' })
   academicTitle?: string;
 
   @ApiPropertyOptional({
@@ -75,7 +109,7 @@ export class ProvisionDoctorDto {
       'Trình độ chuẩn để tính giá (BS, BSNT, THS, CKI, CKII, TS, PGS, GS). Bỏ trống thì suy ra từ học hàm/học vị.',
   })
   @IsOptional()
-  @IsEnum(DoctorDegree)
+  @IsEnum(DoctorDegree, { message: 'Trình độ bác sĩ không hợp lệ' })
   doctorDegree?: DoctorDegree;
 
   @ApiPropertyOptional({
@@ -88,6 +122,7 @@ export class ProvisionDoctorDto {
   @Type(() => Number)
   @IsInt({ message: 'Số năm kinh nghiệm phải là số nguyên' })
   @Min(0, { message: 'Số năm kinh nghiệm không thể âm' })
+  @Max(60, { message: 'Số năm kinh nghiệm tối đa 60' })
   experienceYears?: number = 0;
 
   @ApiPropertyOptional({
@@ -95,8 +130,12 @@ export class ProvisionDoctorDto {
     example:
       'Chuyên gia Y học gia đình với 8 năm kinh nghiệm khám bệnh tại nhà và quản lý bệnh không lây nhiễm.',
   })
+  @Transform(({ value }) =>
+    typeof value === 'string' ? cleanMultiline(value) : value,
+  )
   @IsOptional()
-  @IsString()
+  @IsString({ message: 'Tiểu sử chuyên môn phải là chuỗi ký tự' })
+  @MaxLength(2000, { message: 'Tiểu sử chuyên môn tối đa 2000 ký tự' })
   bio?: string;
 
   @ApiPropertyOptional({
@@ -128,7 +167,8 @@ export class ProvisionDoctorDto {
     type: [String],
   })
   @IsOptional()
-  @IsArray()
+  @IsArray({ message: 'Danh sách chuyên khoa không hợp lệ' })
+  @ArrayMaxSize(5, { message: 'Chỉ được chọn tối đa 5 chuyên khoa' })
   @IsUUID('4', { each: true, message: 'Mỗi specialtyId phải là UUID hợp lệ' })
   specialtyIds?: string[];
 }

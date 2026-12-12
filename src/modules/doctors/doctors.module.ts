@@ -8,6 +8,15 @@ import { FacilitiesDoctorsController } from './controllers/facilities-doctors.co
 import { DoctorsController } from './controllers/doctors.controller';
 import { DoctorFamiliesController } from './controllers/doctor-families.controller';
 import { DoctorFamiliesService } from './services/doctor-families.service';
+import { ProfileBasicService } from './services/profile-basic.service';
+import { ProfileRevisionService } from './services/profile-revision.service';
+import {
+  AdminRevisionsController,
+  DoctorRevisionsController,
+  FacilityDoctorRevisionsController,
+  FacilityRevisionsController,
+  RevisionFilesController,
+} from './controllers/profile-revisions.controller';
 import { FacilitiesController } from './controllers/facilities.controller';
 import { AdminFacilitiesController } from './controllers/admin-facilities.controller';
 import { DoctorQuotaProposalsController } from './controllers/doctor-quota-proposals.controller';
@@ -24,6 +33,11 @@ import { DOCTORS_SERVICE_TOKEN } from './services/interfaces/doctors.service.int
     FacilitiesController,
     AdminFacilitiesController,
     DoctorQuotaProposalsController,
+    DoctorRevisionsController,
+    FacilityRevisionsController,
+    FacilityDoctorRevisionsController,
+    AdminRevisionsController,
+    RevisionFilesController,
   ],
   providers: [
     {
@@ -32,6 +46,8 @@ import { DOCTORS_SERVICE_TOKEN } from './services/interfaces/doctors.service.int
     },
     DoctorQuotaProposalsService,
     DoctorFamiliesService,
+    ProfileBasicService,
+    ProfileRevisionService,
   ],
   exports: [DOCTORS_SERVICE_TOKEN, DoctorQuotaProposalsService],
 })

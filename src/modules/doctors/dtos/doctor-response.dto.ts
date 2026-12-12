@@ -30,6 +30,29 @@ export class DoctorCredentialResponseDto {
   @ApiProperty({ example: 'https://cdn.famidoc.vn/cchn.pdf' })
   fileUrl!: string;
 
+  @ApiPropertyOptional({
+    description: 'Danh sách tệp scan của giấy tờ (tối đa 5)',
+    type: 'array',
+    example: [
+      {
+        id: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
+        fileName: 'cchn-trang-1.jpg',
+        mimeType: 'image/jpeg',
+        size: 377856,
+        uploadedAt: '2026-12-12T08:00:00.000Z',
+        fileUrl: '/api/v1/doctors/{id}/credentials/{credentialId}/files/{fileId}',
+      },
+    ],
+  })
+  files?: Array<{
+    id: string;
+    fileName: string;
+    mimeType: string;
+    size: number;
+    uploadedAt: string;
+    fileUrl: string;
+  }>;
+
   @ApiProperty({ example: true, description: 'Đã được CSYT thẩm định cấp 1' })
   facilityVerified!: boolean;
 
@@ -64,6 +87,9 @@ export class DoctorFacilityResponseDto {
 }
 
 export class DoctorResponseDto {
+  @ApiPropertyOptional({ nullable: true, description: 'Ảnh đại diện (URL dùng được ngay)' })
+  avatarUrl?: string | null;
+
   @ApiProperty({ example: '3fa85f64-5717-4562-b3fc-2c963f66afa6' })
   id!: string;
 
