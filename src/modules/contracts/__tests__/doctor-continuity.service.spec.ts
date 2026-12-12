@@ -55,6 +55,65 @@ function buildMockTx() {
   };
 }
 
+/** Mock tx đủ cho luồng chấm dứt hợp đồng từ hồ sơ sự cố. */
+function buildTerminationTx(incidentOverrides: Record<string, unknown>) {
+  const base = buildMockTx();
+  const contract = {
+    id: CONTRACT_ID,
+    contractNumber: 'HD-001',
+    contractStatus: 'ACTIVE',
+    doctorId: DOCTOR_ID,
+    familyUnit: { representativeUserId: FAMILY_USER_ID },
+    facility: { id: FACILITY_ID, userId: FACILITY_USER_ID },
+    doctor: { id: DOCTOR_ID, userId: DOCTOR_USER_ID },
+  };
+  const incident = {
+    id: INCIDENT_ID,
+    contractId: CONTRACT_ID,
+    facilityId: FACILITY_ID,
+    originalDoctorId: DOCTOR_ID,
+    proposedDoctorId: null,
+    proposalHistory: [],
+    contract,
+    facility: {
+      id: FACILITY_ID,
+      userId: FACILITY_USER_ID,
+      facilityName: 'PK A',
+    },
+    originalDoctor: { id: DOCTOR_ID, userId: DOCTOR_USER_ID },
+    proposedDoctor: incidentOverrides.proposedDoctorId
+      ? { id: CANDIDATE_DOCTOR_ID, userId: CANDIDATE_USER_ID }
+      : null,
+    ...incidentOverrides,
+  };
+  base.doctorContinuityIncident.findUnique.mockResolvedValue(incident);
+  base.doctorContinuityIncident.update.mockImplementation(
+    async ({ data }: any) => ({
+      ...incident,
+      ...data,
+      slaDeadlineAt: new Date(Date.now() + 86_400_000),
+    }),
+  );
+  base.medicalContract.findMany.mockResolvedValue([]);
+  return {
+    ...base,
+    medicalContract: {
+      ...base.medicalContract,
+      findUnique: jest.fn().mockResolvedValue(contract),
+    },
+    encounter: {
+      ...base.encounter,
+      findFirst: jest.fn().mockResolvedValue(null),
+    },
+    invoice: { updateMany: jest.fn() },
+    contractAddendum: { ...base.contractAddendum, updateMany: jest.fn() },
+    doctorContinuityIncident: {
+      ...base.doctorContinuityIncident,
+      updateMany: jest.fn(),
+    },
+  };
+}
+
 describe('DoctorContinuityService', () => {
   describe('Task 3.2: reportIncident & updateDoctorAvailability', () => {
     it('bác sĩ tự báo sự cố: tạm ngưng nhận hợp đồng mới, tạo hồ sơ OPEN cho HD ACTIVE, bỏ qua HD đã có sự cố và trả cảnh báo ca đang diễn ra', async () => {
@@ -605,7 +664,7 @@ describe('DoctorContinuityService', () => {
       ).rejects.toThrow(ConflictException);
     });
 
-    it('Gia đình REJECT không đổi doctorId và chuyển về OPEN hoặc ESCALATED_NO_REPLACEMENT theo requestAnotherDoctor', async () => {
+    it('Gia đình REJECT không đổi doctorId và chuyển về OPEN khi rejectAction = WAIT_ANOTHER', async () => {
       const tx = buildMockTx();
       tx.doctorContinuityIncident.findUnique.mockResolvedValue({
         id: INCIDENT_ID,
@@ -641,37 +700,108 @@ describe('DoctorContinuityService', () => {
         {
           decision: 'REJECT',
           reason: 'Muốn chọn bác sĩ có chuyên khoa tim mạch',
-          requestAnotherDoctor: true,
+          rejectAction: 'WAIT_ANOTHER',
         },
       );
       expect(retryRes.status).toBe('OPEN');
       expect(tx.medicalContract.update).not.toHaveBeenCalled();
 
-      const escalateRes = await service.decideFamilyReplacement(
+      const adminNotifs = tx.notification.createMany.mock.calls
+        .flatMap((call: any[]) => call[0]?.data ?? [])
+        .filter((row: any) => row.userId === ADMIN_USER_ID);
+      expect(adminNotifs).toHaveLength(1);
+      expect(adminNotifs[0].content).not.toContain('OPEN');
+      expect(adminNotifs[0].content).toContain(
+        'Đang chờ CSYT đề xuất bác sĩ thay thế',
+      );
+    });
+
+    it('Gia đình REJECT + TERMINATE: hủy hồ sơ, chấm dứt hợp đồng và thông báo các bên, không nhắc hoàn tiền', async () => {
+      const tx = buildTerminationTx({
+        status: 'PENDING_FAMILY_CONSENT',
+        proposedDoctorId: CANDIDATE_DOCTOR_ID,
+      });
+      const prisma = { $transaction: jest.fn((fn: any) => fn(tx)) } as any;
+      const slotLedger = { releaseContractHolds: jest.fn() } as any;
+      const service = new DoctorContinuityService(prisma, slotLedger);
+
+      const res = await service.decideFamilyReplacement(
         { id: FAMILY_USER_ID, role: 'FAMILY_REP' } as any,
         INCIDENT_ID,
         {
           decision: 'REJECT',
-          reason: 'Không muốn tiếp tục chọn bác sĩ khác tại cơ sở này',
-          requestAnotherDoctor: false,
+          rejectAction: 'TERMINATE',
+          reason: 'Gia đình không muốn đổi bác sĩ phụ trách',
         },
       );
-      expect(escalateRes.status).toBe('ESCALATED_NO_REPLACEMENT');
 
-      // Kiểm tra nội dung thông báo tiếng Việt sạch (không lộ raw enum OPEN / ESCALATED_NO_REPLACEMENT)
-      const allNotifRows = tx.notification.createMany.mock.calls.flatMap(
+      expect(res.status).toBe('CANCELLED');
+      expect(res.contract.contractStatus).toBe('TERMINATED');
+      expect(tx.doctorContinuityIncident.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: 'CANCELLED',
+            proposalHistory: [
+              expect.objectContaining({
+                type: 'FAMILY_REJECTED_AND_TERMINATED',
+              }),
+            ],
+          }),
+        }),
+      );
+      expect(tx.medicalContract.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ contractStatus: 'TERMINATED' }),
+        }),
+      );
+      expect(slotLedger.releaseContractHolds).toHaveBeenCalledWith(
+        tx,
+        CONTRACT_ID,
+      );
+      const rows = tx.notification.createMany.mock.calls.flatMap(
         (call: any[]) => call[0]?.data ?? [],
       );
-      const adminNotifs = allNotifRows.filter(
-        (row: any) => row.userId === ADMIN_USER_ID,
+      expect(rows.map((row: any) => row.userId).sort()).toEqual(
+        [
+          FACILITY_USER_ID,
+          ADMIN_USER_ID,
+          DOCTOR_USER_ID,
+          CANDIDATE_USER_ID,
+        ].sort(),
       );
-      expect(adminNotifs.length).toBeGreaterThanOrEqual(2);
-      for (const row of adminNotifs) {
-        expect(row.content).not.toContain('OPEN');
-        expect(row.content).not.toContain('ESCALATED_NO_REPLACEMENT');
-      }
-      expect(adminNotifs.some((r: any) => r.content.includes('Đang chờ CSYT đề xuất bác sĩ thay thế'))).toBe(true);
-      expect(adminNotifs.some((r: any) => r.content.includes('Đã chuyển Admin điều phối do chưa có bác sĩ thay thế'))).toBe(true);
+      for (const row of rows) expect(row.content).not.toMatch(/hoàn tiền/i);
+      expect(tx.auditLog.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            action: 'FAMILY_REJECT_REPLACEMENT_AND_TERMINATE',
+          }),
+        }),
+      );
+    });
+
+    it('Gia đình TERMINATE khi đang có lượt khám diễn ra -> 409 và hợp đồng không đổi', async () => {
+      const tx = buildTerminationTx({ status: 'PENDING_FAMILY_CONSENT' });
+      tx.encounter.findFirst.mockResolvedValue({ id: 'enc-running' });
+      const prisma = { $transaction: jest.fn((fn: any) => fn(tx)) } as any;
+      const service = new DoctorContinuityService(prisma, {} as any);
+
+      await expect(
+        service.decideFamilyReplacement(
+          { id: FAMILY_USER_ID, role: 'FAMILY_REP' } as any,
+          INCIDENT_ID,
+          {
+            decision: 'REJECT',
+            rejectAction: 'TERMINATE',
+            reason: 'Gia đình không muốn đổi bác sĩ phụ trách',
+          },
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        errorCode: 'CONTRACT_HAS_ONGOING_ENCOUNTER',
+      });
+      // Lỗi ném ra khỏi $transaction nên mục cập nhật hồ sơ được rollback.
+      expect(tx.medicalContract.update).not.toHaveBeenCalled();
+      expect(tx.notification.createMany).not.toHaveBeenCalled();
     });
   });
 

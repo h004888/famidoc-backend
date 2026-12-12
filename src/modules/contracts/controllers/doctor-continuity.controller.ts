@@ -24,10 +24,13 @@ import type { AuthenticatedRequest } from '../../../core/auth/authenticated-requ
 import { JwtAuthGuard } from '../../../core/auth/jwt-auth.guard';
 import { Roles, RolesGuard } from '../../../core/auth/roles.guard';
 import {
+  CloseIncidentDoctorResumedDto,
   DoctorHandoverDecisionDto,
   EscalateIncidentDto,
   FamilyReplacementDecisionDto,
   ProposeReplacementDoctorDto,
+  TerminateIncidentContractDto,
+  WithdrawReplacementProposalDto,
 } from '../dtos/doctor-continuity-decision.dto';
 import { ListDoctorIncidentsQueryDto } from '../dtos/list-doctor-incidents-query.dto';
 import {
@@ -218,6 +221,73 @@ export class DoctorContinuityController {
     @Body() dto: EscalateIncidentDto,
   ) {
     return this.service.escalateNoReplacement(
+      req.user,
+      incidentId,
+      dto,
+      req.ip ?? 'unknown',
+    );
+  }
+
+  @Post('doctor-incidents/:incidentId/terminate-contract')
+  @UseGuards(RolesGuard)
+  @Roles('ADMIN')
+  @ApiOperation({
+    summary:
+      'Quản trị viên chấm dứt hợp đồng từ hồ sơ ESCALATED_NO_REPLACEMENT',
+  })
+  @ApiParam({ name: 'incidentId', description: 'UUID hồ sơ sự cố' })
+  @ApiBody({ type: TerminateIncidentContractDto })
+  terminateContractFromIncident(
+    @Req() req: AuthenticatedRequest,
+    @Param('incidentId', new ParseUUIDPipe({ version: '4' }))
+    incidentId: string,
+    @Body() dto: TerminateIncidentContractDto,
+  ) {
+    return this.service.terminateContractFromIncident(
+      req.user,
+      incidentId,
+      dto,
+      req.ip ?? 'unknown',
+    );
+  }
+
+  @Post('doctor-incidents/:incidentId/withdraw-proposal')
+  @UseGuards(RolesGuard)
+  @Roles('HEALTHCARE_FACILITY')
+  @ApiOperation({
+    summary: 'CSYT rút đề xuất đang chờ bác sĩ thay thế phản hồi',
+  })
+  @ApiParam({ name: 'incidentId', description: 'UUID hồ sơ sự cố' })
+  @ApiBody({ type: WithdrawReplacementProposalDto })
+  withdrawProposal(
+    @Req() req: AuthenticatedRequest,
+    @Param('incidentId', new ParseUUIDPipe({ version: '4' }))
+    incidentId: string,
+    @Body() dto: WithdrawReplacementProposalDto,
+  ) {
+    return this.service.withdrawProposal(
+      req.user,
+      incidentId,
+      dto,
+      req.ip ?? 'unknown',
+    );
+  }
+
+  @Post('doctor-incidents/:incidentId/close-doctor-resumed')
+  @UseGuards(RolesGuard)
+  @Roles('HEALTHCARE_FACILITY', 'ADMIN')
+  @ApiOperation({
+    summary: 'Đóng hồ sơ sự cố vì bác sĩ đã hồi phục và tiếp tục phụ trách',
+  })
+  @ApiParam({ name: 'incidentId', description: 'UUID hồ sơ sự cố' })
+  @ApiBody({ type: CloseIncidentDoctorResumedDto })
+  closeDoctorResumed(
+    @Req() req: AuthenticatedRequest,
+    @Param('incidentId', new ParseUUIDPipe({ version: '4' }))
+    incidentId: string,
+    @Body() dto: CloseIncidentDoctorResumedDto,
+  ) {
+    return this.service.closeDoctorResumed(
       req.user,
       incidentId,
       dto,

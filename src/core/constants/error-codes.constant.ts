@@ -70,12 +70,20 @@ export enum ContractErrorCode {
   PATIENT_REPRESENTATIVE_MISSING = 'PATIENT_REPRESENTATIVE_MISSING',
   PATIENT_PROFILE_INCOMPLETE = 'PATIENT_PROFILE_INCOMPLETE',
   CONTRACT_NOT_ACTIVE = 'CONTRACT_NOT_ACTIVE',
+  /** Đang có lượt khám diễn ra nên chưa thể chấm dứt hợp đồng. */
+  CONTRACT_HAS_ONGOING_ENCOUNTER = 'CONTRACT_HAS_ONGOING_ENCOUNTER',
   /** Đổi bác sĩ phụ trách làm thay đổi giá đã chốt → phải báo giá lại. */
   CONTRACT_PRICE_CHANGE_REQUIRES_REQUOTE = 'CONTRACT_PRICE_CHANGE_REQUIRES_REQUOTE',
   /** Snapshot giá/hạn mức của hợp đồng cũ không hợp lệ hoặc thiếu tổng tiền. */
   CONTRACT_SNAPSHOT_INVALID = 'CONTRACT_SNAPSHOT_INVALID',
   /** Hợp đồng chưa được khởi tạo trên hệ thống ký số nên chưa có PDF đã ký. */
   SIGNED_PDF_NOT_PROVISIONED = 'SIGNED_PDF_NOT_PROVISIONED',
+}
+
+export enum DoctorIncidentErrorCode {
+  DOCTOR_INCIDENT_NOT_FOUND = 'DOCTOR_INCIDENT_NOT_FOUND',
+  DOCTOR_INCIDENT_INVALID_STATUS = 'DOCTOR_INCIDENT_INVALID_STATUS',
+  DOCTOR_INCIDENT_PERMISSION_DENIED = 'DOCTOR_INCIDENT_PERMISSION_DENIED',
 }
 
 export enum DoctorErrorCode {

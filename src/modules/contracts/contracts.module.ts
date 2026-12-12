@@ -14,6 +14,7 @@ import { ContractDocumentRendererService } from './services/contract-document-re
 import { ContractPaymentNoticeService } from './services/contract-payment-notice.service';
 import { ContractPdfRendererService } from './services/contract-pdf-renderer.service';
 import { DoctorContinuityService } from './services/doctor-continuity.service';
+import { DoctorIncidentSlaWorkerService } from './services/doctor-incident-sla-worker.service';
 import { DocumensoClientService } from './services/documenso-client.service';
 import { DocumensoSyncService } from './services/documenso-sync.service';
 import { ContractHoldCleanupService } from './services/contract-hold-cleanup.service';
@@ -34,6 +35,7 @@ import { SigningDeadlineWorker } from './services/signing-deadline-worker.servic
     ContractPaymentNoticeService,
     ContractPdfRendererService,
     DoctorContinuityService,
+    DoctorIncidentSlaWorkerService,
     DocumensoClientService,
     DocumensoSyncService,
     ContractHoldCleanupService,

@@ -137,6 +137,7 @@ import { assertSigningDeadline } from '../signing-deadline';
 import { computeContractHoldExpiresAt } from '../../pricing/doctor-quota.helper';
 import { buildTierSurchargeFromSnapshot } from '../../tier-surcharge-from-snapshot';
 import { buildPricingBreakdown } from '../../contract-pricing-breakdown';
+import { terminateContractInSession } from '../../utils/contract-termination.util';
 interface TerminationConsent {
   role: SignerRole;
   userId: string;
@@ -5629,73 +5630,6 @@ export class ContractsServiceImpl
     return item;
   }
 
-  private async executeImmediateTermination(
-    session: ContractsSession,
-    actor: AuthenticatedUser,
-    id: string,
-    contract: ChangeContract,
-    reason: string,
-    options: { childStatus: 'CANCELLED' | 'TERMINATED' },
-  ) {
-    if (await session.hasEncounterInProgress(id))
-      throw new ConflictException(
-        'Vui lòng hoàn tất buổi khám đang diễn ra trước khi chấm dứt hợp đồng',
-      );
-    // Chấm dứt quyền dịch vụ, giải phóng panel & giữ chỗ; giữ nguyên tiền đã nhận và toàn bộ bệnh án.
-    await session.updateContractStatus(id, 'TERMINATED', reason);
-    await session.cancelUnpaidRights(id);
-    const tx = session.getTx?.();
-    if (tx && this.slotLedger?.releaseContractHolds) {
-      await this.slotLedger.releaseContractHolds(tx, id);
-    }
-    if (tx?.doctorContinuityIncident?.updateMany) {
-      await tx.doctorContinuityIncident.updateMany({
-        where: {
-          contractId: id,
-          status: {
-            in: [
-              'OPEN',
-              'PENDING_DOCTOR_ACCEPT',
-              'PENDING_FAMILY_CONSENT',
-              'ESCALATED_NO_REPLACEMENT',
-            ],
-          },
-        },
-        data: {
-          status: 'CANCELLED',
-          resolvedAt: new Date(),
-        },
-      });
-    }
-    const childRenewals =
-      (await session.findChildRenewalsBySourceId?.(id)) ?? [];
-    for (const child of childRenewals) {
-      if (
-        child.contractStatus === 'PENDING_PAYMENT' ||
-        child.contractStatus === 'PENDING_ACTIVATION'
-      ) {
-        await session.updateContractStatus(
-          child.id,
-          options.childStatus,
-          'Hủy kỳ gia hạn chờ hiệu lực do hợp đồng kỳ hiện tại bị chấm dứt',
-        );
-        await session.cancelUnpaidRights(child.id);
-        if (tx && this.slotLedger?.releaseContractHolds) {
-          await this.slotLedger.releaseContractHolds(tx, child.id);
-        }
-        await session.recordChange(
-          actor.id,
-          child,
-          'CANCEL_RENEWAL_ON_SOURCE_TERMINATION',
-          child.id,
-        );
-      }
-    }
-    if (contract.doctorId) {
-      await session.refreshDoctorPanel(contract.doctorId);
-    }
-  }
-
   private async approveContractTermination(
     session: ContractsSession,
     actor: AuthenticatedUser,
@@ -5728,13 +5662,16 @@ export class ContractsServiceImpl
       throw new ConflictException(
         'Gia đình, cơ sở y tế và bác sĩ phụ trách phải đồng ý trước khi Quản trị viên duyệt',
       );
-    await this.executeImmediateTermination(
+    await terminateContractInSession(
       session,
-      actor,
-      id,
-      contract,
-      item.reason,
-      { childStatus: 'CANCELLED' },
+      { slotLedger: this.slotLedger },
+      {
+        actor,
+        contractId: id,
+        contract,
+        reason: item.reason,
+        childStatus: 'CANCELLED',
+      },
     );
     const updated = await session.updateTermination(id, item.id, {
       status: 'APPROVED',
@@ -5785,13 +5722,16 @@ export class ContractsServiceImpl
               'Vui lòng nhập lý do hủy gói dịch vụ',
             );
           }
-          await this.executeImmediateTermination(
+          await terminateContractInSession(
             session,
-            actor,
-            id,
-            contract,
-            reason,
-            { childStatus: 'TERMINATED' },
+            { slotLedger: this.slotLedger },
+            {
+              actor,
+              contractId: id,
+              contract,
+              reason,
+              childStatus: 'TERMINATED',
+            },
           );
           await session.recordChange(
             actor.id,
