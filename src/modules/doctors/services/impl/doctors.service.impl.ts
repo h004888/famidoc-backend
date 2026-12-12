@@ -2555,7 +2555,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
             setTimeout(
               () =>
                 reject(
-                  new Error('Mail delivery timeout after 10 seconds'),
+                  new Error('Gửi email quá thời gian chờ 10 giây'),
                 ),
               10000,
             ),
@@ -2662,7 +2662,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
             setTimeout(
               () =>
                 reject(
-                  new Error('Mail delivery timeout after 10 seconds'),
+                  new Error('Gửi email quá thời gian chờ 10 giây'),
                 ),
               10000,
             ),

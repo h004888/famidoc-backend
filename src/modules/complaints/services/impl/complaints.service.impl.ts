@@ -7,12 +7,17 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { getContractSignerRole } from '../../../../core/business/business-helpers';
-import { EncounterRecordErrorCode } from '../../../../core/constants/error-codes.constant';
+import {
+  ComplaintErrorCode,
+  EncounterRecordErrorCode,
+} from '../../../../core/constants/error-codes.constant';
 import { BaseApiException } from '../../../../core/exceptions/api.exception';
+import { CoreMailerService } from '../../../../core/mailer/core-mailer.service';
 import { computeHomeVisitDeadlines } from '../../../encounters/utils/encounter-session-window.util';
 import type { AuthenticatedUser } from '../../../../core/auth/authenticated-request';
 import { StorageService } from '../../../../core/services/storage.service';
@@ -23,6 +28,12 @@ import {
   type ComplaintDetail,
   type ComplaintsSession,
 } from '../../repositories/interfaces/complaints.repository.interface';
+import {
+  FACILITY_REVIEW_SLA_MS,
+  allowedContractCategories,
+  isHiddenPlatformComplaint,
+  visiblePlatformComplaintFilter,
+} from '../../utils/complaint-policy';
 import { resolveDoctorAbsentEncounter } from '../../utils/doctor-absent-resolution';
 import {
   buildComplaintCodePrefix,
@@ -63,6 +74,7 @@ export class ComplaintsServiceImpl implements IComplaintsService {
     @Inject(COMPLAINTS_REPOSITORY_TOKEN)
     private readonly repository: IComplaintsRepository,
     private readonly storage: StorageService,
+    @Optional() private readonly mailer?: CoreMailerService,
   ) {}
 
   listComplaints(actor: AuthenticatedUser, query: ListComplaintsQueryDto) {
@@ -89,6 +101,11 @@ export class ComplaintsServiceImpl implements IComplaintsService {
       throw new ForbiddenException(
         'Bạn không có quyền xem danh sách khiếu nại.',
       );
+    }
+
+    const platformFilter = visiblePlatformComplaintFilter(actor);
+    if (platformFilter) {
+      where.AND = [...(Array.isArray(where.AND) ? where.AND : []), platformFilter];
     }
 
     return this.repository.transaction(async (session) => {
@@ -142,6 +159,23 @@ export class ComplaintsServiceImpl implements IComplaintsService {
       throw new ForbiddenException(
         'Chỉ đại diện hộ gia đình, bác sĩ phụ trách hoặc cơ sở y tế mới có thể gửi khiếu nại.',
       );
+    if (dto.category === 'PLATFORM_SYSTEM_ERROR') {
+      const msg =
+        'Lỗi kỹ thuật của nền tảng (gọi video, nhắn tin, lưu hồ sơ) không gửi qua khiếu nại. Vui lòng dùng nút "Báo lỗi kỹ thuật" ngay tại màn hình gặp lỗi.';
+      throw new BaseApiException({
+        errorCode: ComplaintErrorCode.COMPLAINT_PLATFORM_ERROR_USE_TECHNICAL_ISSUE,
+        status: HttpStatus.BAD_REQUEST,
+        message: msg,
+        detail: msg,
+        conditions: [
+          {
+            code: ComplaintErrorCode.COMPLAINT_PLATFORM_ERROR_USE_TECHNICAL_ISSUE,
+            condition: 'Lỗi nền tảng được báo qua chức năng báo lỗi kỹ thuật',
+            message: msg,
+          },
+        ],
+      });
+    }
     return this.repository.transaction(async (session) => {
       // Bằng chứng chỉ tham chiếu object đã tải trong vùng của người gửi, không nhận link tùy ý.
       const keys = dto.evidenceKeys ?? [];
@@ -216,9 +250,40 @@ export class ComplaintsServiceImpl implements IComplaintsService {
             b2bContract,
           );
         }
+        const adminEmails = session.listActiveAdminEmails
+          ? await session.listActiveAdminEmails()
+          : [];
+        if (adminEmails.length > 0 && this.mailer) {
+          void this.sendFacilityComplaintToAdminsEmail({
+            complaintCode: item.complaintCode,
+            facilityName,
+            contractCode: b2bContract.contractCode,
+            description: dto.description,
+            recipients: adminEmails,
+          });
+        }
         return item;
       }
 
+      if (!allowedContractCategories(actor.role).includes(dto.category)) {
+        const msg =
+          actor.role === 'FAMILY_REP'
+            ? 'Danh mục này không áp dụng cho khiếu nại của hộ gia đình. Vui lòng chọn danh mục về bác sĩ, dịch vụ hoặc lỗi nền tảng.'
+            : 'Danh mục này không áp dụng cho phản ánh của bác sĩ. Vui lòng chọn danh mục về gia đình hoặc lỗi nền tảng.';
+        throw new BaseApiException({
+          errorCode: ComplaintErrorCode.COMPLAINT_CATEGORY_NOT_ALLOWED_FOR_ROLE,
+          status: HttpStatus.BAD_REQUEST,
+          message: msg,
+          detail: msg,
+          conditions: [
+            {
+              code: ComplaintErrorCode.COMPLAINT_CATEGORY_NOT_ALLOWED_FOR_ROLE,
+              condition: 'Danh mục khiếu nại phải thuộc nhóm của vai trò người gửi',
+              message: msg,
+            },
+          ],
+        });
+      }
       if (!dto.contractId) {
         throw new BadRequestException(
           'Vui lòng chọn hợp đồng dịch vụ y tế liên quan đến khiếu nại.',
@@ -284,6 +349,9 @@ export class ComplaintsServiceImpl implements IComplaintsService {
         item.id,
         'SUBMIT_INCIDENT_COMPLAINT',
         contract,
+        dto.category === 'PLATFORM_SYSTEM_ERROR'
+          ? { excludeFacilityAndDoctor: true }
+          : undefined,
       );
       return item;
     });
@@ -375,10 +443,18 @@ export class ComplaintsServiceImpl implements IComplaintsService {
       const item = await session.findComplaint(id);
       this.assertComplaintAccess(item, actor);
       if (!item) throw new NotFoundException('Không tìm thấy khiếu nại.');
+      const investigatedAt =
+        item.status === 'INVESTIGATING' && session.findInvestigatedAt
+          ? await session.findInvestigatedAt(id)
+          : null;
       // Chỉ trả các trường hiển thị công khai của hợp đồng, không trả nguyên đối tượng contract nội bộ.
       const { contract, b2bContract, ...detail } = item;
       return {
         ...detail,
+        investigatedAt,
+        facilityReviewDueAt: investigatedAt
+          ? new Date(investigatedAt.getTime() + FACILITY_REVIEW_SLA_MS)
+          : null,
         facilityId: contract?.facilityId ?? b2bContract?.facilityId ?? null,
         doctorId: contract?.doctorId ?? null,
         contract: contract
@@ -490,12 +566,32 @@ export class ComplaintsServiceImpl implements IComplaintsService {
     };
   }
 
-  resolveComplaint(
+  async resolveComplaint(
     actor: AuthenticatedUser,
     id: string,
     dto: ResolveComplaintDto,
   ) {
-    return this.repository.transaction(async (session) => {
+    let investigateEmailContext: {
+      direction: 'FAMILY_TO_PROVIDER' | 'DOCTOR_TO_FAMILY';
+      complaintCode: string;
+      category: string;
+      description: string;
+      contractNumber: string;
+      familyName: string;
+      doctorName: string;
+      facilityName: string;
+      recipients: string[];
+    } | null = null;
+
+    let b2bResolvedEmailContext: {
+      complaintCode: string;
+      facilityName: string;
+      contractCode: string;
+      resolutionNotes: string;
+      recipients: string[];
+    } | null = null;
+
+    const result = await this.repository.transaction(async (session) => {
       const item = await session.findComplaint(id);
       this.assertComplaintAccess(item, actor);
       if (!item) throw new NotFoundException('Không tìm thấy khiếu nại.');
@@ -537,6 +633,9 @@ export class ComplaintsServiceImpl implements IComplaintsService {
             id,
             action,
             item.contract,
+            isPlatformComplaint
+              ? { excludeFacilityAndDoctor: true }
+              : undefined,
           );
         }
       };
@@ -718,31 +817,357 @@ export class ComplaintsServiceImpl implements IComplaintsService {
           status: 'INVESTIGATING',
         });
         await recordEvent('INVESTIGATE_COMPLAINT');
+
+        // 1. Gia đình gửi phản ánh về bác sĩ/dịch vụ -> gửi mail cho CSYT và Bác sĩ (không gửi nếu là lỗi nền tảng).
+        if (
+          !isPlatformComplaint &&
+          !isDoctorFiled &&
+          !isFacilityB2bFiled &&
+          item.contract
+        ) {
+          const facilityEmail =
+            item.contract.facility?.contactEmail?.trim() ||
+            item.contract.facility?.user?.email?.trim() ||
+            '';
+          const doctorEmail = item.contract.doctor?.user?.email?.trim() || '';
+          const recipients = [
+            ...new Set([facilityEmail, doctorEmail].filter(Boolean)),
+          ];
+          if (recipients.length > 0) {
+            investigateEmailContext = {
+              direction: 'FAMILY_TO_PROVIDER',
+              complaintCode: item.complaintCode,
+              category: item.complaintCategory,
+              description: item.description,
+              contractNumber: item.contract.contractNumber,
+              familyName:
+                item.contract.familyUnit?.representativeUser?.fullName?.trim() ||
+                item.contract.careGroupName?.trim() ||
+                'Hộ gia đình',
+              doctorName:
+                item.contract.doctor?.doctorName?.trim() || 'Bác sĩ phụ trách',
+              facilityName:
+                item.contract.facility?.facilityName?.trim() || 'Cơ sở y tế',
+              recipients,
+            };
+          }
+        }
+
+        // 2. Bác sĩ gửi phản ánh về hộ gia đình -> gửi mail cho Gia đình mời vào giải trình trong 24h.
+        if (!isPlatformComplaint && isDoctorFiled && item.contract) {
+          const familyEmail =
+            item.contract.familyUnit?.representativeUser?.email?.trim() || '';
+          if (familyEmail) {
+            investigateEmailContext = {
+              direction: 'DOCTOR_TO_FAMILY',
+              complaintCode: item.complaintCode,
+              category: item.complaintCategory,
+              description: item.description,
+              contractNumber: item.contract.contractNumber,
+              familyName:
+                item.contract.familyUnit?.representativeUser?.fullName?.trim() ||
+                item.contract.careGroupName?.trim() ||
+                'Hộ gia đình',
+              doctorName:
+                item.contract.doctor?.doctorName?.trim() || 'Bác sĩ phụ trách',
+              facilityName:
+                item.contract.facility?.facilityName?.trim() || 'Cơ sở y tế',
+              recipients: [familyEmail],
+            };
+          }
+        }
         return updated;
       }
       // Khiếu nại khám chữa/dịch vụ từ Gia đình bắt buộc CSYT xác minh trước;
       // lỗi hệ thống/nền tảng (PLATFORM_SYSTEM_ERROR), phản ánh từ Bác sĩ, hoặc khiếu nại HĐ 2 bên từ CSYT do Admin giải quyết trực tiếp.
-      if (
-        item.status !== 'INVESTIGATING' ||
-        (!isDoctorFiled &&
-          !isPlatformComplaint &&
-          !isFacilityB2bFiled &&
-          !item.facilityReviewedAt)
-      )
+      if (item.status !== 'INVESTIGATING')
         throw new ConflictException(
-          'Cần có biên bản xác minh từ Cơ sở y tế trước khi giải quyết khiếu nại.',
+          'Khiếu nại phải đang trong giai đoạn xác minh mới có thể giải quyết.',
         );
+      if (
+        dto.makeupGraceDays &&
+        !(
+          item.complaintCategory === 'DOCTOR_ABSENT' &&
+          item.encounterId &&
+          (dto.outcome === 'WARNING' ||
+            dto.outcome === 'SERVICE_CORRECTION' ||
+            dto.outcome === 'ACCEPTED_REASON')
+        )
+      ) {
+        const msg =
+          'Chỉ được gia hạn thời gian khám bù với khiếu nại "bác sĩ không đến" có kết quả Nhắc nhở, Khắc phục dịch vụ hoặc Lý do chính đáng (ca khám được hoàn lượt).';
+        throw new BaseApiException({
+          errorCode: ComplaintErrorCode.COMPLAINT_MAKEUP_GRACE_NOT_ALLOWED,
+          status: HttpStatus.BAD_REQUEST,
+          message: msg,
+          detail: msg,
+          conditions: [
+            {
+              code: ComplaintErrorCode.COMPLAINT_MAKEUP_GRACE_NOT_ALLOWED,
+              condition:
+                'Khiếu nại DOCTOR_ABSENT có ca khám và kết quả WARNING, SERVICE_CORRECTION hoặc ACCEPTED_REASON',
+              message: msg,
+            },
+          ],
+        });
+      }
+      const needsFacilityReview =
+        !isDoctorFiled &&
+        !isPlatformComplaint &&
+        !isFacilityB2bFiled &&
+        !item.facilityReviewedAt;
+      let resolvedWithoutFacility = false;
+      if (needsFacilityReview) {
+        if (!dto.skipFacilityReview) {
+          const msg =
+            'Cần có biên bản xác minh từ Cơ sở y tế trước khi giải quyết khiếu nại. Nếu Cơ sở y tế không phản hồi sau 24 giờ, Admin có thể giải quyết theo hồ sơ hiện có.';
+          throw new BaseApiException({
+            errorCode: ComplaintErrorCode.COMPLAINT_FACILITY_REVIEW_REQUIRED,
+            status: HttpStatus.CONFLICT,
+            message: msg,
+            detail: msg,
+            conditions: [
+              {
+                code: ComplaintErrorCode.COMPLAINT_FACILITY_REVIEW_REQUIRED,
+                condition: 'Cơ sở y tế đã gửi biên bản xác minh',
+                message: msg,
+              },
+            ],
+          });
+        }
+        const investigatedAt = session.findInvestigatedAt
+          ? await session.findInvestigatedAt(id)
+          : null;
+        const dueAt = investigatedAt
+          ? investigatedAt.getTime() + FACILITY_REVIEW_SLA_MS
+          : null;
+        if (dueAt === null || Date.now() < dueAt) {
+          const msg = dueAt
+            ? `Cơ sở y tế còn thời hạn gửi biên bản xác minh đến ${new Date(dueAt).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}. Chỉ được giải quyết khi chưa có biên bản sau thời hạn này.`
+            : 'Không xác định được thời điểm Admin xác nhận khiếu nại nên chưa thể bỏ qua bước xác minh của Cơ sở y tế.';
+          throw new BaseApiException({
+            errorCode:
+              ComplaintErrorCode.COMPLAINT_FACILITY_REVIEW_SLA_NOT_ELAPSED,
+            status: HttpStatus.CONFLICT,
+            message: msg,
+            detail: msg,
+            conditions: [
+              {
+                code: ComplaintErrorCode.COMPLAINT_FACILITY_REVIEW_SLA_NOT_ELAPSED,
+                condition:
+                  'Đã quá 24 giờ kể từ khi Admin xác nhận mà chưa có biên bản xác minh',
+                message: msg,
+              },
+            ],
+          });
+        }
+        resolvedWithoutFacility = true;
+      }
       const updated = await session.updateComplaint(id, {
         status: 'RESOLVED',
         resolutionOutcome: dto.outcome,
-        resolutionNotes: dto.notes,
+        resolutionNotes: resolvedWithoutFacility
+          ? `[Giải quyết theo hồ sơ hiện có: Cơ sở y tế chưa gửi biên bản xác minh sau 24 giờ] ${dto.notes ?? ''}`
+          : dto.notes,
         resolvedAt: new Date(),
         resolvedByUserId: actor.id,
       });
-      await this.releaseDoctorAbsentEncounter(session, item, dto.outcome);
+      await this.releaseDoctorAbsentEncounter(
+        session,
+        item,
+        dto.outcome,
+        dto.makeupGraceDays,
+      );
       await recordEvent('RESOLVE_COMPLAINT');
+
+      if (isFacilityB2bFiled && item.b2bContract) {
+        const facilityEmail =
+          item.b2bContract.facility?.contactEmail?.trim() ||
+          item.b2bContract.facility?.user?.email?.trim() ||
+          '';
+        if (facilityEmail) {
+          b2bResolvedEmailContext = {
+            complaintCode: item.complaintCode,
+            facilityName: item.b2bContract.facility.facilityName,
+            contractCode: item.b2bContract.contractCode,
+            resolutionNotes: dto.notes ?? '',
+            recipients: [facilityEmail],
+          };
+        }
+      }
       return updated;
     });
+
+    if (investigateEmailContext && this.mailer) {
+      await this.sendComplaintForwardEmails(investigateEmailContext);
+    }
+    if (b2bResolvedEmailContext && this.mailer) {
+      await this.sendB2bResolvedToFacilityEmail(b2bResolvedEmailContext);
+    }
+
+    return result;
+  }
+
+  private async sendComplaintForwardEmails(ctx: {
+    direction: 'FAMILY_TO_PROVIDER' | 'DOCTOR_TO_FAMILY';
+    complaintCode: string;
+    category: string;
+    description: string;
+    contractNumber: string;
+    familyName: string;
+    doctorName: string;
+    facilityName: string;
+    recipients: string[];
+  }) {
+    if (!this.mailer || ctx.recipients.length === 0) return;
+    const escapedDesc = ctx.description
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    const slaNoticeText =
+      'Lưu ý về thời hạn phản hồi (24 giờ): Vui lòng đăng nhập cổng FamiDoc để kiểm tra thông tin và gửi giải trình trong vòng 24 giờ kể từ khi nhận được email này. Nếu quá thời hạn 24 giờ mà hệ thống chưa ghi nhận phản hồi, Ban quản trị FamiDoc sẽ căn cứ vào hồ sơ và bằng chứng hiện có để đưa ra phương án xử lý cuối cùng, và các bên liên quan có trách nhiệm tuân thủ quyết định của nền tảng.';
+    const slaNoticeHtml =
+      '<p style="margin-top:12px;padding:12px;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;color:#92400e;"><strong>Lưu ý về thời hạn phản hồi (24 giờ):</strong> Vui lòng đăng nhập cổng FamiDoc để kiểm tra thông tin và gửi giải trình trong vòng <strong>24 giờ</strong> kể từ khi nhận được email này. Nếu quá thời hạn 24 giờ mà hệ thống chưa ghi nhận phản hồi, Ban quản trị FamiDoc sẽ căn cứ vào hồ sơ và bằng chứng hiện có để đưa ra phương án xử lý cuối cùng, và các bên liên quan có trách nhiệm tuân thủ quyết định của nền tảng.</p>';
+
+    const isDoctorToFamily = ctx.direction === 'DOCTOR_TO_FAMILY';
+    const subject = isDoctorToFamily
+      ? `[FamiDoc] Thông báo phản ánh ${ctx.complaintCode} — Vui lòng giải trình trong 24 giờ`
+      : `[FamiDoc] Yêu cầu xác minh phản ánh ${ctx.complaintCode} (HĐ #${ctx.contractNumber}) — Thời hạn 24 giờ`;
+
+    const greeting = isDoctorToFamily
+      ? `Kính gửi Đại diện Hộ gia đình ${ctx.familyName},`
+      : `Kính gửi ${ctx.facilityName} và ${ctx.doctorName},`;
+
+    const intro = isDoctorToFamily
+      ? `Ban quản trị FamiDoc đã tiếp nhận phản ánh từ bác sĩ ${ctx.doctorName} (${ctx.facilityName}) liên quan đến quá trình phối hợp khám chữa bệnh và mời Quý gia đình kiểm tra, gửi giải trình (nếu có):`
+      : `Ban quản trị FamiDoc đã xác nhận phản ánh từ gia đình ${ctx.familyName} và chuyển tiếp để Quý Cơ sở Y tế và Bác sĩ kiểm tra, gửi giải trình và biên bản xác minh:`;
+
+    const text = [
+      greeting,
+      '',
+      intro,
+      `- Mã hồ sơ: ${ctx.complaintCode}`,
+      `- Hợp đồng: #${ctx.contractNumber}`,
+      `- Nội dung phản ánh: ${ctx.description}`,
+      '',
+      slaNoticeText,
+    ].join('\n');
+
+    const html = `
+      <div style="font-family:Arial,sans-serif;line-height:1.6;color:#1e293b;">
+        <h3 style="color:#0037c1;margin-bottom:8px;">Thông báo phản ánh ${ctx.complaintCode}</h3>
+        <p>${greeting}</p>
+        <p>${intro}</p>
+        <ul>
+          <li><strong>Mã hồ sơ:</strong> ${ctx.complaintCode}</li>
+          <li><strong>Hợp đồng:</strong> #${ctx.contractNumber}</li>
+          <li><strong>Nội dung phản ánh:</strong> ${escapedDesc}</li>
+        </ul>
+        ${slaNoticeHtml}
+      </div>
+    `;
+    try {
+      await this.mailer.sendMail({
+        to: ctx.recipients,
+        subject,
+        text,
+        html,
+      });
+    } catch (err) {
+      this.logger.warn(
+        `Không thể gửi email thông báo phản ánh ${ctx.complaintCode}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  private async sendFacilityComplaintToAdminsEmail(ctx: {
+    complaintCode: string;
+    facilityName: string;
+    contractCode: string;
+    description: string;
+    recipients: string[];
+  }) {
+    if (!this.mailer || ctx.recipients.length === 0) return;
+    const escapedDesc = ctx.description
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    const subject = `[FamiDoc] CSYT ${ctx.facilityName} gửi phản ánh mới (${ctx.complaintCode})`;
+    const text = [
+      'Kính gửi Ban quản trị FamiDoc,',
+      '',
+      `Cơ sở y tế ${ctx.facilityName} vừa gửi phản ánh mới tới hệ thống:`,
+      `- Mã hồ sơ: ${ctx.complaintCode}`,
+      `- Hợp đồng 2 bên: #${ctx.contractCode}`,
+      `- Nội dung phản ánh: ${ctx.description}`,
+      '',
+      'Vui lòng đăng nhập cổng Quản trị FamiDoc để kiểm tra và phản hồi Cơ sở y tế trong vòng 24 giờ.',
+    ].join('\n');
+    const html = `
+      <div style="font-family:Arial,sans-serif;line-height:1.6;color:#1e293b;">
+        <h3 style="color:#0037c1;margin-bottom:8px;">Phản ánh mới từ Cơ sở y tế (${ctx.complaintCode})</h3>
+        <p><strong>${ctx.facilityName}</strong> vừa gửi phản ánh mới tới nền tảng FamiDoc:</p>
+        <ul>
+          <li><strong>Mã hồ sơ:</strong> ${ctx.complaintCode}</li>
+          <li><strong>Hợp đồng 2 bên:</strong> #${ctx.contractCode}</li>
+          <li><strong>Nội dung:</strong> ${escapedDesc}</li>
+        </ul>
+        <p>Vui lòng đăng nhập cổng Quản trị FamiDoc để kiểm tra và phản hồi Cơ sở y tế trong vòng <strong>24 giờ</strong>.</p>
+      </div>
+    `;
+    try {
+      await this.mailer.sendMail({
+        to: ctx.recipients,
+        subject,
+        text,
+        html,
+      });
+    } catch (err) {
+      this.logger.warn(
+        `Không thể gửi email thông báo phản ánh CSYT ${ctx.complaintCode} tới Admin: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+
+  private async sendB2bResolvedToFacilityEmail(ctx: {
+    complaintCode: string;
+    facilityName: string;
+    contractCode: string;
+    resolutionNotes: string;
+    recipients: string[];
+  }) {
+    if (!this.mailer || ctx.recipients.length === 0) return;
+    const escapedNotes = ctx.resolutionNotes
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    const subject = `[FamiDoc] Kết quả xử lý phản ánh ${ctx.complaintCode}`;
+    const text = [
+      `Kính gửi ${ctx.facilityName},`,
+      '',
+      `Ban quản trị FamiDoc đã cập nhật kết quả giải quyết cho phản ánh ${ctx.complaintCode} (HĐ #${ctx.contractCode}):`,
+      `- Nội dung giải quyết: ${ctx.resolutionNotes}`,
+      '',
+      'Vui lòng đăng nhập cổng Cơ sở y tế FamiDoc để xem chi tiết và xác nhận đóng hồ sơ trong vòng 24 giờ.',
+    ].join('\n');
+    const html = `
+      <div style="font-family:Arial,sans-serif;line-height:1.6;color:#1e293b;">
+        <h3 style="color:#0037c1;margin-bottom:8px;">Kết quả giải quyết phản ánh ${ctx.complaintCode}</h3>
+        <p>Kính gửi <strong>${ctx.facilityName}</strong>,</p>
+        <p>Ban quản trị FamiDoc đã cập nhật kết quả giải quyết cho phản ánh của Quý cơ sở (HĐ #${ctx.contractCode}):</p>
+        <p style="padding:12px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;color:#065f46;">${escapedNotes}</p>
+        <p>Vui lòng đăng nhập cổng Cơ sở y tế FamiDoc để xem chi tiết và xác nhận đóng hồ sơ trong vòng <strong>24 giờ</strong>.</p>
+      </div>
+    `;
+    try {
+      await this.mailer.sendMail({
+        to: ctx.recipients,
+        subject,
+        text,
+        html,
+      });
+    } catch (err) {
+      this.logger.warn(
+        `Không thể gửi email kết quả giải quyết ${ctx.complaintCode} tới CSYT: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 
   postComplaintMessage(
@@ -825,6 +1250,7 @@ export class ComplaintsServiceImpl implements IComplaintsService {
     session: ComplaintsSession,
     item: ComplaintDetail,
     outcome: string | null | undefined,
+    makeupGraceDays?: number,
   ) {
     if (item.complaintCategory !== 'DOCTOR_ABSENT' || !item.encounterId) return;
     if (!session.findDisputedEncounter || !session.settleDisputedEncounter)
@@ -842,8 +1268,21 @@ export class ComplaintsServiceImpl implements IComplaintsService {
           }
         : null,
     );
+    // Cấp hạn đặc cách trước khi xếp lịch bù để việc tìm ô trống được kéo dài qua endDate.
+    if (
+      settled &&
+      next.refundQuota &&
+      makeupGraceDays &&
+      session.grantMakeupGrace
+    ) {
+      await session.grantMakeupGrace(encounter.contractId, makeupGraceDays, {
+        complaintId: item.id,
+        complaintCode: item.complaintCode,
+      });
+    }
     const shouldAutoScheduleMakeup =
       outcome === 'SERVICE_CORRECTION' ||
+      outcome === 'ACCEPTED_REASON' ||
       (outcome === 'WARNING' && encounter.encounterType === 'HOME_VISIT');
     if (
       settled &&
@@ -862,6 +1301,8 @@ export class ComplaintsServiceImpl implements IComplaintsService {
     actor: AuthenticatedUser,
   ) {
     if (!item) throw new NotFoundException('Không tìm thấy khiếu nại.');
+    if (isHiddenPlatformComplaint(item, actor))
+      throw new NotFoundException('Không tìm thấy khiếu nại.');
     if (item.b2bContract && !item.contract) {
       if (
         actor.role === 'ADMIN' ||

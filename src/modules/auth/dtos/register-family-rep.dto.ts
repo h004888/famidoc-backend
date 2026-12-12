@@ -38,7 +38,7 @@ export class RegisterFamilyRepDto {
     example: 'nguyen.family@famidoc.vn',
     description: 'Địa chỉ email đăng ký nhận OTP',
   })
-  @IsEmail({}, { message: 'Email must be a valid email address' })
+  @IsEmail({}, { message: 'Email không hợp lệ' })
   @IsNotEmpty()
   @MaxLength(150)
   email!: string;
@@ -48,7 +48,7 @@ export class RegisterFamilyRepDto {
     description: 'Mật khẩu tài khoản (8 - 64 ký tự)',
   })
   @IsString()
-  @Length(8, 64, { message: 'Password must be between 8 and 64 characters' })
+  @Length(8, 64, { message: 'Mật khẩu phải có từ 8 đến 64 ký tự' })
   @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,64}$/, {
     message:
       'Password must contain uppercase, lowercase, number, and special character',

@@ -12,6 +12,10 @@ import {
   slotWindowToScheduledTime,
   type SlotWindow,
 } from '../../../encounters/utils/two-slot-schedule.util';
+import {
+  computeMakeupGraceUntil,
+  effectiveContractEnd,
+} from '../../../contracts/pricing/contract-makeup-grace';
 import { serializeEncounterScheduleMeta } from '../../../encounters/utils/encounter-schedule-meta.util';
 import {
   COMPLAINT_B2B_CONTRACT_INCLUDE,
@@ -240,6 +244,88 @@ export class PrismaComplaintsSession implements ComplaintsSession {
     }
     return true;
   }
+  async grantMakeupGrace(
+    contractId: string,
+    days: number,
+    options?: { complaintId?: string; complaintCode?: string },
+  ) {
+    const contract = await this.tx.medicalContract.findUnique({
+      where: { id: contractId },
+      select: {
+        id: true,
+        contractNumber: true,
+        contractStatus: true,
+        careGroupName: true,
+        endDate: true,
+        makeupGraceUntil: true,
+        familyUnit: { select: { representativeUserId: true } },
+        doctor: { select: { userId: true, doctorName: true } },
+      },
+    });
+    if (!contract) return null;
+    if (
+      contract.contractStatus !== 'ACTIVE' &&
+      contract.contractStatus !== 'EXPIRED'
+    ) {
+      return null;
+    }
+    const until = computeMakeupGraceUntil(
+      contract.endDate,
+      days,
+      contract.makeupGraceUntil,
+    );
+    let reactivate = false;
+    if (contract.contractStatus === 'EXPIRED') {
+      // Hợp đồng đã hết hạn chỉ được mở lại để khám bù khi chưa có kỳ gia hạn thay thế và hạn đặc cách còn hiệu lực.
+      const successor = await this.tx.medicalContract.findFirst({
+        where: {
+          upgradedFromId: contractId,
+          contractStatus: { in: ['PENDING_ACTIVATION', 'ACTIVE'] },
+        },
+        select: { id: true },
+      });
+      if (successor || until.getTime() < Date.now()) return null;
+      reactivate = true;
+    }
+    await this.tx.medicalContract.update({
+      where: { id: contractId },
+      data: {
+        makeupGraceUntil: until,
+        ...(reactivate ? { contractStatus: 'ACTIVE' } : {}),
+      },
+    });
+    const code = contract.contractNumber?.trim() || contract.id.slice(0, 8);
+    const refText = options?.complaintCode ? ` (${options.complaintCode})` : '';
+    const refId = options?.complaintId ?? contract.id;
+    // endDate là ngày kết thúc (không tính); hạn đặc cách cũng theo cùng quy ước.
+    const lastDay = new Date(until.getTime() - 86400000);
+    const content = `Hợp đồng #${code}${refText}: nền tảng cho phép xếp/đổi lịch khám bù đến hết ngày ${formatUtcDateVi(lastDay)}. Ngày kết thúc hợp đồng không thay đổi; chỉ buổi khám bù được thực hiện trong thời gian này.`;
+    const repId = contract.familyUnit?.representativeUserId;
+    const doctorUserId = contract.doctor?.userId;
+    const notifications: Prisma.NotificationUncheckedCreateInput[] = [];
+    if (repId) {
+      notifications.push({
+        userId: repId,
+        title: 'Được gia hạn thời gian khám bù',
+        content,
+        type: 'COMPLAINT',
+        referenceId: refId,
+      });
+    }
+    if (doctorUserId && doctorUserId !== repId) {
+      notifications.push({
+        userId: doctorUserId,
+        title: 'Được gia hạn thời gian khám bù',
+        content: `${content} Gia đình: ${contract.careGroupName?.trim() || 'Hộ gia đình'}.`,
+        type: 'COMPLAINT',
+        referenceId: refId,
+      });
+    }
+    if (notifications.length > 0) {
+      await this.tx.notification.createMany({ data: notifications });
+    }
+    return until;
+  }
   async scheduleMakeupEncounter(
     missedEncounterId: string,
     options?: { complaintId?: string; complaintCode?: string },
@@ -267,6 +353,7 @@ export class PrismaComplaintsSession implements ComplaintsSession {
             careGroupName: true,
             startDate: true,
             endDate: true,
+            makeupGraceUntil: true,
             servicePackage: { select: { videoQuotaPolicy: true } },
             familyUnit: { select: { representativeUserId: true } },
             doctor: { select: { userId: true, doctorName: true } },
@@ -285,15 +372,16 @@ export class PrismaComplaintsSession implements ComplaintsSession {
 
     const contract = missed.contract;
     const isTelehealth = missed.encounterType === 'TELEHEALTH';
-    const picked =
-      contract.contractStatus === 'ACTIVE'
-        ? await this.findEarliestFreeMakeupSlot(
-            missed.doctorId,
-            missed.contractId,
-            contract.startDate,
-            contract.endDate,
-          )
-        : null;
+    // Hợp đồng đã hết hạn nhưng còn hạn đặc cách khám bù vẫn được xếp lịch bù.
+    const canScheduleMakeup = contract.contractStatus === 'ACTIVE';
+    const picked = canScheduleMakeup
+      ? await this.findEarliestFreeMakeupSlot(
+          missed.doctorId,
+          missed.contractId,
+          contract.startDate,
+          effectiveContractEnd(contract),
+        )
+      : null;
 
     if (!picked) {
       await this.notifyMakeupFallback(contract, isTelehealth, options);
@@ -567,6 +655,18 @@ export class PrismaComplaintsSession implements ComplaintsSession {
     });
     return rows.map((row) => row.complaintCode);
   }
+  async findInvestigatedAt(complaintId: string) {
+    const row = await this.tx.auditLog.findFirst({
+      where: {
+        resourceName: 'complaints',
+        resourceId: complaintId,
+        action: 'INVESTIGATE_COMPLAINT',
+      },
+      orderBy: { timestamp: 'asc' },
+      select: { timestamp: true },
+    });
+    return row?.timestamp ?? null;
+  }
   createComplaint(data: Prisma.ComplaintUncheckedCreateInput) {
     return this.tx.complaint.create({ data });
   }
@@ -601,6 +701,7 @@ export class PrismaComplaintsSession implements ComplaintsSession {
     complaintId: string,
     action: string,
     contract: ComplaintContract,
+    options?: { excludeFacilityAndDoctor?: boolean },
   ) {
     await writeBusinessAudit(
       this.tx,
@@ -610,14 +711,27 @@ export class PrismaComplaintsSession implements ComplaintsSession {
       complaintId,
     );
     const copy = buildComplaintNotificationCopy(action, contract);
+    const excludeUserIds: string[] = [actorId];
+    if (options?.excludeFacilityAndDoctor) {
+      if (contract.facility?.userId) {
+        excludeUserIds.push(contract.facility.userId);
+      }
+      if (contract.doctor?.userId) {
+        excludeUserIds.push(contract.doctor.userId);
+      }
+    }
+    const content =
+      options?.excludeFacilityAndDoctor && action === 'INVESTIGATE_COMPLAINT'
+        ? `Phản ánh lỗi nền tảng đã được Admin tiếp nhận và đang xử lý trực tiếp (HĐ #${contract.contractNumber}).`
+        : copy.content;
     await notifyContractParties(
       this.tx,
       contract,
       copy.title,
-      copy.content,
+      content,
       'COMPLAINT',
       {
-        excludeUserIds: [actorId],
+        excludeUserIds,
         referenceId: complaintId,
       },
     );
@@ -630,7 +744,7 @@ export class PrismaComplaintsSession implements ComplaintsSession {
         data: admins.map((a) => ({
           userId: a.id,
           title: copy.title,
-          content: copy.content,
+          content,
           type: 'COMPLAINT',
           referenceId: complaintId,
         })),
@@ -674,6 +788,15 @@ export class PrismaComplaintsSession implements ComplaintsSession {
         })),
       });
     }
+  }
+  async listActiveAdminEmails(): Promise<string[]> {
+    const admins = await this.tx.user.findMany({
+      where: { role: 'ADMIN', status: 'ACTIVE' },
+      select: { email: true },
+    });
+    return admins
+      .map((a) => a.email?.trim() || '')
+      .filter(Boolean);
   }
 }
 

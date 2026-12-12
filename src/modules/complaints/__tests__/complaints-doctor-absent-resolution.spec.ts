@@ -36,7 +36,7 @@ function complaint(overrides: Partial<ComplaintDetail> = {}): ComplaintDetail {
 }
 
 describe('resolveDoctorAbsentEncounter', () => {
-  it.each(['WARNING', 'SERVICE_CORRECTION'])(
+  it.each(['WARNING', 'SERVICE_CORRECTION', 'ACCEPTED_REASON'])(
     '%s là có vi phạm → NO_SHOW và hoàn lượt',
     (outcome) => {
       expect(
@@ -94,6 +94,7 @@ describe('ComplaintsServiceImpl – giải phóng ca DISPUTED (B8)', () => {
       findDisputedEncounter,
       settleDisputedEncounter,
       scheduleMakeupEncounter: jest.fn(),
+      grantMakeupGrace: jest.fn().mockResolvedValue(new Date()),
     } as jest.Mocked<ComplaintsSession>;
     const repository: IComplaintsRepository = {
       transaction: (work) => work(session),
@@ -243,6 +244,85 @@ describe('ComplaintsServiceImpl – giải phóng ca DISPUTED (B8)', () => {
         complaintCode: 'CMP-261209-001',
       },
     );
+  });
+
+  it('cấp hạn đặc cách khám bù trước khi xếp lịch bù khi Admin chọn số ngày gia hạn', async () => {
+    session.findComplaint.mockResolvedValue(complaint());
+    const order: string[] = [];
+    (session.grantMakeupGrace as jest.Mock).mockImplementation(async () => {
+      order.push('grant');
+      return new Date();
+    });
+    (session.scheduleMakeupEncounter as jest.Mock).mockImplementation(
+      async () => {
+        order.push('schedule');
+        return null;
+      },
+    );
+    await service.resolveComplaint(adminUser, 'c', {
+      action: 'RESOLVE',
+      outcome: 'SERVICE_CORRECTION',
+      notes: 'Bác sĩ phẫu thuật đột xuất, bù lượt khám.',
+      makeupGraceDays: 7,
+    });
+    expect(session.grantMakeupGrace).toHaveBeenCalledWith(contractId, 7, {
+      complaintId: 'c0000000-0000-4000-8000-000000000001',
+      complaintCode: undefined,
+    });
+    expect(order).toEqual(['grant', 'schedule']);
+  });
+
+  it('không cấp hạn đặc cách khi không nhập số ngày', async () => {
+    session.findComplaint.mockResolvedValue(complaint());
+    await service.resolveComplaint(adminUser, 'c', {
+      action: 'RESOLVE',
+      outcome: 'SERVICE_CORRECTION',
+      notes: 'Bù lượt khám.',
+    });
+    expect(session.grantMakeupGrace).not.toHaveBeenCalled();
+  });
+
+  it('từ chối gia hạn khám bù khi kết quả không hoàn lượt', async () => {
+    session.findComplaint.mockResolvedValue(complaint());
+    await expect(
+      service.resolveComplaint(adminUser, 'c', {
+        action: 'RESOLVE',
+        outcome: 'NO_VIOLATION',
+        notes: 'Không vi phạm.',
+        makeupGraceDays: 3,
+      }),
+    ).rejects.toMatchObject({
+      errorCode: 'COMPLAINT_MAKEUP_GRACE_NOT_ALLOWED',
+    });
+    expect(session.grantMakeupGrace).not.toHaveBeenCalled();
+  });
+
+  it('ACCEPTED_REASON (video) hoàn lượt, xếp lịch bù và cho phép gia hạn khám bù', async () => {
+    findDisputedEncounter.mockResolvedValueOnce({
+      id: encounterId,
+      contractId,
+      encounterType: 'TELEHEALTH',
+      encounterStatus: 'DISPUTED',
+      doctorCompletedAt: null,
+    });
+    session.findComplaint.mockResolvedValue(complaint());
+    await service.resolveComplaint(adminUser, 'c', {
+      action: 'RESOLVE',
+      outcome: 'ACCEPTED_REASON',
+      notes: 'Bác sĩ phẫu thuật đột xuất, gia đình đồng ý khám bù.',
+      makeupGraceDays: 5,
+    });
+    expect(settleDisputedEncounter).toHaveBeenCalledWith(
+      encounterId,
+      'NO_SHOW',
+      { contractId, encounterType: 'TELEHEALTH' },
+    );
+    expect(session.grantMakeupGrace).toHaveBeenCalledWith(
+      contractId,
+      5,
+      expect.anything(),
+    );
+    expect(session.scheduleMakeupEncounter).toHaveBeenCalledTimes(1);
   });
 
   it('không gọi scheduleMakeupEncounter hai lần nếu ca đã rời DISPUTED', async () => {

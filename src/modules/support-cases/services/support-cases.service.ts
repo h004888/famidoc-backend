@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import {
@@ -20,10 +21,12 @@ import {
   moneyToNumber,
   serializable,
 } from '../../../core/database/prisma-transaction';
+import { CoreMailerService } from '../../../core/mailer/core-mailer.service';
 import { StorageService } from '../../../core/services/storage.service';
 import { validateUploadedDocumentFile } from '../../../core/validation/document-file.validator';
 import type {
   CreateComplaintSupportCaseDto,
+  CreateFacilityRequestCaseDto,
   CreatePaymentIssueCaseDto,
   ListSupportCasesQueryDto,
   PostSupportMessageDto,
@@ -45,6 +48,7 @@ const SUPPORT_ATTACHMENT_OPTIONS = {
 const CASE_DETAIL_INCLUDE = Prisma.validator<Prisma.SupportCaseInclude>()({
   familyUser: { select: { id: true, fullName: true, phone: true } },
   resolver: { select: { id: true, fullName: true } },
+  facility: { select: { id: true, facilityName: true } },
   contract: {
     select: {
       id: true,
@@ -101,6 +105,7 @@ type CaseDetailRow = Prisma.SupportCaseGetPayload<{
 
 const CASE_LIST_INCLUDE = Prisma.validator<Prisma.SupportCaseInclude>()({
   familyUser: { select: { id: true, fullName: true, phone: true } },
+  facility: { select: { id: true, facilityName: true } },
   contract: {
     select: {
       id: true,
@@ -157,14 +162,36 @@ function buildCaseCode(caseType: SupportCaseType): string {
       ? 'CK'
       : caseType === 'COMPLAINT_APPEAL'
         ? 'XL'
-        : 'CH';
+        : caseType === 'FACILITY_REQUEST'
+          ? 'YC'
+          : 'CH';
   return `${prefix}-${randomUUID().replaceAll('-', '').slice(0, 8).toUpperCase()}`;
 }
 
 function notificationTypeForCase(caseType: SupportCaseType): string {
-  return caseType === 'PAYMENT_ISSUE'
-    ? 'SUPPORT_CASE_PAYMENT'
-    : 'SUPPORT_CASE_COMPLAINT';
+  if (caseType === 'PAYMENT_ISSUE') return 'SUPPORT_CASE_PAYMENT';
+  if (caseType === 'FACILITY_REQUEST') return 'SUPPORT_CASE_FACILITY';
+  return 'SUPPORT_CASE_COMPLAINT';
+}
+
+function extractFacilityRequestMeta(snapshot: Prisma.JsonValue): {
+  subject: string | null;
+  category: string | null;
+} {
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
+    return { subject: null, category: null };
+  }
+  const record = snapshot as Record<string, unknown>;
+  return {
+    subject:
+      typeof record.subject === 'string' && record.subject.trim()
+        ? record.subject.trim()
+        : null,
+    category:
+      typeof record.category === 'string' && record.category.trim()
+        ? record.category.trim()
+        : null,
+  };
 }
 
 function statusTitleForFamily(status: SupportCaseStatus): string {
@@ -256,12 +283,13 @@ function parseTypeFilter(raw?: string): SupportCaseType[] | undefined {
     } else if (
       part === 'COMPLAINT_APPEAL' ||
       part === 'COMPLAINT_QUESTION' ||
-      part === 'PAYMENT_ISSUE'
+      part === 'PAYMENT_ISSUE' ||
+      part === 'FACILITY_REQUEST'
     ) {
       resolved.add(part);
     } else {
       throw new BadRequestException(
-        'Bộ lọc loại hồ sơ chỉ chấp nhận COMPLAINT_APPEAL, COMPLAINT_QUESTION, PAYMENT_ISSUE hoặc COMPLAINT.',
+        'Bộ lọc loại hồ sơ chỉ chấp nhận COMPLAINT_APPEAL, COMPLAINT_QUESTION, PAYMENT_ISSUE, FACILITY_REQUEST hoặc COMPLAINT.',
       );
     }
   }
@@ -275,6 +303,7 @@ export class SupportCasesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    @Optional() private readonly mailer?: CoreMailerService,
   ) {}
 
   async uploadAttachment(actor: AuthenticatedUser, file?: Express.Multer.File) {
@@ -688,6 +717,123 @@ export class SupportCasesService {
     };
   }
 
+  async createFacilityRequestCase(
+    actor: AuthenticatedUser,
+    dto: CreateFacilityRequestCaseDto,
+  ) {
+    if (actor.role !== 'HEALTHCARE_FACILITY') {
+      throw new ForbiddenException(
+        'Chỉ Cơ sở y tế mới có thể gửi yêu cầu hỗ trợ đến Nền tảng.',
+      );
+    }
+
+    const facility = await this.prisma.healthcareFacility.findUnique({
+      where: { userId: actor.id },
+      select: { id: true, facilityName: true },
+    });
+    if (!facility) {
+      throw new NotFoundException('Không tìm thấy hồ sơ cơ sở y tế.');
+    }
+
+    const attachmentKeys = await this.validateAttachmentKeys(
+      actor.id,
+      dto.attachmentKeys,
+    );
+
+    const createdCase = await serializable(this.prisma, async (tx) => {
+      const created = await tx.supportCase.create({
+        data: {
+          caseCode: buildCaseCode('FACILITY_REQUEST'),
+          caseType: 'FACILITY_REQUEST',
+          status: 'OPEN',
+          familyUserId: actor.id,
+          facilityId: facility.id,
+          contractId: null,
+          contextSnapshot: {
+            category: dto.category,
+            subject: dto.subject,
+            facilityName: facility.facilityName,
+          },
+          messages: {
+            create: {
+              senderUserId: actor.id,
+              senderRole: 'HEALTHCARE_FACILITY',
+              body: dto.message,
+              attachmentKeys,
+              isSupplement: false,
+            },
+          },
+        },
+        select: { id: true, caseCode: true },
+      });
+
+      await writeBusinessAudit(
+        tx,
+        actor.id,
+        'CREATE_FACILITY_REQUEST_CASE',
+        'support_cases',
+        created.id,
+      );
+
+      await this.notifyAdmins(
+        tx,
+        created.id,
+        'FACILITY_REQUEST',
+        `Yêu cầu mới từ ${facility.facilityName} (${created.caseCode})`,
+        dto.subject,
+      );
+
+      return created;
+    });
+
+    if (this.mailer) {
+      try {
+        const admins = await this.prisma.user.findMany({
+          where: { role: 'ADMIN', status: 'ACTIVE' },
+          select: { email: true },
+        });
+        const adminEmails = admins
+          .map((a) => a.email?.trim() || '')
+          .filter(Boolean);
+        if (adminEmails.length > 0) {
+          const escapedMsg = dto.message
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+          await this.mailer.sendMail({
+            to: adminEmails,
+            subject: `[FamiDoc] Yêu cầu mới từ ${facility.facilityName} (${createdCase.caseCode})`,
+            text: [
+              'Kính gửi Ban quản trị FamiDoc,',
+              '',
+              `${facility.facilityName} vừa gửi yêu cầu mới tới Nền tảng:`,
+              `- Mã yêu cầu: ${createdCase.caseCode}`,
+              `- Tiêu đề: ${dto.subject}`,
+              `- Nội dung: ${dto.message}`,
+              '',
+              'Vui lòng đăng nhập cổng Quản trị FamiDoc mục Yêu cầu từ CSYT để trao đổi và xử lý trong vòng 24 giờ.',
+            ].join('\n'),
+            html: `
+              <div style="font-family:Arial,sans-serif;line-height:1.6;color:#1e293b;">
+                <h3 style="color:#0037c1;margin-bottom:8px;">Yêu cầu mới từ ${facility.facilityName} (${createdCase.caseCode})</h3>
+                <ul>
+                  <li><strong>Tiêu đề:</strong> ${dto.subject.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</li>
+                  <li><strong>Nội dung:</strong> ${escapedMsg}</li>
+                </ul>
+                <p>Vui lòng đăng nhập cổng Quản trị FamiDoc mục <strong>Yêu cầu từ CSYT</strong> để trao đổi và xử lý trong vòng <strong>24 giờ</strong>.</p>
+              </div>
+            `,
+          });
+        }
+      } catch (err) {
+        this.logger.warn(
+          `Không thể gửi email thông báo yêu cầu CSYT ${createdCase.caseCode} tới Admin: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
+    return this.getCaseDetail(actor, createdCase.id);
+  }
+
   async listCases(actor: AuthenticatedUser, query: ListSupportCasesQueryDto) {
     this.assertAllowedRole(actor);
     const page = Math.max(1, query.page ?? 1);
@@ -697,9 +843,12 @@ export class SupportCasesService {
     const where: Prisma.SupportCaseWhereInput = {};
     if (actor.role === 'FAMILY_REP') {
       where.familyUserId = actor.id;
+    } else if (actor.role === 'HEALTHCARE_FACILITY') {
+      where.familyUserId = actor.id;
+      where.caseType = 'FACILITY_REQUEST';
     }
     const parsedTypes = parseTypeFilter(query.type);
-    if (parsedTypes?.length) {
+    if (parsedTypes?.length && actor.role !== 'HEALTHCARE_FACILITY') {
       where.caseType =
         parsedTypes.length === 1 ? parsedTypes[0] : { in: parsedTypes };
     }
@@ -839,13 +988,26 @@ export class SupportCasesService {
             ? `Gia đình đã bổ sung thông tin cho hồ sơ ${existing.caseCode}.`
             : `Gia đình vừa gửi thêm phản hồi trong hồ sơ ${existing.caseCode}.`,
         );
+      } else if (actor.role === 'HEALTHCARE_FACILITY') {
+        await this.notifyAdmins(
+          tx,
+          existing.id,
+          existing.caseType,
+          `CSYT gửi tin nhắn mới (${existing.caseCode})`,
+          dto.body.slice(0, 140),
+        );
       } else {
         await tx.notification.create({
           data: {
             userId: existing.familyUserId,
-            title: `Admin đã phản hồi hồ sơ ${existing.caseCode}`,
+            title:
+              existing.caseType === 'FACILITY_REQUEST'
+                ? `Nền tảng phản hồi yêu cầu ${existing.caseCode}`
+                : `Admin đã phản hồi hồ sơ ${existing.caseCode}`,
             content:
-              'Ban quản trị FamiDoc đã gửi phản hồi mới trong hồ sơ hỗ trợ của bạn. Vui lòng mở để theo dõi.',
+              existing.caseType === 'FACILITY_REQUEST'
+                ? dto.body.slice(0, 140)
+                : 'Ban quản trị FamiDoc đã gửi phản hồi mới trong hồ sơ hỗ trợ của bạn. Vui lòng mở để theo dõi.',
             type: notificationTypeForCase(existing.caseType),
             referenceId: existing.id,
           },
@@ -894,7 +1056,11 @@ export class SupportCasesService {
           'Hồ sơ đã có kết quả, chỉ có thể chuyển sang trạng thái Đã đóng.',
         );
       }
-      if (dto.status === 'RESOLVED' && !dto.resolutionSummary) {
+      if (
+        dto.status === 'RESOLVED' &&
+        !dto.resolutionSummary &&
+        existing.caseType !== 'FACILITY_REQUEST'
+      ) {
         throw new BadRequestException(
           'Vui lòng nhập kết luận xử lý (tối thiểu 10 ký tự) khi chốt kết quả hồ sơ.',
         );
@@ -904,7 +1070,11 @@ export class SupportCasesService {
         status: dto.status,
       };
       if (dto.status === 'RESOLVED') {
-        updateData.resolutionSummary = dto.resolutionSummary;
+        updateData.resolutionSummary =
+          dto.resolutionSummary ??
+          (existing.caseType === 'FACILITY_REQUEST'
+            ? (replyMessage ?? 'Đã giải quyết yêu cầu.')
+            : undefined);
         updateData.resolvedByUserId = actor.id;
         updateData.resolvedAt = new Date();
       }
@@ -960,9 +1130,9 @@ export class SupportCasesService {
   }
 
   private assertAllowedRole(actor: AuthenticatedUser) {
-    if (!['FAMILY_REP', 'ADMIN'].includes(actor.role)) {
+    if (!['FAMILY_REP', 'HEALTHCARE_FACILITY', 'ADMIN'].includes(actor.role)) {
       throw new ForbiddenException(
-        'Chỉ đại diện hộ gia đình hoặc Quản trị viên mới có quyền truy cập hồ sơ hỗ trợ này.',
+        'Chỉ đại diện hộ gia đình, Cơ sở y tế hoặc Quản trị viên mới có quyền truy cập hồ sơ hỗ trợ này.',
       );
     }
   }
@@ -1032,8 +1202,10 @@ export class SupportCasesService {
       status: row.status,
       familyUserId: row.familyUserId,
       contractId: row.contractId,
+      facilityId: row.facilityId,
       complaintId: row.complaintId,
       invoiceId: row.invoiceId,
+      ...extractFacilityRequestMeta(row.contextSnapshot),
       ...casePaymentContext(row),
       resolutionSummary: row.resolutionSummary,
       resolvedAt: row.resolvedAt?.toISOString() ?? null,
@@ -1049,14 +1221,22 @@ export class SupportCasesService {
           }
         : null,
       familyUser: row.familyUser,
-      contract: {
-        id: row.contract.id,
-        contractNumber: row.contract.contractNumber,
-        contractStatus: row.contract.contractStatus,
-        facilityName: row.contract.facility.facilityName,
-        doctorName: row.contract.doctor?.doctorName ?? null,
-        packageName: row.contract.servicePackage.packageName,
-      },
+      facility: row.facility
+        ? {
+            id: row.facility.id,
+            facilityName: row.facility.facilityName,
+          }
+        : null,
+      contract: row.contract
+        ? {
+            id: row.contract.id,
+            contractNumber: row.contract.contractNumber,
+            contractStatus: row.contract.contractStatus,
+            facilityName: row.contract.facility.facilityName,
+            doctorName: row.contract.doctor?.doctorName ?? null,
+            packageName: row.contract.servicePackage.packageName,
+          }
+        : null,
       complaint: row.complaint,
       invoice: row.invoice
         ? {
@@ -1102,8 +1282,10 @@ export class SupportCasesService {
       status: row.status,
       familyUserId: row.familyUserId,
       contractId: row.contractId,
+      facilityId: row.facilityId,
       complaintId: row.complaintId,
       invoiceId: row.invoiceId,
+      ...extractFacilityRequestMeta(row.contextSnapshot),
       ...casePaymentContext(row),
       resolutionSummary: row.resolutionSummary,
       resolvedAt: row.resolvedAt?.toISOString() ?? null,
@@ -1111,14 +1293,22 @@ export class SupportCasesService {
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
       familyUser: row.familyUser,
-      contract: {
-        id: row.contract.id,
-        contractNumber: row.contract.contractNumber,
-        contractStatus: row.contract.contractStatus,
-        facilityName: row.contract.facility.facilityName,
-        doctorName: row.contract.doctor?.doctorName ?? null,
-        packageName: row.contract.servicePackage.packageName,
-      },
+      facility: row.facility
+        ? {
+            id: row.facility.id,
+            facilityName: row.facility.facilityName,
+          }
+        : null,
+      contract: row.contract
+        ? {
+            id: row.contract.id,
+            contractNumber: row.contract.contractNumber,
+            contractStatus: row.contract.contractStatus,
+            facilityName: row.contract.facility.facilityName,
+            doctorName: row.contract.doctor?.doctorName ?? null,
+            packageName: row.contract.servicePackage.packageName,
+          }
+        : null,
       complaint: row.complaint
         ? {
             ...row.complaint,
@@ -1159,7 +1349,10 @@ export class SupportCasesService {
         paymentCode: tx.paymentCode,
         transferContent: extractTransferContentFromPayload(tx.webhookPayload),
       })),
-      familyCanReply: remainingFamilyMessages > 0,
+      familyCanReply:
+        row.caseType === 'FACILITY_REQUEST'
+          ? !isClosedOrResolved
+          : remainingFamilyMessages > 0,
       remainingFamilyMessages,
       messages: row.messages.map((msg) => ({
         id: msg.id,

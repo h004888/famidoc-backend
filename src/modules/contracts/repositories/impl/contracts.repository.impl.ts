@@ -361,7 +361,7 @@ export class PrismaContractsSession implements ContractsSession {
   async createTermination(data: CreateTerminationRequest) {
     const requests = await this.readTerminationRequests(data.contractId);
     if (requests.some((r) => r.status === 'PENDING'))
-      throw new ConflictException('A termination request is already pending');
+      throw new ConflictException('Đã có yêu cầu chấm dứt hợp đồng đang chờ xử lý');
     const item: TerminationRequest = {
       ...data,
       id: randomUUID(),
@@ -389,7 +389,7 @@ export class PrismaContractsSession implements ContractsSession {
   ) {
     const requests = await this.readTerminationRequests(contractId);
     const index = requests.findIndex((r) => r.id === id);
-    if (index < 0) throw new NotFoundException('Termination request not found');
+    if (index < 0) throw new NotFoundException('Không tìm thấy yêu cầu chấm dứt hợp đồng');
     requests[index] = { ...requests[index], ...data };
     await this.tx.medicalContract.update({
       where: { id: contractId },

@@ -2329,7 +2329,7 @@ export class ContractsServiceImpl
           contract.contractStatus,
         )
       ) {
-        throw new ConflictException('Contract is not awaiting signatures');
+        throw new ConflictException('Hợp đồng không ở trạng thái chờ ký');
       }
 
       const hash = calculateContractTermsHash(contract);
@@ -2349,7 +2349,7 @@ export class ContractsServiceImpl
       const previous = signatures.find((s) => s.signerRole === role);
       if (previous) {
         if (previous.signerUserId !== actor.id) {
-          throw new ConflictException('This role has already signed');
+          throw new ConflictException('Vai trò này đã ký');
         }
         // Ký lại không phải chữ ký thứ tư: không phát sinh thêm email thông báo.
         return { item: previous, isFourthSignature: false };
@@ -4399,7 +4399,7 @@ export class ContractsServiceImpl
       const contract = await this.requirePartyContract(session, id, actor);
       if (!['FAMILY_REP', 'ADMIN'].includes(actor.role))
         throw new ForbiddenException(
-          'Only the family or Admin can draft an addendum',
+          'Chỉ gia đình hoặc Quản trị viên mới được soạn phụ lục',
         );
       this.assertContractServing(contract);
       const requestKey = `${actor.id}:${dto.requestKey}`;
@@ -4407,7 +4407,7 @@ export class ContractsServiceImpl
       if (previous) {
         if (previous.contractId !== id || previous.addendumType !== dto.type)
           throw new ConflictException(
-            'Request key belongs to a different change',
+            'Khóa yêu cầu thuộc về một thay đổi khác',
           );
         const old = previous.termsSnapshot as Record<string, unknown>;
         if (
@@ -4415,7 +4415,7 @@ export class ContractsServiceImpl
           old.extraHomeVisits !== (dto.extraHomeVisits ?? 0)
         )
           throw new ConflictException(
-            'Request key was reused with different terms',
+            'Khóa yêu cầu đã được dùng lại với điều khoản khác',
           );
         return previous;
       }
@@ -4432,7 +4432,7 @@ export class ContractsServiceImpl
           dto.additionalMembers !== undefined ||
           requestedAddendumPatientIds.length > 0
         )
-          throw new BadRequestException('Quota expansion cannot add members');
+          throw new BadRequestException('Mở rộng lượt khám không thể thêm thành viên');
         // S4: lượt mua thêm cộng lượt còn lại phải xếp được trong phần kỳ hạn còn lại.
         assertRemainingVisitsFit(
           {
@@ -4448,16 +4448,16 @@ export class ContractsServiceImpl
         amount = calculateHomeVisitAddendum(terms, dto.extraHomeVisits!);
       } else {
         if (dto.extraHomeVisits !== undefined)
-          throw new BadRequestException('Adding members does not add visits');
+          throw new BadRequestException('Thêm thành viên không làm tăng số lượt khám');
         if (await session.hasPendingMemberAddendum(id))
           throw new ConflictException(
-            'Finish or cancel the pending member addendum first',
+            'Vui lòng hoàn tất hoặc hủy phụ lục thêm thành viên đang chờ trước',
           );
         const added = dto.additionalMembers!;
         const newCount = contract.memberCount + added;
         if (newCount > Math.min(6, terms.members.maxCount))
           throw new BadRequestException(
-            'The package supports at most six family members',
+            'Gói chỉ hỗ trợ tối đa sáu thành viên gia đình',
           );
 
         const enrolledMembers = session.findContractMembers
@@ -4501,7 +4501,7 @@ export class ContractsServiceImpl
             : await session.countFamilyMembers(contract.familyId);
         if (newCount < effectiveMemberCount)
           throw new BadRequestException(
-            'Buy enough additional places for the contract members',
+            'Vui lòng mua đủ suất bổ sung cho các thành viên trong hợp đồng',
           );
         // Chỉ tính phí phần vượt số người đã nằm trong giá gói. Không tính lại tiền người cũ.
         const billableCount =
@@ -5192,7 +5192,7 @@ export class ContractsServiceImpl
       const old = await this.requirePartyContract(session, id, actor);
       if (!['FAMILY_REP', 'ADMIN'].includes(actor.role)) {
         throw new ForbiddenException(
-          'Only the family or Admin can request a replacement contract',
+          'Chỉ gia đình hoặc Quản trị viên mới được yêu cầu hợp đồng thay thế',
         );
       }
       if (dto.kind === 'UPGRADE') {
@@ -5235,7 +5235,7 @@ export class ContractsServiceImpl
           agreedVideoVisits !== dto.videoConsultations
         ) {
           throw new ConflictException(
-            'A replacement contract with different video terms is already pending',
+            'Đã có hợp đồng thay thế với điều khoản video khác đang chờ xử lý',
           );
         }
         return this.toContractSummary(ctx.existing);
@@ -5382,7 +5382,7 @@ export class ContractsServiceImpl
       if (addendumId) {
         const item = await session.findAddendum(addendumId);
         if (!item || item.contractId !== id)
-          throw new NotFoundException('Addendum not found');
+          throw new NotFoundException('Không tìm thấy phụ lục');
         return {
           id: item.id,
           termsHash: item.termsHash,
@@ -5419,17 +5419,17 @@ export class ContractsServiceImpl
       this.assertContractServing(contract);
       const item = await session.findAddendum(addendumId);
       if (!item || item.contractId !== id)
-        throw new NotFoundException('Addendum not found');
+        throw new NotFoundException('Không tìm thấy phụ lục');
       if (item.status !== 'PENDING_PAYMENT')
         throw new ConflictException(
-          'Addendum is no longer awaiting signatures/payment',
+          'Phụ lục không còn ở trạng thái chờ ký hoặc thanh toán',
         );
       const role = getContractSignerRole(contract, actor);
       this.validateAcceptance(dto, item.termsHash);
       const old = item.signatures.find((s) => s.signerRole === role);
       if (old) {
         if (old.signerUserId !== actor.id)
-          throw new ConflictException('This role has already signed');
+          throw new ConflictException('Vai trò này đã ký');
         return old;
       }
       this.assertSigningOrder(
@@ -5474,7 +5474,7 @@ export class ContractsServiceImpl
       const contract = await this.requirePartyContract(session, id, actor);
       if (!contract.upgradedFromId)
         throw new ConflictException(
-          'Use the core four-party signing flow for an initial contract',
+          'Hợp đồng ban đầu phải dùng quy trình ký bốn bên',
         );
       const snapshotObj =
         contract.billingSnapshot &&
@@ -5496,7 +5496,7 @@ export class ContractsServiceImpl
           contract.contractStatus,
         )
       )
-        throw new ConflictException('Contract is not awaiting signatures');
+        throw new ConflictException('Hợp đồng không ở trạng thái chờ ký');
       const hash = calculateContractTermsHash(contract);
       this.validateAcceptance(dto, hash);
       const role = getContractSignerRole(contract, actor);
@@ -5504,7 +5504,7 @@ export class ContractsServiceImpl
       const previous = signatures.find((s) => s.signerRole === role);
       if (previous) {
         if (previous.signerUserId !== actor.id)
-          throw new ConflictException('This role has already signed');
+          throw new ConflictException('Vai trò này đã ký');
         return previous;
       }
       this.assertSigningOrder(
@@ -5543,14 +5543,14 @@ export class ContractsServiceImpl
     reason?: string,
   ) {
     if (!['FAMILY_REP', 'HEALTHCARE_FACILITY', 'ADMIN'].includes(actor.role))
-      throw new ForbiddenException('This actor cannot request termination');
+      throw new ForbiddenException('Bạn không có quyền yêu cầu chấm dứt hợp đồng');
     if (['TERMINATED', 'EXPIRED'].includes(contract.contractStatus))
-      throw new ConflictException('The contract has already ended');
+      throw new ConflictException('Hợp đồng đã kết thúc');
     const old = await session.findPendingTermination(id);
     if (old) {
       if (old.reason !== reason)
         throw new ConflictException(
-          'A different termination request is pending',
+          'Đang có một yêu cầu chấm dứt hợp đồng khác chờ xử lý',
         );
       return old;
     }
@@ -5593,7 +5593,7 @@ export class ContractsServiceImpl
   ) {
     if (await session.hasEncounterInProgress(id))
       throw new ConflictException(
-        'Finish the ongoing encounter before terminating the contract',
+        'Vui lòng hoàn tất buổi khám đang diễn ra trước khi chấm dứt hợp đồng',
       );
     // Chấm dứt quyền dịch vụ, giải phóng panel & giữ chỗ; giữ nguyên tiền đã nhận và toàn bộ bệnh án.
     await session.updateContractStatus(id, 'TERMINATED', reason);
@@ -5659,7 +5659,7 @@ export class ContractsServiceImpl
     consents: TerminationConsent[],
   ) {
     if (actor.role !== 'ADMIN')
-      throw new ForbiddenException('Only Admin can approve termination');
+      throw new ForbiddenException('Chỉ Quản trị viên mới được duyệt chấm dứt hợp đồng');
     if (!contract.doctor || !contract.doctorId) {
       throw new BadRequestException('Hợp đồng chưa có bác sĩ phân công');
     }
@@ -5680,7 +5680,7 @@ export class ContractsServiceImpl
       )
     )
       throw new ConflictException(
-        'Family, facility and assigned doctor must agree before Admin approval',
+        'Gia đình, cơ sở y tế và bác sĩ phụ trách phải đồng ý trước khi Quản trị viên duyệt',
       );
     await this.executeImmediateTermination(
       session,
@@ -5798,14 +5798,14 @@ export class ContractsServiceImpl
       }
       const item = await session.findTermination(id, dto.requestId!);
       if (!item || item.contractId !== id)
-        throw new NotFoundException('Termination request not found');
+        throw new NotFoundException('Không tìm thấy yêu cầu chấm dứt hợp đồng');
       if (item.status !== 'PENDING')
         throw new ConflictException(
-          'Termination request has already been decided',
+          'Yêu cầu chấm dứt hợp đồng đã được quyết định',
         );
       if (dto.action === 'REJECT') {
         if (actor.role !== 'ADMIN')
-          throw new ForbiddenException('Only Admin can reject a request');
+          throw new ForbiddenException('Chỉ Quản trị viên mới được từ chối yêu cầu');
         const updated = await session.updateTermination(id, item.id, {
           status: 'REJECTED',
           decisionNotes: dto.reason,
@@ -5821,14 +5821,14 @@ export class ContractsServiceImpl
         return updated;
       }
       if (dto.termsHash !== item.termsHash)
-        throw new ConflictException('Termination terms have changed');
+        throw new ConflictException('Điều khoản chấm dứt hợp đồng đã thay đổi');
       const consents = item.consents as unknown as TerminationConsent[];
       if (dto.action === 'CONSENT') {
         if (consents.some((c) => c.role === role && c.userId === actor.id))
           return item;
         if (consents.some((c) => c.role === role))
           throw new ConflictException(
-            'A different account has already consented for this role',
+            'Một tài khoản khác đã đồng ý thay cho vai trò này',
           );
         const updated = await session.updateTermination(id, item.id, {
           consents: [
@@ -5908,11 +5908,11 @@ export class ContractsServiceImpl
     actor: AuthenticatedUser,
   ) {
     const contract = await session.findContractForUpdate(id);
-    if (!contract) throw new NotFoundException('Contract not found');
+    if (!contract) throw new NotFoundException('Không tìm thấy hợp đồng');
     try {
       getContractSignerRole(contract, actor);
     } catch {
-      throw new NotFoundException('Contract not found');
+      throw new NotFoundException('Không tìm thấy hợp đồng');
     }
     return contract;
   }
@@ -6091,13 +6091,13 @@ export class ContractsServiceImpl
       contract.endDate <= todayInVietnam() ||
       contract.startDate > todayInVietnam()
     )
-      throw new ConflictException('The contract is not currently serving');
+      throw new ConflictException('Hợp đồng hiện không còn trong thời gian phục vụ');
   }
   private validateAcceptance(dto: SignContractChangeDto, hash: string) {
     if (!dto.acceptedTerms)
-      throw new BadRequestException('Explicit acceptance is required');
+      throw new BadRequestException('Cần có xác nhận đồng ý rõ ràng');
     if (dto.termsHash !== hash)
-      throw new ConflictException('Read and accept the current terms');
+      throw new ConflictException('Vui lòng đọc và đồng ý với điều khoản hiện hành');
   }
   private assertSigningOrder(role: SignerRole, signed: SignerRole[]) {
     if (role === 'FAMILY_REP') {

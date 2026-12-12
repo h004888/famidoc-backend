@@ -95,7 +95,7 @@ export class PatientsServiceImpl implements IPatientsService {
     if (user.role === 'ADMIN') {
       if (!familyIdFromDto) {
         throw new BadRequestException(
-          'familyId is required for admin when creating patient',
+          'Quản trị viên phải cung cấp familyId khi tạo hồ sơ người bệnh',
         );
       }
       return familyIdFromDto;
@@ -110,13 +110,13 @@ export class PatientsServiceImpl implements IPatientsService {
       );
       if (!family) {
         throw new ForbiddenException(
-          'Family unit not found for representative',
+          'Không tìm thấy hộ gia đình của người đại diện',
         );
       }
       return family.id;
     }
 
-    throw new ForbiddenException('Only FAMILY_REP and ADMIN are allowed');
+    throw new ForbiddenException('Chỉ người đại diện gia đình và Quản trị viên mới được phép');
   }
 
   private async assertPatientAccess(
@@ -125,7 +125,7 @@ export class PatientsServiceImpl implements IPatientsService {
   ): Promise<PatientDetail> {
     const patient = await this.repository.findById(patientId);
     if (!patient) {
-      throw new NotFoundException(`Patient with ID ${patientId} not found`);
+      throw new NotFoundException(`Không tìm thấy người bệnh có mã ${patientId}`);
     }
 
     if (user.role === 'ADMIN') {
@@ -141,13 +141,13 @@ export class PatientsServiceImpl implements IPatientsService {
       }
 
       if (patient.familyId !== repFamilyId) {
-        throw new ForbiddenException('Access denied to patient profile');
+        throw new ForbiddenException('Bạn không có quyền truy cập hồ sơ người bệnh này');
       }
 
       return patient;
     }
 
-    throw new ForbiddenException('Access denied');
+    throw new ForbiddenException('Bạn không có quyền truy cập');
   }
 
   private async assertPatientDocumentReadAccess(
@@ -161,7 +161,7 @@ export class PatientsServiceImpl implements IPatientsService {
     if (user.role === 'DOCTOR' || user.role === 'HEALTHCARE_FACILITY') {
       const patient = await this.repository.findById(patientId);
       if (!patient) {
-        throw new NotFoundException(`Patient with ID ${patientId} not found`);
+        throw new NotFoundException(`Không tìm thấy người bệnh có mã ${patientId}`);
       }
       if (patient.status === 'INACTIVE') {
         throw new ForbiddenException(
@@ -186,7 +186,7 @@ export class PatientsServiceImpl implements IPatientsService {
       return patient;
     }
 
-    throw new ForbiddenException('Access denied');
+    throw new ForbiddenException('Bạn không có quyền truy cập');
   }
 
   private async assertNoFallbackDuplicate(
@@ -376,7 +376,7 @@ export class PatientsServiceImpl implements IPatientsService {
       return rows.map((p) => this.serializePatientWithDocuments(p));
     }
 
-    throw new ForbiddenException('Access denied');
+    throw new ForbiddenException('Bạn không có quyền truy cập');
   }
 
   async getPatientById(
@@ -526,7 +526,7 @@ export class PatientsServiceImpl implements IPatientsService {
 
     const patient = await this.repository.findById(id);
     if (!patient) {
-      throw new NotFoundException(`Patient with ID ${id} not found`);
+      throw new NotFoundException(`Không tìm thấy người bệnh có mã ${id}`);
     }
 
     if (patient.status !== 'ACTIVE') {
