@@ -33,12 +33,11 @@ describe('Doctor acceptingNewContracts eligibility filtering', () => {
     const service = new DoctorMatchingService(
       prisma,
       {} as any,
-      {} as any,
-      {} as any,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
     );
-    jest
-      .spyOn(service as any, 'fetchProvincesV2Areas')
-      .mockResolvedValue(null);
 
     await service.getMatchingOptions();
 

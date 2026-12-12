@@ -268,6 +268,7 @@ export class EncounterRemindersService
         scheduledDate: enc.scheduledDate,
         scheduledTime: enc.scheduledTime,
         slotWindow: enc.slotWindow,
+        cancelReason: (enc as { cancelReason?: string | null }).cancelReason,
       });
       const patch: Record<string, unknown> = {};
 

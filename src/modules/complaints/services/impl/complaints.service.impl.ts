@@ -349,6 +349,7 @@ export class ComplaintsServiceImpl implements IComplaintsService {
       scheduledDate: enc.scheduledDate,
       scheduledTime: enc.scheduledTime,
       slotWindow: enc.slotWindow,
+      cancelReason: (enc as { cancelReason?: string | null }).cancelReason,
     });
     if (Date.now() <= deadlines.sessionEndAt.getTime()) {
       const msg =

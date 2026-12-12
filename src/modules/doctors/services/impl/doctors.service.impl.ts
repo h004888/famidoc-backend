@@ -20,6 +20,7 @@ import { randomBytes, randomUUID } from 'crypto';
 import { hash, hashSync } from 'bcryptjs';
 import { PrismaService } from '../../../../core/database/prisma.service';
 import { StorageService } from '../../../../core/services/storage.service';
+import { VietnamAddressService } from '../../../../core/services/vietnam-address.service';
 import { validateUploadedDocumentFile } from '../../../../core/validation/document-file.validator';
 import {
   getVietnamMonthWindow,
@@ -130,7 +131,24 @@ export class DoctorsServiceImpl implements IDoctorsService {
     @Optional()
     @Inject(CONTRACTS_SERVICE_TOKEN)
     private readonly contractsService?: IContractsService,
+    @Optional()
+    private readonly vietnamAddressService?: VietnamAddressService,
   ) {}
+
+  private composeFacilityFullAddress(
+    streetAddress: string,
+    wardName: string,
+    provinceName: string,
+  ): string {
+    const cleanStreet = streetAddress.trim().replace(/,+$/, '').trim();
+    const cleanWard = wardName.trim();
+    const cleanProvince = provinceName.trim();
+    const suffix = `${cleanWard}, ${cleanProvince}`;
+    if (cleanStreet.toLowerCase().endsWith(suffix.toLowerCase())) {
+      return cleanStreet;
+    }
+    return `${cleanStreet}, ${cleanWard}, ${cleanProvince}`;
+  }
 
   private async assertActiveFacilityWithB2bContract(actor: AuthenticatedUser) {
     if (actor.role !== 'HEALTHCARE_FACILITY') {
@@ -2294,6 +2312,8 @@ export class DoctorsServiceImpl implements IDoctorsService {
       facilityName: string;
       representativeName: string;
       address: string;
+      provinceName: string;
+      wardName: string;
       facilityTierId: string;
       facilityTier: 'STANDARD_CLINIC' | 'PREMIUM_PRIVATE' | 'PROVINCIAL' | 'CENTRAL';
       technicalLevel: 'INITIAL' | 'BASIC' | 'SPECIALIZED';
@@ -2319,6 +2339,8 @@ export class DoctorsServiceImpl implements IDoctorsService {
         userId: newUser.id,
         facilityName: params.facilityName,
         address: params.address,
+        provinceName: params.provinceName,
+        wardName: params.wardName,
         hotline: params.phone,
         facilityTierId: params.facilityTierId,
         facilityTier: params.facilityTier,
@@ -2400,7 +2422,35 @@ export class DoctorsServiceImpl implements IDoctorsService {
     }
     const facilityName = dto.facilityName.trim();
     const representativeName = dto.representativeName.trim();
-    const address = dto.address.trim();
+    const provinceName = (dto.provinceName ?? '').trim();
+    const wardName = (dto.wardName ?? '').trim();
+    const streetAddress = dto.address.trim();
+
+    const addressHelper =
+      this.vietnamAddressService ?? new VietnamAddressService();
+    const isValidArea = await addressHelper.validateProvinceWard(
+      provinceName,
+      wardName,
+    );
+    if (!isValidArea) {
+      throw new BadRequestException({
+        message:
+          'Tỉnh/Thành phố hoặc Phường/Xã không hợp lệ theo danh mục hành chính',
+        invalidParams: [
+          {
+            field: 'provinceName',
+            message:
+              'Tỉnh/Thành phố hoặc Phường/Xã không hợp lệ theo danh mục hành chính',
+          },
+        ],
+      });
+    }
+
+    const address = this.composeFacilityFullAddress(
+      streetAddress,
+      wardName,
+      provinceName,
+    );
 
     // VAL-FACTIER-BE-02 / DEC-01: kiểm tra hạng CSYT tồn tại và đang hoạt động trong facility_tiers.
     const tierCatalog = await this.prisma.facilityTierCatalog.findFirst({
@@ -2495,6 +2545,8 @@ export class DoctorsServiceImpl implements IDoctorsService {
           facilityName,
           representativeName,
           address,
+          provinceName,
+          wardName,
           facilityTierId: tierCatalog.id,
           facilityTier: tierCatalog.pricingTier,
           technicalLevel: tierCatalog.technicalLevel,

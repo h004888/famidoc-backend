@@ -14,6 +14,47 @@ export interface ComputeHomeVisitDeadlinesInput {
   scheduledDate: Date | string;
   scheduledTime?: Date | string | null;
   slotWindow?: string | null;
+  cancelReason?: string | null;
+}
+
+const META_PREFIX_REGEX = /^\[SCHEDULE_META:(\{[^\n]*?\})\]/;
+const TIME_HHMM_REGEX = /^(\d{2}):(\d{2})(?::(\d{2}))?$/;
+
+function normalizeTimeHms(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const m = TIME_HHMM_REGEX.exec(raw.trim());
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  const ss = m[3] ? Number(m[3]) : 0;
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59 || ss < 0 || ss > 59) {
+    return null;
+  }
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+}
+
+function extractDevSessionWindowOverride(
+  cancelReason?: string | null,
+): { start: string; end: string } | null {
+  if (process.env.NODE_ENV === 'production' || !cancelReason) {
+    return null;
+  }
+  const match = META_PREFIX_REGEX.exec(cancelReason);
+  if (!match) return null;
+  try {
+    const parsed = JSON.parse(match[1]) as {
+      devSessionStart?: unknown;
+      devSessionEnd?: unknown;
+    };
+    const start = normalizeTimeHms(parsed.devSessionStart);
+    const end = normalizeTimeHms(parsed.devSessionEnd);
+    if (!start || !end || start >= end) {
+      return null;
+    }
+    return { start, end };
+  } catch {
+    return null;
+  }
 }
 
 function extractDateYmd(scheduledDate: Date | string): string {
@@ -58,9 +99,12 @@ export function computeHomeVisitDeadlines(
 ): HomeVisitDeadlines {
   const dateYmd = extractDateYmd(input.scheduledDate);
   const sessionWindow = resolveHomeVisitSessionWindow(input);
+  const devOverride = extractDevSessionWindowOverride(input.cancelReason);
   const sessionStartTime =
-    sessionWindow === 'MORNING' ? '08:00:00' : '13:30:00';
-  const sessionEndTime = sessionWindow === 'MORNING' ? '11:30:00' : '17:30:00';
+    devOverride?.start ??
+    (sessionWindow === 'MORNING' ? '08:00:00' : '13:30:00');
+  const sessionEndTime =
+    devOverride?.end ?? (sessionWindow === 'MORNING' ? '11:30:00' : '17:30:00');
 
   const sessionStartAt = new Date(`${dateYmd}T${sessionStartTime}+07:00`);
   const sessionEndAt = new Date(`${dateYmd}T${sessionEndTime}+07:00`);

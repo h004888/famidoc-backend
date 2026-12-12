@@ -1,8 +1,19 @@
 import {
+  DOCTOR_PRICE_GROUPS,
+  effectiveDoctorGroup,
+  effectiveFacilityTier,
+  FACILITY_TIERS,
+  groupRank,
+} from '../../pricing-policy/pricing-tiers';
+import {
   buildDoctorTierWhere,
   buildSpecialtyWhere,
 } from '../../pricing-policy/doctor-tier-where';
 import { PricingPolicyService } from '../../pricing-policy/pricing-policy.service';
+import {
+  normalizeCityLabel,
+  VietnamAddressService,
+} from '../../../core/services/vietnam-address.service';
 import {
   BadRequestException,
   ConflictException,
@@ -14,7 +25,14 @@ import {
   OnModuleDestroy,
   Optional,
 } from '@nestjs/common';
-import { DoctorClinicalTier, Prisma } from '@prisma/client';
+import {
+  DoctorClinicalTier,
+  DoctorCredentialType,
+  DoctorDegree,
+  DoctorPriceGroup,
+  FacilityTier,
+  Prisma,
+} from '@prisma/client';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 import { PrismaService } from '../../../core/database/prisma.service';
 import { CoreMailerService } from '../../../core/mailer/core-mailer.service';
@@ -32,14 +50,24 @@ import type {
   ListMatchingQueueQueryDto,
   MatchDoctorsIntakeDto,
 } from '../dtos/matching.dto';
+import type { MatchingTieBreakerMode } from '../dtos/matching-config.dto';
 import { sanitizeMatchingText } from '../utils/pii-sanitizer.util';
 import { JevClientService } from './jev-client.service';
-import { MatchingConfigService } from './matching-config.service';
+import {
+  DEFAULT_ALLOW_FAMILY_PROFILE_PREFILL,
+  DEFAULT_FALLBACK_AREA_WEIGHT,
+  DEFAULT_FIT_WEIGHT,
+  DEFAULT_INCLUDE_NEARBY_AREAS,
+  DEFAULT_MAX_ALTERNATIVES,
+  DEFAULT_MAX_CANDIDATES,
+  DEFAULT_MIN_CANDIDATES_BEFORE_RELAX,
+  DEFAULT_SESSION_TTL_HOURS,
+  DEFAULT_TIE_BREAKER_MODE,
+  DEFAULT_VACANCY_WEIGHT,
+  MatchingConfigService,
+} from './matching-config.service';
 
-const DEFAULT_FIT_WEIGHT = 0.7;
-const DEFAULT_VACANCY_WEIGHT = 0.3;
-const DEFAULT_MAX_JEV_CANDIDATES = 10;
-const DEFAULT_SESSION_TTL_HOURS = 24;
+const DEFAULT_MAX_JEV_CANDIDATES = DEFAULT_MAX_CANDIDATES;
 
 export interface MatchedDoctorSummary {
   id: string;
@@ -206,42 +234,35 @@ const MATCHING_ACADEMIC_TITLES = [
   },
 ] as const;
 
-const PROVINCES_V2_URL = 'https://provinces.open-api.vn/api/v2/?depth=2';
-const PROVINCES_V2_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-
-interface ProvinceV2Ward {
-  name: string;
-}
-
-interface ProvinceV2Item {
-  name: string;
-  wards?: ProvinceV2Ward[];
-}
-
-function normalizeCityLabel(raw: string): string {
-  const cleaned = raw.trim();
-  if (
-    /^(tp\.?\s*hcm|hcm|tp\.?\s*hồ chí minh|thành phố hồ chí minh|hồ chí minh)$/i.test(
-      cleaned,
-    )
-  ) {
-    return 'Hồ Chí Minh';
-  }
-  if (/^(hn|hà nội|tp\.?\s*hà nội|thành phố hà nội)$/i.test(cleaned)) {
-    return 'Hà Nội';
-  }
-  if (/^(đn|đà nẵng|tp\.?\s*đà nẵng|thành phố đà nẵng)$/i.test(cleaned)) {
-    return 'Đà Nẵng';
-  }
-  return cleaned.replace(/^(thành phố|tỉnh|tp\.?)\s+/i, '').trim();
-}
-
 function normalizeWardLabel(raw: string): string {
   return raw
     .trim()
     .replace(/^(phường|xã|thị trấn|quận|huyện|thành phố|thị xã)\s+/i, '')
     .trim()
     .toLowerCase();
+}
+
+function formatFacilityDisplayAddress(facility: {
+  address?: string | null;
+  wardName?: string | null;
+  provinceName?: string | null;
+}): string {
+  const base = (facility.address ?? '').trim();
+  const parts: string[] = base ? [base] : [];
+  const baseLower = base.toLowerCase();
+  const ward = (facility.wardName ?? '').trim();
+  if (ward && !baseLower.includes(ward.toLowerCase())) {
+    parts.push(ward);
+  }
+  const province = (facility.provinceName ?? '').trim();
+  if (
+    province &&
+    !baseLower.includes(province.toLowerCase()) &&
+    !baseLower.includes(normalizeCityLabel(province).toLowerCase())
+  ) {
+    parts.push(province);
+  }
+  return parts.join(', ');
 }
 
 function computeAreaMatchScore(
@@ -263,7 +284,17 @@ function computeAreaMatchScore(
   if (parts.length >= 2) {
     const wardNorm = normalizeWardLabel(parts[0]!);
     const cityNorm = normalizeCityLabel(parts[parts.length - 1]!).toLowerCase();
-    const hasCity = Boolean(cityNorm) && addrLower.includes(cityNorm);
+    const addrParts = facilityAddress
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+    const addrCityNorm =
+      addrParts.length >= 2
+        ? normalizeCityLabel(addrParts[addrParts.length - 1]!).toLowerCase()
+        : '';
+    const hasCity =
+      Boolean(cityNorm) &&
+      (addrLower.includes(cityNorm) || addrCityNorm === cityNorm);
     const hasWard = Boolean(wardNorm) && addrLower.includes(wardNorm);
     if (hasCity && hasWard) return 2;
     if (hasCity) return 1;
@@ -325,6 +356,111 @@ function computeSpecialtyKeywordMatch(
   return score;
 }
 
+const AGE_GROUP_SPECIALTY_KEYWORDS: Array<{
+  pattern: RegExp;
+  keywords: string[];
+}> = [
+  { pattern: /trẻ nhỏ|trẻ em/i, keywords: ['nhi', 'dinh dưỡng', 'gia đình'] },
+  { pattern: /người lớn/i, keywords: ['nội', 'đa khoa', 'gia đình'] },
+  {
+    pattern: /người cao tuổi|cao tuổi/i,
+    keywords: ['lão khoa', 'tim mạch', 'nội', 'gia đình'],
+  },
+  { pattern: /mẹ bầu|sau sinh/i, keywords: ['sản', 'phụ khoa', 'dinh dưỡng'] },
+];
+
+const DESCRIPTION_SPECIALTY_RULES: Array<{
+  pattern: RegExp;
+  keywords: string[];
+}> = [
+  { pattern: /\b(bé|trẻ|sơ sinh|ho|sốt|biếng ăn)\b/i, keywords: ['nhi', 'hô hấp'] },
+  { pattern: /huyết áp|tim|mạch|đau ngực/i, keywords: ['tim mạch', 'nội'] },
+  { pattern: /tiểu đường|đái tháo đường|đường huyết/i, keywords: ['nội tiết', 'nội'] },
+  { pattern: /ho|sốt|phổi|hen|xoang|họng|hô hấp/i, keywords: ['hô hấp', 'tai mũi họng', 'nhi'] },
+  { pattern: /xương|khớp|gout|thoái hóa|cột sống/i, keywords: ['cơ xương khớp', 'phục hồi'] },
+  { pattern: /da|mẩn|dị ứng|chàm/i, keywords: ['da liễu'] },
+];
+
+function computeAgeGroupAndDescriptionMatch(
+  doc: {
+    specialty: string;
+    bio: string | null;
+    treatedCases: Array<{ summary: string }>;
+    doctorSpecialties?: Array<{ specialty?: { nameVi?: string } | null }>;
+  },
+  ageGroups: string[],
+  careDescription: string,
+): number {
+  const keywords = new Set<string>();
+  for (const ag of ageGroups) {
+    for (const rule of AGE_GROUP_SPECIALTY_KEYWORDS) {
+      if (rule.pattern.test(ag)) {
+        for (const kw of rule.keywords) keywords.add(kw);
+      }
+    }
+  }
+  if (careDescription) {
+    for (const rule of DESCRIPTION_SPECIALTY_RULES) {
+      if (rule.pattern.test(careDescription)) {
+        for (const kw of rule.keywords) keywords.add(kw);
+      }
+    }
+  }
+  if (keywords.size === 0) return 0;
+
+  const specialtyNames = Array.isArray(doc.doctorSpecialties)
+    ? doc.doctorSpecialties
+        .map((ds) => ds?.specialty?.nameVi ?? '')
+        .filter(Boolean)
+    : [];
+  const haystack = [
+    doc.specialty,
+    ...specialtyNames,
+    doc.bio ?? '',
+    ...doc.treatedCases.map((tc) => tc.summary),
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  let score = 0;
+  for (const kw of keywords) {
+    if (haystack.includes(kw)) score += 1;
+  }
+  return score;
+}
+
+function formatAreaMatchLabel(areaMatch: number): string {
+  if (areaMatch >= 2) return 'Cùng quận/phường';
+  if (areaMatch === 1) return 'Quận lân cận / Cùng thành phố';
+  return 'Khác khu vực';
+}
+
+function computeFallbackFitScore(params: {
+  areaMatch: number;
+  includeNearbyAreas: boolean;
+  specialtyKeywordMatch: number;
+  ageAndDescMatch: number;
+  fallbackAreaWeight?: number;
+}): number {
+  const areaFactor =
+    params.areaMatch >= 2
+      ? 1
+      : params.areaMatch === 1
+        ? params.includeNearbyAreas
+          ? 0.75
+          : 0.4
+        : 0;
+  const keywordFactor = Math.min(1, params.specialtyKeywordMatch / 3);
+  const ageDescFactor = Math.min(1, params.ageAndDescMatch / 2);
+  const clinicalFactor =
+    params.specialtyKeywordMatch > 0 && params.ageAndDescMatch > 0
+      ? 0.6 * keywordFactor + 0.4 * ageDescFactor
+      : Math.max(keywordFactor, ageDescFactor);
+  const areaWeight = params.fallbackAreaWeight ?? DEFAULT_FALLBACK_AREA_WEIGHT;
+  const clinicalWeight = 1 - areaWeight;
+  return Number((areaWeight * areaFactor + clinicalWeight * clinicalFactor).toFixed(4));
+}
+
 function buildFallbackRationale(params: {
   specialty: string;
   experienceYears: number;
@@ -368,15 +504,126 @@ function parseAddressArea(
   return { city, district };
 }
 
+export function deriveAgeGroupFromDob(
+  dob: Date | string | null | undefined,
+): string | null {
+  if (!dob) return null;
+  const birth = dob instanceof Date ? dob : new Date(dob);
+  if (Number.isNaN(birth.getTime())) return null;
+  const now = new Date();
+  let age = now.getFullYear() - birth.getFullYear();
+  const monthDiff = now.getMonth() - birth.getMonth();
+  if (
+    monthDiff < 0 ||
+    (monthDiff === 0 && now.getDate() < birth.getDate())
+  ) {
+    age -= 1;
+  }
+  if (age < 0) return null;
+  if (age < 12) return 'Trẻ nhỏ (<12 tuổi)';
+  if (age >= 60) return 'Người cao tuổi (≥60 tuổi)';
+  return 'Người lớn (12–59 tuổi)';
+}
+
+const CHRONIC_CATEGORY_RULES: Array<{
+  pattern: RegExp;
+  categoryLabel: string;
+}> = [
+  {
+    pattern: /huyết áp|tim mạch|mạch vành|rối loạn nhịp|suy tim/i,
+    categoryLabel: 'Tim mạch · Huyết áp',
+  },
+  {
+    pattern: /tiểu đường|đái tháo đường|nội tiết|tuyến giáp|mỡ máu|lipid/i,
+    categoryLabel: 'Tiểu đường · Nội tiết',
+  },
+  {
+    pattern: /nhi|dinh dưỡng|suy dinh dưỡng|biếng ăn/i,
+    categoryLabel: 'Nhi · Dinh dưỡng',
+  },
+  {
+    pattern: /hô hấp|hen|phổi|copd|viêm xoang|tai mũi họng|viêm họng/i,
+    categoryLabel: 'Hô hấp · Tai mũi họng',
+  },
+  {
+    pattern: /xương|khớp|gout|thoái hóa|loãng xương|phục hồi|cột sống/i,
+    categoryLabel: 'Xương khớp · Phục hồi',
+  },
+];
+
+export function mapChronicConditionsToCareCategories(
+  conditions: string[],
+): string[] {
+  const matched = new Set<string>();
+  for (const cond of conditions) {
+    for (const rule of CHRONIC_CATEGORY_RULES) {
+      if (rule.pattern.test(cond)) {
+        matched.add(rule.categoryLabel);
+      }
+    }
+  }
+  return Array.from(matched);
+}
+
+export interface FamilyMatchingContextDto {
+  hasFamilyProfile: boolean;
+  memberCount: number;
+  ageGroups: string[];
+  suggestedCareCategories: string[];
+  chronicConditionLabels: string[];
+  districtArea: string | null;
+}
+
+function computeTierAvailability(
+  openDoctors: Array<{
+    doctorDegree?: DoctorDegree | null;
+    credentials?: Array<{ id: string }>;
+    facility?: {
+      facilityTier?: FacilityTier | null;
+      facilityTierVerifiedAt?: Date | string | null;
+      facilityTierCatalog?: { pricingTier?: FacilityTier | null } | null;
+    } | null;
+  }>,
+): {
+  facilityTiers: Record<FacilityTier, number>;
+  doctorGroups: Record<DoctorPriceGroup, number>;
+} {
+  const facilityTiers = Object.fromEntries(
+    FACILITY_TIERS.map((tier) => [tier, 0]),
+  ) as Record<FacilityTier, number>;
+  const doctorGroups = Object.fromEntries(
+    DOCTOR_PRICE_GROUPS.map((group) => [group, 0]),
+  ) as Record<DoctorPriceGroup, number>;
+
+  for (const doc of openDoctors) {
+    const resolvedFacilityTier =
+      doc.facility?.facilityTierVerifiedAt &&
+      doc.facility?.facilityTierCatalog?.pricingTier
+        ? doc.facility.facilityTierCatalog.pricingTier
+        : effectiveFacilityTier(doc.facility);
+    facilityTiers[resolvedFacilityTier] += 1;
+
+    const docGroup = effectiveDoctorGroup({
+      doctorDegree: doc.doctorDegree,
+      degreeVerified:
+        Array.isArray(doc.credentials) && doc.credentials.length > 0,
+    });
+    const docRank = groupRank(docGroup);
+    for (const group of DOCTOR_PRICE_GROUPS) {
+      if (docRank >= groupRank(group)) {
+        doctorGroups[group] += 1;
+      }
+    }
+  }
+
+  return { facilityTiers, doctorGroups };
+}
+
 @Injectable()
 export class DoctorMatchingService
   implements OnApplicationBootstrap, OnModuleDestroy
 {
   private timer?: NodeJS.Timeout;
-  private provincesV2Cache: {
-    expiresAt: number;
-    areas: Array<{ city: string; districts: string[] }>;
-  } | null = null;
   private readonly logger = new Logger(DoctorMatchingService.name);
 
   constructor(
@@ -385,6 +632,7 @@ export class DoctorMatchingService
     @Optional() private readonly mailer?: CoreMailerService,
     @Optional() private readonly matchingConfig?: MatchingConfigService,
     @Optional() private readonly pricingPolicy?: PricingPolicyService,
+    @Optional() private readonly vietnamAddressService?: VietnamAddressService,
   ) {}
 
   onApplicationBootstrap() {
@@ -414,62 +662,10 @@ export class DoctorMatchingService
     return Number.isFinite(num) && num >= 0 ? num : fallback;
   }
 
-  private async fetchProvincesV2Areas(): Promise<Array<{
-    city: string;
-    districts: string[];
-  }> | null> {
-    if (this.provincesV2Cache && this.provincesV2Cache.expiresAt > Date.now()) {
-      return this.provincesV2Cache.areas;
-    }
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
-    try {
-      const response = await fetch(PROVINCES_V2_URL, {
-        signal: controller.signal,
-      });
-      if (!response.ok) return null;
-      const payload = (await response.json()) as ProvinceV2Item[];
-      if (!Array.isArray(payload) || payload.length === 0) return null;
-
-      const areas = payload
-        .filter((item) => Boolean(item?.name))
-        .map((item) => ({
-          city: item.name.trim(),
-          districts: Array.isArray(item.wards)
-            ? item.wards
-                .map((w) => w?.name?.trim())
-                .filter((name): name is string => Boolean(name))
-                .sort((a, b) => a.localeCompare(b, 'vi'))
-            : [],
-        }))
-        .sort((a, b) => a.city.localeCompare(b.city, 'vi'));
-
-      this.provincesV2Cache = {
-        expiresAt: Date.now() + PROVINCES_V2_CACHE_TTL_MS,
-        areas,
-      };
-      return areas;
-    } catch (err) {
-      this.logger.warn(
-        `Không thể tải danh mục hành chính v2 từ provinces.open-api.vn: ${(err as Error)?.message ?? err}`,
-      );
-      return null;
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
   async getMatchingOptions() {
-    const v2Areas = await this.fetchProvincesV2Areas();
-    if (v2Areas && v2Areas.length > 0) {
-      return {
-        areas: v2Areas,
-        ageGroups: MATCHING_AGE_GROUPS,
-        careCategories: MATCHING_CARE_CATEGORIES,
-        academicTitles: MATCHING_ACADEMIC_TITLES,
-      };
-    }
+    const v2Areas = this.vietnamAddressService
+      ? await this.vietnamAddressService.getAreas()
+      : null;
 
     const activeDoctors = await this.prisma.doctor.findMany({
       where: {
@@ -481,9 +677,23 @@ export class DoctorMatchingService
         id: true,
         activePanelCount: true,
         maxPanelCapacity: true,
+        doctorDegree: true,
+        credentials: {
+          where: {
+            credentialType: DoctorCredentialType.DEGREE,
+            platformApproved: true,
+          },
+          select: { id: true },
+          take: 1,
+        },
         facility: {
           select: {
             address: true,
+            facilityTier: true,
+            facilityTierVerifiedAt: true,
+            facilityTierCatalog: {
+              select: { pricingTier: true },
+            },
           },
         },
       },
@@ -494,12 +704,37 @@ export class DoctorMatchingService
       activeDoctors.map((d) => d.id),
     );
 
-    const cityDistrictMap = new Map<string, Set<string>>();
-    for (const doc of activeDoctors) {
+    const openDoctors = activeDoctors.filter((doc) => {
       const heldCount = activeHeldMap.get(doc.id) ?? doc.activePanelCount ?? 0;
-      const quota = computeQuotaMetrics(doc.maxPanelCapacity, heldCount);
-      if (quota.isQuotaFull) continue;
+      return !computeQuotaMetrics(doc.maxPanelCapacity, heldCount).isQuotaFull;
+    });
 
+    const tierAvailability = computeTierAvailability(openDoctors);
+    const effectiveConfig = this.matchingConfig
+      ? await this.matchingConfig.getEffectiveConfig()
+      : null;
+    const matchingPolicy = {
+      defaultIncludeNearbyAreas:
+        effectiveConfig?.defaultIncludeNearbyAreas ??
+        DEFAULT_INCLUDE_NEARBY_AREAS,
+      allowFamilyProfilePrefill:
+        effectiveConfig?.allowFamilyProfilePrefill ??
+        DEFAULT_ALLOW_FAMILY_PROFILE_PREFILL,
+    };
+
+    if (v2Areas && v2Areas.length > 0) {
+      return {
+        areas: v2Areas,
+        ageGroups: MATCHING_AGE_GROUPS,
+        careCategories: MATCHING_CARE_CATEGORIES,
+        academicTitles: MATCHING_ACADEMIC_TITLES,
+        tierAvailability,
+        matchingPolicy,
+      };
+    }
+
+    const cityDistrictMap = new Map<string, Set<string>>();
+    for (const doc of openDoctors) {
       const parsed = parseAddressArea(doc.facility.address);
       if (!parsed) continue;
 
@@ -523,6 +758,87 @@ export class DoctorMatchingService
       ageGroups: MATCHING_AGE_GROUPS,
       careCategories: MATCHING_CARE_CATEGORIES,
       academicTitles: MATCHING_ACADEMIC_TITLES,
+      tierAvailability,
+      matchingPolicy,
+    };
+  }
+
+  async getFamilyMatchingContext(
+    actor?: AuthenticatedUser,
+  ): Promise<FamilyMatchingContextDto> {
+    const empty: FamilyMatchingContextDto = {
+      hasFamilyProfile: false,
+      memberCount: 1,
+      ageGroups: [],
+      suggestedCareCategories: [],
+      chronicConditionLabels: [],
+      districtArea: null,
+    };
+
+    if (!actor?.familyUnitId) {
+      return empty;
+    }
+
+    const familyUnit = await this.prisma.familyUnit.findUnique({
+      where: { id: actor.familyUnitId },
+      select: {
+        id: true,
+        homeAddress: true,
+        patients: {
+          where: { status: 'ACTIVE' },
+          select: {
+            dateOfBirth: true,
+            chronicDiseases: true,
+            chronicConditions: {
+              where: { clinicalStatus: 'ACTIVE' },
+              select: { conditionName: true },
+            },
+          },
+        },
+      },
+    });
+
+    if (!familyUnit || familyUnit.patients.length === 0) {
+      return empty;
+    }
+
+    const ageGroupSet = new Set<string>();
+    const conditionSet = new Set<string>();
+
+    for (const patient of familyUnit.patients) {
+      const ag = deriveAgeGroupFromDob(patient.dateOfBirth);
+      if (ag) ageGroupSet.add(ag);
+
+      for (const cond of patient.chronicConditions ?? []) {
+        const cleaned = sanitizeMatchingText(cond.conditionName);
+        if (cleaned) conditionSet.add(cleaned);
+      }
+
+      if (patient.chronicDiseases) {
+        for (const rawPart of patient.chronicDiseases.split(/[,;]+/)) {
+          const cleaned = sanitizeMatchingText(rawPart);
+          if (cleaned) conditionSet.add(cleaned);
+        }
+      }
+    }
+
+    const chronicConditionLabels = Array.from(conditionSet);
+    const suggestedCareCategories = mapChronicConditionsToCareCategories(
+      chronicConditionLabels,
+    );
+    const parsedArea = familyUnit.homeAddress
+      ? parseAddressArea(familyUnit.homeAddress)
+      : null;
+
+    return {
+      hasFamilyProfile: true,
+      memberCount: familyUnit.patients.length,
+      ageGroups: Array.from(ageGroupSet),
+      suggestedCareCategories,
+      chronicConditionLabels,
+      districtArea: parsedArea
+        ? `${parsedArea.district}, ${parsedArea.city}`
+        : null,
     };
   }
 
@@ -579,6 +895,11 @@ export class DoctorMatchingService
     requestedAcademicTitle: string | null,
     districtArea: string | null,
     careCategories: string[],
+    options?: {
+      minCandidatesBeforeRelax?: number;
+      tieBreakerMode?: MatchingTieBreakerMode;
+      includeNearbyAreas?: boolean;
+    },
   ) {
     const doctorInclude = {
       facility: {
@@ -586,6 +907,8 @@ export class DoctorMatchingService
           id: true,
           facilityName: true,
           address: true,
+          wardName: true,
+          provinceName: true,
           hotline: true,
         },
       },
@@ -633,7 +956,11 @@ export class DoctorMatchingService
     let relaxedAcademicTitle = false;
     let combinedRows = tier1Rows.map((doc) => ({ doc, tierRank: 1 as 1 | 2 }));
 
-    if (hasQualificationFilter && tier1Rows.length < 4) {
+    const minCandidatesBeforeRelax =
+      options?.minCandidatesBeforeRelax ?? DEFAULT_MIN_CANDIDATES_BEFORE_RELAX;
+    const tieBreakerMode = options?.tieBreakerMode ?? DEFAULT_TIE_BREAKER_MODE;
+
+    if (hasQualificationFilter && tier1Rows.length < minCandidatesBeforeRelax) {
       const tier2Rows = await this.prisma.doctor.findMany({
         where: {
           AND: pricingTierWhere,
@@ -659,7 +986,7 @@ export class DoctorMatchingService
       combinedRows.map((c) => c.doc.id),
     );
 
-    const openCandidates = combinedRows
+    const rawOpen = combinedRows
       .map(({ doc, tierRank }) => {
         const load = activeLoadMap.get(doc.id);
         const heldCount = load?.activeAndHeldCount ?? doc.activePanelCount ?? 0;
@@ -667,7 +994,7 @@ export class DoctorMatchingService
         const vacancyScore =
           quota.maxCapacity > 0 ? quota.remainingSlots / quota.maxCapacity : 0;
         const areaMatch = computeAreaMatchScore(
-          doc.facility.address,
+          formatFacilityDisplayAddress(doc.facility),
           districtArea,
         );
         const specialtyKeywordMatch = computeSpecialtyKeywordMatch(
@@ -683,17 +1010,31 @@ export class DoctorMatchingService
           specialtyKeywordMatch,
         };
       })
-      .filter((item) => !item.quota.isQuotaFull)
-      .sort((a, b) => {
+      .filter((item) => !item.quota.isQuotaFull);
+
+    const hasInRegion =
+      Boolean(districtArea) && rawOpen.some((item) => item.areaMatch >= 1);
+    const areaFiltered =
+      options?.includeNearbyAreas === false && hasInRegion
+        ? rawOpen.filter((item) => item.areaMatch >= 1)
+        : rawOpen;
+
+    const openCandidates = areaFiltered.sort((a, b) => {
         if (a.tierRank !== b.tierRank) return a.tierRank - b.tierRank;
         if (a.areaMatch !== b.areaMatch) return b.areaMatch - a.areaMatch;
         if (a.specialtyKeywordMatch !== b.specialtyKeywordMatch) {
           return b.specialtyKeywordMatch - a.specialtyKeywordMatch;
         }
-        if (a.vacancyScore !== b.vacancyScore) {
-          return b.vacancyScore - a.vacancyScore;
+        if (tieBreakerMode === 'LOAD_BALANCE') {
+          if (a.vacancyScore !== b.vacancyScore) {
+            return b.vacancyScore - a.vacancyScore;
+          }
+          return Number(b.doc.ratingAvg) - Number(a.doc.ratingAvg);
         }
-        return Number(b.doc.ratingAvg) - Number(a.doc.ratingAvg);
+        if (Number(b.doc.ratingAvg) !== Number(a.doc.ratingAvg)) {
+          return Number(b.doc.ratingAvg) - Number(a.doc.ratingAvg);
+        }
+        return b.vacancyScore - a.vacancyScore;
       });
 
     if (
@@ -720,9 +1061,17 @@ export class DoctorMatchingService
     jevResult: Awaited<ReturnType<JevClientService['scoreCandidates']>>,
     fitWeight: number,
     vacancyWeight: number,
+    context?: {
+      ageGroups?: string[];
+      careDescription?: string;
+      includeNearbyAreas?: boolean;
+      tieBreakerMode?: MatchingTieBreakerMode;
+      fallbackAreaWeight?: number;
+    },
   ) {
     let rankingSource: 'AI' | 'FALLBACK' = 'AI';
     let jevModelVersion = jevResult.modelVersion || 'deterministic-fallback';
+    const tieBreakerMode = context?.tieBreakerMode ?? DEFAULT_TIE_BREAKER_MODE;
 
     if (jevResult.ok) {
       const scoreMap = new Map(
@@ -746,39 +1095,59 @@ export class DoctorMatchingService
           };
         })
         .sort((a, b) => {
-          if (b.compositeScore !== a.compositeScore) {
+          if (tieBreakerMode === 'FIT_AND_AREA_FIRST') {
+            const aInRegion = a.areaMatch >= 1 ? 1 : 0;
+            const bInRegion = b.areaMatch >= 1 ? 1 : 0;
+            if (aInRegion !== bInRegion && Math.abs(b.jevFitScore - a.jevFitScore) < 0.15) {
+              return bInRegion - aInRegion;
+            }
+          }
+          if (Math.abs(b.compositeScore - a.compositeScore) > 1e-9) {
             return b.compositeScore - a.compositeScore;
           }
           if (b.areaMatch !== a.areaMatch) {
             return b.areaMatch - a.areaMatch;
           }
-          if (b.vacancyScore !== a.vacancyScore) {
-            return b.vacancyScore - a.vacancyScore;
+          if (tieBreakerMode === 'LOAD_BALANCE') {
+            if (b.vacancyScore !== a.vacancyScore) {
+              return b.vacancyScore - a.vacancyScore;
+            }
+            return Number(b.doc.ratingAvg) - Number(a.doc.ratingAvg);
           }
-          return Number(b.doc.ratingAvg) - Number(a.doc.ratingAvg);
+          if (Math.abs(b.jevFitScore - a.jevFitScore) > 1e-9) {
+            return b.jevFitScore - a.jevFitScore;
+          }
+          if (Number(b.doc.ratingAvg) !== Number(a.doc.ratingAvg)) {
+            return Number(b.doc.ratingAvg) - Number(a.doc.ratingAvg);
+          }
+          return b.vacancyScore - a.vacancyScore;
         });
       return { rankingSource, jevModelVersion, ranked };
     }
 
     rankingSource = 'FALLBACK';
     jevModelVersion = 'deterministic-fallback';
-    const ranked = [...shortlisted]
-      .sort((a, b) => {
-        if (a.areaMatch !== b.areaMatch) return b.areaMatch - a.areaMatch;
-        if (a.specialtyKeywordMatch !== b.specialtyKeywordMatch) {
-          return b.specialtyKeywordMatch - a.specialtyKeywordMatch;
-        }
-        if (a.vacancyScore !== b.vacancyScore) {
-          return b.vacancyScore - a.vacancyScore;
-        }
-        return Number(b.doc.ratingAvg) - Number(a.doc.ratingAvg);
-      })
+    const ageGroups = context?.ageGroups ?? [];
+    const careDescription = context?.careDescription ?? '';
+    const includeNearbyAreas =
+      context?.includeNearbyAreas ?? DEFAULT_INCLUDE_NEARBY_AREAS;
+    const fallbackAreaWeight =
+      context?.fallbackAreaWeight ?? DEFAULT_FALLBACK_AREA_WEIGHT;
+
+    const ranked = shortlisted
       .map((candidate) => {
-        const areaFactor = candidate.areaMatch / 2;
-        const keywordFactor = Math.min(1, candidate.specialtyKeywordMatch / 3);
-        const jevFitScore = Number(
-          (0.5 * areaFactor + 0.5 * keywordFactor).toFixed(4),
+        const ageAndDescMatch = computeAgeGroupAndDescriptionMatch(
+          candidate.doc,
+          ageGroups,
+          careDescription,
         );
+        const jevFitScore = computeFallbackFitScore({
+          areaMatch: candidate.areaMatch,
+          includeNearbyAreas,
+          specialtyKeywordMatch: candidate.specialtyKeywordMatch,
+          ageAndDescMatch,
+          fallbackAreaWeight,
+        });
         const compositeScore = Number(
           (
             fitWeight * jevFitScore +
@@ -787,19 +1156,41 @@ export class DoctorMatchingService
         );
         return {
           ...candidate,
+          ageAndDescMatch,
           jevFitScore,
           compositeScore,
           rationale: buildFallbackRationale({
             specialty: candidate.doc.specialty,
             experienceYears: candidate.doc.experienceYears,
             facilityName: candidate.doc.facility.facilityName,
-            facilityAddress: candidate.doc.facility.address,
+            facilityAddress: formatFacilityDisplayAddress(
+              candidate.doc.facility,
+            ),
             areaMatch: candidate.areaMatch,
             specialtyKeywordMatch: candidate.specialtyKeywordMatch,
             remainingSlots: candidate.quota.remainingSlots,
             maxCapacity: candidate.quota.maxCapacity,
           }),
         };
+      })
+      .sort((a, b) => {
+        if (a.areaMatch !== b.areaMatch) return b.areaMatch - a.areaMatch;
+        const aClinical = a.specialtyKeywordMatch + a.ageAndDescMatch;
+        const bClinical = b.specialtyKeywordMatch + b.ageAndDescMatch;
+        if (aClinical !== bClinical) return bClinical - aClinical;
+        if (Math.abs(b.compositeScore - a.compositeScore) > 1e-9) {
+          return b.compositeScore - a.compositeScore;
+        }
+        if (tieBreakerMode === 'LOAD_BALANCE') {
+          if (a.vacancyScore !== b.vacancyScore) {
+            return b.vacancyScore - a.vacancyScore;
+          }
+          return Number(b.doc.ratingAvg) - Number(a.doc.ratingAvg);
+        }
+        if (Number(b.doc.ratingAvg) !== Number(a.doc.ratingAvg)) {
+          return Number(b.doc.ratingAvg) - Number(a.doc.ratingAvg);
+        }
+        return b.vacancyScore - a.vacancyScore;
       });
 
     return { rankingSource, jevModelVersion, ranked };
@@ -815,6 +1206,7 @@ export class DoctorMatchingService
     districtArea: string | null;
     pkg: any;
     memberCount: number;
+    maxAlternatives?: number;
     ranked: Array<{
       doc: any;
       tierRank: 1 | 2;
@@ -858,12 +1250,30 @@ export class DoctorMatchingService
       avatarUrl: entry.doc.user?.avatarUrl ?? null,
     });
 
+    const toFacilitySummary = (facility: {
+      id: string;
+      facilityName: string;
+      address: string;
+      wardName?: string | null;
+      provinceName?: string | null;
+      hotline: string;
+    }): MatchedFacilitySummary => ({
+      id: facility.id,
+      facilityName: facility.facilityName,
+      address: formatFacilityDisplayAddress(facility),
+      hotline: facility.hotline,
+    });
+
+    const winnerFacilityAddress = formatFacilityDisplayAddress(
+      winner.doc.facility,
+    );
+
     const buildAlternativeReason = (entry: (typeof ranked)[number]): string => {
       if (entry.tierRank > winner.tierRank && requestedAcademicTitle) {
         return `Kinh nghiệm tốt (${entry.doc.experienceYears} năm), nhưng khác học vị ${requestedAcademicTitle} bạn ưu tiên.`;
       }
       if (entry.areaMatch < winner.areaMatch && districtArea) {
-        return `Sát chuyên môn nhưng hiện ở khác khu vực bạn chọn (${entry.doc.facility.address}).`;
+        return `Sát chuyên môn nhưng hiện ở khác khu vực bạn chọn (${formatFacilityDisplayAddress(entry.doc.facility)}).`;
       }
       if (entry.specialtyKeywordMatch < winner.specialtyKeywordMatch) {
         return `Bác sĩ ${entry.doc.specialty} giàu kinh nghiệm, nhưng chuyên khoa ít sát nhu cầu chính hơn Top 1.`;
@@ -893,12 +1303,12 @@ export class DoctorMatchingService
         familyNeed: districtArea || 'Mọi khu vực',
         doctorMatch:
           winner.areaMatch >= 2
-            ? `Đúng khu vực (${winner.doc.facility.address})`
+            ? `Đúng khu vực (${winnerFacilityAddress})`
             : winner.areaMatch === 1
-              ? `Cùng tỉnh/TP (${winner.doc.facility.address})`
+              ? `Cùng tỉnh/TP (${winnerFacilityAddress})`
               : districtArea
-                ? `Hỗ trợ từ xa (${winner.doc.facility.address})`
-                : winner.doc.facility.address,
+                ? `Hỗ trợ từ xa (${winnerFacilityAddress})`
+                : winnerFacilityAddress,
         isMatched: !districtArea || winner.areaMatch >= 1,
       },
       {
@@ -921,8 +1331,9 @@ export class DoctorMatchingService
       },
     ];
 
+    const maxAlternatives = params.maxAlternatives ?? DEFAULT_MAX_ALTERNATIVES;
     const alternatives: MatchedDoctorAlternative[] = ranked
-      .slice(1, 4)
+      .slice(1, 1 + maxAlternatives)
       .map((entry, idx) => ({
         rank: idx + 2,
         scores: {
@@ -933,7 +1344,7 @@ export class DoctorMatchingService
         rationale: entry.rationale,
         shortReason: buildAlternativeReason(entry),
         doctor: toDoctorSummary(entry),
-        facility: entry.doc.facility,
+        facility: toFacilitySummary(entry.doc.facility),
       }));
 
     return {
@@ -965,7 +1376,7 @@ export class DoctorMatchingService
       },
       memberCount,
       doctor: toDoctorSummary(winner),
-      facility: winner.doc.facility,
+      facility: toFacilitySummary(winner.doc.facility),
       alternatives,
     };
   }
@@ -982,6 +1393,27 @@ export class DoctorMatchingService
       sanitizedDescription,
     } = await this.validateMatchingIntake(dto);
 
+    const runtimeConfig = this.matchingConfig
+      ? await this.matchingConfig.getEffectiveConfig()
+      : null;
+
+    const tieBreakerMode =
+      runtimeConfig?.tieBreakerMode ?? DEFAULT_TIE_BREAKER_MODE;
+    const minCandidatesBeforeRelax =
+      runtimeConfig?.minCandidatesBeforeRelax ??
+      DEFAULT_MIN_CANDIDATES_BEFORE_RELAX;
+    const maxAlternatives =
+      runtimeConfig?.maxAlternatives ?? DEFAULT_MAX_ALTERNATIVES;
+    const allowFamilyProfilePrefill =
+      runtimeConfig?.allowFamilyProfilePrefill ??
+      DEFAULT_ALLOW_FAMILY_PROFILE_PREFILL;
+    const defaultIncludeNearbyAreas =
+      runtimeConfig?.defaultIncludeNearbyAreas ?? DEFAULT_INCLUDE_NEARBY_AREAS;
+    const includeNearbyAreas =
+      dto.includeNearbyAreas ?? defaultIncludeNearbyAreas;
+    const fallbackAreaWeight =
+      runtimeConfig?.fallbackAreaWeight ?? DEFAULT_FALLBACK_AREA_WEIGHT;
+
     // 1. Truy vấn nới lỏng 2 tầng (Progressive 2-Tier Query)
     const requestedAcademicTitle = dto.requestedAcademicTitle?.trim() || null;
     const { openCandidates, relaxedAcademicTitle } =
@@ -990,11 +1422,12 @@ export class DoctorMatchingService
         requestedAcademicTitle,
         districtArea,
         careCategories,
+        {
+          minCandidatesBeforeRelax,
+          tieBreakerMode,
+          includeNearbyAreas,
+        },
       );
-
-    const runtimeConfig = this.matchingConfig
-      ? await this.matchingConfig.getEffectiveConfig()
-      : null;
 
     const maxJevCandidates = Math.max(
       4,
@@ -1009,10 +1442,12 @@ export class DoctorMatchingService
     const shortlisted = openCandidates.slice(0, maxJevCandidates);
 
     const now = new Date();
-    const sessionTtlHours = this.resolveNumberEnv(
-      'MATCHING_SESSION_TTL_HOURS',
-      DEFAULT_SESSION_TTL_HOURS,
-    );
+    const sessionTtlHours =
+      runtimeConfig?.sessionTtlHours ??
+      this.resolveNumberEnv(
+        'MATCHING_SESSION_TTL_HOURS',
+        DEFAULT_SESSION_TTL_HOURS,
+      );
     const expiresAt = new Date(now.getTime() + sessionTtlHours * 3_600_000);
 
     if (
@@ -1040,6 +1475,28 @@ export class DoctorMatchingService
       };
     }
 
+    let familyHealthSummary: string | null = null;
+    if (
+      allowFamilyProfilePrefill &&
+      dto.useFamilyHealthProfile &&
+      actor?.familyUnitId
+    ) {
+      const familyCtx = await this.getFamilyMatchingContext(actor);
+      if (familyCtx.hasFamilyProfile) {
+        const summaryParts: string[] = [];
+        if (familyCtx.ageGroups.length > 0) {
+          summaryParts.push(`Độ tuổi: ${familyCtx.ageGroups.join(', ')}`);
+        }
+        if (familyCtx.chronicConditionLabels.length > 0) {
+          summaryParts.push(
+            `Bệnh nền: ${familyCtx.chronicConditionLabels.join(', ')}`,
+          );
+        }
+        familyHealthSummary =
+          sanitizeMatchingText(summaryParts.join(' | ')) || null;
+      }
+    }
+
     // 2. Đánh giá phù hợp bằng TypeSafe Jev (Zero-PII)
     const jevResult = await this.jevClient.scoreCandidates({
       packageName: pkg.packageName,
@@ -1052,15 +1509,24 @@ export class DoctorMatchingService
       careCategories,
       districtArea,
       sanitizedDescription,
-      candidates: shortlisted.map(({ doc }) => ({
+      familyHealthSummary,
+      candidates: shortlisted.map(({ doc, areaMatch }) => ({
         id: doc.id,
         clinicalTier: doc.clinicalTier,
         specialty: doc.specialty,
+        specialties: Array.isArray(doc.doctorSpecialties)
+          ? doc.doctorSpecialties
+              .map((ds: { specialty?: { nameVi?: string } | null }) =>
+                ds?.specialty?.nameVi?.trim(),
+              )
+              .filter((s: string | undefined): s is string => Boolean(s))
+          : [],
         academicTitle: doc.academicTitle,
         experienceYears: doc.experienceYears,
         bio: doc.bio,
         treatedCases: doc.treatedCases.map((tc) => tc.summary),
-        facilityAddress: doc.facility.address,
+        facilityAddress: formatFacilityDisplayAddress(doc.facility),
+        areaMatchLabel: formatAreaMatchLabel(areaMatch),
         ratingAvg: Number(doc.ratingAvg),
       })),
     });
@@ -1079,6 +1545,14 @@ export class DoctorMatchingService
         jevResult,
         fitWeight,
         vacancyWeight,
+        {
+          ageGroups,
+          careDescription: sanitizedDescription,
+          includeNearbyAreas:
+            dto.includeNearbyAreas ?? defaultIncludeNearbyAreas,
+          tieBreakerMode,
+          fallbackAreaWeight,
+        },
       );
 
     const winner = ranked[0]!;
@@ -1102,7 +1576,7 @@ export class DoctorMatchingService
         vacancyScore: winner.vacancyScore.toFixed(4),
         compositeScore: winner.compositeScore.toFixed(4),
         rationale: winner.rationale,
-        candidateSnapshots: ranked.slice(0, 4).map((r) => ({
+        candidateSnapshots: ranked.slice(0, 1 + maxAlternatives).map((r) => ({
           doctorId: r.doc.id,
           jevFitScore: Number(r.jevFitScore.toFixed(4)),
           vacancyScore: Number(r.vacancyScore.toFixed(4)),
@@ -1123,6 +1597,7 @@ export class DoctorMatchingService
       districtArea,
       pkg,
       memberCount: dto.memberCount,
+      maxAlternatives,
       ranked,
     });
   }

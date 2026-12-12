@@ -67,4 +67,21 @@ describe('encounter-session-window.util', () => {
       isRecordOverdue(deadlines, new Date('2026-11-26T00:00:00+07:00')),
     ).toBe(true);
   });
+
+  it('uses devSessionStart and devSessionEnd override from cancelReason when not in production', () => {
+    const deadlines = computeHomeVisitDeadlines({
+      scheduledDate: '2026-12-12',
+      scheduledTime: '00:00:00',
+      slotWindow: 'MORNING',
+      cancelReason:
+        '[SCHEDULE_META:{"stage":"AUTO_CONFIRMED","slotWindow":"MORNING","devSessionStart":"00:00:00","devSessionEnd":"02:00:00"}]',
+    });
+
+    expect(deadlines.sessionStartAt.toISOString()).toBe(
+      new Date('2026-12-12T00:00:00+07:00').toISOString(),
+    );
+    expect(deadlines.sessionEndAt.toISOString()).toBe(
+      new Date('2026-12-12T02:00:00+07:00').toISOString(),
+    );
+  });
 });

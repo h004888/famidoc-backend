@@ -1533,7 +1533,9 @@ describe('DoctorsServiceImpl', () => {
       representativeName: 'Nguyễn Văn Đại Diện',
       email: 'daily@benhvienmoi.vn',
       phone: '0987654321',
-      address: '15 Lê Lợi, Phường Bến Nghé, Quận 1, TP.HCM',
+      provinceName: 'Thành phố Hà Nội',
+      wardName: 'Phường Bạch Mai',
+      address: '15 Lê Lợi',
     };
 
     it('Admin tạo CSYT có chọn hạng → ghi nhận hạng đã xác nhận (verifiedAt/verifiedBy)', async () => {

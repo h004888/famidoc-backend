@@ -172,6 +172,8 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
       representativeName: 'Nguyễn Văn Tuấn',
       email: 'contact@ansinhhospital.vn',
       phone: '0987654321',
+      provinceName: 'Thành phố Hà Nội',
+      wardName: 'Phường Bạch Mai',
       address: '123 Giải Phóng, Hà Nội',
     };
 
@@ -342,6 +344,61 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
             facilityTierId: '22222222-2222-4222-8222-222222222222',
             facilityTier: 'PROVINCIAL',
             technicalLevel: 'BASIC',
+          }),
+        }),
+      );
+    });
+
+    it('rejects CreateFacilityDto when provinceName or wardName is missing', async () => {
+      const { plainToInstance } = await import('class-transformer');
+      const { validate } = await import('class-validator');
+      const { CreateFacilityDto } = await import('../dtos/create-facility.dto');
+
+      const instance = plainToInstance(CreateFacilityDto, {
+        facilityName: 'Phòng khám Đa khoa An Bình',
+        facilityTierId: DEFAULT_TIER_ID,
+        representativeName: 'Nguyễn Văn Tuấn',
+        email: 'anbinh@hospital.vn',
+        phone: '0987654321',
+        address: '123 Giải Phóng',
+      });
+      const errors = await validate(instance);
+      const errorFields = errors.map((e) => e.property);
+      expect(errorFields).toEqual(
+        expect.arrayContaining(['provinceName', 'wardName']),
+      );
+    });
+
+    it('rejects invalid provinceName/wardName pair and composes full address on valid input', async () => {
+      await expect(
+        service.createFacilityByAdmin(
+          adminUser,
+          {
+            ...createDto,
+            provinceName: 'Tỉnh Không Tồn Tại',
+            wardName: 'Phường Đồng Tâm',
+          } as any,
+          '127.0.0.1',
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      await service.createFacilityByAdmin(
+        adminUser,
+        {
+          ...createDto,
+          address: '123 Giải Phóng',
+          provinceName: 'Thành phố Hà Nội',
+          wardName: 'Phường Bạch Mai',
+        } as any,
+        '127.0.0.1',
+      );
+
+      expect(prismaService.healthcareFacility.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            provinceName: 'Thành phố Hà Nội',
+            wardName: 'Phường Bạch Mai',
+            address: '123 Giải Phóng, Phường Bạch Mai, Thành phố Hà Nội',
           }),
         }),
       );
@@ -1427,6 +1484,8 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
             representativeName: 'Nguyễn Văn Tuấn',
             email: 'new@hospital.vn',
             phone: '0912345678',
+            provinceName: 'Thành phố Hà Nội',
+            wardName: 'Phường Bạch Mai',
             address: '123 Giải Phóng, Hà Nội',
           },
           '127.0.0.1',
@@ -1458,6 +1517,8 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
             representativeName: 'Nguyễn Văn Tuấn',
             email: 'contact@ANSINHHOSPITAL.vn',
             phone: '0912345678',
+            provinceName: 'Thành phố Hà Nội',
+            wardName: 'Phường Bạch Mai',
             address: '123 Giải Phóng, Hà Nội',
           },
           '127.0.0.1',
@@ -1484,6 +1545,8 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
             representativeName: 'Nguyễn Văn Tuấn',
             email: 'chutaikhoanmoi@hospital.vn',
             phone: '0987654321',
+            provinceName: 'Thành phố Hà Nội',
+            wardName: 'Phường Bạch Mai',
             address: '123 Giải Phóng, Hà Nội',
           },
           '127.0.0.1',
@@ -1510,6 +1573,8 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
           representativeName: 'Nguyễn Văn Tuấn',
           email: 'maillui@hospital.vn',
           phone: '0912345678',
+          provinceName: 'Thành phố Hà Nội',
+          wardName: 'Phường Bạch Mai',
           address: '123 Giải Phóng, Hà Nội',
         },
         '127.0.0.1',
@@ -1527,6 +1592,8 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
         representativeName: 'Nguyễn Văn Tuấn',
         email: 'idempotent@hospital.vn',
         phone: '0912345678',
+        provinceName: 'Thành phố Hà Nội',
+        wardName: 'Phường Bạch Mai',
         address: '123 Giải Phóng, Hà Nội',
       };
       const key = 'test-idempotency-key-1';
@@ -1567,6 +1634,8 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
           representativeName: 'Nguyễn Văn Tuấn',
           email: 'baomat@hospital.vn',
           phone: '0912345678',
+          provinceName: 'Thành phố Hà Nội',
+          wardName: 'Phường Bạch Mai',
           address: '123 Giải Phóng, Hà Nội',
         },
         '127.0.0.1',

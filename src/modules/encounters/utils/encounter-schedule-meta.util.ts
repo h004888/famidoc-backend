@@ -204,6 +204,7 @@ export function enrichEncounterWithScheduleMeta<
           scheduledDate: encounter.scheduledDate,
           scheduledTime: encounter.scheduledTime,
           slotWindow: encounter.slotWindow,
+          cancelReason: encounter.cancelReason,
         })
       : undefined;
 

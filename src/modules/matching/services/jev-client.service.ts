@@ -12,13 +12,22 @@ import type {
 } from '../dtos/matching-config.dto';
 import {
   assertSafeSystemOneUrl,
+  DEFAULT_ALLOW_FAMILY_PROFILE_PREFILL,
+  DEFAULT_FALLBACK_AREA_WEIGHT,
   DEFAULT_FIT_WEIGHT,
+  DEFAULT_INCLUDE_NEARBY_AREAS,
+  DEFAULT_MAX_ALTERNATIVES,
   DEFAULT_MAX_CANDIDATES,
+  DEFAULT_MIN_CANDIDATES_BEFORE_RELAX,
   DEFAULT_MIN_FIT_THRESHOLD,
+  DEFAULT_PROMPT_INSTRUCTION,
+  DEFAULT_SCORE_CRITERIA_DESCRIPTIONS,
+  DEFAULT_SESSION_TTL_HOURS,
   DEFAULT_SYSTEMONE_ENDPOINT,
   DEFAULT_SYSTEMONE_MODEL,
   DEFAULT_SYSTEMONE_QUESTION_TYPE,
   DEFAULT_SYSTEMONE_TIMEOUT_MS,
+  DEFAULT_TIE_BREAKER_MODE,
   DEFAULT_VACANCY_WEIGHT,
   type EffectiveMatchingConfig,
   isTypeSafeCloudUrl,
@@ -29,11 +38,13 @@ export interface JevCandidateInput {
   id: string;
   clinicalTier: DoctorClinicalTier;
   specialty: string;
+  specialties?: string[];
   academicTitle: string | null;
   experienceYears: number;
   bio: string | null;
   treatedCases: string[];
   facilityAddress: string;
+  areaMatchLabel?: string;
   ratingAvg: number;
 }
 
@@ -48,6 +59,7 @@ export interface JevEvaluationInput {
   careCategories: string[];
   districtArea?: string | null;
   sanitizedDescription: string;
+  familyHealthSummary?: string | null;
   candidates: JevCandidateInput[];
 }
 
@@ -146,6 +158,15 @@ export class JevClientService {
         vacancyWeightRaw <= 1
           ? vacancyWeightRaw
           : DEFAULT_VACANCY_WEIGHT,
+      tieBreakerMode: DEFAULT_TIE_BREAKER_MODE,
+      defaultIncludeNearbyAreas: DEFAULT_INCLUDE_NEARBY_AREAS,
+      fallbackAreaWeight: DEFAULT_FALLBACK_AREA_WEIGHT,
+      maxAlternatives: DEFAULT_MAX_ALTERNATIVES,
+      sessionTtlHours: DEFAULT_SESSION_TTL_HOURS,
+      minCandidatesBeforeRelax: DEFAULT_MIN_CANDIDATES_BEFORE_RELAX,
+      allowFamilyProfilePrefill: DEFAULT_ALLOW_FAMILY_PROFILE_PREFILL,
+      promptInstruction: DEFAULT_PROMPT_INSTRUCTION,
+      scoreCriteriaDescriptions: [...DEFAULT_SCORE_CRITERIA_DESCRIPTIONS],
       updatedAt: null,
     };
   }
@@ -167,35 +188,62 @@ export class JevClientService {
   }
 
   buildSystemOneStateText(input: JevEvaluationInput): string {
+    const familyHealthPart = input.familyHealthSummary?.trim()
+      ? ` | Hồ sơ sức khỏe: ${input.familyHealthSummary.trim()}`
+      : '';
     const lines: string[] = [
       `[GÓI DỊCH VỤ] ${input.packageName} | Thời hạn: ${input.durationMonths} tháng | Khám định kỳ: ${input.periodicVisitsQuota} lượt | Telehealth: ${input.telehealthQuota} lượt | Số thành viên: ${input.memberCount} người.`,
-      `[NHU CẦU HỘ GIA ĐÌNH] Trình độ bác sĩ mong muốn: ${input.requestedTier ?? 'Bất kỳ'} | Nhóm đối tượng: ${input.ageGroups.join(', ') || 'Không nêu'} | Nhóm bệnh lý/chăm sóc: ${input.careCategories.join(', ') || 'Không nêu'} | Khu vực: ${input.districtArea || 'Không giới hạn'} | Mô tả chi tiết: ${input.sanitizedDescription || 'Không có mô tả thêm'}.`,
+      `[NHU CẦU HỘ GIA ĐÌNH] Trình độ bác sĩ mong muốn: ${input.requestedTier ?? 'Bất kỳ'} | Nhóm đối tượng: ${input.ageGroups.join(', ') || 'Không nêu'} | Nhóm bệnh lý/chăm sóc: ${input.careCategories.join(', ') || 'Không nêu'} | Địa chỉ/Khu vực gia đình: ${input.districtArea || 'Không giới hạn'} | Mô tả chi tiết: ${input.sanitizedDescription || 'Không có mô tả thêm'}${familyHealthPart}.`,
       '[DANH SÁCH BÁC SĨ ỨNG VIÊN]',
     ];
 
     for (const c of input.candidates) {
-      const cases =
+      const specialtiesPart =
+        c.specialties && c.specialties.length > 0
+          ? ` | Chuyên khoa chi tiết=${c.specialties.join(', ')}`
+          : '';
+      const areaMatchPart = c.areaMatchLabel?.trim()
+        ? ` | Độ gần địa chỉ=${c.areaMatchLabel.trim()}`
+        : '';
+      const casesPart =
         c.treatedCases.length > 0
-          ? c.treatedCases.slice(0, 3).join('; ')
-          : 'Chưa ghi nhận ca điển hình';
+          ? ` | Ca đã xử lý=${c.treatedCases.slice(0, 3).join('; ')}`
+          : '';
       lines.push(
-        `- ID=${c.id} | Hạng=${c.clinicalTier} | Chuyên khoa=${c.specialty} | Học hàm=${c.academicTitle ?? 'BS'} | Kinh nghiệm=${c.experienceYears} năm | Đánh giá=${c.ratingAvg}/5 | Cơ sở=${c.facilityAddress} | Giới thiệu=${this.truncateText(c.bio, MAX_BIO_CHARS)} | Ca đã xử lý=${cases}`,
+        `- ID=${c.id} | Hạng=${c.clinicalTier} | Chuyên khoa=${c.specialty}${specialtiesPart} | Học hàm=${c.academicTitle ?? 'BS'} | Kinh nghiệm=${c.experienceYears} năm | Đánh giá=${c.ratingAvg}/5${areaMatchPart} | Địa chỉ phòng khám=${c.facilityAddress} | Giới thiệu=${this.truncateText(c.bio, MAX_BIO_CHARS)}${casesPart}`,
       );
     }
 
     return lines.join('\n');
   }
 
+  private buildScoreInstructions(
+    candidateId: string,
+    config: EffectiveMatchingConfig,
+  ): string {
+    const base = `Chấm điểm độ phù hợp của bác sĩ ${candidateId} dựa trên chuyên khoa, kinh nghiệm, ca bệnh đã điều trị, độ gần địa chỉ giữa gia đình và phòng khám, cùng nhu cầu chăm sóc của hộ gia đình.`;
+    const custom = config.promptInstruction?.trim();
+    return custom ? `${base} Chỉ dẫn thêm: ${custom}` : base;
+  }
+
   private buildSystemOneQuestions(
     candidates: JevCandidateInput[],
-    questionType: SystemOneQuestionType,
+    config: EffectiveMatchingConfig,
   ): Record<string, Record<string, unknown>> {
     const questions: Record<string, Record<string, unknown>> = {};
+    const criteriaList =
+      config.scoreCriteriaDescriptions?.length === 5
+        ? config.scoreCriteriaDescriptions
+        : [...DEFAULT_SCORE_CRITERIA_DESCRIPTIONS];
+
     for (const c of candidates) {
-      if (questionType === 'noul') {
+      if (config.questionType === 'noul') {
+        const custom = config.promptInstruction?.trim();
         questions[c.id] = {
           type: 'noul',
-          instructions: `Bác sĩ ${c.id} có phù hợp với gói dịch vụ và nhu cầu chăm sóc của hộ gia đình không?`,
+          instructions: custom
+            ? `Bác sĩ ${c.id} có phù hợp với gói dịch vụ và nhu cầu chăm sóc của hộ gia đình không? Chỉ dẫn thêm: ${custom}`
+            : `Bác sĩ ${c.id} có phù hợp với gói dịch vụ và nhu cầu chăm sóc của hộ gia đình không?`,
           criteria: {
             true: 'Bác sĩ phù hợp về chuyên khoa, kinh nghiệm, ca bệnh, trình độ và khu vực phục vụ.',
             false:
@@ -205,8 +253,8 @@ export class JevClientService {
       } else {
         questions[c.id] = {
           type: 'score',
-          instructions: `Chấm điểm độ phù hợp của bác sĩ ${c.id} dựa trên chuyên khoa, kinh nghiệm, ca bệnh đã điều trị, khu vực cơ sở y tế và nhu cầu chăm sóc của hộ gia đình.`,
-          criteria: [...SCORE_CRITERIA_5_LEVELS],
+          instructions: this.buildScoreInstructions(c.id, config),
+          criteria: [...criteriaList],
         };
       }
     }
@@ -233,10 +281,7 @@ export class JevClientService {
     const payload = {
       model: config.modelName,
       state: this.buildSystemOneStateText(input),
-      questions: this.buildSystemOneQuestions(
-        input.candidates,
-        config.questionType,
-      ),
+      questions: this.buildSystemOneQuestions(input.candidates, config),
     };
 
     try {
