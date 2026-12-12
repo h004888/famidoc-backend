@@ -586,6 +586,7 @@ describe('DoctorContinuityService', () => {
       const service = new DoctorContinuityService(
         prisma,
         slotLedger,
+        undefined,
         storage as any,
       );
 
