@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import {
   EncounterCategory,
   EncounterStatus,
@@ -143,6 +143,82 @@ describe('Task 7: Encounter write paths through SlotLedgerService', () => {
         encounterId: 'enc-vid-1',
       }),
     );
+  });
+
+  it('(b2) doctorManualSchedule VIDEO với EVENING → book nhận khung Tối', async () => {
+    const ledger = createLedgerMock();
+    const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      encounter: { findMany: jest.fn().mockResolvedValue([]) },
+      medicalContract: {
+        findUnique: jest.fn().mockResolvedValue({ familyId: 'fam-1' }),
+      },
+    };
+    const session = {
+      tx,
+      findDoctorByUserId: jest.fn().mockResolvedValue({ id: 'doc-1' }),
+      findEncounter: jest.fn().mockResolvedValue({
+        id: 'enc-eve-1',
+        doctorId: 'doc-1',
+        contractId: 'con-1',
+        encounterType: EncounterType.TELEHEALTH,
+        cancelReason: null,
+      }),
+      updateEncounter: jest.fn().mockResolvedValue({
+        id: 'enc-eve-1',
+        scheduledDate: new Date('2099-05-10T00:00:00.000Z'),
+        scheduledTime: new Date('1970-01-01T19:00:00.000Z'),
+        slotWindow: 'EVENING',
+        encounterStatus: EncounterStatus.CONFIRMED,
+        cancelReason: null,
+      }),
+      createAuditLog: jest.fn(),
+    };
+
+    const service = createServiceWithMockSession(session, ledger);
+    await service.doctorManualSchedule(doctorActor, 'enc-eve-1', {
+      proposedDate: '2099-05-11',
+      slotWindow: 'EVENING',
+    });
+
+    expect(ledger.book).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        slotWindow: 'EVENING',
+        visitType: 'VIDEO',
+        encounterId: 'enc-eve-1',
+      }),
+    );
+  });
+
+  it('(b3) doctorManualSchedule HOME_VISIT với EVENING → 400 và không ghi sổ cái', async () => {
+    const ledger = createLedgerMock();
+    const session = {
+      tx: {
+        $executeRaw: jest.fn().mockResolvedValue(1),
+        encounter: { findMany: jest.fn().mockResolvedValue([]) },
+      },
+      findDoctorByUserId: jest.fn().mockResolvedValue({ id: 'doc-1' }),
+      findEncounter: jest.fn().mockResolvedValue({
+        id: 'enc-home-1',
+        doctorId: 'doc-1',
+        contractId: 'con-1',
+        encounterType: EncounterType.HOME_VISIT,
+        cancelReason: null,
+      }),
+      updateEncounter: jest.fn(),
+      createAuditLog: jest.fn(),
+    };
+
+    const service = createServiceWithMockSession(session, ledger);
+    await expect(
+      service.doctorManualSchedule(doctorActor, 'enc-home-1', {
+        proposedDate: '2099-05-11',
+        slotWindow: 'EVENING',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(ledger.book).not.toHaveBeenCalled();
+    expect(session.updateEncounter).not.toHaveBeenCalled();
   });
 
   it('(c) decideRescheduleRequest APPROVE → gọi move; move ném SLOT_TAKEN → encounter giữ ngày cũ', async () => {
@@ -455,6 +531,7 @@ describe('Task 7: Encounter write paths through SlotLedgerService', () => {
     const service = createServiceWithMockSession(session, ledger);
     await service.confirmEncounter(doctorActor, 'enc-video-1', {
       confirmed: false,
+      reason: 'Bác sĩ có lịch hội chẩn',
     } as any);
 
     expect(ledger.releaseEncounter).toHaveBeenCalledWith(tx, 'enc-video-1');

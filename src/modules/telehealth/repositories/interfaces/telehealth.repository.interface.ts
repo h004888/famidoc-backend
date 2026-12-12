@@ -10,7 +10,7 @@ export const TELEHEALTH_ENCOUNTER_INCLUDE = {
     include: {
       familyUnit: {
         include: {
-          representativeUser: { select: { id: true, fullName: true } },
+          representativeUser: { select: { id: true, fullName: true, email: true } },
         },
       },
     },
@@ -82,7 +82,7 @@ export interface ITelehealthRepository {
   upsertSessionAndStartEncounter(params: {
     encounterId: string;
     roomSid: string;
-    startedAt: Date;
+    startedAt?: Date | null;
     shouldStartEncounter: boolean;
     actorRole?: string;
     joinedAt?: Date;

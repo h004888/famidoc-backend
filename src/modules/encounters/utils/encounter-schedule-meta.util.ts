@@ -23,7 +23,7 @@ export interface EncounterScheduleMeta {
   stage: PendingScheduleStage | 'AUTO_CONFIRMED' | 'DOCTOR_MANUAL_CONFIRMED';
   milestoneIndex?: number;
   totalMilestones?: number;
-  slotWindow?: 'MORNING' | 'AFTERNOON';
+  slotWindow?: 'MORNING' | 'AFTERNOON' | 'EVENING';
 }
 
 export interface ParsedEncounterScheduleMeta {

@@ -46,9 +46,11 @@ function complaint(overrides: Record<string, unknown> = {}): ComplaintDetail {
 
 describe('Chính sách khiếu nại (lỗi 1, 2, 3)', () => {
   let session: jest.Mocked<ComplaintsSession>;
+  let findInvestigatedAt: jest.Mock;
   let service: ComplaintsServiceImpl;
 
   beforeEach(() => {
+    findInvestigatedAt = jest.fn();
     session = {
       findContract: jest.fn(),
       encounterBelongsToContract: jest.fn(),
@@ -58,7 +60,7 @@ describe('Chính sách khiếu nại (lỗi 1, 2, 3)', () => {
       updateComplaint: jest.fn().mockResolvedValue({ id: 'c1' }),
       recordComplaintEvent: jest.fn(),
       markEncounterDisputed: jest.fn(),
-      findInvestigatedAt: jest.fn(),
+      findInvestigatedAt,
     } as jest.Mocked<ComplaintsSession>;
     const repository: IComplaintsRepository = {
       transaction: (work) => work(session),
@@ -77,7 +79,7 @@ describe('Chính sách khiếu nại (lỗi 1, 2, 3)', () => {
 
     it('từ chối khi chưa quá 24 giờ kể từ lúc xác nhận', async () => {
       session.findComplaint.mockResolvedValue(complaint());
-      session.findInvestigatedAt!.mockResolvedValue(
+      findInvestigatedAt.mockResolvedValue(
         new Date(Date.now() - FACILITY_REVIEW_SLA_MS + 60_000),
       );
       await expect(
@@ -91,7 +93,7 @@ describe('Chính sách khiếu nại (lỗi 1, 2, 3)', () => {
 
     it('từ chối khi không xác định được thời điểm xác nhận', async () => {
       session.findComplaint.mockResolvedValue(complaint());
-      session.findInvestigatedAt!.mockResolvedValue(null);
+      findInvestigatedAt.mockResolvedValue(null);
       await expect(
         service.resolveComplaint(admin, 'c1', { ...dto, skipFacilityReview: true }),
       ).rejects.toMatchObject({
@@ -101,7 +103,7 @@ describe('Chính sách khiếu nại (lỗi 1, 2, 3)', () => {
 
     it('cho phép sau 24 giờ và ghi chú rõ lý do trong kết luận', async () => {
       session.findComplaint.mockResolvedValue(complaint());
-      session.findInvestigatedAt!.mockResolvedValue(
+      findInvestigatedAt.mockResolvedValue(
         new Date(Date.now() - FACILITY_REVIEW_SLA_MS - 60_000),
       );
       await service.resolveComplaint(admin, 'c1', { ...dto, skipFacilityReview: true });
@@ -135,7 +137,7 @@ describe('Chính sách khiếu nại (lỗi 1, 2, 3)', () => {
     it('chi tiết khiếu nại trả hạn gửi biên bản 24 giờ khi đang xác minh', async () => {
       const at = new Date('2026-12-10T00:00:00Z');
       session.findComplaint.mockResolvedValue(complaint());
-      session.findInvestigatedAt!.mockResolvedValue(at);
+      findInvestigatedAt.mockResolvedValue(at);
       const detail = await service.getComplaintDetail(admin, 'c1');
       expect(detail.investigatedAt).toEqual(at);
       expect(detail.facilityReviewDueAt).toEqual(

@@ -1331,8 +1331,9 @@ model Encounter {
   reminder21hSentAt        DateTime?           @map("reminder_21h_sent_at") @db.Timestamptz()
   overdueEscalatedAt       DateTime?           @map("overdue_escalated_at") @db.Timestamptz()
   cancelReason             String?             @map("cancel_reason") @db.Text
-  reminder24hSentAt  DateTime?           @map("reminder_24h_sent_at") @db.Timestamptz()
-  reminder2hSentAt   DateTime?           @map("reminder_2h_sent_at") @db.Timestamptz()
+  reminder24hSentAt      DateTime?           @map("reminder_24h_sent_at") @db.Timestamptz()
+  reminder2hSentAt       DateTime?           @map("reminder_2h_sent_at") @db.Timestamptz()
+  reminder30mOverdueSentAt DateTime?         @map("reminder_30m_overdue_sent_at") @db.Timestamptz()
   slotWindow         String?             @map("slot_window") @db.VarChar(20)
   expiresAt          DateTime?           @map("expires_at") @db.Timestamptz()
   confirmedAt        DateTime?           @map("confirmed_at") @db.Timestamptz()

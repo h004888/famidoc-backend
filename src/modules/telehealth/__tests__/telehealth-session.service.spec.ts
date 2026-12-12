@@ -15,17 +15,25 @@ describe('TelehealthService - Session Lifecycle', () => {
   let repo: jest.Mocked<ITelehealthRepository>;
   let livekit: jest.Mocked<LivekitClientService>;
   let storage: jest.Mocked<StorageService>;
+  let mailer: { sendMail: jest.Mock };
 
   const baseEncounter = {
     id: 'enc-1',
     encounterType: EncounterType.TELEHEALTH,
     encounterStatus: EncounterStatus.CONFIRMED,
     contract: {
-      familyUnit: { representativeUserId: 'fam-user-1' },
+      familyUnit: {
+        representativeUserId: 'fam-user-1',
+        representativeUser: {
+          id: 'fam-user-1',
+          fullName: 'Nguyễn Văn A',
+          email: 'family@example.com',
+        },
+      },
     },
     doctor: {
       userId: 'doc-user-1',
-      user: { fullName: 'BS. Minh' },
+      user: { fullName: 'BS. Minh', email: 'doctor@example.com' },
     },
     telehealthSession: null,
   } as any;
@@ -62,11 +70,62 @@ describe('TelehealthService - Session Lifecycle', () => {
       uploadFile: jest.fn(),
       downloadFile: jest.fn(),
     } as any;
+    mailer = {
+      sendMail: jest.fn().mockResolvedValue({ messageId: 'msg-1' }),
+    };
 
-    service = new TelehealthService(repo, livekit, storage);
+    service = new TelehealthService(repo, livekit, storage, mailer);
   });
 
-  it('cấp token cho FAMILY_REP và chuyển CONFIRMED -> IN_PROGRESS', async () => {
+  it('bác sĩ mở cuộc gọi chuyển CONFIRMED -> IN_PROGRESS, tạo thông báo & gửi email mời gia đình', async () => {
+    repo.findEncounterForTelehealth.mockResolvedValue(baseEncounter);
+    repo.upsertSessionAndStartEncounter.mockResolvedValue({
+      id: 'sess-1',
+      encounterId: 'enc-1',
+      roomSid: 'telehealth-enc-1',
+      startedAt: new Date('2026-11-22T08:00:00Z'),
+      endedAt: null,
+      durationSeconds: 0,
+      networkQualityScore: null,
+      isFallbackChat: false,
+      doctorJoinedAt: new Date('2026-11-22T08:00:00Z'),
+      familyJoinedAt: null,
+      closedByRole: null,
+    });
+
+    const result = await service.issueSessionToken('enc-1', {
+      id: 'doc-user-1',
+      role: 'DOCTOR',
+      fullName: 'BS. Minh',
+    });
+
+    expect(result.token).toBe('jwt-token-123');
+    expect(result.url).toBe('wss://rtc.famidoc.online');
+    expect(result.roomName).toBe('telehealth-enc-1');
+    expect(repo.upsertSessionAndStartEncounter).toHaveBeenCalledWith(
+      expect.objectContaining({
+        encounterId: 'enc-1',
+        roomSid: 'telehealth-enc-1',
+        shouldStartEncounter: true,
+        actorRole: 'DOCTOR',
+      }),
+    );
+    expect(repo.createNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'fam-user-1',
+        type: 'TELEHEALTH_ROOM_OPENED',
+        referenceId: 'enc-1',
+      }),
+    );
+    expect(mailer.sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'family@example.com',
+        subject: expect.stringContaining('Bác sĩ đã mở phòng Tư vấn Video'),
+      }),
+    );
+  });
+
+  it('cho phép FAMILY_REP vào phòng chờ trước khi bác sĩ mở, không tự chuyển ca sang IN_PROGRESS', async () => {
     repo.findEncounterForTelehealth.mockResolvedValue(baseEncounter);
     repo.upsertSessionAndStartEncounter.mockResolvedValue({
       id: 'sess-1',
@@ -78,7 +137,57 @@ describe('TelehealthService - Session Lifecycle', () => {
       networkQualityScore: null,
       isFallbackChat: false,
       doctorJoinedAt: null,
-      familyJoinedAt: null,
+      familyJoinedAt: new Date('2026-11-22T08:00:00Z'),
+      closedByRole: null,
+    } as any);
+
+    const result = await service.issueSessionToken('enc-1', {
+      id: 'fam-user-1',
+      role: 'FAMILY_REP',
+      fullName: 'Nguyễn Văn A',
+    });
+
+    expect(result.roomName).toBe('telehealth-enc-1');
+    expect(repo.upsertSessionAndStartEncounter).toHaveBeenCalledWith(
+      expect.objectContaining({
+        encounterId: 'enc-1',
+        shouldStartEncounter: false,
+        actorRole: 'FAMILY_REP',
+      }),
+    );
+    // Bác sĩ được nhắc gia đình đang chờ; gia đình không nhận thông báo "phòng đã mở".
+    expect(repo.createNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'doc-user-1',
+        type: 'TELEHEALTH_FAMILY_WAITING',
+        referenceId: 'enc-1',
+      }),
+    );
+    expect(mailer.sendMail).not.toHaveBeenCalled();
+  });
+
+  it('cấp token cho FAMILY_REP khi bác sĩ đã mở phòng (IN_PROGRESS)', async () => {
+    repo.findEncounterForTelehealth.mockResolvedValue({
+      ...baseEncounter,
+      encounterStatus: EncounterStatus.IN_PROGRESS,
+      telehealthSession: {
+        id: 'sess-1',
+        encounterId: 'enc-1',
+        roomSid: 'telehealth-enc-1',
+        doctorJoinedAt: new Date('2026-11-22T08:00:00Z'),
+      },
+    });
+    repo.upsertSessionAndStartEncounter.mockResolvedValue({
+      id: 'sess-1',
+      encounterId: 'enc-1',
+      roomSid: 'telehealth-enc-1',
+      startedAt: new Date('2026-11-22T08:00:00Z'),
+      endedAt: null,
+      durationSeconds: 0,
+      networkQualityScore: null,
+      isFallbackChat: false,
+      doctorJoinedAt: new Date('2026-11-22T08:00:00Z'),
+      familyJoinedAt: new Date('2026-11-22T08:01:00Z'),
       closedByRole: null,
     });
 
@@ -89,13 +198,11 @@ describe('TelehealthService - Session Lifecycle', () => {
     });
 
     expect(result.token).toBe('jwt-token-123');
-    expect(result.url).toBe('wss://rtc.famidoc.online');
-    expect(result.roomName).toBe('telehealth-enc-1');
     expect(repo.upsertSessionAndStartEncounter).toHaveBeenCalledWith(
       expect.objectContaining({
         encounterId: 'enc-1',
-        roomSid: 'telehealth-enc-1',
-        shouldStartEncounter: true,
+        shouldStartEncounter: false,
+        actorRole: 'FAMILY_REP',
       }),
     );
   });

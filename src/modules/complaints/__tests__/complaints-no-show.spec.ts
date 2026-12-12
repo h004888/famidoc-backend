@@ -156,4 +156,79 @@ describe('ComplaintsServiceImpl (DOCTOR_ABSENT -> DISPUTED)', () => {
       'enc-1',
     );
   });
+
+  it('TELEHEALTH: chặn DOCTOR_ABSENT nếu chưa hết khung mở phòng (400) hoặc bác sĩ đã mở phòng (409), và cho phép sau khi hết khung mà doctorJoinedAt == null', async () => {
+    const futureDate = new Date('2099-12-12T00:00:00.000Z');
+    (mockSession as any).findEncounterForNoShowCheck = jest
+      .fn()
+      .mockResolvedValueOnce({
+        id: 'enc-vid-open',
+        encounterType: 'TELEHEALTH',
+        encounterStatus: 'CONFIRMED',
+        scheduledDate: futureDate,
+        scheduledTime: new Date('1970-01-01T09:00:00.000Z'),
+        slotWindow: 'MORNING',
+        telehealthSession: { doctorJoinedAt: null },
+      });
+
+    let errBeforeEnd: unknown;
+    try {
+      await service.submitIncidentComplaint(familyActor, {
+        contractId: 'contract-1',
+        encounterId: 'enc-vid-open',
+        category: 'DOCTOR_ABSENT' as any,
+        description: 'Chưa hết giờ nhưng báo trước',
+      });
+    } catch (e) {
+      errBeforeEnd = e;
+    }
+    expect(errBeforeEnd).toMatchObject({
+      errorCode: 'DOCTOR_ABSENT_BEFORE_SESSION_END',
+      status: HttpStatus.BAD_REQUEST,
+    });
+
+    (mockSession as any).findEncounterForNoShowCheck.mockResolvedValueOnce({
+      id: 'enc-vid-joined',
+      encounterType: 'TELEHEALTH',
+      encounterStatus: 'IN_PROGRESS',
+      scheduledDate: new Date('2020-01-01T00:00:00.000Z'),
+      scheduledTime: new Date('1970-01-01T09:00:00.000Z'),
+      slotWindow: 'MORNING',
+      telehealthSession: { doctorJoinedAt: new Date('2020-01-01T02:02:00.000Z') },
+    });
+    let errJoined: unknown;
+    try {
+      await service.submitIncidentComplaint(familyActor, {
+        contractId: 'contract-1',
+        encounterId: 'enc-vid-joined',
+        category: 'DOCTOR_ABSENT' as any,
+        description: 'Bác sĩ có vào phòng nhưng vẫn báo',
+      });
+    } catch (e) {
+      errJoined = e;
+    }
+    expect(errJoined).toMatchObject({
+      errorCode: 'VISIT_RECORD_LOCKED',
+      status: HttpStatus.CONFLICT,
+    });
+
+    (mockSession as any).findEncounterForNoShowCheck.mockResolvedValueOnce({
+      id: 'enc-vid-absent',
+      encounterType: 'TELEHEALTH',
+      encounterStatus: 'CONFIRMED',
+      scheduledDate: new Date('2020-01-01T00:00:00.000Z'),
+      scheduledTime: new Date('1970-01-01T09:00:00.000Z'),
+      slotWindow: 'MORNING',
+      telehealthSession: null,
+    });
+    await service.submitIncidentComplaint(familyActor, {
+      contractId: 'contract-1',
+      encounterId: 'enc-vid-absent',
+      category: 'DOCTOR_ABSENT' as any,
+      description: 'Hết giờ mở phòng mà bác sĩ không vào',
+    });
+    expect((mockSession as any).markEncounterDisputed).toHaveBeenCalledWith(
+      'enc-vid-absent',
+    );
+  });
 });

@@ -12,13 +12,21 @@ import {
 } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { getContractSignerRole } from '../../../../core/business/business-helpers';
+import { PrismaService } from '../../../../core/database/prisma.service';
 import {
   ComplaintErrorCode,
   EncounterRecordErrorCode,
 } from '../../../../core/constants/error-codes.constant';
 import { BaseApiException } from '../../../../core/exceptions/api.exception';
-import { CoreMailerService } from '../../../../core/mailer/core-mailer.service';
-import { computeHomeVisitDeadlines } from '../../../encounters/utils/encounter-session-window.util';
+import {
+  dispatchNotificationEmailsSafely,
+  type MailerSenderLike,
+  type NotificationEmailItem,
+} from '../../../../core/mailer/notification-email.helper';
+import {
+  computeHomeVisitDeadlines,
+  computeVideoSessionDeadlines,
+} from '../../../encounters/utils/encounter-session-window.util';
 import type { AuthenticatedUser } from '../../../../core/auth/authenticated-request';
 import { StorageService } from '../../../../core/services/storage.service';
 import { validateUploadedDocumentFile } from '../../../../core/validation/document-file.validator';
@@ -74,7 +82,11 @@ export class ComplaintsServiceImpl implements IComplaintsService {
     @Inject(COMPLAINTS_REPOSITORY_TOKEN)
     private readonly repository: IComplaintsRepository,
     private readonly storage: StorageService,
-    @Optional() private readonly mailer?: CoreMailerService,
+    @Optional()
+    private readonly prisma?: PrismaService,
+    @Optional()
+    @Inject('MAILER_SERVICE')
+    private readonly mailer?: MailerSenderLike,
   ) {}
 
   listComplaints(actor: AuthenticatedUser, query: ListComplaintsQueryDto) {
@@ -151,7 +163,7 @@ export class ComplaintsServiceImpl implements IComplaintsService {
     }
   }
 
-  submitIncidentComplaint(
+  async submitIncidentComplaint(
     actor: AuthenticatedUser,
     dto: SubmitIncidentComplaintDto,
   ) {
@@ -176,7 +188,8 @@ export class ComplaintsServiceImpl implements IComplaintsService {
         ],
       });
     }
-    return this.repository.transaction(async (session) => {
+    const emailQueue: NotificationEmailItem[] = [];
+    const created = await this.repository.transaction(async (session) => {
       // Bằng chứng chỉ tham chiếu object đã tải trong vùng của người gửi, không nhận link tùy ý.
       const keys = dto.evidenceKeys ?? [];
       if (
@@ -302,13 +315,21 @@ export class ComplaintsServiceImpl implements IComplaintsService {
         throw new BadRequestException(
           'Lượt khám không thuộc hợp đồng đã chọn.',
         );
+      let checkedEncounter: any = null;
       if (
-        actor.role === 'FAMILY_REP' &&
-        dto.category === 'DOCTOR_ABSENT' &&
         dto.encounterId &&
         typeof session.findEncounterForNoShowCheck === 'function'
       ) {
-        await this.assertDoctorAbsentComplaintEligible(session, dto.encounterId);
+        if (actor.role === 'FAMILY_REP' && dto.category === 'DOCTOR_ABSENT') {
+          checkedEncounter = await this.assertDoctorAbsentComplaintEligible(
+            session,
+            dto.encounterId,
+          );
+        } else {
+          checkedEncounter = await session.findEncounterForNoShowCheck(
+            dto.encounterId,
+          );
+        }
       }
       if (!contract.doctor) {
         throw new BadRequestException('Hợp đồng chưa có bác sĩ phân công.');
@@ -353,17 +374,84 @@ export class ComplaintsServiceImpl implements IComplaintsService {
           ? { excludeFacilityAndDoctor: true }
           : undefined,
       );
+      if (
+        checkedEncounter?.encounterType === 'TELEHEALTH' ||
+        dto.category === 'PLATFORM_SYSTEM_ERROR'
+      ) {
+        this.enqueueComplaintParticipantsEmail(
+          emailQueue,
+          contract,
+          actor.id,
+          item.id,
+          'Có khiếu nại / sự cố Tư vấn Video mới',
+          `Hồ sơ khiếu nại ${complaintCode} vừa được gửi trên hệ thống. Vui lòng kiểm tra chi tiết trên FamiDoc.`,
+          'SUBMIT_INCIDENT_COMPLAINT',
+        );
+      }
       return item;
     });
+    await dispatchNotificationEmailsSafely({
+      mailer: this.mailer,
+      prisma: this.prisma,
+      logger: this.logger,
+      items: emailQueue,
+    });
+    return created;
   }
 
   private async assertDoctorAbsentComplaintEligible(
     session: { findEncounterForNoShowCheck?: (id: string) => Promise<any> },
     encounterId: string,
-  ): Promise<void> {
+  ): Promise<any> {
     const enc = await session.findEncounterForNoShowCheck!(encounterId);
     if (!enc) {
-      return;
+      return null;
+    }
+    if (enc.encounterType === 'TELEHEALTH') {
+      if (!['CONFIRMED', 'IN_PROGRESS'].includes(enc.encounterStatus)) {
+        const msg =
+          'Chỉ có thể báo bác sĩ không đến cho ca tư vấn đã xác nhận hoặc đang diễn ra.';
+        throw new BaseApiException({
+          errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+          status: HttpStatus.CONFLICT,
+          message: msg,
+          detail: msg,
+        });
+      }
+      if (enc.telehealthSession?.doctorJoinedAt) {
+        const msg =
+          'Bác sĩ đã mở phòng và tham gia buổi Tư vấn Video, không thể báo bác sĩ không đến.';
+        throw new BaseApiException({
+          errorCode: EncounterRecordErrorCode.VISIT_RECORD_LOCKED,
+          status: HttpStatus.CONFLICT,
+          message: msg,
+          detail: msg,
+        });
+      }
+      const deadlines = computeVideoSessionDeadlines({
+        scheduledDate: enc.scheduledDate,
+        scheduledTime: enc.scheduledTime,
+        slotWindow: enc.slotWindow,
+      });
+      if (Date.now() <= deadlines.windowEndAt.getTime()) {
+        const msg =
+          'Chỉ có thể báo bác sĩ không đến Tư vấn Video sau khi đã quá thời hạn mở phòng của khung ca khám.';
+        throw new BaseApiException({
+          errorCode: EncounterRecordErrorCode.DOCTOR_ABSENT_BEFORE_SESSION_END,
+          status: HttpStatus.BAD_REQUEST,
+          message: msg,
+          detail: msg,
+          conditions: [
+            {
+              code: EncounterRecordErrorCode.DOCTOR_ABSENT_BEFORE_SESSION_END,
+              condition:
+                'Thời điểm hiện tại phải sau thời hạn mở phòng của khung ca Tư vấn Video',
+              message: msg,
+            },
+          ],
+        });
+      }
+      return enc;
     }
     if (enc.encounterType !== 'HOME_VISIT') {
       if (!['CONFIRMED', 'IN_PROGRESS'].includes(enc.encounterStatus)) {
@@ -376,7 +464,7 @@ export class ComplaintsServiceImpl implements IComplaintsService {
           detail: msg,
         });
       }
-      return;
+      return enc;
     }
     if (enc.familyConfirmedArrivalAt) {
       const msg =
@@ -437,6 +525,7 @@ export class ComplaintsServiceImpl implements IComplaintsService {
         ],
       });
     }
+    return enc;
   }
 
   getComplaintDetail(actor: AuthenticatedUser, id: string) {
@@ -572,6 +661,8 @@ export class ComplaintsServiceImpl implements IComplaintsService {
     id: string,
     dto: ResolveComplaintDto,
   ) {
+    const emailQueue: NotificationEmailItem[] = [];
+
     let investigateEmailContext: {
       direction: 'FAMILY_TO_PROVIDER' | 'DOCTOR_TO_FAMILY';
       complaintCode: string;
@@ -591,7 +682,6 @@ export class ComplaintsServiceImpl implements IComplaintsService {
       resolutionNotes: string;
       recipients: string[];
     } | null = null;
-
     const result = await this.repository.transaction(async (session) => {
       const item = await session.findComplaint(id);
       this.assertComplaintAccess(item, actor);
@@ -618,6 +708,10 @@ export class ComplaintsServiceImpl implements IComplaintsService {
       const isPlatformComplaint =
         item.complaintCategory === 'PLATFORM_SYSTEM_ERROR';
 
+      const shouldNotifyVideoComplaintEmail =
+        (item as { encounter?: { encounterType?: string | null } | null })
+          .encounter?.encounterType === 'TELEHEALTH' || isPlatformComplaint;
+
       const recordEvent = async (action: string) => {
         if (item.b2bContract && session.recordB2bComplaintEvent) {
           await session.recordB2bComplaintEvent(
@@ -638,6 +732,19 @@ export class ComplaintsServiceImpl implements IComplaintsService {
               ? { excludeFacilityAndDoctor: true }
               : undefined,
           );
+          if (shouldNotifyVideoComplaintEmail) {
+            this.enqueueComplaintParticipantsEmail(
+              emailQueue,
+              item.contract,
+              actor.id,
+              id,
+              `Cập nhật khiếu nại ${item.complaintCode ?? ''}`.trim(),
+              dto.notes?.trim()
+                ? `Hồ sơ khiếu nại ${item.complaintCode ?? ''} vừa được cập nhật (${action}): ${dto.notes.trim()}`
+                : `Hồ sơ khiếu nại ${item.complaintCode ?? ''} vừa có cập nhật mới (${action}).`,
+              action,
+            );
+          }
         }
       };
 
@@ -793,6 +900,9 @@ export class ComplaintsServiceImpl implements IComplaintsService {
           session,
           item,
           item.resolutionOutcome,
+          dto.recoveryMode,
+          dto.makeupGraceDays,
+          emailQueue,
         );
         await recordEvent(
           actor.role === 'FAMILY_REP'
@@ -977,7 +1087,9 @@ export class ComplaintsServiceImpl implements IComplaintsService {
         session,
         item,
         dto.outcome,
+        dto.recoveryMode,
         dto.makeupGraceDays,
+        emailQueue,
       );
       await recordEvent('RESOLVE_COMPLAINT');
 
@@ -998,14 +1110,18 @@ export class ComplaintsServiceImpl implements IComplaintsService {
       }
       return updated;
     });
-
+    await dispatchNotificationEmailsSafely({
+      mailer: this.mailer,
+      prisma: this.prisma,
+      logger: this.logger,
+      items: emailQueue,
+    });
     if (investigateEmailContext && this.mailer) {
       await this.sendComplaintForwardEmails(investigateEmailContext);
     }
     if (b2bResolvedEmailContext && this.mailer) {
       await this.sendB2bResolvedToFacilityEmail(b2bResolvedEmailContext);
     }
-
     return result;
   }
 
@@ -1246,14 +1362,161 @@ export class ComplaintsServiceImpl implements IComplaintsService {
     });
   }
 
-  // Khiếu nại "bác sĩ không đến" đã đưa ca khám vào DISPUTED; phán quyết phải đưa ca ra khỏi trạng thái này.
+  private enqueueComplaintParticipantsEmail(
+    emailQueue: NotificationEmailItem[],
+    contract: ComplaintDetail['contract'],
+    excludeUserId: string,
+    complaintId: string,
+    title: string,
+    content: string,
+    type: string,
+  ) {
+    if (!contract) return;
+    const repId = contract.familyUnit?.representativeUserId;
+    if (repId && repId !== excludeUserId) {
+      emailQueue.push({
+        userId: repId,
+        title,
+        content,
+        type,
+        referenceId: complaintId,
+        actionPath: `/family/feedback?tab=disputes&complaintId=${encodeURIComponent(complaintId)}`,
+      });
+    }
+    const doctorUserId = contract.doctor?.userId;
+    if (doctorUserId && doctorUserId !== excludeUserId && doctorUserId !== repId) {
+      emailQueue.push({
+        userId: doctorUserId,
+        title,
+        content,
+        type,
+        referenceId: complaintId,
+        actionPath: `/doctor/complaints?complaintId=${encodeURIComponent(complaintId)}`,
+      });
+    }
+  }
+
+  private enqueueRecoveryCompensationEmails(
+    emailQueue: NotificationEmailItem[],
+    item: ComplaintDetail,
+    encounterType: string,
+    makeup: {
+      makeupEncounterId: string;
+      scheduledDate: Date;
+      slotWindow: 'MORNING' | 'AFTERNOON' | 'EVENING';
+    } | null,
+  ) {
+    const repId = item.contract?.familyUnit?.representativeUserId;
+    const doctorUserId = item.contract?.doctor?.userId;
+    const typeLabel =
+      encounterType === 'TELEHEALTH' ? 'Tư vấn Video' : 'Khám tại nhà';
+    if (makeup) {
+      const dateStr = makeup.scheduledDate.toISOString().slice(0, 10);
+      const slotText =
+        makeup.slotWindow === 'MORNING'
+          ? 'khung Sáng'
+          : makeup.slotWindow === 'EVENING'
+            ? 'khung Tối'
+            : 'khung Chiều';
+      if (repId) {
+        emailQueue.push({
+          userId: repId,
+          title: `Đã xếp lịch ${typeLabel} bù mới`,
+          content: `Khiếu nại ${item.complaintCode}: Hệ thống đã hoàn lượt và tự động tạo lịch ${typeLabel} bù mới vào ${slotText} ngày ${dateStr}.`,
+          type: 'ENCOUNTER_CONFIRMED',
+          referenceId: makeup.makeupEncounterId,
+          actionPath:
+            encounterType === 'TELEHEALTH'
+              ? `/family/telemedicine?encounterId=${encodeURIComponent(makeup.makeupEncounterId)}`
+              : '/family/appointments',
+        });
+      }
+      if (doctorUserId && doctorUserId !== repId) {
+        emailQueue.push({
+          userId: doctorUserId,
+          title: `Lịch ${typeLabel} bù mới đã được xếp`,
+          content: `Khiếu nại ${item.complaintCode}: Hệ thống đã xếp lịch ${typeLabel} bù mới vào ${slotText} ngày ${dateStr}.`,
+          type: 'ENCOUNTER_CONFIRMED',
+          referenceId: makeup.makeupEncounterId,
+          actionPath:
+            encounterType === 'TELEHEALTH'
+              ? `/doctor/telemedicine?encounterId=${encodeURIComponent(makeup.makeupEncounterId)}`
+              : '/doctor/timetable',
+        });
+      }
+    } else if (repId) {
+      emailQueue.push({
+        userId: repId,
+        title: `Đã hoàn +1 lượt ${typeLabel} vào hợp đồng`,
+        content: `Khiếu nại ${item.complaintCode}: Hệ thống đã hoàn +1 lượt ${typeLabel} vào hợp đồng để gia đình chủ động đặt lịch mới.`,
+        type: 'COMPLAINT',
+        referenceId: item.id,
+        actionPath: '/family/appointments',
+      });
+    }
+  }
+
+  // Khiếu nại "bác sĩ không đến" hoặc "lỗi hệ thống/nền tảng" liên quan ca khám; phán quyết bồi hoàn sẽ giải phóng ca và hoàn lượt/tạo lịch bù.
   private async releaseDoctorAbsentEncounter(
     session: ComplaintsSession,
     item: ComplaintDetail,
     outcome: string | null | undefined,
+    recoveryMode?: 'REFUND_ONLY' | 'RESCHEDULE_MAKEUP',
     makeupGraceDays?: number,
+    emailQueue?: NotificationEmailItem[],
   ) {
-    if (item.complaintCategory !== 'DOCTOR_ABSENT' || !item.encounterId) return;
+    if (!item.encounterId) return;
+    const isDoctorAbsent = item.complaintCategory === 'DOCTOR_ABSENT';
+    const isPlatformError = item.complaintCategory === 'PLATFORM_SYSTEM_ERROR';
+    if (!isDoctorAbsent && !isPlatformError) return;
+
+    if (isPlatformError) {
+      const shouldCompensate =
+        outcome === 'SERVICE_CORRECTION' ||
+        recoveryMode === 'REFUND_ONLY' ||
+        recoveryMode === 'RESCHEDULE_MAKEUP';
+      if (!shouldCompensate) return;
+      const enc = session.findDisputedEncounter
+        ? await session.findDisputedEncounter(item.encounterId)
+        : null;
+      if (!enc) return;
+
+      const settleFn = session.settlePlatformErrorEncounter;
+      const settled = settleFn
+        ? await settleFn.call(session, enc.id, {
+            contractId: enc.contractId,
+            encounterType: enc.encounterType,
+          })
+        : session.settleDisputedEncounter
+          ? await session.settleDisputedEncounter(enc.id, 'NO_SHOW', {
+              contractId: enc.contractId,
+              encounterType: enc.encounterType,
+            })
+          : false;
+      if (!settled) return;
+
+      let makeupResult: {
+        makeupEncounterId: string;
+        scheduledDate: Date;
+        slotWindow: 'MORNING' | 'AFTERNOON' | 'EVENING';
+      } | null = null;
+      if (recoveryMode !== 'REFUND_ONLY' && session.scheduleMakeupEncounter) {
+        makeupResult = await session.scheduleMakeupEncounter(enc.id, {
+          complaintId: item.id,
+          complaintCode: item.complaintCode,
+        });
+      }
+      if (emailQueue && item.contract) {
+        this.enqueueRecoveryCompensationEmails(
+          emailQueue,
+          item,
+          enc.encounterType,
+          makeupResult,
+        );
+      }
+      return;
+    }
+
     if (!session.findDisputedEncounter || !session.settleDisputedEncounter)
       return;
     const encounter = await session.findDisputedEncounter(item.encounterId);
@@ -1282,18 +1545,33 @@ export class ComplaintsServiceImpl implements IComplaintsService {
       });
     }
     const shouldAutoScheduleMakeup =
-      outcome === 'SERVICE_CORRECTION' ||
-      outcome === 'ACCEPTED_REASON' ||
-      (outcome === 'WARNING' && encounter.encounterType === 'HOME_VISIT');
+      recoveryMode === 'RESCHEDULE_MAKEUP' ||
+      (recoveryMode !== 'REFUND_ONLY' &&
+        (outcome === 'SERVICE_CORRECTION' ||
+          outcome === 'ACCEPTED_REASON' ||
+          (outcome === 'WARNING' && encounter.encounterType === 'HOME_VISIT')));
+    let makeupResult: {
+      makeupEncounterId: string;
+      scheduledDate: Date;
+      slotWindow: 'MORNING' | 'AFTERNOON' | 'EVENING';
+    } | null = null;
     if (
       settled &&
       shouldAutoScheduleMakeup &&
       session.scheduleMakeupEncounter
     ) {
-      await session.scheduleMakeupEncounter(encounter.id, {
+      makeupResult = await session.scheduleMakeupEncounter(encounter.id, {
         complaintId: item.id,
         complaintCode: item.complaintCode,
       });
+    }
+    if (settled && next.refundQuota && emailQueue && item.contract) {
+      this.enqueueRecoveryCompensationEmails(
+        emailQueue,
+        item,
+        encounter.encounterType,
+        makeupResult,
+      );
     }
   }
 

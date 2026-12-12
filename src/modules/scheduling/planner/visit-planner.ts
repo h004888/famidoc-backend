@@ -3,7 +3,12 @@ import {
   listWorkingDaysInRange,
 } from '../../encounters/utils/two-slot-schedule.util';
 
-export type PlannerSlotWindow = 'MORNING' | 'AFTERNOON';
+/**
+ * Khung giờ mà bộ lập kế hoạch có thể xếp ca (Khám tại nhà/định kỳ).
+ * `EVENING` chỉ xuất hiện trong dữ liệu sổ cái (ca Tư vấn Video buổi tối),
+ * không bao giờ được chọn để xếp lịch tại nhà.
+ */
+export type PlannerSlotWindow = 'MORNING' | 'AFTERNOON' | 'EVENING';
 export type PlannerVisitType = 'HOME_VISIT' | 'VIDEO';
 
 export interface PlannedVisit {

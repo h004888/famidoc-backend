@@ -37,12 +37,12 @@ export class PrismaTelehealthRepository implements ITelehealthRepository {
   async upsertSessionAndStartEncounter(params: {
     encounterId: string;
     roomSid: string;
-    startedAt: Date;
+    startedAt?: Date | null;
     shouldStartEncounter: boolean;
     actorRole?: string;
     joinedAt?: Date;
   }): Promise<TelehealthSession> {
-    const joinTimestamp = params.joinedAt ?? params.startedAt;
+    const joinTimestamp = params.joinedAt ?? params.startedAt ?? new Date();
 
     return this.prisma.$transaction(async (tx) => {
       await tx.telehealthSession.createMany({
@@ -50,16 +50,18 @@ export class PrismaTelehealthRepository implements ITelehealthRepository {
           {
             encounterId: params.encounterId,
             roomSid: params.roomSid,
-            startedAt: params.startedAt,
+            startedAt: params.startedAt ?? null,
           },
         ],
         skipDuplicates: true,
       });
 
-      await tx.telehealthSession.updateMany({
-        where: { encounterId: params.encounterId, startedAt: null },
-        data: { startedAt: params.startedAt },
-      });
+      if (params.startedAt) {
+        await tx.telehealthSession.updateMany({
+          where: { encounterId: params.encounterId, startedAt: null },
+          data: { startedAt: params.startedAt },
+        });
+      }
       if (params.actorRole === 'DOCTOR') {
         await tx.telehealthSession.updateMany({
           where: { encounterId: params.encounterId, doctorJoinedAt: null },

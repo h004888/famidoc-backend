@@ -1,18 +1,17 @@
 import { EncounterType } from '@prisma/client';
 
-export type SlotWindow = 'MORNING' | 'AFTERNOON';
+export type SlotWindow = 'MORNING' | 'AFTERNOON' | 'EVENING';
 
-export const SLOT_WINDOWS: Record<
-  SlotWindow,
-  {
-    key: SlotWindow;
-    label: string;
-    startTime: string;
-    endTime: string;
-    startMinutes: number;
-    endMinutes: number;
-  }
-> = {
+export interface SlotWindowDefinition {
+  key: SlotWindow;
+  label: string;
+  startTime: string;
+  endTime: string;
+  startMinutes: number;
+  endMinutes: number;
+}
+
+export const SLOT_WINDOWS: Record<SlotWindow, SlotWindowDefinition> = {
   MORNING: {
     key: 'MORNING',
     label: 'Khung Sáng (08:00 - 11:30)',
@@ -29,7 +28,57 @@ export const SLOT_WINDOWS: Record<
     startMinutes: 13 * 60 + 30,
     endMinutes: 17 * 60 + 30,
   },
+  EVENING: {
+    key: 'EVENING',
+    label: 'Khung Tối (19:00 - 22:00)',
+    startTime: '19:00:00',
+    endTime: '22:00:00',
+    startMinutes: 19 * 60,
+    endMinutes: 22 * 60,
+  },
 };
+
+/** Khung Tối hiện chỉ dành cho Tư vấn Video (ad-hoc + hồi buổi khám Video). */
+export const VIDEO_ONLY_SLOT_WINDOWS: ReadonlySet<SlotWindow> = new Set([
+  'EVENING',
+]);
+
+/** Các khung còn dùng cho Khám tại nhà và lịch định kỳ. */
+export const HOME_VISIT_SLOT_WINDOWS: readonly SlotWindow[] = [
+  'MORNING',
+  'AFTERNOON',
+];
+
+export function isVideoOnlySlotWindow(
+  slot: string | null | undefined,
+): boolean {
+  if (typeof slot !== 'string') return false;
+  return VIDEO_ONLY_SLOT_WINDOWS.has(
+    slot.trim().toUpperCase() as SlotWindow,
+  );
+}
+
+/** Nhãn ngắn dùng trong câu thông báo: "Sáng" | "Chiều" | "Tối". */
+export function getSlotWindowShortLabel(
+  slot: string | null | undefined,
+): string {
+  switch (String(slot ?? '').trim().toUpperCase()) {
+    case 'MORNING':
+      return 'Sáng';
+    case 'EVENING':
+      return 'Tối';
+    default:
+      return 'Chiều';
+  }
+}
+
+/** Nhãn đầy đủ: "Khung Sáng (08:00 - 11:30)"... */
+export function formatSlotWindowLabel(
+  slot: string | null | undefined,
+): string {
+  const normalized = String(slot ?? '').trim().toUpperCase() as SlotWindow;
+  return (SLOT_WINDOWS[normalized] ?? SLOT_WINDOWS.AFTERNOON).label;
+}
 
 export const VIDEO_CONSULTATION_DURATION_MINUTES = 30;
 export const TELEHEALTH_DEFAULT_DURATION_MINUTES =
@@ -52,12 +101,36 @@ export function mapTimeToSlotWindow(
   time: Date | string | null | undefined,
 ): SlotWindow {
   const minutes = getTimeMinutes(time);
-  return minutes < 12 * 60 ? 'MORNING' : 'AFTERNOON';
+  if (minutes < 12 * 60) return 'MORNING';
+  if (minutes < 18 * 60) return 'AFTERNOON';
+  return 'EVENING';
 }
 
 export function slotWindowToScheduledTime(slot: SlotWindow): Date {
   const [h, m, s] = SLOT_WINDOWS[slot].startTime.split(':').map(Number);
   return new Date(Date.UTC(1970, 0, 1, h, m, s || 0, 0));
+}
+
+export function getSameDayLastStartMinutes(
+  slot: string | null | undefined,
+): number {
+  const normalized = String(slot ?? '').trim().toUpperCase() as SlotWindow;
+  switch (normalized) {
+    case 'MORNING':
+      return 11 * 60 + 30;
+    case 'EVENING':
+      return 20 * 60;
+    default:
+      return 17 * 60;
+  }
+}
+
+/** Tra cứu biên giờ của một khung; nguồn duy nhất là SLOT_WINDOWS. */
+export function getSlotWindowBounds(
+  slot: string | null | undefined,
+): SlotWindowDefinition {
+  const normalized = String(slot ?? '').trim().toUpperCase() as SlotWindow;
+  return SLOT_WINDOWS[normalized] ?? SLOT_WINDOWS.AFTERNOON;
 }
 
 export function isDayOffDate(date: Date): {
@@ -107,7 +180,7 @@ export function evaluateSlotWindowAvailability(
       available: false,
       hasTelehealth: false,
       maxContinuousGapMinutes: 0,
-      reason: `Khung ${slot === 'MORNING' ? 'Sáng' : 'Chiều'} đã có 1 gia đình Khám tại nhà`,
+      reason: `Khung ${getSlotWindowShortLabel(slot)} đã có 1 gia đình Khám tại nhà`,
       occupiedByLabel: homeVisit.familyLabel ?? null,
     };
   }
@@ -154,7 +227,7 @@ export function evaluateSlotWindowAvailability(
     maxContinuousGapMinutes: maxGap,
     reason: available
       ? undefined
-      : `Khung ${slot === 'MORNING' ? 'Sáng' : 'Chiều'} có ca Tư vấn Video xen giữa (không đủ 2 giờ liên tục)`,
+      : `Khung ${getSlotWindowShortLabel(slot)} có ca Tư vấn Video xen giữa (không đủ 2 giờ liên tục)`,
   };
 }
 
@@ -193,7 +266,7 @@ export function evaluateVideoSlotWindowAvailability(
     return {
       available: false,
       candidateTimes: [],
-      reason: `Khung ${slot === 'MORNING' ? 'Sáng' : 'Chiều'} đã có lịch Khám tại nhà`,
+      reason: `Khung ${getSlotWindowShortLabel(slot)} đã có lịch Khám tại nhà`,
     };
   }
 
@@ -237,7 +310,7 @@ export function evaluateVideoSlotWindowAvailability(
       return {
         available: false,
         candidateTimes: [],
-        reason: `Đã quá giờ đặt trong ngày cho khung ${slot === 'MORNING' ? 'Sáng' : 'Chiều'}`,
+        reason: `Đã quá giờ đặt trong ngày cho khung ${getSlotWindowShortLabel(slot)}`,
       };
     }
   }
@@ -269,7 +342,7 @@ export function evaluateVideoSlotWindowAvailability(
     reason:
       candidateTimes.length > 0
         ? undefined
-        : `Khung ${slot === 'MORNING' ? 'Sáng' : 'Chiều'} đã kín lịch`,
+        : `Khung ${getSlotWindowShortLabel(slot)} đã kín lịch`,
   };
 }
 

@@ -8,6 +8,7 @@ import { ENCOUNTERS_SERVICE_TOKEN } from './services/interfaces/encounters.servi
 import { EncountersRepositoryImpl } from './repositories/impl/encounters.repository.impl';
 import { ENCOUNTERS_REPOSITORY_TOKEN } from './repositories/interfaces/encounters.repository.interface';
 import { EncounterRemindersService } from './services/impl/encounter-reminders.service';
+import { VideoSlaScheduler } from './services/impl/video-sla.scheduler';
 import { AutoScheduleFirstVisitService } from './services/impl/auto-schedule-first-visit.service';
 import { PrescriptionsController } from './controllers/prescriptions.controller';
 import { PrescriptionsService } from './services/prescriptions.service';
@@ -36,6 +37,7 @@ import { Icd10Module } from '../icd10/icd10.module';
       useClass: EncountersRepositoryImpl,
     },
     EncounterRemindersService,
+    VideoSlaScheduler,
     AutoScheduleFirstVisitService,
     PrescriptionsService,
     MedicalBooksService,
@@ -44,6 +46,7 @@ import { Icd10Module } from '../icd10/icd10.module';
     ENCOUNTERS_SERVICE_TOKEN,
     ENCOUNTERS_REPOSITORY_TOKEN,
     EncounterRemindersService,
+    VideoSlaScheduler,
     AutoScheduleFirstVisitService,
   ],
 })

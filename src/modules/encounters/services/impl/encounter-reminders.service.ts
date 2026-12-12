@@ -4,8 +4,14 @@ import {
   Logger,
   OnApplicationBootstrap,
   OnModuleDestroy,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../../../core/database/prisma.service';
+import {
+  dispatchNotificationEmailsSafely,
+  type MailerSenderLike,
+  type NotificationEmailItem,
+} from '../../../../core/mailer/notification-email.helper';
 import {
   computeHomeVisitDeadlines,
   type HomeVisitDeadlines,
@@ -23,6 +29,9 @@ export class EncounterRemindersService
     private readonly prisma: PrismaService,
     @Inject(SlotLedgerService)
     private readonly slotLedger?: SlotLedgerService,
+    @Optional()
+    @Inject('MAILER_SERVICE')
+    private readonly mailer?: MailerSenderLike,
   ) {}
 
   onApplicationBootstrap() {
@@ -54,6 +63,7 @@ export class EncounterRemindersService
       type: string;
       referenceId: string;
     }>,
+    emailItems: NotificationEmailItem[],
   ): Promise<void> {
     // Calculate appointment exact timestamp (scheduledDate + scheduledTime are Vietnam UTC+7 wall clock)
     const VN_OFFSET_MS = 7 * 3600_000;
@@ -98,25 +108,77 @@ export class EncounterRemindersService
         ? ` Tại địa chỉ: ${visitAddress}.`
         : '';
 
-    // Check 24-hour reminder window (23.0h <= diff <= 25.0h)
-    if (!enc.reminder24hSentAt && diffHours >= 23 && diffHours <= 25) {
+    const famActionPath =
+      enc.encounterType === 'TELEHEALTH'
+        ? `/family/telemedicine?encounterId=${encodeURIComponent(enc.id)}`
+        : '/family/appointments';
+    const docActionPath =
+      enc.encounterType === 'TELEHEALTH'
+        ? `/doctor/telemedicine?encounterId=${encodeURIComponent(enc.id)}`
+        : `/doctor/encounters?encounterId=${encodeURIComponent(enc.id)}`;
+    const repUser = enc.contract.familyUnit?.representativeUser as
+      | { email?: string | null; fullName?: string | null }
+      | undefined;
+    const docUser = enc.doctor?.user as
+      | { id?: string; email?: string | null; fullName?: string | null }
+      | undefined;
+
+    const pushBoth = (params: {
+      type: string;
+      famTitle: string;
+      famContent: string;
+      docTitle: string;
+      docContent: string;
+    }) => {
+      const famId = enc.contract.familyUnit.representativeUserId;
       notificationsToCreate.push({
-        userId: enc.contract.familyUnit.representativeUserId,
-        title: 'Nhắc lịch khám trước 24 giờ',
-        content: `${contractPrefix}Bạn có lịch ${encounterTypeLabel} cho ${participantLabel} vào ngày mai lúc ${timeStr}.${addressSuffix} Vui lòng kiểm tra lại thời gian.`,
-        type: 'ENCOUNTER_REMINDER_24H',
+        userId: famId,
+        title: params.famTitle,
+        content: params.famContent,
+        type: params.type,
         referenceId: enc.id,
       });
+      emailItems.push({
+        userId: famId,
+        email: repUser?.email ?? null,
+        fullName: repUser?.fullName ?? null,
+        title: params.famTitle,
+        content: params.famContent,
+        type: params.type,
+        referenceId: enc.id,
+        actionPath: famActionPath,
+      });
 
-      if (enc.doctor.user?.id) {
+      if (docUser?.id) {
         notificationsToCreate.push({
-          userId: enc.doctor.user.id,
-          title: 'Nhắc lịch khám bệnh nhân trước 24 giờ',
-          content: `${contractPrefix}Bác sĩ có lịch ${encounterTypeLabel} cho ${participantLabel} vào ngày mai lúc ${timeStr}.${addressSuffix}`,
-          type: 'ENCOUNTER_REMINDER_24H',
+          userId: docUser.id,
+          title: params.docTitle,
+          content: params.docContent,
+          type: params.type,
           referenceId: enc.id,
         });
+        emailItems.push({
+          userId: docUser.id,
+          email: docUser.email ?? null,
+          fullName: docUser.fullName ?? null,
+          title: params.docTitle,
+          content: params.docContent,
+          type: params.type,
+          referenceId: enc.id,
+          actionPath: docActionPath,
+        });
       }
+    };
+
+    // Check 24-hour reminder window (23.0h <= diff <= 25.0h)
+    if (!enc.reminder24hSentAt && diffHours >= 23 && diffHours <= 25) {
+      pushBoth({
+        type: 'ENCOUNTER_REMINDER_24H',
+        famTitle: 'Nhắc lịch khám trước 24 giờ',
+        famContent: `${contractPrefix}Bạn có lịch ${encounterTypeLabel} cho ${participantLabel} vào ngày mai lúc ${timeStr}.${addressSuffix} Vui lòng kiểm tra lại thời gian.`,
+        docTitle: 'Nhắc lịch khám bệnh nhân trước 24 giờ',
+        docContent: `${contractPrefix}Bác sĩ có lịch ${encounterTypeLabel} cho ${participantLabel} vào ngày mai lúc ${timeStr}.${addressSuffix}`,
+      });
 
       await this.prisma.encounter.update({
         where: { id: enc.id },
@@ -126,27 +188,66 @@ export class EncounterRemindersService
 
     // Check 2-hour reminder window (1.75h <= diff <= 2.25h)
     if (!enc.reminder2hSentAt && diffHours >= 1.75 && diffHours <= 2.25) {
-      notificationsToCreate.push({
-        userId: enc.contract.familyUnit.representativeUserId,
-        title: 'Nhắc lịch khám trước 2 giờ',
-        content: `${contractPrefix}Lịch ${encounterTypeLabel} của bạn sẽ bắt đầu sau 2 giờ nữa (${timeStr}).${addressSuffix} Xin chuẩn bị sẵn sàng.`,
+      pushBoth({
         type: 'ENCOUNTER_REMINDER_2H',
-        referenceId: enc.id,
+        famTitle: 'Nhắc lịch khám trước 2 giờ',
+        famContent: `${contractPrefix}Lịch ${encounterTypeLabel} của bạn sẽ bắt đầu sau 2 giờ nữa (${timeStr}).${addressSuffix} Xin chuẩn bị sẵn sàng.`,
+        docTitle: 'Nhắc ca khám sắp diễn ra trong 2 giờ',
+        docContent: `${contractPrefix}Ca ${encounterTypeLabel} cho ${participantLabel} sẽ bắt đầu lúc ${timeStr}.${addressSuffix}`,
       });
-
-      if (enc.doctor.user?.id) {
-        notificationsToCreate.push({
-          userId: enc.doctor.user.id,
-          title: 'Nhắc ca khám sắp diễn ra trong 2 giờ',
-          content: `${contractPrefix}Ca ${encounterTypeLabel} cho ${participantLabel} sẽ bắt đầu lúc ${timeStr}.${addressSuffix}`,
-          type: 'ENCOUNTER_REMINDER_2H',
-          referenceId: enc.id,
-        });
-      }
 
       await this.prisma.encounter.update({
         where: { id: enc.id },
         data: { reminder2hSentAt: now },
+      });
+    }
+
+    // Nhắc đến giờ mở cuộc gọi Video (cửa sổ -15 phút đến +5 phút quanh giờ hẹn) khi BS chưa mở phòng
+    if (
+      enc.encounterType === 'TELEHEALTH' &&
+      !enc.telehealthSession?.doctorJoinedAt &&
+      diffHours >= -5 / 60 &&
+      diffHours <= 0.25
+    ) {
+      const existingDue = this.prisma.notification?.findFirst
+        ? await this.prisma.notification.findFirst({
+            where: { referenceId: enc.id, type: 'ENCOUNTER_VIDEO_DUE_NOW' },
+            select: { id: true },
+          })
+        : null;
+      if (!existingDue) {
+        pushBoth({
+          type: 'ENCOUNTER_VIDEO_DUE_NOW',
+          famTitle: 'Đến giờ Tư vấn Video',
+          famContent: `${contractPrefix}Lịch Tư vấn Video lúc ${timeStr} đã tới giờ. Vui lòng sẵn sàng, hệ thống sẽ tự động báo ngay khi bác sĩ mở phòng gọi.`,
+          docTitle: 'Đến giờ mở phòng Tư vấn Video',
+          docContent: `${contractPrefix}Ca Tư vấn Video lúc ${timeStr} cho ${participantLabel} đã đến giờ. Vui lòng mở cuộc gọi để hệ thống mời gia đình tham gia.`,
+        });
+      }
+    }
+
+    // Nhắc trễ +30 phút (+25p..+90p sau giờ hẹn) khi ca chưa bắt đầu (cả Video lẫn Tại nhà)
+    const isUnstartedAtOverdue =
+      enc.encounterType === 'TELEHEALTH'
+        ? !enc.telehealthSession?.doctorJoinedAt
+        : !enc.arrivedAt && !enc.familyConfirmedArrivalAt;
+    if (
+      !enc.reminder30mOverdueSentAt &&
+      isUnstartedAtOverdue &&
+      diffHours <= -25 / 60 &&
+      diffHours >= -1.5
+    ) {
+      pushBoth({
+        type: 'ENCOUNTER_START_OVERDUE_30M',
+        famTitle: `Nhắc lịch ${encounterTypeLabel} quá giờ hẹn 30 phút`,
+        famContent: `${contractPrefix}Lịch ${encounterTypeLabel} lúc ${timeStr} đã quá giờ hẹn khoảng 30 phút nhưng chưa ghi nhận bắt đầu.${addressSuffix} Vui lòng kiểm tra thông báo hoặc liên hệ bác sĩ phụ trách.`,
+        docTitle: `Nhắc khẩn: Ca ${encounterTypeLabel} đã quá giờ hẹn 30 phút`,
+        docContent: `${contractPrefix}Ca ${encounterTypeLabel} lúc ${timeStr} cho ${participantLabel} đã quá giờ hẹn khoảng 30 phút và chưa được bắt đầu.${addressSuffix} Vui lòng kiểm tra và thực hiện ngay.`,
+      });
+
+      await this.prisma.encounter.update({
+        where: { id: enc.id },
+        data: { reminder30mOverdueSentAt: now },
       });
     }
   }
@@ -177,6 +278,9 @@ export class EncounterRemindersService
         doctor: {
           include: { user: true },
         },
+        telehealthSession: {
+          select: { doctorJoinedAt: true },
+        },
       },
     });
 
@@ -187,12 +291,14 @@ export class EncounterRemindersService
       type: string;
       referenceId: string;
     }> = [];
+    const emailItems: NotificationEmailItem[] = [];
 
     for (const enc of upcomingEncounters) {
       await this.collectEncounterReminderNotifications(
         enc,
         now,
         notificationsToCreate,
+        emailItems,
       );
     }
 
@@ -200,6 +306,12 @@ export class EncounterRemindersService
       await this.prisma.notification.createMany({
         data: notificationsToCreate,
         skipDuplicates: true,
+      });
+      await dispatchNotificationEmailsSafely({
+        mailer: this.mailer,
+        prisma: this.prisma,
+        logger: this.logger,
+        items: emailItems,
       });
       this.logger.log(
         `Created ${notificationsToCreate.length} automated encounter reminders.`,

@@ -105,6 +105,36 @@ describeDb('doctor_slot_bookings schema', () => {
     });
   });
 
+  it('cho phép khung EVENING trong sổ cái (ca Tối cho Tư vấn Video)', async () => {
+    await inRollbackTx(async (tx, f) => {
+      await insert(tx, {
+        doctorId: f.doctorId,
+        contractId: f.contractA,
+        date: '2099-01-07',
+        window: 'EVENING',
+      });
+      const rows: Array<{ slot_window: string }> = await tx.$queryRawUnsafe(
+        `SELECT slot_window FROM doctor_slot_bookings WHERE contract_id = $1::uuid`,
+        f.contractA,
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0].slot_window).toBe('EVENING');
+    });
+  });
+
+  it('từ chối khung giờ không hợp lệ', async () => {
+    await inRollbackTx(async (tx, f) => {
+      await expect(
+        insertSavepoint(tx, {
+          doctorId: f.doctorId,
+          contractId: f.contractA,
+          date: '2099-01-07',
+          window: 'NIGHT',
+        }),
+      ).rejects.toThrow(/check/i);
+    });
+  });
+
   it('HELD bắt buộc có hold_expires_at', async () => {
     await inRollbackTx(async (tx, f) => {
       await expect(

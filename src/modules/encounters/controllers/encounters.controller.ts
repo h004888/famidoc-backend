@@ -41,6 +41,7 @@ import { DoctorManualScheduleDto } from '../dtos/doctor-manual-schedule.dto';
 import { AdjustCadenceMilestoneDto } from '../dtos/adjust-cadence-milestone.dto';
 import { CompleteEncounterDto } from '../dtos/complete-encounter.dto';
 import { UpdateParticipantAttendanceDto } from '../dtos/update-participant-attendance.dto';
+import { RecoverVideoEncounterDto } from '../dtos/recover-video-encounter.dto';
 
 @ApiTags('Encounters & Examination Scheduling')
 @ApiBearerAuth('JWT-auth')
@@ -505,5 +506,26 @@ export class EncountersController {
       triggeredBy: req.user.id,
       force: false,
     });
+  }
+
+  @Post(':id/recover')
+  @Roles('ADMIN')
+  @ApiOperation({
+    summary:
+      'Admin hồi lượt khám hoặc tạo buổi Tư vấn Video bù cho gia đình khi gặp lỗi nền tảng/sự cố',
+  })
+  @ApiParam({ name: 'id', description: 'ID ca Tư vấn Video cần bồi hoàn' })
+  @ApiBody({ type: RecoverVideoEncounterDto })
+  @ApiResponse({
+    status: 201,
+    description: 'Hồi lượt / Hồi buổi khám Video thành công',
+  })
+  @ResponseMessage('Đã xử lý hồi lượt / hồi buổi khám Video thành công')
+  recoverVideoEncounter(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RecoverVideoEncounterDto,
+  ) {
+    return this.service.recoverVideoEncounter(req.user, id, dto);
   }
 }
