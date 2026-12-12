@@ -27,6 +27,7 @@ import { MatchingModule } from './modules/matching/matching.module';
 import { SupportCasesModule } from './modules/support-cases/support-cases.module';
 import { Icd10Module } from './modules/icd10/icd10.module';
 import { DrugCatalogModule } from './modules/drug-catalog/drug-catalog.module';
+import { CareChatModule } from './modules/care-chat/care-chat.module';
 
 @Module({
   // Các module nghiệp vụ dùng chung Prisma và cơ chế xác thực của backend.
@@ -55,6 +56,7 @@ import { DrugCatalogModule } from './modules/drug-catalog/drug-catalog.module';
     SupportCasesModule,
     Icd10Module,
     DrugCatalogModule,
+    CareChatModule,
   ],
   controllers: [AppController, HealthController],
   providers: [AppService],

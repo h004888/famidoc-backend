@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AuthAccessModule } from '../../core/auth/auth-access.module';
+import { CareChatModule } from '../care-chat/care-chat.module';
 import { SchedulingModule } from '../scheduling/scheduling.module';
 import { ContractsController } from './controllers/contracts.controller';
 import { DoctorContinuityController } from './controllers/doctor-continuity.controller';
@@ -19,7 +20,7 @@ import { ContractLifecycleWorkerService } from './services/contract-lifecycle-wo
 import { SigningDeadlineWorker } from './services/signing-deadline-worker.service';
 
 @Module({
-  imports: [AuthAccessModule, SchedulingModule],
+  imports: [AuthAccessModule, SchedulingModule, CareChatModule],
   controllers: [
     ContractsController,
     DoctorContinuityController,
