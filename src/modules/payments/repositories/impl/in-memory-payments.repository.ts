@@ -100,7 +100,7 @@ class MemorySession implements PaymentsSession {
           item.id !== request.id && item.paymentCode === request.paymentCode,
       )
     ) {
-      throw new ConflictException('Payment code already exists');
+      throw new ConflictException('Mã thanh toán đã tồn tại');
     }
     this.state.requests.set(request.id, structuredClone(request));
   }
@@ -211,7 +211,7 @@ class MemorySession implements PaymentsSession {
             item.sepayApiTransactionId === transaction.sepayApiTransactionId),
       )
     ) {
-      throw new ConflictException('Provider transaction already recorded');
+      throw new ConflictException('Giao dịch của nhà cung cấp đã được ghi nhận');
     }
     this.state.transactions.set(
       transaction.providerTransactionId,
@@ -231,7 +231,7 @@ class MemorySession implements PaymentsSession {
     const entry = [...this.state.transactions.entries()].find(
       ([, transaction]) => transaction.id === id,
     );
-    if (!entry) throw new ConflictException('Transaction does not exist');
+    if (!entry) throw new ConflictException('Giao dịch không tồn tại');
     const [key, transaction] = entry;
     const updated = { ...transaction, ...data };
     this.state.transactions.set(key, structuredClone(updated));

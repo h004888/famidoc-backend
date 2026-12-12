@@ -82,7 +82,7 @@ export class AuthServiceImpl implements IAuthService {
     try {
       return await bcrypt.hash(password, 10);
     } catch {
-      throw new InternalServerErrorException('Password hashing failed');
+      throw new InternalServerErrorException('Mã hóa mật khẩu thất bại');
     }
   }
 
@@ -94,7 +94,7 @@ export class AuthServiceImpl implements IAuthService {
       return await bcrypt.compare(plain, hash);
     } catch (err: any) {
       if (err instanceof InternalServerErrorException) throw err;
-      throw new InternalServerErrorException('Password verification failed');
+      throw new InternalServerErrorException('Xác thực mật khẩu thất bại');
     }
   }
 
@@ -105,7 +105,7 @@ export class AuthServiceImpl implements IAuthService {
   async findOne(id: string): Promise<AuthEntity> {
     const user = await this.authRepository.findById(id);
     if (!user) {
-      throw new BadRequestException('User not found');
+      throw new BadRequestException('Không tìm thấy người dùng');
     }
     return user;
   }
@@ -129,7 +129,7 @@ export class AuthServiceImpl implements IAuthService {
   ): string {
     const secret = process.env.OTP_HASH_SECRET || process.env.JWT_SECRET;
     if (!secret) {
-      throw new InternalServerErrorException('OTP hash secret is not configured');
+      throw new InternalServerErrorException('Chưa cấu hình khóa băm mã OTP');
     }
     return createHmac('sha256', secret)
       .update(`${purpose}:${email}:${otp}`)
@@ -156,7 +156,7 @@ export class AuthServiceImpl implements IAuthService {
     if (remainingMs > 0) {
       const cooldownSeconds = Math.ceil(remainingMs / 1000);
       throw new HttpException(
-        `Please wait ${cooldownSeconds} seconds before requesting a new OTP`,
+        `Vui lòng đợi ${cooldownSeconds} giây trước khi yêu cầu mã OTP mới`,
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
@@ -167,11 +167,11 @@ export class AuthServiceImpl implements IAuthService {
   ): Promise<RegisterInitiateResponse> {
     const isTermsAccepted = dto.acceptTerms;
     if (!isTermsAccepted) {
-      throw new BadRequestException('You must accept terms and privacy policy');
+      throw new BadRequestException('Bạn phải đồng ý với điều khoản sử dụng và chính sách bảo mật');
     }
 
     if (dto.confirmPassword !== undefined && dto.confirmPassword !== dto.password) {
-      throw new BadRequestException('Confirm password does not match password');
+      throw new BadRequestException('Mật khẩu xác nhận không khớp với mật khẩu');
     }
 
     const email = dto.email.trim().toLowerCase();
@@ -261,7 +261,7 @@ export class AuthServiceImpl implements IAuthService {
         );
       }
       throw new ServiceUnavailableException(
-        'Service unavailable, please try again later',
+        'Dịch vụ hiện không khả dụng, vui lòng thử lại sau',
       );
     }
   }
@@ -283,7 +283,7 @@ export class AuthServiceImpl implements IAuthService {
           .catch(() => undefined);
       }
       throw new UnauthorizedException(
-        'Registration expired; please register again',
+        'Phiên đăng ký đã hết hạn; vui lòng đăng ký lại',
       );
     }
     this.assertCooldownCleared(challenge);
@@ -336,12 +336,12 @@ export class AuthServiceImpl implements IAuthService {
         throw err;
       }
       throw new ServiceUnavailableException(
-        'Service unavailable, please try again later',
+        'Dịch vụ hiện không khả dụng, vui lòng thử lại sau',
       );
     }
 
     return {
-      message: 'Email sent successfully',
+      message: 'Gửi email thành công',
       success: true,
     };
   }
@@ -359,12 +359,12 @@ export class AuthServiceImpl implements IAuthService {
           .deleteOtpChallenge('REGISTER_FAMILY_REP', email)
           .catch(() => undefined);
       }
-      throw new UnauthorizedException('Invalid or expired OTP');
+      throw new UnauthorizedException('Mã OTP không hợp lệ hoặc đã hết hạn');
     }
 
     if (challenge.attempts >= challenge.maxAttempts) {
       throw new UnauthorizedException(
-        'OTP verification attempts exceeded; please request a new OTP',
+        'Đã vượt quá số lần xác thực OTP; vui lòng yêu cầu mã OTP mới',
       );
     }
 
@@ -377,7 +377,7 @@ export class AuthServiceImpl implements IAuthService {
       )
     ) {
       await this.authRepository.incrementOtpChallengeAttempts(challenge.id);
-      throw new UnauthorizedException('Invalid or expired OTP');
+      throw new UnauthorizedException('Mã OTP không hợp lệ hoặc đã hết hạn');
     }
 
     const payload = (challenge.payload ?? {}) as {
@@ -389,7 +389,7 @@ export class AuthServiceImpl implements IAuthService {
 
     if (!payload.passwordHash || !phone) {
       throw new UnauthorizedException(
-        'Registration expired; please register again',
+        'Phiên đăng ký đã hết hạn; vui lòng đăng ký lại',
       );
     }
 
@@ -476,7 +476,7 @@ export class AuthServiceImpl implements IAuthService {
         (user.status === 'PENDING' && user.role !== 'DOCTOR')
       ) {
         throw new ForbiddenException(
-          'Your account cannot be used to sign in. Please contact support.',
+          'Tài khoản của bạn không thể dùng để đăng nhập. Vui lòng liên hệ bộ phận hỗ trợ.',
         );
       }
 
@@ -535,7 +535,7 @@ export class AuthServiceImpl implements IAuthService {
         throw err;
       }
       throw new ServiceUnavailableException(
-        'Authentication service unavailable',
+        'Dịch vụ xác thực hiện không khả dụng',
       );
     }
   }
@@ -547,34 +547,34 @@ export class AuthServiceImpl implements IAuthService {
   ): Promise<LoginSuccessResponse> {
     const rawToken = dto?.refreshToken?.trim();
     if (!rawToken) {
-      throw new UnauthorizedException('Refresh token is required');
+      throw new UnauthorizedException('Yêu cầu mã làm mới phiên đăng nhập');
     }
 
     const tokenHash = this.hashRefreshToken(rawToken);
     const existing =
       await this.authRepository.findAuthSessionByTokenHash(tokenHash);
     if (!existing) {
-      throw new UnauthorizedException('Invalid or expired refresh token');
+      throw new UnauthorizedException('Mã làm mới phiên đăng nhập không hợp lệ hoặc đã hết hạn');
     }
 
     if (existing.revokedAt) {
-      throw new UnauthorizedException('Refresh token has been revoked');
+      throw new UnauthorizedException('Mã làm mới phiên đăng nhập đã bị thu hồi');
     }
 
     if (existing.expiresAt.getTime() <= Date.now()) {
-      throw new UnauthorizedException('Refresh token has expired');
+      throw new UnauthorizedException('Mã làm mới phiên đăng nhập đã hết hạn');
     }
 
     const user = await this.authRepository.findById(existing.userId);
     if (!user) {
-      throw new UnauthorizedException('User account no longer exists');
+      throw new UnauthorizedException('Tài khoản người dùng không còn tồn tại');
     }
 
     if (user.status === 'SUSPENDED' || user.status === 'LOCKED') {
-      throw new ForbiddenException('Account has been suspended');
+      throw new ForbiddenException('Tài khoản đã bị tạm khóa');
     }
     if (user.status === 'PENDING' && user.role !== 'DOCTOR') {
-      throw new ForbiddenException('Account is pending activation');
+      throw new ForbiddenException('Tài khoản đang chờ kích hoạt');
     }
 
     const nextRawRefreshToken = this.generateRefreshToken();
@@ -597,7 +597,7 @@ export class AuthServiceImpl implements IAuthService {
 
     if (!rotated.rotated || !rotated.session) {
       throw new UnauthorizedException(
-        'Refresh token has been revoked or reused',
+        'Mã làm mới phiên đăng nhập đã bị thu hồi hoặc đã được dùng lại',
       );
     }
 
@@ -661,7 +661,7 @@ export class AuthServiceImpl implements IAuthService {
     }
 
     return {
-      message: 'Logged out successfully',
+      message: 'Đăng xuất thành công',
       success: true,
     };
   }
@@ -719,7 +719,7 @@ export class AuthServiceImpl implements IAuthService {
         throw err;
       }
       throw new ServiceUnavailableException(
-        'Service unavailable, please try again later',
+        'Dịch vụ hiện không khả dụng, vui lòng thử lại sau',
       );
     }
 
@@ -745,16 +745,16 @@ export class AuthServiceImpl implements IAuthService {
     );
     if (!challenge || new Date(challenge.expiresAt).getTime() <= Date.now()) {
       this.logger.warn(`[${eventPrefix}] event=otp_expired email=${email}`);
-      throw new UnauthorizedException('Invalid or expired OTP');
+      throw new UnauthorizedException('Mã OTP không hợp lệ hoặc đã hết hạn');
     }
     if (challenge.attempts >= challenge.maxAttempts) {
       this.logger.warn(`[${eventPrefix}] event=otp_max_attempts email=${email}`);
-      throw new UnauthorizedException('Invalid or expired OTP');
+      throw new UnauthorizedException('Mã OTP không hợp lệ hoặc đã hết hạn');
     }
     if (!this.verifyOtpHash('RESET_PASSWORD', email, otp, challenge.otpHash)) {
       this.logger.warn(`[${eventPrefix}] event=otp_invalid email=${email}`);
       await this.authRepository.incrementOtpChallengeAttempts(challenge.id);
-      throw new UnauthorizedException('Invalid or expired OTP');
+      throw new UnauthorizedException('Mã OTP không hợp lệ hoặc đã hết hạn');
     }
     return challenge;
   }
@@ -776,7 +776,7 @@ export class AuthServiceImpl implements IAuthService {
     const user = await this.authRepository.findByEmail(email);
     if (!user) {
       this.logger.warn(`[reset_password] event=user_not_found email=${email}`);
-      throw new BadRequestException('User not found');
+      throw new BadRequestException('Không tìm thấy người dùng');
     }
 
     const newHash = await this.hashPassword(dto.newPassword);
@@ -797,7 +797,7 @@ export class AuthServiceImpl implements IAuthService {
     }
 
     return {
-      message: 'Update password successfully',
+      message: 'Cập nhật mật khẩu thành công',
       success: true,
     };
   }
@@ -808,13 +808,13 @@ export class AuthServiceImpl implements IAuthService {
   ): Promise<ApiResponseMessage> {
     if (dto.oldPassword === dto.newPassword) {
       throw new BadRequestException(
-        'New password cannot be the same as current password',
+        'Mật khẩu mới không được trùng với mật khẩu hiện tại',
       );
     }
 
     const user = await this.authRepository.findById(userId);
     if (!user) {
-      throw new BadRequestException('User not found');
+      throw new BadRequestException('Không tìm thấy người dùng');
     }
 
     if (!user.passwordHash) {
@@ -827,10 +827,10 @@ export class AuthServiceImpl implements IAuthService {
     try {
       isMatch = await this.verifyPassword(dto.oldPassword, user.passwordHash);
     } catch {
-      throw new InternalServerErrorException('Password verification failed');
+      throw new InternalServerErrorException('Xác thực mật khẩu thất bại');
     }
     if (!isMatch) {
-      throw new BadRequestException('Current password is not correct');
+      throw new BadRequestException('Mật khẩu hiện tại không đúng');
     }
 
     const newHash = await this.hashPassword(dto.newPassword);
@@ -846,7 +846,7 @@ export class AuthServiceImpl implements IAuthService {
     }
 
     return {
-      message: 'Update password successfully',
+      message: 'Cập nhật mật khẩu thành công',
       success: true,
     };
   }
@@ -903,7 +903,7 @@ export class AuthServiceImpl implements IAuthService {
     const email = (profile.email || '').trim().toLowerCase();
     if (!profile.sub || !email || !profile.emailVerified) {
       throw new UnauthorizedException(
-        'Google account email is missing or not verified',
+        'Email tài khoản Google bị thiếu hoặc chưa được xác minh',
       );
     }
 
@@ -924,7 +924,7 @@ export class AuthServiceImpl implements IAuthService {
         (user.lockedUntil && new Date(user.lockedUntil) > new Date())
       ) {
         throw new ForbiddenException(
-          'Your account cannot be used to sign in. Please contact support.',
+          'Tài khoản của bạn không thể dùng để đăng nhập. Vui lòng liên hệ bộ phận hỗ trợ.',
         );
       }
       if (!user.googleId) {
@@ -960,7 +960,7 @@ export class AuthServiceImpl implements IAuthService {
     const resp = await fetch('https://www.googleapis.com/oauth2/v3/certs');
     if (!resp.ok) {
       throw new ServiceUnavailableException(
-        'Unable to fetch Google public keys',
+        'Không thể lấy khóa công khai của Google',
       );
     }
     const data = (await resp.json()) as { keys?: any[] };
@@ -983,12 +983,12 @@ export class AuthServiceImpl implements IAuthService {
         : undefined;
 
     if (!clientId && !testSecret) {
-      throw new ServiceUnavailableException('Google OAuth is not configured');
+      throw new ServiceUnavailableException('Chưa cấu hình đăng nhập Google OAuth');
     }
 
     const parts = (idToken || '').split('.');
     if (parts.length !== 3) {
-      throw new UnauthorizedException('Invalid Google ID token format');
+      throw new UnauthorizedException('Định dạng mã định danh Google không hợp lệ');
     }
 
     let header: any;
@@ -1001,7 +1001,7 @@ export class AuthServiceImpl implements IAuthService {
         Buffer.from(parts[1], 'base64url').toString('utf8'),
       );
     } catch {
-      throw new UnauthorizedException('Malformed Google ID token');
+      throw new UnauthorizedException('Mã định danh Google bị sai cấu trúc');
     }
 
     const signingInput = `${parts[0]}.${parts[1]}`;
@@ -1014,16 +1014,16 @@ export class AuthServiceImpl implements IAuthService {
         expectedSig.length !== actualSig.length ||
         !timingSafeEqual(expectedSig, actualSig)
       ) {
-        throw new UnauthorizedException('Invalid test Google ID token signature');
+        throw new UnauthorizedException('Chữ ký của mã định danh Google thử nghiệm không hợp lệ');
       }
     } else {
       if (header?.alg !== 'RS256' || !header?.kid) {
-        throw new UnauthorizedException('Unsupported Google ID token algorithm');
+        throw new UnauthorizedException('Thuật toán của mã định danh Google không được hỗ trợ');
       }
       const keys = await this.getGoogleJwks();
       const jwk = keys.find((k) => k.kid === header.kid);
       if (!jwk) {
-        throw new UnauthorizedException('Google signing key not found');
+        throw new UnauthorizedException('Không tìm thấy khóa ký của Google');
       }
       const publicKey = createPublicKey({ key: jwk, format: 'jwk' });
       const verifier = createVerify('RSA-SHA256');
@@ -1033,7 +1033,7 @@ export class AuthServiceImpl implements IAuthService {
         Buffer.from(parts[2], 'base64url'),
       );
       if (!validSig) {
-        throw new UnauthorizedException('Invalid Google ID token signature');
+        throw new UnauthorizedException('Chữ ký của mã định danh Google không hợp lệ');
       }
     }
 
@@ -1042,16 +1042,16 @@ export class AuthServiceImpl implements IAuthService {
       claims?.iss !== 'accounts.google.com' &&
       claims?.iss !== 'https://accounts.google.com'
     ) {
-      throw new UnauthorizedException('Invalid Google token issuer');
+      throw new UnauthorizedException('Đơn vị phát hành mã Google không hợp lệ');
     }
     if (clientId && claims?.aud !== clientId) {
-      throw new UnauthorizedException('Google token client_id mismatch');
+      throw new UnauthorizedException('client_id trong mã Google không khớp');
     }
     if (typeof claims?.exp !== 'number' || claims.exp <= nowSec) {
-      throw new UnauthorizedException('Google ID token has expired');
+      throw new UnauthorizedException('Mã định danh Google đã hết hạn');
     }
     if (claims?.email_verified !== true) {
-      throw new UnauthorizedException('Google account email is not verified');
+      throw new UnauthorizedException('Email tài khoản Google chưa được xác minh');
     }
 
     return {
@@ -1081,7 +1081,7 @@ export class AuthServiceImpl implements IAuthService {
     const secret =
       process.env.OTP_HASH_SECRET || process.env.JWT_SECRET;
     if (!secret) {
-      throw new InternalServerErrorException('OAuth state secret not configured');
+      throw new InternalServerErrorException('Chưa cấu hình khóa bí mật cho trạng thái OAuth');
     }
     return secret;
   }
@@ -1099,7 +1099,7 @@ export class AuthServiceImpl implements IAuthService {
   private verifyOAuthState(state: string): any {
     const [encoded, sig] = (state || '').split('.');
     if (!encoded || !sig) {
-      throw new UnauthorizedException('Invalid OAuth state');
+      throw new UnauthorizedException('Trạng thái OAuth không hợp lệ');
     }
     const expectedSig = createHmac('sha256', this.getOAuthStateSecret())
       .update(encoded)
@@ -1107,11 +1107,11 @@ export class AuthServiceImpl implements IAuthService {
     const a = Buffer.from(sig, 'utf8');
     const b = Buffer.from(expectedSig, 'utf8');
     if (a.length !== b.length || !timingSafeEqual(a, b)) {
-      throw new UnauthorizedException('Invalid OAuth state signature');
+      throw new UnauthorizedException('Chữ ký trạng thái OAuth không hợp lệ');
     }
     const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
     if (typeof parsed?.exp !== 'number' || parsed.exp <= Date.now()) {
-      throw new UnauthorizedException('OAuth state expired');
+      throw new UnauthorizedException('Trạng thái OAuth đã hết hạn');
     }
     return parsed;
   }
@@ -1126,12 +1126,12 @@ export class AuthServiceImpl implements IAuthService {
       process.env.GOOGLE_CALLBACK_URL ||
       'http://localhost:4000/api/v1/auth/google/callback';
     if (!clientId) {
-      throw new ServiceUnavailableException('Google OAuth is not configured');
+      throw new ServiceUnavailableException('Chưa cấu hình đăng nhập Google OAuth');
     }
     const defaultOrigin = process.env.FRONTEND_URL || 'http://localhost:3000';
     const targetOrigin = params.origin?.trim() || defaultOrigin;
     if (!isAllowedOrigin(targetOrigin)) {
-      throw new BadRequestException('Origin is not allowed');
+      throw new BadRequestException('Nguồn truy cập không được phép');
     }
     const nonce = randomBytes(16).toString('hex');
     const statePayload = {
@@ -1166,14 +1166,14 @@ export class AuthServiceImpl implements IAuthService {
     rememberMe: boolean;
   }> {
     if (params.error) {
-      throw new UnauthorizedException(`Google OAuth denied: ${params.error}`);
+      throw new UnauthorizedException(`Google từ chối đăng nhập: ${params.error}`);
     }
     if (!params.code || !params.state || !params.stateCookie) {
-      throw new UnauthorizedException('Missing OAuth code or CSRF state');
+      throw new UnauthorizedException('Thiếu mã OAuth hoặc trạng thái CSRF');
     }
     const parsedState = this.verifyOAuthState(params.state);
     if (parsedState.nonce !== params.stateCookie) {
-      throw new UnauthorizedException('OAuth CSRF state mismatch');
+      throw new UnauthorizedException('Trạng thái CSRF của OAuth không khớp');
     }
 
     const clientId = process.env.GOOGLE_CLIENT_ID;
@@ -1182,7 +1182,7 @@ export class AuthServiceImpl implements IAuthService {
       process.env.GOOGLE_CALLBACK_URL ||
       'http://localhost:4000/api/v1/auth/google/callback';
     if (!clientId || !clientSecret) {
-      throw new ServiceUnavailableException('Google OAuth is not configured');
+      throw new ServiceUnavailableException('Chưa cấu hình đăng nhập Google OAuth');
     }
 
     const tokenResp = await fetch('https://oauth2.googleapis.com/token', {
@@ -1197,11 +1197,11 @@ export class AuthServiceImpl implements IAuthService {
       }),
     });
     if (!tokenResp.ok) {
-      throw new UnauthorizedException('Failed to exchange Google OAuth code');
+      throw new UnauthorizedException('Không thể đổi mã OAuth của Google');
     }
     const tokenJson = (await tokenResp.json()) as { id_token?: string };
     if (!tokenJson?.id_token) {
-      throw new UnauthorizedException('Google token response missing id_token');
+      throw new UnauthorizedException('Phản hồi mã Google thiếu id_token');
     }
     const profile = await this.verifyGoogleIdToken(tokenJson.id_token);
     const rememberMe = Boolean(parsedState.rememberMe);
@@ -1213,7 +1213,7 @@ export class AuthServiceImpl implements IAuthService {
     );
     const resolvedOrigin = String(parsedState.origin || 'http://localhost:3000');
     if (!isAllowedOrigin(resolvedOrigin)) {
-      throw new BadRequestException('Origin is not allowed');
+      throw new BadRequestException('Nguồn truy cập không được phép');
     }
     return {
       login,

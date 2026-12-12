@@ -33,7 +33,7 @@ export class JwtAuthGuard implements CanActivate {
     const match = /^Bearer ([^\s]+)$/i.exec(
       request.headers.authorization ?? '',
     );
-    if (!match) throw new UnauthorizedException('Bearer access token required');
+    if (!match) throw new UnauthorizedException('Yêu cầu mã truy cập Bearer');
     let claims: AccessClaims;
     try {
       claims = await this.jwt.verifyAsync<AccessClaims>(match[1], {
@@ -46,7 +46,7 @@ export class JwtAuthGuard implements CanActivate {
       )
         throw new Error('Invalid claims');
     } catch {
-      throw new UnauthorizedException('Invalid or expired access token');
+      throw new UnauthorizedException('Mã truy cập không hợp lệ hoặc đã hết hạn');
     }
 
     if (claims && typeof (claims as any).sid === 'string') {
@@ -55,7 +55,7 @@ export class JwtAuthGuard implements CanActivate {
         select: { revokedAt: true, expiresAt: true },
       });
       if (!session || session.revokedAt || session.expiresAt <= new Date()) {
-        throw new UnauthorizedException('Session has been revoked');
+        throw new UnauthorizedException('Phiên đăng nhập đã bị thu hồi');
       }
     }
 
@@ -70,9 +70,9 @@ export class JwtAuthGuard implements CanActivate {
         },
       },
     });
-    if (!user) throw new UnauthorizedException('User account no longer exists');
+    if (!user) throw new UnauthorizedException('Tài khoản người dùng không còn tồn tại');
     if (user.status === 'SUSPENDED' || user.status === 'LOCKED')
-      throw new ForbiddenException('Account has been suspended');
+      throw new ForbiddenException('Tài khoản đã bị tạm khóa');
     const allowOnboarding = this.reflector?.getAllAndOverride<boolean>(
       ALLOW_ONBOARDING_KEY,
       [context.getHandler(), context.getClass()],

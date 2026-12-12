@@ -35,6 +35,46 @@ export const ADMIN_TARGET_SUPPORT_STATUSES = [
   'CLOSED',
 ] as const;
 
+export const FACILITY_REQUEST_CATEGORIES = [
+  'SETTLEMENT_RECONCILIATION',
+  'CONTRACT_LEGAL',
+  'DOCTOR_OPERATIONS',
+  'FACILITY_TIER_UPGRADE',
+  'TECHNICAL_SUPPORT',
+  'OTHER',
+] as const;
+
+export type FacilityRequestCategory =
+  (typeof FACILITY_REQUEST_CATEGORIES)[number];
+
+export class CreateFacilityRequestCaseDto {
+  @IsIn(FACILITY_REQUEST_CATEGORIES, {
+    message: 'Danh mục yêu cầu không hợp lệ.',
+  })
+  category!: FacilityRequestCategory;
+
+  @Transform(trimString)
+  @IsString({ message: 'Tiêu đề yêu cầu không hợp lệ.' })
+  @Length(5, 160, {
+    message: 'Tiêu đề yêu cầu phải có độ dài từ 5 đến 160 ký tự.',
+  })
+  subject!: string;
+
+  @Transform(trimString)
+  @IsString({ message: 'Nội dung yêu cầu không hợp lệ.' })
+  @Length(5, 2000, {
+    message: 'Nội dung yêu cầu phải có độ dài từ 5 đến 2.000 ký tự.',
+  })
+  message!: string;
+
+  @IsOptional()
+  @Transform(trimStringArray)
+  @IsArray({ message: 'Danh sách tệp đính kèm không hợp lệ.' })
+  @ArrayMaxSize(5, { message: 'Chỉ được đính kèm tối đa 5 tệp mỗi lượt.' })
+  @IsString({ each: true, message: 'Đường dẫn tệp đính kèm không hợp lệ.' })
+  attachmentKeys?: string[];
+}
+
 export class CreateComplaintSupportCaseDto {
   @IsUUID('4', { message: 'Mã hồ sơ khiếu nại không hợp lệ.' })
   complaintId!: string;

@@ -17,7 +17,7 @@ export class NotificationsServiceImpl implements INotificationsService {
   async markNotificationAsRead(userId: string, id: string) {
     const item = await this.repository.markNotificationAsRead(userId, id);
     // 404 cho cả ID không tồn tại và ID không thuộc mình, tránh tiết lộ dữ liệu.
-    if (!item) throw new NotFoundException('Notification not found');
+    if (!item) throw new NotFoundException('Không tìm thấy thông báo');
     return item;
   }
   markAllNotificationsAsRead(userId: string, type?: string) {

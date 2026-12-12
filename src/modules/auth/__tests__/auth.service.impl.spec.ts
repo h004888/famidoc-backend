@@ -747,7 +747,7 @@ describe('AuthServiceImpl', () => {
       expect.any(Number),
     );
     expect(res).toEqual({
-      message: 'Logged out successfully',
+      message: 'Đăng xuất thành công',
       success: true,
     });
   });
@@ -755,7 +755,7 @@ describe('AuthServiceImpl', () => {
   it('[UT-S-17c] Đăng xuất xử lý an toàn khi token rỗng', async () => {
     const res = await service.logout('u-1', '');
     expect(res).toEqual({
-      message: 'Logged out successfully',
+      message: 'Đăng xuất thành công',
       success: true,
     });
   });

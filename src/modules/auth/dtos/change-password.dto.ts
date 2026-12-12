@@ -16,7 +16,7 @@ export class ChangePasswordDto {
   })
   @IsString()
   @Length(8, 64, {
-    message: 'New password must be between 8 and 64 characters',
+    message: 'Mật khẩu mới phải có từ 8 đến 64 ký tự',
   })
   @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,64}$/, {
     message:

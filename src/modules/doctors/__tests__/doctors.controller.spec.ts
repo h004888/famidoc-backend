@@ -516,7 +516,7 @@ describe('Doctors & Facilities Controllers', () => {
               getRequest: () => nonFacilityReq,
             }),
           } as any),
-        ).toThrow('Insufficient role');
+        ).toThrow('Vai trò của bạn không đủ quyền thực hiện thao tác này');
       }
     });
   });

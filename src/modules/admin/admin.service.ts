@@ -375,6 +375,15 @@ export class AdminService {
           { b2bContract: { facility: { userId: facilityUserId } } },
         ]
       : null;
+    // Lỗi nền tảng do gia đình/bác sĩ gửi không hiển thị cho CSYT (chỉ khiếu nại CSYT tự gửi).
+    const hiddenForFacility: Prisma.ComplaintWhereInput | null = facilityUserId
+      ? {
+          NOT: {
+            complaintCategory: 'PLATFORM_SYSTEM_ERROR',
+            complainantUserId: { not: facilityUserId },
+          },
+        }
+      : null;
     const keywordOr: Prisma.ComplaintWhereInput[] | null = keyword
       ? [
           { complaintCode: { contains: keyword, mode: 'insensitive' } },
@@ -408,6 +417,7 @@ export class AdminService {
       : null;
     const where: Prisma.ComplaintWhereInput = {
       status,
+      ...(hiddenForFacility ? { NOT: hiddenForFacility.NOT } : {}),
       ...(complainantRole
         ? { complainantUser: { role: complainantRole } }
         : {}),

@@ -324,6 +324,18 @@ export class PricingPolicyService {
         id: true,
         facilityName: true,
         facilityTier: true,
+        facilityTierId: true,
+        technicalLevel: true,
+        facilityTierCatalog: {
+          select: {
+            id: true,
+            code: true,
+            nameVi: true,
+            hospitalGrade: true,
+            technicalLevel: true,
+            pricingTier: true,
+          },
+        },
         facilityTierVerifiedAt: true,
         facilityTierVerifiedBy: true,
       },
@@ -339,6 +351,9 @@ export class PricingPolicyService {
     return {
       facilityId: facility.id,
       facilityName: facility.facilityName,
+      facilityTierId: facility.facilityTierId ?? null,
+      technicalLevel: facility.technicalLevel ?? null,
+      facilityTierCatalog: facility.facilityTierCatalog ?? null,
       declaredTier: facility.facilityTier,
       declaredTierLabel: FACILITY_TIER_LABELS[facility.facilityTier],
       verifiedAt: facility.facilityTierVerifiedAt?.toISOString() ?? null,
@@ -374,17 +389,71 @@ export class PricingPolicyService {
     return this.facilityTierView({ userId });
   }
 
-  /** Admin đặt hạng và xác nhận (hoặc bỏ xác nhận). */
+  /** Admin đặt hạng và xác nhận (hoặc bỏ xác nhận), đồng bộ luôn facilityTierId & technicalLevel. */
   async adminSetFacilityTier(
     facilityId: string,
     dto: AdminSetFacilityTierDto,
     actorId: string,
   ) {
     await this.facilityTierView({ id: facilityId });
+
+    let nextFacilityTier = dto.facilityTier;
+    let nextFacilityTierId: string | undefined;
+    let nextTechnicalLevel:
+      | 'INITIAL'
+      | 'BASIC'
+      | 'SPECIALIZED'
+      | undefined;
+
+    if (dto.facilityTierId) {
+      const catalog = await this.prisma.facilityTierCatalog.findFirst({
+        where: { id: dto.facilityTierId, isActive: true },
+        select: {
+          id: true,
+          pricingTier: true,
+          technicalLevel: true,
+        },
+      });
+      if (!catalog) {
+        throw new BaseApiException({
+          errorCode: PricingErrorCode.PRICING_FACILITY_NOT_FOUND,
+          status: HttpStatus.BAD_REQUEST,
+          message: 'Hạng cơ sở y tế không hợp lệ hoặc đã ngừng áp dụng.',
+        });
+      }
+      nextFacilityTier = catalog.pricingTier;
+      nextFacilityTierId = catalog.id;
+      nextTechnicalLevel = catalog.technicalLevel;
+    } else if (dto.facilityTier && this.prisma.facilityTierCatalog?.findFirst) {
+      const matchedCatalog = await this.prisma.facilityTierCatalog.findFirst({
+        where: { pricingTier: dto.facilityTier, isActive: true },
+        orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
+        select: { id: true, technicalLevel: true },
+      });
+      if (matchedCatalog) {
+        nextFacilityTierId = matchedCatalog.id;
+        nextTechnicalLevel = matchedCatalog.technicalLevel;
+      }
+    }
+
+    if (!nextFacilityTier) {
+      throw new BaseApiException({
+        errorCode: PricingErrorCode.PRICING_FACILITY_NOT_FOUND,
+        status: HttpStatus.BAD_REQUEST,
+        message: 'Vui lòng chọn hạng cơ sở y tế.',
+      });
+    }
+
     await this.prisma.healthcareFacility.update({
       where: { id: facilityId },
       data: {
-        facilityTier: dto.facilityTier,
+        facilityTier: nextFacilityTier,
+        ...(nextFacilityTierId
+          ? {
+              facilityTierId: nextFacilityTierId,
+              technicalLevel: nextTechnicalLevel,
+            }
+          : {}),
         facilityTierVerifiedAt: dto.verified ? new Date() : null,
         facilityTierVerifiedBy: dto.verified ? actorId : null,
       },

@@ -265,6 +265,7 @@ enum SupportCaseType {
   COMPLAINT_APPEAL
   COMPLAINT_QUESTION
   PAYMENT_ISSUE
+  FACILITY_REQUEST
 }
 
 enum SupportCaseStatus {
@@ -446,6 +447,8 @@ model User {
   authSessions                      AuthSession[]
   familySupportCases                SupportCase[]         @relation("SupportCaseFamilyUser")
   resolvedSupportCases              SupportCase[]         @relation("SupportCaseResolver")
+  technicalIssueReports             TechnicalIssueReport[] @relation("TechnicalIssueReporter")
+  resolvedTechnicalIssueReports     TechnicalIssueReport[] @relation("TechnicalIssueResolver")
   supportMessages                   SupportMessage[]      @relation("SupportMessageSender")
   reportedDoctorIncidents           DoctorContinuityIncident[] @relation("IncidentReporter")
   proposedDoctorIncidents           DoctorContinuityIncident[] @relation("IncidentProposer")
@@ -563,6 +566,7 @@ model HealthcareFacility {
   matchingSessions    MatchingSession[]
   assignedQueueItems  MatchingQueueRequest[]     @relation("QueueAssignedFacility")
   continuityIncidents DoctorContinuityIncident[]
+  supportCases        SupportCase[]
 
   @@index([facilityTierId])
   @@index([provinceName])
@@ -1023,6 +1027,8 @@ model MedicalContract {
   heldTelehealth      Int                   @default(0) @map("held_telehealth")
   startDate           DateTime              @map("start_date") @db.Date
   endDate             DateTime              @map("end_date") @db.Date
+  // Hạn đặc cách (loại trừ) chỉ để xếp/đổi lịch khám bù sau khiếu nại; không đổi endDate của hợp đồng.
+  makeupGraceUntil    DateTime?             @map("makeup_grace_until") @db.Date
   contractStatus      MedicalContractStatus @default(PENDING_APPROVAL) @map("contract_status")
   holdExpiresAt       DateTime?             @map("hold_expires_at") @db.Timestamptz()
   signingDeadlineAt   DateTime?             @map("signing_deadline_at") @db.Timestamptz()
@@ -1256,6 +1262,7 @@ model DoctorContinuityIncident {
 // =========================================================================
 
 model Encounter {
+  technicalIssueReports TechnicalIssueReport[]
   id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   contractId         String              @map("contract_id") @db.Uuid
   doctorId           String              @map("doctor_id") @db.Uuid
@@ -1987,7 +1994,8 @@ model SupportCase {
   caseType          SupportCaseType   @map("case_type")
   status            SupportCaseStatus @default(OPEN)
   familyUserId      String            @map("family_user_id") @db.Uuid
-  contractId        String            @map("contract_id") @db.Uuid
+  contractId        String?           @map("contract_id") @db.Uuid
+  facilityId        String?           @map("facility_id") @db.Uuid
   complaintId       String?           @map("complaint_id") @db.Uuid
   invoiceId         String?           @map("invoice_id") @db.Uuid
   transactionId     String?           @map("transaction_id") @db.Uuid
@@ -2000,7 +2008,8 @@ model SupportCase {
 
   familyUser  User                @relation("SupportCaseFamilyUser", fields: [familyUserId], references: [id], onDelete: Restrict)
   resolver    User?               @relation("SupportCaseResolver", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
-  contract    MedicalContract     @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  contract    MedicalContract?    @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  facility    HealthcareFacility? @relation(fields: [facilityId], references: [id], onDelete: Restrict)
   complaint   Complaint?          @relation(fields: [complaintId], references: [id], onDelete: Restrict)
   invoice     Invoice?            @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
   transaction PaymentTransaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
@@ -2008,6 +2017,7 @@ model SupportCase {
 
   @@index([caseType, status, updatedAt], map: "idx_support_cases_type_status_updated")
   @@index([familyUserId, createdAt], map: "idx_support_cases_family_created")
+  @@index([facilityId, createdAt], map: "idx_support_cases_facility_created")
   @@index([complaintId], map: "idx_support_cases_complaint_id")
   @@index([invoiceId], map: "idx_support_cases_invoice_id")
   @@map("support_cases")
@@ -2348,4 +2358,47 @@ model DoctorSlotBooking {
   @@unique([contractId, slotDate])
   @@index([contractId])
   @@map("doctor_slot_bookings")
+}
+
+/// Báo lỗi kỹ thuật của nền tảng (gọi video, chat, lưu hồ sơ...) do gia đình, bác sĩ hoặc CSYT gửi thẳng cho Admin.
+enum TechnicalIssueArea {
+  VIDEO_CALL
+  CHAT
+  MEDICAL_RECORD
+  OTHER
+}
+
+enum TechnicalIssueStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+  CLOSED
+}
+
+model TechnicalIssueReport {
+  id               String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reportCode       String               @unique @map("report_code") @db.VarChar(30)
+  reporterUserId   String               @map("reporter_user_id") @db.Uuid
+  reporterRole     String               @map("reporter_role") @db.VarChar(30)
+  encounterId      String?              @map("encounter_id") @db.Uuid
+  area             TechnicalIssueArea
+  issueType        String               @map("issue_type") @db.VarChar(40)
+  description      String               @db.Text
+  /// Bối cảnh kỹ thuật (trình duyệt, trạng thái kết nối...), tuyệt đối không chứa nội dung bệnh án.
+  context          Json                 @default("{}") @db.JsonB
+  status           TechnicalIssueStatus @default(OPEN)
+  resolutionNote   String?              @map("resolution_note") @db.Text
+  resolvedByUserId String?              @map("resolved_by_user_id") @db.Uuid
+  resolvedAt       DateTime?            @map("resolved_at") @db.Timestamptz()
+  createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt        DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  reporter  User       @relation("TechnicalIssueReporter", fields: [reporterUserId], references: [id], onDelete: Restrict)
+  resolver  User?      @relation("TechnicalIssueResolver", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+  encounter Encounter? @relation(fields: [encounterId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt(sort: Desc)], map: "idx_technical_issues_status_created")
+  @@index([reporterUserId, createdAt(sort: Desc)], map: "idx_technical_issues_reporter_created")
+  @@index([encounterId], map: "idx_technical_issues_encounter")
+  @@map("technical_issue_reports")
 }

@@ -1,17 +1,25 @@
 import { Prisma, type Complaint } from '@prisma/client';
 export const COMPLAINT_CONTRACT_INCLUDE = {
-  doctor: true,
-  facility: true,
+  doctor: {
+    include: {
+      user: { select: { id: true, email: true, fullName: true } },
+    },
+  },
+  facility: {
+    include: {
+      user: { select: { id: true, email: true, fullName: true } },
+    },
+  },
   familyUnit: {
     include: {
-      representativeUser: { select: { id: true, fullName: true } },
+      representativeUser: { select: { id: true, fullName: true, email: true } },
     },
   },
 } as const;
 export const COMPLAINT_B2B_CONTRACT_INCLUDE = {
   facility: {
     include: {
-      user: { select: { id: true, fullName: true } },
+      user: { select: { id: true, fullName: true, email: true } },
     },
   },
 } as const;
@@ -118,6 +126,7 @@ export interface ComplaintsSession {
     action: string,
     b2bContract: ComplaintB2bContract,
   ): Promise<void>;
+  listActiveAdminEmails?(): Promise<string[]>;
   encounterBelongsToContract(
     encounterId: string,
     contractId: string,
@@ -132,6 +141,8 @@ export interface ComplaintsSession {
     familyConfirmedArrivalAt: Date | null;
   } | null>;
   findComplaintCodesByPrefix?(prefix: string): Promise<string[]>;
+  /** Thời điểm Admin xác nhận (INVESTIGATE) khiếu nại, lấy từ nhật ký nghiệp vụ. */
+  findInvestigatedAt?(complaintId: string): Promise<Date | null>;
   createComplaint(
     data: Prisma.ComplaintUncheckedCreateInput,
   ): Promise<Complaint>;
@@ -150,6 +161,7 @@ export interface ComplaintsSession {
     complaintId: string,
     action: string,
     contract: ComplaintContract,
+    options?: { excludeFacilityAndDoctor?: boolean },
   ): Promise<void>;
   markEncounterDisputed(encounterId: string): Promise<void>;
   findDisputedEncounter?(encounterId: string): Promise<{
@@ -165,6 +177,12 @@ export interface ComplaintsSession {
     status: 'NO_SHOW' | 'COMPLETED' | 'PENDING_RECORD',
     refund: { contractId: string; encounterType: string } | null,
   ): Promise<boolean>;
+  /** Cấp hạn đặc cách khám bù (endDate + số ngày) cho hợp đồng; trả về hạn mới hoặc null nếu không tìm thấy hợp đồng. */
+  grantMakeupGrace?(
+    contractId: string,
+    days: number,
+    options?: { complaintId?: string; complaintCode?: string },
+  ): Promise<Date | null>;
   /** Tự động xếp lịch khám bù sớm nhất cho ca NO_SHOW khi admin chọn khắc phục sự cố, và gửi thông báo cho cả Gia đình lẫn Bác sĩ. */
   scheduleMakeupEncounter?(
     missedEncounterId: string,

@@ -63,7 +63,7 @@ export function parseSePayDate(value: string): Date {
       .slice(0, 19)
       .replace('T', ' ') !== value
   ) {
-    throw new BadRequestException('Invalid SePay transactionDate');
+    throw new BadRequestException('transactionDate của SePay không hợp lệ');
   }
   return date;
 }
