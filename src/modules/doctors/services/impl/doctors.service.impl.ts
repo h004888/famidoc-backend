@@ -18,6 +18,11 @@ import { hash, hashSync } from 'bcryptjs';
 import { PrismaService } from '../../../../core/database/prisma.service';
 import { StorageService } from '../../../../core/services/storage.service';
 import { VietnamAddressService } from '../../../../core/services/vietnam-address.service';
+import {
+  composeFacilityFullAddress,
+  resolveFacilityAddress,
+  type ResolvedFacilityAddress,
+} from '../../utils/facility-address.util';
 import { validateUploadedDocumentFile } from '../../../../core/validation/document-file.validator';
 import { validateUploadedImageFile } from '../../../../core/validation/image-file.validator';
 import {
@@ -187,21 +192,6 @@ export class DoctorsServiceImpl implements IDoctorsService {
     @Optional()
     private readonly vietnamAddressService?: VietnamAddressService,
   ) {}
-
-  private composeFacilityFullAddress(
-    streetAddress: string,
-    wardName: string,
-    provinceName: string,
-  ): string {
-    const cleanStreet = streetAddress.trim().replace(/,+$/, '').trim();
-    const cleanWard = wardName.trim();
-    const cleanProvince = provinceName.trim();
-    const suffix = `${cleanWard}, ${cleanProvince}`;
-    if (cleanStreet.toLowerCase().endsWith(suffix.toLowerCase())) {
-      return cleanStreet;
-    }
-    return `${cleanStreet}, ${cleanWard}, ${cleanProvince}`;
-  }
 
   private async assertActiveFacilityWithB2bContract(actor: AuthenticatedUser) {
     if (actor.role !== 'HEALTHCARE_FACILITY') {
@@ -2634,7 +2624,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
       });
     }
 
-    const address = this.composeFacilityFullAddress(
+    const address = composeFacilityFullAddress(
       streetAddress,
       wardName,
       provinceName,
@@ -3209,6 +3199,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
     operatingEntries: FacilityLegalStoredEntry[],
     businessEntries: FacilityLegalStoredEntry[],
     ip: string,
+    location: ResolvedFacilityAddress | null,
   ) {
     const facilityName = dto.facilityName.trim();
     const address = dto.address.trim();
@@ -3227,6 +3218,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
         bankAccountHolder: dto.bankAccountHolder.trim(),
         facilityName,
         address,
+        ...location,
         ...(representativeName
           ? { representativeName }
           : {}),
@@ -3320,6 +3312,11 @@ export class DoctorsServiceImpl implements IDoctorsService {
     }
 
     const parsedLicenseDate = assertFacilityLicenseDate(dto.licenseDate);
+    const location = await resolveFacilityAddress(
+      this.vietnamAddressService ?? new VietnamAddressService(),
+      dto,
+      facility,
+    );
     assertNoFacilityLegalPlaceholder([
       dto.licenseNumber,
       dto.taxCode,
@@ -3416,6 +3413,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
           operatingEntries,
           businessEntries,
           ip,
+          location,
         );
         return avatarKey && persisted.user
           ? { ...persisted, user: { ...persisted.user, avatarUrl: avatarKey } }
@@ -4681,6 +4679,8 @@ export class DoctorsServiceImpl implements IDoctorsService {
       licenseNumber: facility.licenseNumber,
       taxCode: facility.taxCode,
       address: facility.address,
+      provinceName: facility.provinceName ?? null,
+      wardName: facility.wardName ?? null,
       hotline: facility.hotline,
       contactEmail: facility.contactEmail ?? null,
       bankName: facility.bankName,

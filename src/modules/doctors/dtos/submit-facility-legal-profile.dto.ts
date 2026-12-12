@@ -102,6 +102,26 @@ export class SubmitFacilityLegalProfileDto {
   })
   address!: string;
 
+  @ApiPropertyOptional({
+    description: 'Tỉnh/Thành phố; bắt buộc khi đổi địa chỉ',
+    example: 'Thành phố Hà Nội',
+  })
+  @Transform(({ value }) => cleanLegalText(value))
+  @IsOptional()
+  @IsString({ message: 'Tỉnh/Thành phố phải là chuỗi ký tự' })
+  @MaxLength(120, { message: 'Tỉnh/Thành phố tối đa 120 ký tự' })
+  provinceName?: string;
+
+  @ApiPropertyOptional({
+    description: 'Phường/Xã; bắt buộc khi đổi địa chỉ',
+    example: 'Phường Bạch Mai',
+  })
+  @Transform(({ value }) => cleanLegalText(value))
+  @IsOptional()
+  @IsString({ message: 'Phường/Xã phải là chuỗi ký tự' })
+  @MaxLength(120, { message: 'Phường/Xã tối đa 120 ký tự' })
+  wardName?: string;
+
   @ApiProperty({
     description: 'Số điện thoại đường dây nóng y tế (8–15 chữ số)',
     example: '19001234',

@@ -45,6 +45,12 @@ export class FacilityResponseDto {
   })
   address!: string;
 
+  @ApiPropertyOptional({ nullable: true })
+  provinceName?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  wardName?: string | null;
+
   @ApiProperty({ example: '19001234' })
   hotline!: string;
 

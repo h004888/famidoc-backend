@@ -3,6 +3,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type { Prisma, ProfileRevisionStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
@@ -18,6 +19,7 @@ import {
   ValidationException,
 } from '../../../core/exceptions/api.exception';
 import { StorageService } from '../../../core/services/storage.service';
+import { VietnamAddressService } from '../../../core/services/vietnam-address.service';
 import type {
   ListProfileRevisionsQueryDto,
   ReviewProfileRevisionDto,
@@ -31,6 +33,7 @@ import {
   uploadAndPrepareDoctorCredentials,
   type DoctorCredentialFileEntry,
 } from '../utils/doctor-credential-files.util';
+import { resolveFacilityAddress } from '../utils/facility-address.util';
 import { validateDoctorCredentialItems } from '../utils/doctor-credential-validation.util';
 import {
   assertPracticeLicenseNumberAvailable,
@@ -108,6 +111,8 @@ function facilitySnapshot(facility: any): Record<string, unknown> {
   return {
     facilityName: facility?.facilityName ?? null,
     address: facility?.address ?? null,
+    provinceName: facility?.provinceName ?? null,
+    wardName: facility?.wardName ?? null,
     representativeName:
       facility?.user?.fullName ?? facility?.representativeName ?? null,
     licenseNumber: facility?.licenseNumber ?? null,
@@ -132,6 +137,8 @@ export class ProfileRevisionService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    @Optional()
+    private readonly addressService: VietnamAddressService = new VietnamAddressService(),
   ) {}
 
   // ---------------------------------------------------------------- Gửi
@@ -301,6 +308,20 @@ export class ProfileRevisionService {
     for (const field of FACILITY_REVISION_TEXT_FIELDS) {
       const value = dto[field]?.trim();
       if (value && value !== (current[field] ?? '')) changes[field] = value;
+    }
+    // Địa chỉ, Tỉnh/Thành, Phường/Xã được kiểm tra và ghép cùng nhau.
+    delete changes.address;
+    delete changes.provinceName;
+    delete changes.wardName;
+    const location = await resolveFacilityAddress(
+      this.addressService,
+      dto,
+      facility,
+    );
+    for (const field of ['address', 'provinceName', 'wardName'] as const) {
+      if (location && location[field] !== (current[field] ?? '')) {
+        changes[field] = location[field];
+      }
     }
     // Đổi ngân hàng thì BIN/mã cũ không còn đúng, kể cả khi client không gửi.
     if (changes.bankName) {

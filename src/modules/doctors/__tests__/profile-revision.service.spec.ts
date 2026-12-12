@@ -246,6 +246,38 @@ describe('ProfileRevisionService', () => {
       expect(prisma.healthcareFacility.update).not.toHaveBeenCalled();
     });
 
+    it('CSYT đổi địa chỉ: duyệt xong cập nhật cả Tỉnh và Phường', async () => {
+      const addressService = {
+        validateProvinceWard: jest.fn().mockResolvedValue(true),
+      };
+      service = new ProfileRevisionService(
+        prisma,
+        storage,
+        addressService as any,
+      );
+
+      await expect(
+        service.submitFacility(facilityActor, { address: '45 Lê Lợi' }),
+      ).rejects.toMatchObject({ status: 422 });
+
+      const { id } = await service.submitFacility(facilityActor, {
+        address: '45 Lê Lợi',
+        provinceName: 'Thành phố Huế',
+        wardName: 'Phường Thuận Hóa',
+      });
+      const expected = {
+        address: '45 Lê Lợi, Phường Thuận Hóa, Thành phố Huế',
+        provinceName: 'Thành phố Huế',
+        wardName: 'Phường Thuận Hóa',
+      };
+      expect(rows.get(id).proposedChanges).toEqual(expected);
+
+      await service.reviewByAdmin(adminActor, id, { approved: true });
+      expect(
+        prisma.healthcareFacility.update.mock.calls[0][0].data,
+      ).toMatchObject(expected);
+    });
+
     it('409 khi mã số thuế đã thuộc cơ sở khác', async () => {
       prisma.healthcareFacility.findFirst.mockResolvedValue({ id: 'fac-2' });
       await expect(

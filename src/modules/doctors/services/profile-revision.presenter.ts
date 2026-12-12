@@ -34,6 +34,8 @@ const CREDENTIAL_LABELS: Record<DoctorCredentialType, string> = {
 const FACILITY_LABELS: Record<FacilityRevisionTextField, string> = {
   facilityName: 'Tên cơ sở y tế',
   address: 'Địa chỉ trụ sở',
+  provinceName: 'Tỉnh/Thành phố',
+  wardName: 'Phường/Xã',
   representativeName: 'Người đại diện',
   licenseNumber: 'Số giấy phép hoạt động',
   licenseIssuer: 'Nơi cấp giấy phép',

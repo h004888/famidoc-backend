@@ -31,6 +31,8 @@ export interface DoctorRevisionChanges {
 export const FACILITY_REVISION_TEXT_FIELDS = [
   'facilityName',
   'address',
+  'provinceName',
+  'wardName',
   'representativeName',
   'licenseNumber',
   'licenseIssuer',

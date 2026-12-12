@@ -18833,6 +18833,14 @@
             "type": "string",
             "example": "123 Giải Phóng, Phường Đồng Tâm, Quận Hai Bà Trưng, Hà Nội"
           },
+          "provinceName": {
+            "type": "object",
+            "nullable": true
+          },
+          "wardName": {
+            "type": "object",
+            "nullable": true
+          },
           "hotline": {
             "type": "string",
             "example": "19001234"
@@ -19289,6 +19297,16 @@
             "description": "Địa chỉ trụ sở chính thức của cơ sở y tế theo Giấy phép",
             "example": "123 Giải Phóng, Phường Đồng Tâm, Quận Hai Bà Trưng, Hà Nội"
           },
+          "provinceName": {
+            "type": "string",
+            "description": "Tỉnh/Thành phố; bắt buộc khi đổi địa chỉ",
+            "example": "Thành phố Hà Nội"
+          },
+          "wardName": {
+            "type": "string",
+            "description": "Phường/Xã; bắt buộc khi đổi địa chỉ",
+            "example": "Phường Bạch Mai"
+          },
           "hotline": {
             "type": "string",
             "description": "Số điện thoại đường dây nóng y tế (8–15 chữ số)",
@@ -19539,6 +19557,16 @@
             "type": "string",
             "description": "Địa chỉ trụ sở chính thức của cơ sở y tế theo Giấy phép",
             "example": "123 Giải Phóng, Phường Đồng Tâm, Quận Hai Bà Trưng, Hà Nội"
+          },
+          "provinceName": {
+            "type": "string",
+            "description": "Tỉnh/Thành phố; bắt buộc khi đổi địa chỉ",
+            "example": "Thành phố Hà Nội"
+          },
+          "wardName": {
+            "type": "string",
+            "description": "Phường/Xã; bắt buộc khi đổi địa chỉ",
+            "example": "Phường Bạch Mai"
           },
           "bankName": {
             "type": "string",
