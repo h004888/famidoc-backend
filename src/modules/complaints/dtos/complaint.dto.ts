@@ -5,6 +5,7 @@ import {
   ArrayMaxSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsIn,
   IsInt,
@@ -38,7 +39,6 @@ export const FACILITY_B2B_COMPLAINT_CATEGORIES = [
   'B2B_CONTRACT_REVISION',
   'FACILITY_TIER_DISPUTE',
   'B2B_PRICING_DISPUTE',
-  'PLATFORM_SYSTEM_ERROR',
   'OTHER',
 ] as const;
 
@@ -223,16 +223,43 @@ export class ResolveComplaintDto {
       'WARNING',
       'SERVICE_CORRECTION',
       'REFERRED_TO_FACILITY',
+      'ACCEPTED_REASON',
     ],
     description: 'Kết quả phân định khiếu nại (bắt buộc khi action là RESOLVE)',
     example: 'SERVICE_CORRECTION',
   })
   @FieldFor('action', ['RESOLVE'])
   @IsIn(
-    ['NO_VIOLATION', 'WARNING', 'SERVICE_CORRECTION', 'REFERRED_TO_FACILITY'],
+    [
+      'NO_VIOLATION',
+      'WARNING',
+      'SERVICE_CORRECTION',
+      'REFERRED_TO_FACILITY',
+      'ACCEPTED_REASON',
+    ],
     { message: 'Kết quả phân định khiếu nại không hợp lệ.' },
   )
   outcome?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Chỉ với action RESOLVE: Admin giải quyết khi CSYT chưa gửi biên bản xác minh sau 24 giờ kể từ lúc xác nhận khiếu nại.',
+  })
+  @FieldFor('action', ['RESOLVE'], false)
+  @IsBoolean({ message: 'Cờ bỏ qua xác minh CSYT phải là true hoặc false.' })
+  skipFacilityReview?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Chỉ với action RESOLVE (DOCTOR_ABSENT, kết quả WARNING/SERVICE_CORRECTION/ACCEPTED_REASON): số ngày (1-7) cho phép xếp/đổi lịch khám bù sau ngày hết hạn hợp đồng. Không thay đổi endDate của hợp đồng.',
+    minimum: 1,
+    maximum: 7,
+  })
+  @FieldFor('action', ['RESOLVE'], false)
+  @IsInt({ message: 'Số ngày gia hạn khám bù phải là số nguyên.' })
+  @Min(1, { message: 'Số ngày gia hạn khám bù tối thiểu là 1.' })
+  @Max(7, { message: 'Số ngày gia hạn khám bù tối đa là 7.' })
+  makeupGraceDays?: number;
 }
 
 export class DownloadComplaintEvidenceQueryDto {

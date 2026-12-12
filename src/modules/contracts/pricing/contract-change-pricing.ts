@@ -42,7 +42,7 @@ export function calculateHomeVisitAddendum(
   const quota = terms.benefits.quotas.homeVisits;
   if (quota <= 0 || terms.benefits.quotaPeriod !== 'PER_TERM')
     throw new ConflictException(
-      'This contract has no supported home-visit price',
+      'Hợp đồng này chưa có đơn giá khám tại nhà được hỗ trợ',
     );
   // Giá gốc và phụ thu đã khóa trong hợp đồng; không đọc bảng giá hiện hành.
   const unitPrice =
@@ -51,7 +51,7 @@ export function calculateHomeVisitAddendum(
     (terms.pricing.doctorSurchargePerVisitVnd ?? 0);
   if (!Number.isSafeInteger(unitPrice))
     throw new ConflictException(
-      'Configure an explicit whole-VND home-visit unit price',
+      'Cần cấu hình đơn giá khám tại nhà là số tiền VND nguyên',
     );
   return ensureSupportedAmount(unitPrice * visits);
 }
@@ -73,7 +73,7 @@ export function calculateMemberAddendum(
     ),
   );
   if (totalDays <= 0n || remainingDays <= 0n)
-    throw new ConflictException('The contract has no remaining service days');
+    throw new ConflictException('Hợp đồng không còn ngày dịch vụ');
   const numerator =
     BigInt(addedCount) *
     BigInt(terms.pricing.additionalMemberMonthlyPriceVnd) *
@@ -88,7 +88,7 @@ export function calculateMemberAddendum(
 export function ensureSupportedAmount(amount: number) {
   if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 9999999999)
     throw new BadRequestException(
-      'Calculated amount is outside the supported VND range',
+      'Số tiền tính được nằm ngoài phạm vi VND được hỗ trợ',
     );
   return amount;
 }

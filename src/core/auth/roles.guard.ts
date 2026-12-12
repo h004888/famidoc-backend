@@ -22,7 +22,7 @@ export class RolesGuard implements CanActivate {
     ]);
     const user = context.switchToHttp().getRequest<AuthenticatedRequest>().user;
     if (!user || (roles && !roles.includes(user.role)))
-      throw new ForbiddenException('Insufficient role');
+      throw new ForbiddenException('Vai trò của bạn không đủ quyền thực hiện thao tác này');
     return true;
   }
 }

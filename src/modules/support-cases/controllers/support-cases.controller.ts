@@ -31,6 +31,7 @@ import { JwtAuthGuard } from '../../../core/auth/jwt-auth.guard';
 import { Roles, RolesGuard } from '../../../core/auth/roles.guard';
 import {
   CreateComplaintSupportCaseDto,
+  CreateFacilityRequestCaseDto,
   CreatePaymentIssueCaseDto,
   DownloadSupportAttachmentQueryDto,
   ListSupportCasesQueryDto,
@@ -43,7 +44,7 @@ import { SupportCasesService } from '../services/support-cases.service';
 @ApiBearerAuth('JWT-auth')
 @Controller('api/v1/support-cases')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('FAMILY_REP', 'ADMIN')
+@Roles('FAMILY_REP', 'HEALTHCARE_FACILITY', 'ADMIN')
 @UsePipes(
   new ValidationPipe({
     transform: true,
@@ -127,6 +128,23 @@ export class SupportCasesController {
     @Body() dto: CreatePaymentIssueCaseDto,
   ) {
     return this.service.createPaymentIssueCase(req.user, dto);
+  }
+
+  @Post('facility-request')
+  @Roles('HEALTHCARE_FACILITY')
+  @ApiOperation({
+    summary: 'Cơ sở y tế gửi yêu cầu hỗ trợ / trao đổi trực tiếp đến Nền tảng',
+  })
+  @ApiBody({ type: CreateFacilityRequestCaseDto })
+  @ApiResponse({
+    status: 201,
+    description: 'Tạo yêu cầu từ Cơ sở y tế thành công',
+  })
+  createFacilityRequestCase(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: CreateFacilityRequestCaseDto,
+  ) {
+    return this.service.createFacilityRequestCase(req.user, dto);
   }
 
   @Get(':id')

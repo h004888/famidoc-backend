@@ -35,7 +35,7 @@ function assertAddendumActivationPrerequisites(
     parent.startDate > todayInVietnam() ||
     parent.endDate <= todayInVietnam()
   )
-    throw new ConflictException('The contract is not currently serving');
+    throw new ConflictException('Hợp đồng hiện không còn trong thời gian phục vụ');
   if (
     !parent.doctor ||
     parent.doctor.onboardingStatus !== 'ACTIVE' ||
@@ -44,7 +44,7 @@ function assertAddendumActivationPrerequisites(
     parent.familyUnit.status !== 'ACTIVE'
   )
     throw new ConflictException(
-      'The doctor, facility or family is not eligible for new service rights',
+      'Bác sĩ, cơ sở y tế hoặc gia đình chưa đủ điều kiện phát sinh quyền lợi dịch vụ mới',
     );
   const parties = {
     FAMILY_REP: parent.familyUnit.representativeUserId,
@@ -72,7 +72,7 @@ function assertAddendumActivationPrerequisites(
     )
   )
     throw new ConflictException(
-      'The addendum is missing a required confirmation',
+      'Phụ lục còn thiếu xác nhận bắt buộc',
     );
   if (
     moneyToNumber(item.additionalAmount) > 0 &&
@@ -83,7 +83,7 @@ function assertAddendumActivationPrerequisites(
         moneyToNumber(i.totalPayable) === moneyToNumber(item.additionalAmount),
     )
   )
-    throw new ConflictException('The payable addendum has not been paid');
+    throw new ConflictException('Phụ lục cần thanh toán chưa được thanh toán');
   const details = item.termsSnapshot as AddendumTermsDetails;
   if (
     details.familyId !== parent.familyId ||
@@ -91,7 +91,7 @@ function assertAddendumActivationPrerequisites(
     details.doctorId !== parent.doctorId
   )
     throw new ConflictException(
-      'Contract parties changed after the addendum was drafted',
+      'Các bên của hợp đồng đã thay đổi sau khi phụ lục được soạn',
     );
   return details;
 }
@@ -183,13 +183,13 @@ async function resolveActivatedMemberCount(
         details.newMemberCount !== newCount)
     )
       throw new ConflictException(
-        'Family size or purchased member count changed before activation',
+        'Số thành viên gia đình hoặc số người đã mua đã thay đổi trước khi kích hoạt',
       );
     // Chỉ tăng số người đã mua sau khi phụ lục đủ xác nhận và đã trả phụ phí (nếu có).
     return newCount;
   }
   if (addendumType !== 'QUOTA_EXPANSION')
-    throw new ConflictException('Renewal must create a new contract');
+    throw new ConflictException('Gia hạn phải tạo hợp đồng mới');
   return parent.memberCount;
 }
 
@@ -218,7 +218,7 @@ export async function activateAddendumRights(
     },
   });
   if (item.contractId !== contractId)
-    throw new ConflictException('Addendum belongs to a different contract');
+    throw new ConflictException('Phụ lục thuộc về hợp đồng khác');
   if (item.status === 'ACTIVE') return item;
   const details = assertAddendumActivationPrerequisites(parent, item);
   const memberCount = await resolveActivatedMemberCount(

@@ -9,6 +9,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -104,9 +105,17 @@ export class DeclareFacilityTierDto {
 }
 
 export class AdminSetFacilityTierDto {
-  @ApiProperty({ enum: FacilityTier })
+  @ApiPropertyOptional({ enum: FacilityTier })
+  @IsOptional()
   @IsEnum(FacilityTier)
-  facilityTier!: FacilityTier;
+  facilityTier?: FacilityTier;
+
+  @ApiPropertyOptional({
+    description: 'UUID hạng CSYT trong bảng facility_tier_catalogs (tự đồng bộ facilityTier & technicalLevel)',
+  })
+  @IsOptional()
+  @IsUUID('4', { message: 'Mã hạng cơ sở y tế không hợp lệ.' })
+  facilityTierId?: string;
 
   @ApiProperty({ description: 'true = xác nhận hạng (có hiệu lực tính giá); false = bỏ xác nhận' })
   @IsBoolean()

@@ -30,7 +30,7 @@ export function getContractSignerRole(
     return 'HEALTHCARE_FACILITY' as const;
   if (actor.role === 'DOCTOR' && contract.doctor?.userId === actor.id)
     return 'ASSIGNED_DOCTOR' as const;
-  throw new ForbiddenException('You are not a party to this contract');
+  throw new ForbiddenException('Bạn không phải là một bên của hợp đồng này');
 }
 export function createTermsHash(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');

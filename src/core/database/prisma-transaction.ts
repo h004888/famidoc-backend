@@ -29,13 +29,13 @@ export async function serializable<T>(
       if (retryable && attempt < 2) continue;
       if (retryable) {
         throw new ConflictException(
-          'Concurrent update or duplicate record; refresh and retry',
+          'Dữ liệu vừa được cập nhật đồng thời hoặc bị trùng; vui lòng tải lại và thử lại',
         );
       }
       throw error;
     }
   }
-  throw new ConflictException('Concurrent database update');
+  throw new ConflictException('Dữ liệu đang được cập nhật đồng thời, vui lòng thử lại');
 }
 
 // Tiền lưu DECIMAL trong PostgreSQL; chỉ đổi sang JSON number nếu vẫn chính xác tuyệt đối.
