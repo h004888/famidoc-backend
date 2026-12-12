@@ -10,6 +10,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../../core/database/prisma.service';
+import { buildCitySearchVariants } from '../../../../core/services/vietnam-address.service';
 import { DoctorClinicalTier, type ServicePackage } from '@prisma/client';
 import {
   computeQuotaMetrics,
@@ -45,6 +46,7 @@ import {
   PublicBankItemDto,
   PublicBanksResponseDto,
 } from '../../dtos/public-banks-response.dto';
+import { resolveAvatarUrl } from '../../../../shared/utils/avatar-url.util';
 
 /** Ánh xạ gói dịch vụ sang dữ liệu công khai dùng chung cho danh sách và chi tiết gói. */
 function toPublicPackageItem(pkg: ServicePackage) {
@@ -491,39 +493,14 @@ export class PublicServiceImpl implements IPublicService {
     }
 
     if (dto.city?.trim()) {
-      const cityKeyword = dto.city.trim();
-      const cityAliases: Record<string, string[]> = {
-        'hà nội': ['Hà Nội', 'Ha Noi', 'Hanoi'],
-        'ha noi': ['Hà Nội', 'Ha Noi', 'Hanoi'],
-        'tp. hồ chí minh': [
-          'TP. Hồ Chí Minh',
-          'Hồ Chí Minh',
-          'Ho Chi Minh',
-          'TP.HCM',
-          'TPHCM',
-          'TP HCM',
-        ],
-        'hồ chí minh': [
-          'Hồ Chí Minh',
-          'Ho Chi Minh',
-          'TP.HCM',
-          'TPHCM',
-          'TP HCM',
-        ],
-        'đà nẵng': ['Đà Nẵng', 'Da Nang'],
-        'da nang': ['Đà Nẵng', 'Da Nang'],
-        'cà mau': ['Cà Mau', 'Ca Mau'],
-        'ca mau': ['Cà Mau', 'Ca Mau'],
-      };
-      const variants = cityAliases[cityKeyword.toLowerCase()];
-      if (variants && variants.length > 1) {
+      const variants = buildCitySearchVariants(dto.city);
+      if (variants.length > 0) {
         andClauses.push({
-          OR: variants.map((v) => ({
-            address: { contains: v, mode: 'insensitive' },
-          })),
+          OR: variants.flatMap((v) => [
+            { provinceName: { contains: v, mode: 'insensitive' } },
+            { address: { contains: v, mode: 'insensitive' } },
+          ]),
         });
-      } else {
-        where.address = { contains: cityKeyword, mode: 'insensitive' };
       }
     }
 
@@ -556,6 +533,7 @@ export class PublicServiceImpl implements IPublicService {
           hotline: true,
           facilityTier: true,
           technicalLevel: true,
+          user: { select: { avatarUrl: true } },
           facilityTierCatalog: {
             select: {
               nameVi: true,
@@ -597,6 +575,7 @@ export class PublicServiceImpl implements IPublicService {
           facilityTier: fac.facilityTier,
           technicalLevel: fac.technicalLevel ?? null,
           facilityTierName: fac.facilityTierCatalog?.nameVi ?? null,
+          imageUrl: resolveAvatarUrl(fac.user?.avatarUrl, 'card'),
           totalActiveDoctors: fac._count.doctors,
           specialties,
         };
@@ -780,29 +759,14 @@ export class PublicServiceImpl implements IPublicService {
     const andClauses: Record<string, any>[] = [];
 
     if (dto.city?.trim()) {
-      const cityKeyword = dto.city.trim();
-      const cityAliases: Record<string, string[]> = {
-        'hà nội': ['Hà Nội', 'Ha Noi'],
-        'ha noi': ['Hà Nội', 'Ha Noi'],
-        'tp. hồ chí minh': ['TP. Hồ Chí Minh', 'Hồ Chí Minh', 'Ho Chi Minh', 'TP.HCM', 'TPHCM'],
-        'hồ chí minh': ['Hồ Chí Minh', 'Ho Chi Minh', 'TP.HCM', 'TPHCM'],
-        'đà nẵng': ['Đà Nẵng', 'Da Nang'],
-        'da nang': ['Đà Nẵng', 'Da Nang'],
-        'cà mau': ['Cà Mau', 'Ca Mau'],
-        'ca mau': ['Cà Mau', 'Ca Mau'],
-      };
-      const variants = cityAliases[cityKeyword.toLowerCase()];
-      if (variants && variants.length > 1) {
+      const variants = buildCitySearchVariants(dto.city);
+      if (variants.length > 0) {
         andClauses.push({
-          OR: variants.map((v) => ({
-            facility: { address: { contains: v, mode: 'insensitive' } },
-          })),
+          OR: variants.flatMap((v) => [
+            { facility: { provinceName: { contains: v, mode: 'insensitive' } } },
+            { facility: { address: { contains: v, mode: 'insensitive' } } },
+          ]),
         });
-      } else {
-        where.facility = {
-          ...where.facility,
-          address: { contains: cityKeyword, mode: 'insensitive' },
-        };
       }
     }
 
@@ -874,6 +838,7 @@ export class PublicServiceImpl implements IPublicService {
         hotline: true,
         contactEmail: true,
         verificationStatus: true,
+        user: { select: { avatarUrl: true } },
         facilityTier: true,
         technicalLevel: true,
         facilityTierCatalog: {
@@ -929,6 +894,7 @@ export class PublicServiceImpl implements IPublicService {
       tier: facility.facilityTierCatalog?.nameVi || facility.facilityTier,
       hospitalGrade: facility.facilityTierCatalog?.hospitalGrade ?? null,
       facilityCategory: facility.facilityTierCatalog?.facilityCategory ?? null,
+      imageUrl: resolveAvatarUrl(facility.user?.avatarUrl, 'card'),
       totalActiveDoctors: facility._count.doctors,
       specialties,
       createdAt: facility.createdAt,
@@ -987,7 +953,7 @@ export class PublicServiceImpl implements IPublicService {
       academicTitle: doctor.academicTitle,
       specialty: doctor.specialty,
       specialtyKey,
-      avatarUrl: doctor.user?.avatarUrl ?? null,
+      avatarUrl: resolveAvatarUrl(doctor.user?.avatarUrl, 'card'),
       bio: doctor.bio,
       isVerified:
         doctor.onboardingStatus === 'ACTIVE' && doctor.credentials.length > 0,
@@ -1301,7 +1267,7 @@ export class PublicServiceImpl implements IPublicService {
       maxPanelCapacity: quota.maxCapacity,
       remainingSlots: quota.remainingSlots,
       isQuotaFull: quota.isQuotaFull,
-      avatarUrl: doc.user?.avatarUrl || null,
+      avatarUrl: resolveAvatarUrl(doc.user?.avatarUrl, 'card'),
       ...doctorPricingTierView(doc),
       facility: doc.facility
         ? {

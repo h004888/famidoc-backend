@@ -17,6 +17,11 @@ import {
   todayInVietnam,
 } from '../../core/business/business-helpers';
 import { PrismaService } from '../../core/database/prisma.service';
+import { StorageService } from '../../core/services/storage.service';
+import {
+  cancelPendingProfileRevisions,
+  deleteStoredFilesQuietly,
+} from '../doctors/utils/profile-revision-cancel.util';
 import {
   moneyToNumber,
   serializable,
@@ -139,6 +144,7 @@ export class AdminService {
   constructor(
     private readonly db: PrismaService,
     @Inject(AUTH_SERVICE_TOKEN) private readonly auth: IAuthService,
+    private readonly storage?: StorageService,
   ) {}
 
   async resendFacilityInvite(
@@ -251,7 +257,8 @@ export class AdminService {
       throw new ForbiddenException(
         'Tài khoản này không thể thay đổi trạng thái tại đây.',
       );
-    return serializable(this.db, async (tx) => {
+    let cancelledFiles: string[] = [];
+    const result = await serializable(this.db, async (tx) => {
       const user = await tx.user.findUnique({
         where: { id },
         select: {
@@ -309,8 +316,19 @@ export class AdminService {
           },
         },
       });
+      // Đình chỉ tài khoản thì bản chỉnh sửa hồ sơ đang chờ cũng hết hiệu lực.
+      cancelledFiles =
+        dto.status === 'SUSPENDED'
+          ? await cancelPendingProfileRevisions(
+              tx,
+              { userId: id },
+              'Hệ thống tự hủy do tài khoản bị tạm đình chỉ.',
+            )
+          : [];
       return updated;
     });
+    await deleteStoredFilesQuietly(this.storage, cancelledFiles);
+    return result;
   }
 
   async auditLogs({
@@ -375,6 +393,15 @@ export class AdminService {
           { b2bContract: { facility: { userId: facilityUserId } } },
         ]
       : null;
+    // Lỗi nền tảng do gia đình/bác sĩ gửi không hiển thị cho CSYT (chỉ khiếu nại CSYT tự gửi).
+    const hiddenForFacility: Prisma.ComplaintWhereInput | null = facilityUserId
+      ? {
+          NOT: {
+            complaintCategory: 'PLATFORM_SYSTEM_ERROR',
+            complainantUserId: { not: facilityUserId },
+          },
+        }
+      : null;
     const keywordOr: Prisma.ComplaintWhereInput[] | null = keyword
       ? [
           { complaintCode: { contains: keyword, mode: 'insensitive' } },
@@ -408,6 +435,7 @@ export class AdminService {
       : null;
     const where: Prisma.ComplaintWhereInput = {
       status,
+      ...(hiddenForFacility ? { NOT: hiddenForFacility.NOT } : {}),
       ...(complainantRole
         ? { complainantUser: { role: complainantRole } }
         : {}),
@@ -658,7 +686,7 @@ export class AdminService {
           resourceName: 'system_configurations',
           resourceId: 'REVENUE_RATES',
           clientIp: (ip ?? 'unknown').slice(0, 45),
-          metadata: {
+          details: {
             previous: {
               facilityRevenueRate: before.facilityRevenueRate,
               platformCommissionRate: before.platformCommissionRate,
@@ -729,7 +757,7 @@ export class AdminService {
           resourceName: 'Doctor',
           resourceId: doctor.id,
           clientIp: (ip ?? 'unknown').slice(0, 45),
-          metadata: {
+          details: {
             previousMaxPanel: doctor.maxPanelCapacity,
             newMaxPanel: dto.maxPanelCapacity,
             reason: dto.reason.trim(),

@@ -69,7 +69,7 @@ function requestEntity(
     !row.expectedAccountNumber ||
     !row.expectedGateway
   ) {
-    throw new ConflictException('Invoice is not a supported contract payment');
+    throw new ConflictException('Hóa đơn không phải khoản thanh toán hợp đồng được hỗ trợ');
   }
   return {
     id: row.id,
@@ -187,10 +187,10 @@ export class PrismaPaymentsSession implements PaymentsSession {
   private async contractEntity(row: ContractRow): Promise<BillingContract> {
     if (!row.billingSnapshot)
       throw new ConflictException(
-        'Signed billing terms have not been recorded',
+        'Điều khoản thanh toán đã ký chưa được ghi nhận',
       );
     if (row.isDemo !== (this.environment === 'TEST'))
-      throw new ConflictException('Contract/payment environment mismatch');
+      throw new ConflictException('Môi trường của hợp đồng và thanh toán không khớp');
     const activeCount = await this.tx.medicalContract.count({
       where: {
         doctorId: row.doctorId,
@@ -217,7 +217,7 @@ export class PrismaPaymentsSession implements PaymentsSession {
       snapshot.pricing.totalPriceVnd !== moneyToNumber(row.totalAmount)
     ) {
       throw new ConflictException(
-        'Contract snapshot does not match signed amount/package',
+        'Bản chụp hợp đồng không khớp với số tiền hoặc gói đã ký',
       );
     }
     const requirements = await this.buildContractRequirements(
@@ -521,10 +521,10 @@ export class PrismaPaymentsSession implements PaymentsSession {
     });
     if (!old)
       throw new NotFoundException(
-        'Create contracts through the signing workflow, not the payment API',
+        'Vui lòng tạo hợp đồng qua quy trình ký, không tạo qua API thanh toán',
       );
     if (old.isDemo !== (this.environment === 'TEST'))
-      throw new ConflictException('Contract/payment environment mismatch');
+      throw new ConflictException('Môi trường của hợp đồng và thanh toán không khớp');
     if (contract.addendumId) {
       await activateAddendumRights(this.tx, old.id, contract.addendumId);
       return;
@@ -669,11 +669,11 @@ export class PrismaPaymentsSession implements PaymentsSession {
     if (
       Object.values(fresh.requirements).some((v) => v === false || v === null)
     )
-      throw new ConflictException('Activation requirements changed');
+      throw new ConflictException('Điều kiện kích hoạt đã thay đổi');
     if (old.endDate <= new Date())
-      throw new ConflictException('Signed contract term has expired');
+      throw new ConflictException('Thời hạn hợp đồng đã ký đã hết');
     if (!old.doctorId) {
-      throw new ConflictException('Contract does not have an assigned doctor');
+      throw new ConflictException('Hợp đồng chưa có bác sĩ phụ trách');
     }
     await this.tx.doctor.update({
       where: { id: old.doctorId },

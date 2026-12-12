@@ -1,3 +1,4 @@
+import { effectiveContractEnd } from '../../../contracts/pricing/contract-makeup-grace';
 import {
   BadRequestException,
   ConflictException,
@@ -195,7 +196,7 @@ const CADENCE_CANDIDATE_SLOTS = [
 export function parseDateOnly(dateStr: string): Date {
   const parts = dateStr.split('-');
   if (parts.length !== 3)
-    throw new BadRequestException('Invalid date format (expected YYYY-MM-DD)');
+    throw new BadRequestException('Định dạng ngày không hợp lệ (yêu cầu YYYY-MM-DD)');
   const [y, m, d] = parts.map(Number);
   return new Date(Date.UTC(y, m - 1, d, 0, 0, 0, 0));
 }
@@ -216,7 +217,7 @@ export function parseTimeToDate(timeStr: string): Date {
     s < 0 ||
     s > 59
   ) {
-    throw new BadRequestException('Invalid time format');
+    throw new BadRequestException('Định dạng giờ không hợp lệ');
   }
   return new Date(Date.UTC(1970, 0, 1, h, m, s, 0));
 }
@@ -472,26 +473,26 @@ export class EncountersServiceImpl implements IEncountersService {
     dto: CreatePeriodicEncounterDto,
   ) {
     const contract = await session.findContract(dto.contractId);
-    if (!contract) throw new NotFoundException('Medical contract not found');
+    if (!contract) throw new NotFoundException('Không tìm thấy hợp đồng khám chữa bệnh');
     if (contract.contractStatus !== 'ACTIVE') {
       throw new BadRequestException(
-        'Contract is not active for scheduling examinations',
+        'Hợp đồng chưa hiệu lực nên không thể lên lịch khám',
       );
     }
 
     let doctorId = contract.doctorId;
     if (actor.role === 'DOCTOR') {
       const doc = await session.findDoctorByUserId(actor.id);
-      if (!doc) throw new NotFoundException('Doctor profile not found');
+      if (!doc) throw new NotFoundException('Không tìm thấy hồ sơ bác sĩ');
       if (contract.doctorId && contract.doctorId !== doc.id) {
         throw new ForbiddenException(
-          'You are not the assigned doctor for this contract',
+          'Bạn không phải bác sĩ phụ trách hợp đồng này',
         );
       }
       doctorId = doc.id;
     }
     if (!doctorId) {
-      throw new BadRequestException('Contract has no assigned doctor');
+      throw new BadRequestException('Hợp đồng chưa có bác sĩ phụ trách');
     }
 
     const requestedPatientIds = await this.resolveCoveredPatientIds(
@@ -519,7 +520,7 @@ export class EncountersServiceImpl implements IEncountersService {
       contract.remainingHomeVisits <= 0
     ) {
       throw new BadRequestException(
-        'Contract has no remaining Home Visit quota for periodic examination',
+        'Hợp đồng đã hết lượt khám tại nhà cho khám định kỳ',
       );
     }
     if (
@@ -527,7 +528,7 @@ export class EncountersServiceImpl implements IEncountersService {
       contract.remainingTelehealth <= 0
     ) {
       throw new BadRequestException(
-        'Contract has no remaining Telehealth quota for periodic examination',
+        'Hợp đồng đã hết lượt khám video cho khám định kỳ',
       );
     }
 
@@ -540,7 +541,7 @@ export class EncountersServiceImpl implements IEncountersService {
   ) {
     if (!['DOCTOR', 'ADMIN'].includes(actor.role)) {
       throw new ForbiddenException(
-        'Only the assigned doctor or admin can plan periodic examinations',
+        'Chỉ bác sĩ phụ trách hoặc Quản trị viên mới được lập lịch khám định kỳ',
       );
     }
 
@@ -617,16 +618,16 @@ export class EncountersServiceImpl implements IEncountersService {
     dto: CreateAdHocEncounterDto,
   ) {
     const contract = await session.findContract(dto.contractId);
-    if (!contract) throw new NotFoundException('Medical contract not found');
+    if (!contract) throw new NotFoundException('Không tìm thấy hợp đồng khám chữa bệnh');
     if (contract.contractStatus !== 'ACTIVE') {
-      throw new BadRequestException('Contract is not active');
+      throw new BadRequestException('Hợp đồng chưa có hiệu lực');
     }
     if (
       actor.role === 'FAMILY_REP' &&
       contract.familyUnit.representativeUserId !== actor.id
     ) {
       throw new ForbiddenException(
-        'You are not the representative of this contract',
+        'Bạn không phải người đại diện của hợp đồng này',
       );
     }
 
@@ -672,7 +673,7 @@ export class EncountersServiceImpl implements IEncountersService {
       visitScope !== EncounterVisitScope.FAMILY
     ) {
       throw new BadRequestException(
-        'At least one patientId is required for ad-hoc encounter',
+        'Cần ít nhất một người bệnh (patientId) cho buổi khám phát sinh',
       );
     }
     const participantIds =
@@ -681,7 +682,7 @@ export class EncountersServiceImpl implements IEncountersService {
         : contract.members.map((m) => m.patientId);
     if (!contract.doctorId) {
       throw new BadRequestException(
-        'No attending doctor assigned to this contract',
+        'Hợp đồng này chưa có bác sĩ phụ trách',
       );
     }
 
@@ -702,7 +703,7 @@ export class EncountersServiceImpl implements IEncountersService {
   ) {
     if (!['FAMILY_REP', 'ADMIN'].includes(actor.role)) {
       throw new ForbiddenException(
-        'Only family representatives or admin can submit ad-hoc examination requests',
+        'Chỉ người đại diện gia đình hoặc Quản trị viên mới được gửi yêu cầu khám phát sinh',
       );
     }
 
@@ -899,19 +900,19 @@ export class EncountersServiceImpl implements IEncountersService {
   ) {
     if (!['DOCTOR', 'ADMIN'].includes(actor.role)) {
       throw new ForbiddenException(
-        'Only the attending doctor or admin can finalize the examination schedule',
+        'Chỉ bác sĩ phụ trách hoặc Quản trị viên mới được chốt lịch khám',
       );
     }
 
     return this.repository.transaction(async (session) => {
       const encounter = await session.findEncounter(encounterId);
-      if (!encounter) throw new NotFoundException('Encounter not found');
+      if (!encounter) throw new NotFoundException('Không tìm thấy buổi khám');
 
       if (actor.role === 'DOCTOR') {
         const doc = await session.findDoctorByUserId(actor.id);
         if (!doc || doc.id !== encounter.doctorId) {
           throw new ForbiddenException(
-            'You are not the assigned doctor for this examination',
+            'Bạn không phải bác sĩ phụ trách buổi khám này',
           );
         }
       }
@@ -1066,15 +1067,15 @@ export class EncountersServiceImpl implements IEncountersService {
   ) {
     if (!['FAMILY_REP', 'DOCTOR', 'ADMIN'].includes(actor.role)) {
       throw new ForbiddenException(
-        'Only the family representative, attending doctor, or admin can confirm the schedule',
+        'Chỉ người đại diện gia đình, bác sĩ phụ trách hoặc Quản trị viên mới được xác nhận lịch',
       );
     }
 
     return this.runNotifiedTransaction(async (session) => {
       const encounter = await session.findEncounter(encounterId);
-      if (!encounter) throw new NotFoundException('Encounter not found');
+      if (!encounter) throw new NotFoundException('Không tìm thấy buổi khám');
       if (encounter.encounterStatus === EncounterStatus.CONFIRMED) {
-        throw new ConflictException('Encounter is already confirmed');
+        throw new ConflictException('Buổi khám đã được xác nhận');
       }
 
       if (
@@ -1082,14 +1083,14 @@ export class EncountersServiceImpl implements IEncountersService {
         encounter.contract.familyUnit.representativeUserId !== actor.id
       ) {
         throw new ForbiddenException(
-          'You are not authorized to confirm this encounter',
+          'Bạn không có quyền xác nhận buổi khám này',
         );
       }
       if (actor.role === 'DOCTOR') {
         const doc = await session.findDoctorByUserId(actor.id);
         if (!doc || doc.id !== encounter.doctorId) {
           throw new ForbiddenException(
-            'You are not the assigned doctor for this examination',
+            'Bạn không phải bác sĩ phụ trách buổi khám này',
           );
         }
       }
@@ -1108,7 +1109,7 @@ export class EncountersServiceImpl implements IEncountersService {
           );
         }
         throw new BadRequestException(
-          'To propose an alternative time, please use the reschedule endpoint',
+          'Để đề xuất thời gian khác, vui lòng dùng chức năng đổi lịch',
         );
       }
 
@@ -1208,14 +1209,14 @@ export class EncountersServiceImpl implements IEncountersService {
 
     return this.runNotifiedTransaction(async (session) => {
       const encounter = await session.findEncounter(encounterId);
-      if (!encounter) throw new NotFoundException('Encounter not found');
+      if (!encounter) throw new NotFoundException('Không tìm thấy buổi khám');
 
       if (
         actor.role === 'FAMILY_REP' &&
         encounter.contract.familyUnit.representativeUserId !== actor.id
       ) {
         throw new ForbiddenException(
-          'You are not authorized to cancel this encounter',
+          'Bạn không có quyền hủy buổi khám này',
         );
       }
       if (
@@ -1231,7 +1232,7 @@ export class EncountersServiceImpl implements IEncountersService {
         const doc = await session.findDoctorByUserId(actor.id);
         if (!doc || doc.id !== encounter.doctorId) {
           throw new ForbiddenException(
-            'You are not the assigned doctor for this encounter',
+            'Bạn không phải bác sĩ phụ trách buổi khám này',
           );
         }
       }
@@ -1387,6 +1388,7 @@ export class EncountersServiceImpl implements IEncountersService {
         scheduledDate: encounter.scheduledDate,
         scheduledTime: encounter.scheduledTime,
         slotWindow: encounter.slotWindow,
+        cancelReason: encounter.cancelReason,
       });
       if (now.getTime() < deadlines.sessionStartAt.getTime()) {
         const msg = 'Chưa đến khung giờ ca khám, chưa thể xác nhận bác sĩ đến.';
@@ -1596,6 +1598,7 @@ export class EncountersServiceImpl implements IEncountersService {
         scheduledDate: encounter.scheduledDate,
         scheduledTime: encounter.scheduledTime,
         slotWindow: encounter.slotWindow,
+        cancelReason: encounter.cancelReason,
       });
       const overdue =
         isRecordOverdue(deadlines, now) ||
@@ -1781,7 +1784,7 @@ export class EncountersServiceImpl implements IEncountersService {
     encounterId: string,
   ) {
     const encounter = await session.findEncounter(encounterId);
-    if (!encounter) throw new NotFoundException('Encounter not found');
+    if (!encounter) throw new NotFoundException('Không tìm thấy buổi khám');
 
     const canRescheduleConflictedRequested =
       encounter.encounterStatus === EncounterStatus.REQUESTED &&
@@ -1791,7 +1794,7 @@ export class EncountersServiceImpl implements IEncountersService {
       !canRescheduleConflictedRequested
     ) {
       throw new BadRequestException(
-        'Only CONFIRMED encounters can be rescheduled',
+        'Chỉ buổi khám đã được xác nhận mới có thể đổi lịch',
       );
     }
 
@@ -1800,7 +1803,7 @@ export class EncountersServiceImpl implements IEncountersService {
       encounter.contract.familyUnit.representativeUserId !== actor.id
     ) {
       throw new ForbiddenException(
-        'You are not authorized to reschedule this encounter',
+        'Bạn không có quyền đổi lịch buổi khám này',
       );
     }
     if (
@@ -1817,7 +1820,7 @@ export class EncountersServiceImpl implements IEncountersService {
       const doc = await session.findDoctorByUserId(actor.id);
       if (!doc || doc.id !== encounter.doctorId) {
         throw new ForbiddenException(
-          'You are not the assigned doctor for this encounter',
+          'Bạn không phải bác sĩ phụ trách buổi khám này',
         );
       }
     }
@@ -1825,7 +1828,7 @@ export class EncountersServiceImpl implements IEncountersService {
       const fac = await session.findFacilityByUserId(actor.id);
       if (!fac || fac.id !== encounter.contract.facilityId) {
         throw new ForbiddenException(
-          'You are not the facility for this encounter',
+          'Bạn không phải cơ sở y tế của buổi khám này',
         );
       }
       await this.assertFacilityHasOperationalB2bContract(session, fac.id);
@@ -1924,12 +1927,15 @@ export class EncountersServiceImpl implements IEncountersService {
           ),
         )
       : null;
-    const contractEnd = encounter.contract?.endDate
+    const contractEndSource = encounter.contract
+      ? effectiveContractEnd(encounter.contract)
+      : null;
+    const contractEnd = contractEndSource
       ? new Date(
           Date.UTC(
-            encounter.contract.endDate.getUTCFullYear(),
-            encounter.contract.endDate.getUTCMonth(),
-            encounter.contract.endDate.getUTCDate(),
+            contractEndSource.getUTCFullYear(),
+            contractEndSource.getUTCMonth(),
+            contractEndSource.getUTCDate(),
             0,
             0,
             0,
@@ -2204,7 +2210,7 @@ export class EncountersServiceImpl implements IEncountersService {
       )
     ) {
       throw new ForbiddenException(
-        'Only family representative, assigned doctor, healthcare facility, or admin can request reschedule',
+        'Chỉ người đại diện gia đình, bác sĩ phụ trách, cơ sở y tế hoặc Quản trị viên mới được yêu cầu đổi lịch',
       );
     }
 
@@ -2384,7 +2390,7 @@ export class EncountersServiceImpl implements IEncountersService {
 
     if (actor.role === 'FAMILY_REP') {
       if (request.familyDecision !== RescheduleDecision.PENDING) {
-        throw new ConflictException('Family decision has already been recorded');
+        throw new ConflictException('Quyết định của gia đình đã được ghi nhận');
       }
       updateData.familyDecision = decisionEnum;
       updateData.familyDecidedBy = actor.id;
@@ -2392,7 +2398,7 @@ export class EncountersServiceImpl implements IEncountersService {
       updateData.familyNote = noteValue;
     } else if (actor.role === 'DOCTOR') {
       if (request.doctorDecision !== RescheduleDecision.PENDING) {
-        throw new ConflictException('Doctor decision has already been recorded');
+        throw new ConflictException('Quyết định của bác sĩ đã được ghi nhận');
       }
       updateData.doctorDecision = decisionEnum;
       updateData.doctorDecidedBy = actor.id;
@@ -2492,12 +2498,12 @@ export class EncountersServiceImpl implements IEncountersService {
   ) {
     if (actor.role === 'HEALTHCARE_FACILITY') {
       throw new ForbiddenException(
-        'Reschedule decisions are handled directly between doctor and family; healthcare facilities monitor synchronized updates.',
+        'Việc quyết định đổi lịch do bác sĩ và gia đình trực tiếp thực hiện; cơ sở y tế chỉ theo dõi các cập nhật đồng bộ.',
       );
     }
     if (!['FAMILY_REP', 'DOCTOR', 'ADMIN'].includes(actor.role)) {
       throw new ForbiddenException(
-        'You are not authorized to review reschedule requests',
+        'Bạn không có quyền xem xét yêu cầu đổi lịch',
       );
     }
     const rejectReason =
@@ -2512,7 +2518,7 @@ export class EncountersServiceImpl implements IEncountersService {
       if (actor.role === 'HEALTHCARE_FACILITY') {
         const fac = await session.findFacilityByUserId(actor.id);
         if (!fac) {
-          throw new NotFoundException('Facility profile not found');
+          throw new NotFoundException('Không tìm thấy hồ sơ cơ sở y tế');
         }
         await this.assertFacilityHasOperationalB2bContract(session, fac.id);
       }
@@ -2522,11 +2528,11 @@ export class EncountersServiceImpl implements IEncountersService {
       }
 
       const encounter = await session.findEncounter(encounterId);
-      if (!encounter) throw new NotFoundException('Encounter not found');
+      if (!encounter) throw new NotFoundException('Không tìm thấy buổi khám');
 
       const request = await session.findRescheduleRequestById(requestId);
       if (!request || request.encounterId !== encounterId) {
-        throw new NotFoundException('Reschedule request not found');
+        throw new NotFoundException('Không tìm thấy yêu cầu đổi lịch');
       }
       if (request.status !== 'PENDING') {
         throw new ConflictException(
@@ -2539,14 +2545,14 @@ export class EncountersServiceImpl implements IEncountersService {
         encounter.contract.familyUnit.representativeUserId !== actor.id
       ) {
         throw new ForbiddenException(
-          'You are not authorized to decide this reschedule request',
+          'Bạn không có quyền quyết định yêu cầu đổi lịch này',
         );
       }
       if (actor.role === 'DOCTOR') {
         const doc = await session.findDoctorByUserId(actor.id);
         if (!doc || doc.id !== encounter.doctorId) {
           throw new ForbiddenException(
-            'You are not the assigned doctor for this encounter',
+            'Bạn không phải bác sĩ phụ trách buổi khám này',
           );
         }
       }
@@ -2702,7 +2708,7 @@ export class EncountersServiceImpl implements IEncountersService {
       if (actor.role === 'HEALTHCARE_FACILITY') {
         const fac = await session.findFacilityByUserId(actor.id);
         if (!fac) {
-          throw new NotFoundException('Facility profile not found');
+          throw new NotFoundException('Không tìm thấy hồ sơ cơ sở y tế');
         }
         await this.assertFacilityHasOperationalB2bContract(session, fac.id);
       }
@@ -2720,14 +2726,14 @@ export class EncountersServiceImpl implements IEncountersService {
       }
       if (actor.role === 'DOCTOR') {
         const doc = await session.findDoctorByUserId(actor.id);
-        if (!doc) throw new NotFoundException('Doctor profile not found');
+        if (!doc) throw new NotFoundException('Không tìm thấy hồ sơ bác sĩ');
         return session.findPendingRescheduleRequests({
           encounter: { doctorId: doc.id, ...contractFilter },
         });
       }
       if (actor.role === 'HEALTHCARE_FACILITY') {
         const fac = await session.findFacilityByUserId(actor.id);
-        if (!fac) throw new NotFoundException('Facility profile not found');
+        if (!fac) throw new NotFoundException('Không tìm thấy hồ sơ cơ sở y tế');
         await this.assertFacilityHasOperationalB2bContract(session, fac.id);
         return session.findPendingRescheduleRequests({
           encounter: {
@@ -2748,7 +2754,7 @@ export class EncountersServiceImpl implements IEncountersService {
   ) {
     if (!['DOCTOR', 'ADMIN'].includes(actor.role)) {
       throw new ForbiddenException(
-        'Only doctors or admin can access doctor timetable',
+        'Chỉ bác sĩ hoặc Quản trị viên mới được xem lịch làm việc của bác sĩ',
       );
     }
 
@@ -2756,7 +2762,7 @@ export class EncountersServiceImpl implements IEncountersService {
       let doctorId: string | undefined;
       if (actor.role === 'DOCTOR') {
         const doc = await session.findDoctorByUserId(actor.id);
-        if (!doc) throw new NotFoundException('Doctor profile not found');
+        if (!doc) throw new NotFoundException('Không tìm thấy hồ sơ bác sĩ');
         doctorId = doc.id;
       }
 
@@ -2800,7 +2806,7 @@ export class EncountersServiceImpl implements IEncountersService {
   ) {
     if (!['FAMILY_REP', 'ADMIN'].includes(actor.role)) {
       throw new ForbiddenException(
-        'Only family representatives or admin can access family timetable',
+        'Chỉ người đại diện gia đình hoặc Quản trị viên mới được xem lịch của gia đình',
       );
     }
 
@@ -2938,7 +2944,7 @@ export class EncountersServiceImpl implements IEncountersService {
       const encounter = await session.findEncounter(encounterId, {
         includeDoctorReview: canViewDoctorReview,
       });
-      if (!encounter) throw new NotFoundException('Encounter not found');
+      if (!encounter) throw new NotFoundException('Không tìm thấy buổi khám');
 
       // Authorization check
       if (
@@ -2946,14 +2952,14 @@ export class EncountersServiceImpl implements IEncountersService {
         encounter.contract.familyUnit.representativeUserId !== actor.id
       ) {
         throw new ForbiddenException(
-          'You are not authorized to view this encounter',
+          'Bạn không có quyền xem buổi khám này',
         );
       }
       if (actor.role === 'DOCTOR') {
         const doc = await session.findDoctorByUserId(actor.id);
         if (!doc || doc.id !== encounter.doctorId) {
           throw new ForbiddenException(
-            'You are not authorized to view this encounter',
+            'Bạn không có quyền xem buổi khám này',
           );
         }
       }
@@ -2961,7 +2967,7 @@ export class EncountersServiceImpl implements IEncountersService {
         const fac = await session.findFacilityByUserId(actor.id);
         if (!fac || fac.id !== encounter.contract.facilityId) {
           throw new ForbiddenException(
-            'You are not authorized to view this encounter',
+            'Bạn không có quyền xem buổi khám này',
           );
         }
         await this.assertFacilityHasOperationalB2bContract(session, fac.id);
@@ -2986,11 +2992,11 @@ export class EncountersServiceImpl implements IEncountersService {
 
     return this.repository.transaction(async (session) => {
       if (!session.findAdminEncounterDetail) {
-        throw new NotFoundException('Encounter not found');
+        throw new NotFoundException('Không tìm thấy buổi khám');
       }
       const encounter = await session.findAdminEncounterDetail(encounterId);
       if (!encounter) {
-        throw new NotFoundException('Encounter not found');
+        throw new NotFoundException('Không tìm thấy buổi khám');
       }
 
       const enriched = enrichEncounterWithScheduleMeta(encounter);
@@ -3137,7 +3143,7 @@ export class EncountersServiceImpl implements IEncountersService {
       const isMember = await session.isPatientInContract(pid, contractId);
       if (!isMember) {
         throw new BadRequestException(
-          'Patient is not a covered member of this contract',
+          'Người bệnh không thuộc danh sách thành viên của hợp đồng này',
         );
       }
     }
@@ -3231,11 +3237,11 @@ export class EncountersServiceImpl implements IEncountersService {
     return this.repository.transaction(async (session) => {
       const contract = await session.findContract(contractId);
       if (!contract) {
-        throw new NotFoundException(`Medical contract ${contractId} not found`);
+        throw new NotFoundException(`Không tìm thấy hợp đồng khám chữa bệnh ${contractId}`);
       }
       if (contract.contractStatus !== 'ACTIVE') {
         throw new BadRequestException(
-          'Contract is not active for cadence generation',
+          'Hợp đồng chưa hiệu lực nên không thể tạo lịch định kỳ',
         );
       }
 
@@ -3273,7 +3279,7 @@ export class EncountersServiceImpl implements IEncountersService {
 
       if (!contract.doctorId) {
         throw new BadRequestException(
-          'Contract has no assigned doctor for scheduling',
+          'Hợp đồng chưa có bác sĩ phụ trách để lên lịch',
         );
       }
 
@@ -3349,17 +3355,17 @@ export class EncountersServiceImpl implements IEncountersService {
   async finalizeCadenceSchedule(actor: AuthenticatedUser, contractId: string) {
     return this.repository.transaction(async (session) => {
       const contract = await session.findContract(contractId);
-      if (!contract) throw new NotFoundException('Medical contract not found');
+      if (!contract) throw new NotFoundException('Không tìm thấy hợp đồng khám chữa bệnh');
 
       if (actor.role === 'DOCTOR') {
         const doc = await session.findDoctorByUserId(actor.id);
         if (!doc || doc.id !== contract.doctorId) {
           throw new ForbiddenException(
-            'Only the assigned doctor can finalize cadence schedule',
+            'Chỉ bác sĩ phụ trách mới được chốt lịch định kỳ',
           );
         }
       } else if (actor.role !== 'ADMIN') {
-        throw new ForbiddenException('Forbidden');
+        throw new ForbiddenException('Bạn không có quyền thực hiện thao tác này');
       }
 
       const [encounters] = await session.findEncounters(
@@ -3497,22 +3503,22 @@ export class EncountersServiceImpl implements IEncountersService {
   async confirmCadenceSchedule(actor: AuthenticatedUser, contractId: string) {
     if (!['FAMILY_REP', 'ADMIN'].includes(actor.role)) {
       throw new ForbiddenException(
-        'Only the family representative or admin can confirm cadence schedule',
+        'Chỉ người đại diện gia đình hoặc Quản trị viên mới được xác nhận lịch định kỳ',
       );
     }
 
     return this.runNotifiedTransaction(async (session) => {
       const contract = await session.findContract(contractId);
-      if (!contract) throw new NotFoundException('Medical contract not found');
+      if (!contract) throw new NotFoundException('Không tìm thấy hợp đồng khám chữa bệnh');
       if (contract.contractStatus !== 'ACTIVE') {
-        throw new BadRequestException('Contract is not active');
+        throw new BadRequestException('Hợp đồng chưa có hiệu lực');
       }
       if (
         actor.role === 'FAMILY_REP' &&
         contract.familyUnit.representativeUserId !== actor.id
       ) {
         throw new ForbiddenException(
-          'You are not authorized to confirm this contract schedule',
+          'Bạn không có quyền xác nhận lịch của hợp đồng này',
         );
       }
 
@@ -3608,17 +3614,17 @@ export class EncountersServiceImpl implements IEncountersService {
   ) {
     return this.repository.transaction(async (session) => {
       const encounter = await session.findEncounter(encounterId);
-      if (!encounter) throw new NotFoundException('Encounter not found');
+      if (!encounter) throw new NotFoundException('Không tìm thấy buổi khám');
 
       if (actor.role === 'DOCTOR') {
         const doc = await session.findDoctorByUserId(actor.id);
         if (!doc || doc.id !== encounter.doctorId) {
           throw new ForbiddenException(
-            'Only assigned doctor can adjust cadence milestone',
+            'Chỉ bác sĩ phụ trách mới được điều chỉnh mốc lịch định kỳ',
           );
         }
       } else if (actor.role !== 'ADMIN') {
-        throw new ForbiddenException('Forbidden');
+        throw new ForbiddenException('Bạn không có quyền thực hiện thao tác này');
       }
 
       const parsed = parseEncounterScheduleMeta(encounter);
@@ -3704,7 +3710,7 @@ export class EncountersServiceImpl implements IEncountersService {
       if (actor.role === 'HEALTHCARE_FACILITY') {
         const fac = await session.findFacilityByUserId(actor.id);
         if (!fac) {
-          throw new NotFoundException('Facility profile not found');
+          throw new NotFoundException('Không tìm thấy hồ sơ cơ sở y tế');
         }
         await this.assertFacilityHasOperationalB2bContract(session, fac.id);
       }
@@ -3713,11 +3719,11 @@ export class EncountersServiceImpl implements IEncountersService {
         await this.expireStaleRescheduleRequests(tx);
       }
       const encounter = await session.findEncounter(encounterId);
-      if (!encounter) throw new NotFoundException('Encounter not found');
+      if (!encounter) throw new NotFoundException('Không tìm thấy buổi khám');
 
       const request = await session.findRescheduleRequestById(requestId);
       if (!request || request.encounterId !== encounterId) {
-        throw new NotFoundException('Reschedule request not found');
+        throw new NotFoundException('Không tìm thấy yêu cầu đổi lịch');
       }
       if (request.status !== 'PENDING') {
         throw new ConflictException(
@@ -3762,7 +3768,7 @@ export class EncountersServiceImpl implements IEncountersService {
     excludeEncounterId?: string,
   ) {
     if (!/^\d{4}-\d{2}$/.test(month)) {
-      throw new BadRequestException('month must be in YYYY-MM format');
+      throw new BadRequestException('Tháng phải có định dạng YYYY-MM');
     }
     const [yearStr, monthStr] = month.split('-');
     const year = Number(yearStr);
@@ -3775,7 +3781,7 @@ export class EncountersServiceImpl implements IEncountersService {
       if (actor.role === 'HEALTHCARE_FACILITY') {
         const fac = await session.findFacilityByUserId(actor.id);
         if (!fac) {
-          throw new NotFoundException('Facility profile not found');
+          throw new NotFoundException('Không tìm thấy hồ sơ cơ sở y tế');
         }
         await this.assertFacilityHasOperationalB2bContract(session, fac.id);
       }
@@ -3788,13 +3794,19 @@ export class EncountersServiceImpl implements IEncountersService {
       if (contractId && tx) {
         const c = await tx.medicalContract.findUnique({
           where: { id: contractId },
-          select: { familyId: true, startDate: true, endDate: true },
+          select: {
+            familyId: true,
+            startDate: true,
+            endDate: true,
+            makeupGraceUntil: true,
+          },
         });
         contractStartIso = c?.startDate
           ? c.startDate.toISOString().slice(0, 10)
           : null;
-        contractEndIso = c?.endDate
-          ? c.endDate.toISOString().slice(0, 10)
+        const effectiveEnd = c ? effectiveContractEnd(c) : null;
+        contractEndIso = effectiveEnd
+          ? effectiveEnd.toISOString().slice(0, 10)
           : null;
       }
 
@@ -4027,7 +4039,7 @@ export class EncountersServiceImpl implements IEncountersService {
     contractId?: string,
   ) {
     if (!/^\d{4}-\d{2}$/.test(month)) {
-      throw new BadRequestException('month must be in YYYY-MM format');
+      throw new BadRequestException('Tháng phải có định dạng YYYY-MM');
     }
     const [yearStr, monthStr] = month.split('-');
     const year = Number(yearStr);
@@ -4040,7 +4052,7 @@ export class EncountersServiceImpl implements IEncountersService {
       if (actor.role === 'HEALTHCARE_FACILITY') {
         const fac = await session.findFacilityByUserId(actor.id);
         if (!fac) {
-          throw new NotFoundException('Facility profile not found');
+          throw new NotFoundException('Không tìm thấy hồ sơ cơ sở y tế');
         }
         await this.assertFacilityHasOperationalB2bContract(session, fac.id);
       }
@@ -4058,13 +4070,14 @@ export class EncountersServiceImpl implements IEncountersService {
       if (contractId && tx) {
         const contract = await tx.medicalContract.findUnique({
           where: { id: contractId },
-          select: { startDate: true, endDate: true },
+          select: { startDate: true, endDate: true, makeupGraceUntil: true },
         });
         if (contract?.startDate) {
           contractStartIso = contract.startDate.toISOString().slice(0, 10);
         }
-        if (contract?.endDate) {
-          contractEndIso = contract.endDate.toISOString().slice(0, 10);
+        const effectiveEnd = contract ? effectiveContractEnd(contract) : null;
+        if (effectiveEnd) {
+          contractEndIso = effectiveEnd.toISOString().slice(0, 10);
           if (contractEndIso < maxDateIso) maxDateIso = contractEndIso;
         }
       }
@@ -4141,7 +4154,7 @@ export class EncountersServiceImpl implements IEncountersService {
     return this.repository.transaction(async (session) => {
       const encounter = await session.findEncounter(encounterId);
       if (!encounter) {
-        throw new NotFoundException('Encounter not found');
+        throw new NotFoundException('Không tìm thấy buổi khám');
       }
       if (actor.role === 'DOCTOR') {
         const doc = await session.findDoctorByUserId(actor.id);
@@ -4248,7 +4261,7 @@ export class EncountersServiceImpl implements IEncountersService {
       if (actor.role === 'HEALTHCARE_FACILITY') {
         const fac = await session.findFacilityByUserId(actor.id);
         if (!fac) {
-          throw new NotFoundException('Facility profile not found');
+          throw new NotFoundException('Không tìm thấy hồ sơ cơ sở y tế');
         }
         await this.assertFacilityHasOperationalB2bContract(session, fac.id);
       }

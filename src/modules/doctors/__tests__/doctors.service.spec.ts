@@ -12,6 +12,7 @@ import { StorageService } from '../../../core/services/storage.service';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 import { DoctorCredentialType, DoctorOnboardingStatus } from '@prisma/client';
 import ExcelJS from 'exceljs';
+import { ValidationException } from '../../../core/exceptions/api.exception';
 
 describe('DoctorsServiceImpl', () => {
   let service: DoctorsServiceImpl;
@@ -61,6 +62,7 @@ describe('DoctorsServiceImpl', () => {
     updatedAt: new Date(),
     facility: mockFacility,
     credentials: [],
+    user: { avatarUrl: 'avatars/doctor-user-uuid-1/a.jpg' },
   };
 
   beforeEach(async () => {
@@ -99,10 +101,12 @@ describe('DoctorsServiceImpl', () => {
       },
       doctor: {
         findUnique: jest.fn().mockResolvedValue(mockDoctor),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(mockDoctor),
         findMany: jest.fn().mockResolvedValue([mockDoctor]),
         count: jest.fn().mockResolvedValue(1),
         create: jest.fn().mockResolvedValue(mockDoctor),
         update: jest.fn().mockResolvedValue(mockDoctor),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       doctorCredential: {
         deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -356,6 +360,29 @@ describe('DoctorsServiceImpl', () => {
         }),
       );
     });
+
+    it('rejects experienceYears > 60 and bio > 2000 on ProvisionDoctorDto (B7)', async () => {
+      const { facilityId: _, ...baseDto } = dto;
+      const pipe = new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      });
+
+      await expect(
+        pipe.transform(
+          { ...baseDto, experienceYears: 999 },
+          { type: 'body', metatype: ProvisionDoctorDto },
+        ),
+      ).rejects.toMatchObject({ status: 400 });
+
+      await expect(
+        pipe.transform(
+          { ...baseDto, bio: 'a'.repeat(2001) },
+          { type: 'body', metatype: ProvisionDoctorDto },
+        ),
+      ).rejects.toMatchObject({ status: 400 });
+    });
   });
 
   describe('submitDoctorCredentials (STT 16 - UC-21)', () => {
@@ -413,6 +440,70 @@ describe('DoctorsServiceImpl', () => {
       });
     });
 
+    describe('ảnh đại diện bắt buộc', () => {
+      const avatar = {
+        buffer: Buffer.from('ffd8ffe000104a464946', 'hex'),
+        originalname: 'me.jpg',
+        size: 10,
+      } as Express.Multer.File;
+
+      it('thiếu ảnh và chưa có ảnh tự tải lên → 422 tại ô avatar, không tải tệp', async () => {
+        prismaService.doctor.findUnique.mockResolvedValue({
+          ...mockDoctor,
+          user: { avatarUrl: 'https://lh3.google.com/a.jpg' },
+        });
+
+        await expect(
+          service.submitDoctorCredentials(
+            doctorUser,
+            'doc-uuid-1',
+            credDto,
+            '127.0.0.1',
+            uploadedThreeFiles,
+          ),
+        ).rejects.toMatchObject({
+          status: 422,
+          invalidParams: [expect.objectContaining({ field: 'avatar' })],
+        });
+        expect((service as any).storage.uploadFile).not.toHaveBeenCalled();
+        expect(prismaService.doctor.update).not.toHaveBeenCalled();
+      });
+
+      it('có ảnh mới → tải vào avatars/{userId} và ghi vào tài khoản', async () => {
+        prismaService.doctor.findUnique.mockResolvedValue({
+          ...mockDoctor,
+          user: { avatarUrl: null },
+        });
+        (service as any).storage.uploadFile.mockImplementation(
+          async (_file: unknown, folder: string) => `${folder}/x.jpg`,
+        );
+
+        await service.submitDoctorCredentials(
+          doctorUser,
+          'doc-uuid-1',
+          credDto,
+          '127.0.0.1',
+          { ...uploadedThreeFiles, avatar: [avatar] },
+        );
+
+        expect(prismaService.user.update).toHaveBeenCalledWith({
+          where: { id: 'doctor-user-uuid-1' },
+          data: { avatarUrl: 'avatars/doctor-user-uuid-1/x.jpg' },
+        });
+      });
+
+      it('nộp lại khi đã có ảnh → giữ nguyên ảnh', async () => {
+        await service.submitDoctorCredentials(
+          doctorUser,
+          'doc-uuid-1',
+          credDto,
+          '127.0.0.1',
+          uploadedThreeFiles,
+        );
+        expect(prismaService.user.update).not.toHaveBeenCalled();
+      });
+    });
+
     it('should allow doctor to upload 3 real files, update profile, and transition to PENDING_FACILITY_REVIEW', async () => {
       const result = await service.submitDoctorCredentials(
         doctorUser,
@@ -431,8 +522,8 @@ describe('DoctorsServiceImpl', () => {
           data: expect.objectContaining({
             onboardingStatus: 'PENDING_FACILITY_REVIEW',
             rejectionReason: null,
-            academicTitle: 'ThS. BS.CKI',
-            // Có cả ThS và CKI → lấy mức cao nhất trong chuỗi.
+            // Chuẩn hoá về nhãn chuẩn: có cả ThS và CKI → lấy mức cao nhất (CKI).
+            academicTitle: 'BS.CKI',
             doctorDegree: 'CKI',
             experienceYears: 9,
           }),
@@ -464,7 +555,7 @@ describe('DoctorsServiceImpl', () => {
           '127.0.0.1',
           { cchnFile: [pdfFile] },
         ),
-      ).rejects.toThrow(BadRequestException);
+      ).rejects.toThrow(ValidationException);
     });
 
     it('should reject submission when uploaded file has spoofed/invalid magic bytes', async () => {
@@ -484,7 +575,7 @@ describe('DoctorsServiceImpl', () => {
             familyMedicineFile: [pdfFile],
           },
         ),
-      ).rejects.toThrow(BadRequestException);
+      ).rejects.toThrow(ValidationException);
     });
 
     it('should allow doctor to upload credentials using "me" alias', async () => {
@@ -606,7 +697,7 @@ describe('DoctorsServiceImpl', () => {
       );
     });
 
-    it('should throw BadRequestException if credential issueDate is in the future', async () => {
+    it('should throw ValidationException if credential issueDate is in the future', async () => {
       prismaService.doctor.findUnique.mockResolvedValue({
         ...mockDoctor,
         onboardingStatus: DoctorOnboardingStatus.PENDING_SUBMISSION,
@@ -631,7 +722,7 @@ describe('DoctorsServiceImpl', () => {
           '127.0.0.1',
           uploadedThreeFiles,
         ),
-      ).rejects.toThrow(BadRequestException);
+      ).rejects.toThrow(ValidationException);
     });
 
     it('should accept today issueDate in Vietnam timezone during 00:00–06:59 UTC+7', async () => {
@@ -684,7 +775,7 @@ describe('DoctorsServiceImpl', () => {
             '127.0.0.1',
             uploadedThreeFiles,
           ),
-        ).rejects.toThrow(BadRequestException);
+        ).rejects.toThrow(ValidationException);
       } finally {
         jest.useRealTimers();
       }
@@ -712,6 +803,10 @@ describe('DoctorsServiceImpl', () => {
       });
 
       prismaService.doctor.update.mockResolvedValue({
+        ...mockDoctor,
+        onboardingStatus: DoctorOnboardingStatus.FACILITY_VERIFIED,
+      });
+      prismaService.doctor.findUniqueOrThrow.mockResolvedValue({
         ...mockDoctor,
         onboardingStatus: DoctorOnboardingStatus.FACILITY_VERIFIED,
       });
@@ -813,6 +908,10 @@ describe('DoctorsServiceImpl', () => {
         ...mockDoctor,
         onboardingStatus: DoctorOnboardingStatus.PENDING_SUBMISSION,
       });
+      prismaService.doctor.findUniqueOrThrow.mockResolvedValue({
+        ...mockDoctor,
+        onboardingStatus: DoctorOnboardingStatus.PENDING_SUBMISSION,
+      });
 
       const result = await service.approveDoctorCredentialsByFacility(
         facilityUser,
@@ -897,6 +996,10 @@ describe('DoctorsServiceImpl', () => {
         ...mockDoctor,
         onboardingStatus: DoctorOnboardingStatus.ACTIVE,
       });
+      prismaService.doctor.findUniqueOrThrow.mockResolvedValue({
+        ...mockDoctor,
+        onboardingStatus: DoctorOnboardingStatus.ACTIVE,
+      });
 
       const result = await service.approveDoctorCredentialsByPlatform(
         adminUser,
@@ -950,6 +1053,10 @@ describe('DoctorsServiceImpl', () => {
         credentials: [{ id: 'cred-1' }],
       });
       prismaService.doctor.update.mockResolvedValue({
+        ...mockDoctor,
+        onboardingStatus: DoctorOnboardingStatus.ACTIVE,
+      });
+      prismaService.doctor.findUniqueOrThrow.mockResolvedValue({
         ...mockDoctor,
         onboardingStatus: DoctorOnboardingStatus.ACTIVE,
       });
@@ -1047,6 +1154,11 @@ describe('DoctorsServiceImpl', () => {
         onboardingStatus: DoctorOnboardingStatus.PENDING_SUBMISSION,
         rejectionReason: 'Số CCHN không hợp lệ',
       });
+      prismaService.doctor.findUniqueOrThrow.mockResolvedValue({
+        ...mockDoctor,
+        onboardingStatus: DoctorOnboardingStatus.PENDING_SUBMISSION,
+        rejectionReason: 'Số CCHN không hợp lệ',
+      });
 
       const result = await service.approveDoctorCredentialsByPlatform(
         adminUser,
@@ -1109,6 +1221,8 @@ describe('DoctorsServiceImpl', () => {
 
       expect(result).toBeDefined();
       expect(result.id).toBe('doc-uuid-1');
+      // Người thẩm định xem ảnh đã resolve ngay trong response chi tiết.
+      expect(result.avatarUrl).toContain('avatars/doctor-user-uuid-1/a.jpg');
     });
 
     it('should get own doctor profile when ID is me', async () => {
@@ -1230,7 +1344,7 @@ describe('DoctorsServiceImpl', () => {
             facilityId: mockFacility.id,
           }),
           include: expect.objectContaining({
-            user: { select: { email: true, phone: true } },
+            user: { select: { email: true, phone: true, avatarUrl: true } },
           }),
         }),
       );
@@ -1314,8 +1428,8 @@ describe('DoctorsServiceImpl', () => {
 
     it('classifies preview rows into NEW_VALID, EXISTING_SKIPPED, and INVALID (internal dup + partial conflict + other facility)', async () => {
       const file = await makeExcelFile([
-        ['BS Mới 1', 'new1@hospital.vn', '0911111111', 'Khoa Nhi', 'BS', 3, ''],
-        ['BS Cũ Đợt 1', 'old@hospital.vn', '0922222222', '', '', '', ''],
+        ['BS Mới Một', 'new1@hospital.vn', '0911111111', 'Khoa Nhi', 'BS', 3, ''],
+        ['BS Cũ Đợt Một', 'old@hospital.vn', '0922222222', '', '', '', ''],
         [
           'BS Trùng Trong File',
           'new1@hospital.vn',
@@ -1421,7 +1535,7 @@ describe('DoctorsServiceImpl', () => {
           doctors: [
             {
               rowNumber: 2,
-              doctorName: 'BS Thành Công 1',
+              doctorName: 'BS Thành Công Một',
               email: 'ok1@hospital.vn',
               phone: '0911111111',
             },
@@ -1459,7 +1573,7 @@ describe('DoctorsServiceImpl', () => {
 
     it('matches legacy 84/+84 DB phones and uppercase DB emails in preview and confirm', async () => {
       const file = await makeExcelFile([
-        ['BS Cũ Legacy 84', 'legacy@hospital.vn', '0912345678', '', '', '', ''],
+        ['BS Cũ Legacy', 'legacy@hospital.vn', '0912345678', '', '', '', ''],
       ]);
 
       prismaService.user.findMany.mockResolvedValueOnce([
@@ -1467,12 +1581,12 @@ describe('DoctorsServiceImpl', () => {
           id: 'u-legacy',
           email: 'LEGACY@HOSPITAL.VN',
           phone: '84912345678',
-          fullName: 'BS Cũ Legacy 84',
+          fullName: 'BS Cũ Legacy',
           role: 'DOCTOR',
           doctor: {
             id: 'doc-legacy',
             facilityId: mockFacility.id,
-            doctorName: 'BS Cũ Legacy 84',
+            doctorName: 'BS Cũ Legacy',
             onboardingStatus: DoctorOnboardingStatus.ACTIVE,
           },
         },
@@ -1513,7 +1627,7 @@ describe('DoctorsServiceImpl', () => {
           doctors: [
             {
               rowNumber: 2,
-              doctorName: 'BS Cũ Legacy 84',
+              doctorName: 'BS Cũ Legacy',
               email: 'other@hospital.vn',
               phone: '0912345678',
             },
@@ -1533,7 +1647,9 @@ describe('DoctorsServiceImpl', () => {
       representativeName: 'Nguyễn Văn Đại Diện',
       email: 'daily@benhvienmoi.vn',
       phone: '0987654321',
-      address: '15 Lê Lợi, Phường Bến Nghé, Quận 1, TP.HCM',
+      provinceName: 'Thành phố Hà Nội',
+      wardName: 'Phường Bạch Mai',
+      address: '15 Lê Lợi',
     };
 
     it('Admin tạo CSYT có chọn hạng → ghi nhận hạng đã xác nhận (verifiedAt/verifiedBy)', async () => {

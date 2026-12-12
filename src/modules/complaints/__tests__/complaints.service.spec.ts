@@ -198,7 +198,10 @@ describe('ComplaintsServiceImpl', () => {
         outcome: 'WARNING',
         notes: 'Cần xác minh từ CSYT trước khi ra phán quyết.',
       }),
-    ).rejects.toThrow(ConflictException);
+    ).rejects.toMatchObject({
+      errorCode: 'COMPLAINT_FACILITY_REVIEW_REQUIRED',
+      status: 409,
+    });
   });
 
   it('cho phép Admin xem/tải tệp bằng chứng thuộc hồ sơ khiếu nại và chặn khóa lạ hoặc người ngoài', async () => {
@@ -468,20 +471,20 @@ describe('ComplaintsServiceImpl', () => {
 
     const service = new ComplaintsServiceImpl(repo, storage);
 
-    // CSYT và Bác sĩ không xử lý lỗi hệ thống nền tảng
+    // CSYT và Bác sĩ không xem và không xử lý lỗi hệ thống nền tảng của gia đình (hồ sơ bị ẩn → 404)
     await expect(
       service.resolveComplaint(facilityUser, currentComplaint.id, {
         action: 'FACILITY_RESPONSE',
         notes: 'CSYT thử xác minh lỗi hệ thống nền tảng.',
       }),
-    ).rejects.toThrow(ConflictException);
+    ).rejects.toThrow(NotFoundException);
 
     await expect(
       service.resolveComplaint(doctorUser, currentComplaint.id, {
         action: 'DOCTOR_RESPONSE',
         notes: 'Bác sĩ thử giải trình lỗi hệ thống nền tảng.',
       }),
-    ).rejects.toThrow(ConflictException);
+    ).rejects.toThrow(NotFoundException);
 
     // Admin gửi kết quả giải quyết trực tiếp cho gia đình KHÔNG cần facilityReviewedAt
     const resolved = await service.resolveComplaint(

@@ -6,7 +6,7 @@ export class GoogleTokenLoginDto {
     description: 'Google ID Token (JWT) nhận từ Google Identity Services',
   })
   @IsString()
-  @IsNotEmpty({ message: 'Google ID token is required' })
+  @IsNotEmpty({ message: 'Mã định danh Google là bắt buộc' })
   idToken!: string;
 
   @ApiPropertyOptional({

@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsInt,
   IsNotEmpty,
@@ -124,6 +125,24 @@ export class MatchDoctorsIntakeDto {
   @IsString()
   @MaxLength(1500)
   careDescription?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Cho phép gợi ý bác sĩ ở quận/phường lân cận trong cùng thành phố',
+    default: true,
+  })
+  @IsOptional()
+  @IsBoolean()
+  includeNearbyAreas?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Sử dụng tóm tắt sức khỏe gia đình đã ẩn danh (không PII) để chấm điểm',
+    default: true,
+  })
+  @IsOptional()
+  @IsBoolean()
+  useFamilyHealthProfile?: boolean;
 }
 
 export class AssignQueueDoctorDto {

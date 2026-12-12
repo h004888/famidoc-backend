@@ -881,7 +881,7 @@ export class PaymentsServiceImpl implements IPaymentsService {
       ? parseSePayDate(item.transaction_date)
       : new Date(item.transaction_date);
     if (!Number.isFinite(transactionAt.getTime()))
-      throw new BadRequestException('Invalid SePay API transaction_date');
+      throw new BadRequestException('transaction_date của SePay API không hợp lệ');
     const testDelivery = this.configurationTests
       ? await this.configurationTests.dispatch({
           environment: this.config.getEnvironment(),
@@ -935,7 +935,7 @@ export class PaymentsServiceImpl implements IPaymentsService {
       };
     }
     if (!Number.isSafeInteger(amount) || amount < 0)
-      throw new BadRequestException('Invalid SePay API transaction amount');
+      throw new BadRequestException('Số tiền giao dịch của SePay API không hợp lệ');
     const result = await this.handleIncomingTransaction({
       providerTransactionId: `sepay-v2:${item.id}`,
       apiTransactionId: item.id,
@@ -1034,7 +1034,7 @@ export class PaymentsServiceImpl implements IPaymentsService {
         };
       }
       // Sau đối chiếu, payment chắc chắn tồn tại. Không gộp các khoản thiếu/thừa để tự trả đủ.
-      if (!payment) throw new NotFoundException('Payment request not found');
+      if (!payment) throw new NotFoundException('Không tìm thấy yêu cầu thanh toán');
       record.outcome = TransactionOutcome.MATCHED;
       payment.status = PaymentRequestStatus.PAID;
       payment.paidAt = new Date(
@@ -1098,7 +1098,7 @@ export class PaymentsServiceImpl implements IPaymentsService {
         !this.isSameBankTransaction(previous, incoming)
       ) {
         throw new ConflictException(
-          'Provider transaction ID reused with different data',
+          'Mã giao dịch của nhà cung cấp bị dùng lại với dữ liệu khác',
         );
       }
       // Retry đúng dữ liệu chỉ trả kết quả cũ, không cộng tiền hay kéo dài hợp đồng.

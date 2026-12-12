@@ -1,7 +1,8 @@
 ﻿<#
 .SYNOPSIS
-  Menu PowerShell kiểm thử DEV: tìm kiếm theo Email gia đình / Số hợp đồng
-  và đổi ngày, khung giờ (MORNING / AFTERNOON) cho buổi khám tại nhà (HOME_VISIT).
+  Menu PowerShell kiểm thử DEV: tìm kiếm buổi khám tại nhà (HOME_VISIT)
+  theo Email gia đình / Số hợp đồng / Encounter ID, đổi ngày + khoảng giờ
+  bắt đầu–kết thúc thay thế, và mở lại trạng thái để gia đình xác nhận bác sĩ đến.
 #>
 
 [CmdletBinding()]
@@ -50,6 +51,21 @@ function Read-Prompt {
   return [string]$val
 }
 
+function Parse-TimeHms {
+  param([string]$Raw)
+  $trimmed = $Raw.Trim()
+  if (-not ($trimmed -match '^(\d{1,2}):(\d{2})(?::(\d{2}))?$')) {
+    return $null
+  }
+  $hh = [int]$Matches[1]
+  $mm = [int]$Matches[2]
+  $ss = if ($Matches[3]) { [int]$Matches[3] } else { 0 }
+  if ($hh -lt 0 -or $hh -gt 23 -or $mm -lt 0 -or $mm -gt 59 -or $ss -lt 0 -or $ss -gt 59) {
+    return $null
+  }
+  return ("{0:D2}:{1:D2}:{2:D2}" -f $hh, $mm, $ss)
+}
+
 function Invoke-PgPython {
   param(
     [hashtable]$Db,
@@ -93,11 +109,23 @@ function Find-HomeVisits {
   )
 
   $py = @'
-import json, os, sys, psycopg2
+import json, os, re, sys, psycopg2
 from psycopg2.extras import RealDictCursor
 
 mode = sys.argv[1]
 kw = sys.argv[2] if len(sys.argv) > 2 else ""
+
+def extract_dev_window(cancel_reason):
+    if not cancel_reason:
+        return None, None
+    m = re.match(r"^\[SCHEDULE_META:(\{[^\n]*?\})\]", cancel_reason)
+    if not m:
+        return None, None
+    try:
+        meta = json.loads(m.group(1))
+        return meta.get("devSessionStart"), meta.get("devSessionEnd")
+    except Exception:
+        return None, None
 
 conn = psycopg2.connect(
     host=os.environ["PG_HOST"],
@@ -113,7 +141,7 @@ try:
                 e.id::text AS encounter_id,
                 mc.id::text AS contract_id,
                 mc.contract_number,
-                mc.contract_status::text,
+                mc.contract_status::text AS contract_status,
                 u.email AS family_email,
                 u.full_name AS family_name,
                 sp.package_name,
@@ -124,6 +152,7 @@ try:
                 COALESCE(e.slot_window, 'MORNING') AS slot_window,
                 e.encounter_status::text AS encounter_status,
                 e.family_confirmed_arrival_at::text AS arrival_confirmed_at,
+                e.doctor_completed_at::text AS doctor_completed_at,
                 e.cancel_reason
             FROM encounters e
             JOIN medical_contracts mc ON mc.id = e.contract_id
@@ -143,6 +172,10 @@ try:
         else:
             cur.execute(base_sql + " AND e.encounter_status NOT IN ('CANCELLED', 'COMPLETED') ORDER BY e.scheduled_date ASC, e.created_at DESC LIMIT 15")
         rows = cur.fetchall()
+        for r in rows:
+            ds, de = extract_dev_window(r.get("cancel_reason"))
+            r["dev_session_start"] = ds
+            r["dev_session_end"] = de
         print(json.dumps(rows, ensure_ascii=True))
 finally:
     conn.close()
@@ -163,7 +196,8 @@ function Apply-Reschedule {
     [string]$TargetDate,
     [string]$TargetTime,
     [string]$TargetSlot,
-    [bool]$ResetForRetest
+    [string]$DevStartTime = "",
+    [string]$DevEndTime = ""
   )
 
   $py = @'
@@ -174,24 +208,37 @@ encounter_id = sys.argv[1]
 target_date = sys.argv[2]
 target_time = sys.argv[3]
 target_slot = sys.argv[4]
-reset_retest = sys.argv[5].lower() == "true"
+dev_start = sys.argv[5].strip()
+dev_end = sys.argv[6].strip()
 
 slot_label = "Khung Sáng 08:00-11:30" if target_slot == "MORNING" else "Khung Chiều 13:30-17:30"
 
-def rebuild_cancel_reason(raw, next_slot):
-    if not raw:
-        return None
-    m = re.match(r"^\[SCHEDULE_META:(\{[^\n]*?\})\]\s*([\s\S]*)$", raw)
-    if not m:
-        return raw
-    try:
-        meta = json.loads(m.group(1))
-        meta["slotWindow"] = next_slot
-        note = re.sub(r"\(Khung (Sáng 08:00-11:30|Chiều 13:30-17:30)\)", f"({slot_label})", m.group(2)).strip()
-        meta_str = json.dumps(meta, ensure_ascii=False, separators=(",", ":"))
-        return f"[SCHEDULE_META:{meta_str}] {note}".strip()
-    except Exception:
-        return raw
+def rebuild_cancel_reason(raw, next_slot, d_start, d_end):
+    meta = {"stage": "AUTO_CONFIRMED", "slotWindow": next_slot}
+    note = ""
+    if raw:
+        m = re.match(r"^\[SCHEDULE_META:(\{[^\n]*?\})\]\s*([\s\S]*)$", raw)
+        if m:
+            try:
+                loaded = json.loads(m.group(1))
+                if isinstance(loaded, dict):
+                    meta = loaded
+            except Exception:
+                pass
+            note = re.sub(r"\(Khung (Sáng 08:00-11:30|Chiều 13:30-17:30)\)", f"({slot_label})", m.group(2)).strip()
+        else:
+            note = raw.strip()
+
+    meta["slotWindow"] = next_slot
+    if d_start and d_end:
+        meta["devSessionStart"] = d_start
+        meta["devSessionEnd"] = d_end
+    else:
+        meta.pop("devSessionStart", None)
+        meta.pop("devSessionEnd", None)
+
+    meta_str = json.dumps(meta, ensure_ascii=False, separators=(",", ":"))
+    return f"[SCHEDULE_META:{meta_str}] {note}".strip()
 
 conn = psycopg2.connect(
     host=os.environ["PG_HOST"],
@@ -204,9 +251,11 @@ try:
     with conn:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute("""
-                SELECT id::text, contract_id::text, doctor_id::text, cancel_reason
-                FROM encounters
-                WHERE id = %s AND encounter_type = 'HOME_VISIT'
+                SELECT e.id::text, e.contract_id::text, e.doctor_id::text, e.cancel_reason,
+                       mc.contract_status::text AS contract_status
+                FROM encounters e
+                JOIN medical_contracts mc ON mc.id = e.contract_id
+                WHERE e.id = %s AND e.encounter_type = 'HOME_VISIT'
             """, (encounter_id,))
             enc = cur.fetchone()
             if not enc:
@@ -230,31 +279,26 @@ try:
             if d_conflict:
                 raise RuntimeError(f"Xung đột (doctor_id, slot_date, slot_window): bác sĩ đã có ca {target_slot} ngày {target_date}.")
 
-            next_cancel_reason = rebuild_cancel_reason(enc["cancel_reason"], target_slot)
-            if reset_retest:
-                cur.execute("""
-                    UPDATE encounters
-                    SET scheduled_date = %s::date,
-                        scheduled_time = %s::time,
-                        slot_window = %s,
-                        cancel_reason = %s,
-                        encounter_status = 'CONFIRMED',
-                        family_confirmed_arrival_at = NULL,
-                        record_overdue_at = NULL,
-                        updated_at = NOW()
-                    WHERE id = %s
-                """, (target_date, target_time, target_slot, next_cancel_reason, encounter_id))
-            else:
-                cur.execute("""
-                    UPDATE encounters
-                    SET scheduled_date = %s::date,
-                        scheduled_time = %s::time,
-                        slot_window = %s,
-                        cancel_reason = %s,
-                        record_overdue_at = NULL,
-                        updated_at = NOW()
-                    WHERE id = %s
-                """, (target_date, target_time, target_slot, next_cancel_reason, encounter_id))
+            next_cancel_reason = rebuild_cancel_reason(enc["cancel_reason"], target_slot, dev_start, dev_end)
+
+            # Luôn mở lại trạng thái CONFIRMED để gia đình có thể xác nhận bác sĩ đến
+            cur.execute("""
+                UPDATE encounters
+                SET scheduled_date = %s::date,
+                    scheduled_time = %s::time,
+                    slot_window = %s,
+                    cancel_reason = %s,
+                    encounter_status = 'CONFIRMED',
+                    family_confirmed_arrival_at = NULL,
+                    doctor_completed_at = NULL,
+                    record_overdue_at = NULL,
+                    reminder_21h_sent_at = NULL,
+                    overdue_escalated_at = NULL,
+                    on_the_way_at = NULL,
+                    arrived_at = NULL,
+                    updated_at = NOW()
+                WHERE id = %s
+            """, (target_date, target_time, target_slot, next_cancel_reason, encounter_id))
 
             cur.execute("SELECT id::text FROM doctor_slot_bookings WHERE encounter_id = %s", (encounter_id,))
             booking = cur.fetchone()
@@ -274,8 +318,18 @@ finally:
     conn.close()
 '@
 
-  $flag = if ($ResetForRetest) { "true" } else { "false" }
-  return (Invoke-PgPython -Db $Db -PyCode $py -ExtraArgs @($EncounterId, $TargetDate, $TargetTime, $TargetSlot, $flag))
+  return (Invoke-PgPython -Db $Db -PyCode $py -ExtraArgs @($EncounterId, $TargetDate, $TargetTime, $TargetSlot, $DevStartTime, $DevEndTime))
+}
+
+function Format-WindowLabel {
+  param($Visit)
+  if ($Visit.dev_session_start -and $Visit.dev_session_end) {
+    return "DEV $($Visit.dev_session_start.Substring(0,5))-$($Visit.dev_session_end.Substring(0,5)) ($($Visit.slot_window))"
+  }
+  if ($Visit.slot_window -eq "AFTERNOON") {
+    return "AFTERNOON (13:30-17:30)"
+  }
+  return "MORNING (08:00-11:30)"
 }
 
 function Show-VisitsTable {
@@ -289,8 +343,9 @@ function Show-VisitsTable {
     $v = $Visits[$i]
     $idx = $i + 1
     $arrival = if ($v.arrival_confirmed_at) { "Đã check-in" } else { "Chưa check-in" }
-    Write-Host ("[{0}] {1} {2} | {3} | {4} ({5})" -f $idx, $v.scheduled_date, $v.scheduled_time, $v.slot_window, $v.encounter_status, $arrival) -ForegroundColor Cyan
-    Write-Host ("    Email: {0} ({1}) | HĐ: {2} | Gói: {3}" -f $v.family_email, $v.family_name, $v.contract_number, $v.package_name)
+    $windowLabel = Format-WindowLabel -Visit $v
+    Write-Host ("[{0}] {1} {2} | {3} | {4} ({5})" -f $idx, $v.scheduled_date, $v.scheduled_time, $windowLabel, $v.encounter_status, $arrival) -ForegroundColor Cyan
+    Write-Host ("    Email: {0} ({1}) | HĐ: {2} [{3}] | Gói: {4}" -f $v.family_email, $v.family_name, $v.contract_number, $v.contract_status, $v.package_name)
     Write-Host ("    Bác sĩ: {0} | Encounter ID: {1}" -f $v.doctor_name, $v.encounter_id) -ForegroundColor DarkGray
   }
 }
@@ -301,7 +356,7 @@ function Prompt-RescheduleFlow {
     [array]$Visits
   )
   if (-not $Visits -or $Visits.Count -eq 0) { return }
-  $pickRaw = Read-Prompt "`nNhập số thứ tự buổi khám muốn đổi (Enter để quay lại)"
+  $pickRaw = Read-Prompt "`nNhập số thứ tự buổi khám muốn sửa (Enter để quay lại)"
   if ([string]::IsNullOrWhiteSpace($pickRaw)) { return }
   if (-not ($pickRaw -match '^\d+$')) {
     Write-Host "[!] Số thứ tự không hợp lệ." -ForegroundColor Red
@@ -314,6 +369,10 @@ function Prompt-RescheduleFlow {
   }
   $target = $Visits[$pick - 1]
 
+  if ($target.contract_status -ne "ACTIVE") {
+    Write-Host "[CẢNH BÁO] Hợp đồng đang ở trạng thái '$($target.contract_status)' (không phải ACTIVE). Gia đình sẽ chưa bấm xác nhận bác sĩ đến được nếu hợp đồng chưa ACTIVE." -ForegroundColor Yellow
+  }
+
   $todayVn = (Get-Date).ToUniversalTime().AddHours(7).ToString("yyyy-MM-dd")
   $dateInput = Read-Prompt "Nhập ngày mới (YYYY-MM-DD), gõ 'T' cho hôm nay ($todayVn), Enter để giữ ($($target.scheduled_date))"
   if ([string]::IsNullOrWhiteSpace($dateInput)) {
@@ -323,16 +382,29 @@ function Prompt-RescheduleFlow {
   } else {
     $nextDate = $dateInput.Trim()
   }
-  if (-not ($nextDate -match '^\d{4}-\d{2}-\d{2}$')) {
-    Write-Host "[!] Định dạng ngày không hợp lệ (cần YYYY-MM-DD)." -ForegroundColor Red
+  $parsedDate = [datetime]::MinValue
+  if (-not [datetime]::TryParseExact($nextDate, "yyyy-MM-dd", [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$parsedDate)) {
+    Write-Host "[!] Ngày không hợp lệ (cần YYYY-MM-DD hợp lệ)." -ForegroundColor Red
     return
   }
 
-  Write-Host "Chọn khung giờ: [1] MORNING (08:00-11:30)  [2] AFTERNOON (13:30-17:30)  [3] Custom giờ linh hoạt (HH:mm)  [Enter] Giữ nguyên ($($target.scheduled_time) | $($target.slot_window))"
+  $currentWindow = Format-WindowLabel -Visit $target
+  Write-Host "`nChọn khung giờ:"
+  Write-Host "  [1] Khung Sáng mặc định (08:00 - 11:30)"
+  Write-Host "  [2] Khung Chiều mặc định (13:30 - 17:30)"
+  Write-Host "  [3] Nhập khoảng giờ bắt đầu & kết thúc thay thế (VD: 00:00 -> 02:00)"
+  Write-Host "  [Enter] Giữ nguyên ($currentWindow)"
   $slotInput = Read-Prompt "Lựa chọn khung giờ"
+
+  $nextDevStart = ""
+  $nextDevEnd = ""
   if ([string]::IsNullOrWhiteSpace($slotInput)) {
     $nextSlot = $target.slot_window
     $nextTime = $target.scheduled_time
+    if ($target.dev_session_start -and $target.dev_session_end) {
+      $nextDevStart = [string]$target.dev_session_start
+      $nextDevEnd = [string]$target.dev_session_end
+    }
   } elseif ($slotInput.Trim() -eq "1") {
     $nextSlot = "MORNING"
     $nextTime = "08:00:00"
@@ -340,35 +412,45 @@ function Prompt-RescheduleFlow {
     $nextSlot = "AFTERNOON"
     $nextTime = "13:30:00"
   } elseif ($slotInput.Trim() -eq "3") {
-    $timeRaw = (Read-Prompt "Nhập giờ muốn đặt (VD: 09:30, 14:15, 19:00 hoặc HH:mm:ss)").Trim()
-    if (-not ($timeRaw -match '^(\d{1,2}):(\d{2})(?::(\d{2}))?$')) {
-      Write-Host "[!] Định dạng giờ không hợp lệ (cần HH:mm hoặc HH:mm:ss)." -ForegroundColor Red
+    $startRaw = Read-Prompt "Nhập giờ BẮT ĐẦU mới (HH:mm hoặc HH:mm:ss, VD: 00:00)"
+    $startHms = Parse-TimeHms -Raw $startRaw
+    if (-not $startHms) {
+      Write-Host "[!] Giờ bắt đầu không hợp lệ (cần HH:mm từ 00:00 đến 23:59)." -ForegroundColor Red
       return
     }
-    $hh = [int]$Matches[1]
-    $mm = [int]$Matches[2]
-    $ss = if ($Matches[3]) { [int]$Matches[3] } else { 0 }
-    if ($hh -lt 0 -or $hh -gt 23 -or $mm -lt 0 -or $mm -gt 59 -or $ss -lt 0 -or $ss -gt 59) {
-      Write-Host "[!] Giờ/phút/giây ngoài phạm vi hợp lệ (00:00:00 - 23:59:59)." -ForegroundColor Red
+    $endRaw = Read-Prompt "Nhập giờ KẾT THÚC mới (HH:mm hoặc HH:mm:ss, VD: 02:00)"
+    $endHms = Parse-TimeHms -Raw $endRaw
+    if (-not $endHms) {
+      Write-Host "[!] Giờ kết thúc không hợp lệ (cần HH:mm từ 00:00 đến 23:59)." -ForegroundColor Red
       return
     }
-    $nextTime = "{0:D2}:{1:D2}:{2:D2}" -f $hh, $mm, $ss
-    $nextSlot = if ($hh -lt 12) { "MORNING" } else { "AFTERNOON" }
+    if ($startHms -ge $endHms) {
+      Write-Host "[!] Giờ bắt đầu ($startHms) phải nhỏ hơn giờ kết thúc ($endHms)." -ForegroundColor Red
+      return
+    }
+    $nextTime = $startHms
+    $startHour = [int]($startHms.Split(':')[0])
+    $nextSlot = if ($startHour -lt 12) { "MORNING" } else { "AFTERNOON" }
+    $nextDevStart = $startHms
+    $nextDevEnd = $endHms
   } else {
     Write-Host "[!] Lựa chọn khung giờ không hợp lệ." -ForegroundColor Red
     return
   }
 
-  $resetInput = Read-Prompt "Reset trạng thái về CONFIRMED & xóa check-in để test lại từ đầu? [y/N]"
-  $resetFlag = $resetInput.Trim().ToLower() -in @("y", "yes")
+  $newWindowText = if ($nextDevStart -and $nextDevEnd) {
+    "$nextDevStart - $nextDevEnd (slot: $nextSlot)"
+  } else {
+    if ($nextSlot -eq "AFTERNOON") { "13:30:00 - 17:30:00 (AFTERNOON)" } else { "08:00:00 - 11:30:00 (MORNING)" }
+  }
 
   Write-Host "`n--- XÁC NHẬN THAY ĐỔI ---" -ForegroundColor Yellow
-  Write-Host "Email gia đình : $($target.family_email)"
-  Write-Host "Hợp đồng       : $($target.contract_number)"
-  Write-Host "Encounter ID   : $($target.encounter_id)"
-  Write-Host "Lịch cũ        : $($target.scheduled_date) $($target.scheduled_time) | $($target.slot_window)"
-  Write-Host "Lịch mới       : $nextDate $nextTime | $nextSlot" -ForegroundColor Green
-  Write-Host "Reset check-in : $resetFlag"
+  Write-Host "Email gia đình   : $($target.family_email)"
+  Write-Host "Hợp đồng         : $($target.contract_number) [$($target.contract_status)]"
+  Write-Host "Encounter ID     : $($target.encounter_id)"
+  Write-Host "Lịch cũ          : $($target.scheduled_date) $($target.scheduled_time) | $currentWindow"
+  Write-Host "Lịch mới         : $nextDate | $newWindowText" -ForegroundColor Green
+  Write-Host "Mở xác nhận đến  : CONFIRMED (xóa check-in & hoàn tất cũ để gia đình xác nhận bác sĩ đến)" -ForegroundColor Green
   $confirm = Read-Prompt "Xác nhận ghi vào DB? [y/N]"
   if ($confirm.Trim().ToLower() -notin @("y", "yes")) {
     Write-Host "Đã hủy thao tác." -ForegroundColor Yellow
@@ -376,8 +458,8 @@ function Prompt-RescheduleFlow {
   }
 
   try {
-    $null = Apply-Reschedule -Db $Db -EncounterId $target.encounter_id -TargetDate $nextDate -TargetTime $nextTime -TargetSlot $nextSlot -ResetForRetest $resetFlag
-    Write-Host "[OK] Đã cập nhật đồng bộ encounters và doctor_slot_bookings!" -ForegroundColor Green
+    $null = Apply-Reschedule -Db $Db -EncounterId $target.encounter_id -TargetDate $nextDate -TargetTime $nextTime -TargetSlot $nextSlot -DevStartTime $nextDevStart -DevEndTime $nextDevEnd
+    Write-Host "[OK] Đã cập nhật lịch + khoảng giờ mới và mở lại xác nhận bác sĩ đến cho gia đình!" -ForegroundColor Green
   }
   catch {
     Write-Host "[LỖI] $($_.Exception.Message)" -ForegroundColor Red
@@ -396,7 +478,7 @@ catch {
 $lastResults = @()
 while ($true) {
   Write-Host "`n============================================================" -ForegroundColor DarkCyan
-  Write-Host " FAMIDOC DEV - MENU ĐỔI LỊCH KHÁM TẠI NHÀ (HOME_VISIT)" -ForegroundColor White
+  Write-Host " FAMIDOC DEV - ĐỔI KHUNG GIỜ & MỞ XÁC NHẬN ĐẾN (HOME_VISIT)" -ForegroundColor White
   Write-Host " DB: $($db.Host):$($db.Port)/$($db.Database)" -ForegroundColor DarkGray
   Write-Host "============================================================" -ForegroundColor DarkCyan
   Write-Host " [1] Tìm theo Email gia đình"
@@ -404,7 +486,7 @@ while ($true) {
   Write-Host " [3] Tìm theo Encounter ID"
   Write-Host " [4] Liệt kê 15 buổi khám tại nhà đang mở gần nhất"
   if ($lastResults.Count -gt 0) {
-    Write-Host " [5] Đổi ngày / khung giờ từ kết quả vừa tìm ($($lastResults.Count) buổi)" -ForegroundColor Green
+    Write-Host " [5] Chọn lại từ kết quả vừa tìm ($($lastResults.Count) buổi)" -ForegroundColor Green
   }
   Write-Host " [0] Thoát"
 

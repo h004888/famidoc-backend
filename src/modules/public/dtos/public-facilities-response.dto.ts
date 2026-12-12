@@ -37,6 +37,12 @@ export class PublicFacilityItemDto {
   })
   facilityTierName!: string | null;
 
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Ảnh đại diện của cơ sở y tế (URL dùng được ngay)',
+  })
+  imageUrl!: string | null;
+
   @ApiProperty({
     example: 8,
     description: 'Số lượng bác sĩ gia đình đang hoạt động tại cơ sở',

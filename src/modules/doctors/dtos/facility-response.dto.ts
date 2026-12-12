@@ -22,6 +22,9 @@ export class FacilityUserSummaryDto {
 }
 
 export class FacilityResponseDto {
+  @ApiPropertyOptional({ nullable: true, description: 'Ảnh đại diện (URL dùng được ngay)' })
+  avatarUrl?: string | null;
+
   @ApiProperty({ example: '3fa85f64-5717-4562-b3fc-2c963f66afa6' })
   id!: string;
 
@@ -42,8 +45,17 @@ export class FacilityResponseDto {
   })
   address!: string;
 
+  @ApiPropertyOptional({ nullable: true })
+  provinceName?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  wardName?: string | null;
+
   @ApiProperty({ example: '19001234' })
   hotline!: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  contactEmail?: string | null;
 
   @ApiProperty({ example: 'Vietcombank' })
   bankName!: string;

@@ -25,6 +25,7 @@ import { PricingPolicyModule } from './modules/pricing-policy/pricing-policy.mod
 import { AdminModule } from './modules/admin/admin.module';
 import { MatchingModule } from './modules/matching/matching.module';
 import { SupportCasesModule } from './modules/support-cases/support-cases.module';
+import { TechnicalIssuesModule } from './modules/technical-issues/technical-issues.module';
 import { Icd10Module } from './modules/icd10/icd10.module';
 import { DrugCatalogModule } from './modules/drug-catalog/drug-catalog.module';
 import { CareChatModule } from './modules/care-chat/care-chat.module';
@@ -54,6 +55,7 @@ import { CareChatModule } from './modules/care-chat/care-chat.module';
     AdminModule,
     MatchingModule,
     SupportCasesModule,
+    TechnicalIssuesModule,
     Icd10Module,
     DrugCatalogModule,
     CareChatModule,

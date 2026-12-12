@@ -105,7 +105,7 @@ export class SePayApiClient {
           continue;
         }
         throw new ServiceUnavailableException({
-          message: 'Cannot reach SePay API',
+          message: 'Không thể kết nối tới SePay API',
           code:
             error instanceof Error &&
             ['TimeoutError', 'AbortError'].includes(error.name)
@@ -131,7 +131,7 @@ export class SePayApiClient {
       }
       if (!response.ok)
         throw new ServiceUnavailableException(
-          `SePay API returned HTTP ${response.status}`,
+          `SePay API trả về HTTP ${response.status}`,
         );
 
       let body: SePayListResponse;
@@ -139,21 +139,21 @@ export class SePayApiClient {
         body = (await response.json()) as SePayListResponse;
       } catch {
         throw new ServiceUnavailableException(
-          'SePay API returned invalid JSON',
+          'SePay API trả về JSON không hợp lệ',
         );
       }
       if (body.status !== 'success' || !Array.isArray(body.data))
         throw new ServiceUnavailableException(
-          'SePay API response is malformed',
+          'Phản hồi của SePay API bị sai cấu trúc',
         );
       if (!body.data.every(isTransaction))
         throw new ServiceUnavailableException(
-          'SePay API returned an unsupported transaction payload',
+          'SePay API trả về dữ liệu giao dịch không được hỗ trợ',
         );
       const pagination = body.meta?.pagination;
       if (!pagination || typeof pagination.has_more !== 'boolean')
         throw new ServiceUnavailableException(
-          'SePay pagination metadata is missing',
+          'Thiếu thông tin phân trang của SePay',
         );
       return {
         transactions: body.data,
@@ -165,7 +165,7 @@ export class SePayApiClient {
       };
     }
     throw new ServiceUnavailableException(
-      `SePay API is unavailable${lastStatus ? ` (HTTP ${lastStatus})` : ''}`,
+      `SePay API hiện không khả dụng${lastStatus ? ` (HTTP ${lastStatus})` : ''}`,
     );
   }
 }

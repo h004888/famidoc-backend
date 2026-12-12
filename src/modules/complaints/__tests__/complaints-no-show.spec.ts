@@ -87,7 +87,7 @@ describe('ComplaintsServiceImpl (DOCTOR_ABSENT -> DISPUTED)', () => {
     await service.submitIncidentComplaint(doctorActor, {
       contractId: 'contract-1',
       encounterId: 'enc-1',
-      category: 'DOCTOR_ABSENT' as any,
+      category: 'FAMILY_NO_SHOW' as any,
       description: 'Bác sĩ gửi',
       evidenceKeys: [],
     });

@@ -78,6 +78,10 @@ describe('ContractLifecycleWorkerService (R1, R2, R3)', () => {
         where: {
           contractStatus: 'ACTIVE',
           endDate: { lt: new Date('2026-12-11T00:00:00.000Z') },
+          OR: [
+            { makeupGraceUntil: null },
+            { makeupGraceUntil: { lt: new Date('2026-12-11T00:00:00.000Z') } },
+          ],
         },
       }),
     );

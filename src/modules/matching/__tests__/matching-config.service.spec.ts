@@ -30,6 +30,8 @@ describe('MatchingConfigService & System One Admin Test (Tasks 4.3 & 4.4)', () =
     delete process.env.TYPESAFE_API_URL;
     delete process.env.TYPESAFE_API_KEY;
     delete process.env.TYPESAFE_JEV_MODEL;
+    delete process.env.JEV_FIT_WEIGHT;
+    delete process.env.JEV_VACANCY_WEIGHT;
   });
 
   afterEach(() => {
@@ -330,7 +332,101 @@ describe('MatchingConfigService & System One Admin Test (Tasks 4.3 & 4.4)', () =
     expect(res.outcome).toBe('MATCHED');
     if (res.outcome === 'MATCHED') {
       expect(res.rankingSource).toBe('AI');
-      expect(res.scores.compositeScore).toBeCloseTo(0.805, 3);
+      expect(res.scores.compositeScore).toBeCloseTo(0.7683, 3);
     }
+  });
+
+  it('returns comprehensive defaults including 0.9/0.1 weights when DB has no matching config', async () => {
+    const prismaMock: any = {
+      systemConfiguration: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+    };
+    const service = new MatchingConfigService(prismaMock);
+    const effective = await service.getEffectiveConfig();
+
+    expect(effective.fitWeight).toBe(0.9);
+    expect(effective.vacancyWeight).toBe(0.1);
+    expect((effective as any).tieBreakerMode).toBe('FIT_AND_AREA_FIRST');
+    expect((effective as any).defaultIncludeNearbyAreas).toBe(true);
+    expect((effective as any).fallbackAreaWeight).toBe(0.5);
+    expect((effective as any).maxAlternatives).toBe(3);
+    expect((effective as any).sessionTtlHours).toBe(24);
+    expect((effective as any).minCandidatesBeforeRelax).toBe(4);
+    expect((effective as any).allowFamilyProfilePrefill).toBe(true);
+    expect((effective as any).promptInstruction).toBe('');
+    expect((effective as any).scoreCriteriaDescriptions).toHaveLength(5);
+  });
+
+  it('persists extended Admin matching controls and returns updated values', async () => {
+    const stored = new Map<string, { configValue: string; updatedAt: Date }>();
+    const upsertMock = jest.fn().mockImplementation(async ({ where, create, update }: any) => {
+      const val = stored.has(where.configKey) ? update.configValue : create.configValue;
+      stored.set(where.configKey, { configValue: val, updatedAt: new Date() });
+      return {};
+    });
+    const auditMock = jest.fn().mockResolvedValue({});
+    const findManyMock = jest.fn().mockImplementation(async () =>
+      Array.from(stored.entries()).map(([configKey, entry]) => ({
+        configKey,
+        configValue: entry.configValue,
+        updatedAt: entry.updatedAt,
+      })),
+    );
+
+    const prismaMock: any = {
+      systemConfiguration: {
+        findMany: findManyMock,
+        upsert: upsertMock,
+      },
+      auditLog: {
+        create: auditMock,
+      },
+      $transaction: jest.fn(async (cb: any) => cb(prismaMock)),
+    };
+
+    const service = new MatchingConfigService(prismaMock);
+    const updated = await service.updateAdminConfig(
+      adminUser,
+      {
+        fitWeight: 1.0,
+        vacancyWeight: 0.0,
+        tieBreakerMode: 'FIT_AND_AREA_FIRST',
+        fallbackAreaWeight: 0.6,
+        maxAlternatives: 5,
+        sessionTtlHours: 48,
+        minCandidatesBeforeRelax: 2,
+        allowFamilyProfilePrefill: false,
+        defaultIncludeNearbyAreas: false,
+        promptInstruction: 'Ưu tiên gần nhà',
+        scoreCriteriaDescriptions: [
+          '0: Không phù hợp',
+          '1: Ít phù hợp',
+          '2: Trung bình',
+          '3: Phù hợp tốt',
+          '4: Rất phù hợp',
+        ],
+      } as any,
+      '127.0.0.1',
+    );
+
+    expect(upsertMock).toHaveBeenCalled();
+    expect(updated.fitWeight).toBe(1.0);
+    expect(updated.vacancyWeight).toBe(0.0);
+    expect((updated as any).tieBreakerMode).toBe('FIT_AND_AREA_FIRST');
+    expect((updated as any).fallbackAreaWeight).toBe(0.6);
+    expect((updated as any).maxAlternatives).toBe(5);
+    expect((updated as any).sessionTtlHours).toBe(48);
+    expect((updated as any).minCandidatesBeforeRelax).toBe(2);
+    expect((updated as any).allowFamilyProfilePrefill).toBe(false);
+    expect((updated as any).defaultIncludeNearbyAreas).toBe(false);
+    expect((updated as any).promptInstruction).toBe('Ưu tiên gần nhà');
+    expect((updated as any).scoreCriteriaDescriptions).toEqual([
+      '0: Không phù hợp',
+      '1: Ít phù hợp',
+      '2: Trung bình',
+      '3: Phù hợp tốt',
+      '4: Rất phù hợp',
+    ]);
   });
 });

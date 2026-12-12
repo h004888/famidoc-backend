@@ -263,7 +263,7 @@ class PrismaFinanceSession implements FinanceSession {
     });
     if (rows.length > 1000)
       throw new ConflictException(
-        'Select one facility or a smaller reporting period; this request exceeds 1000 invoices',
+        'Vui lòng chọn một cơ sở hoặc rút ngắn kỳ báo cáo; yêu cầu này vượt quá 1000 hóa đơn',
       );
     // Phụ lục chưa cấp quyền thì chưa chia doanh thu, dù tiền đã được ghi nhận.
     return rows.filter(

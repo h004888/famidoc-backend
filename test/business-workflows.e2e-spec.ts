@@ -639,6 +639,12 @@ import {
         upload = upload.field(key, value);
       const submitted = await upload
         .attach('file', legalScan, 'license.pdf')
+        // Ảnh đại diện bắt buộc ở lần nộp hồ sơ đầu tiên.
+        .attach(
+          'avatar',
+          Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+          { filename: 'avatar.png', contentType: 'image/png' },
+        )
         .expect(200);
       expect(submitted.body).toMatchObject({
         hasLegalDocument: true,

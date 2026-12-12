@@ -11,6 +11,7 @@ import {
   IDoctorsService,
 } from '../services/interfaces/doctors.service.interface';
 import { JwtAuthGuard } from '../../../core/auth/jwt-auth.guard';
+import { ProfileBasicService } from '../services/profile-basic.service';
 import { RolesGuard } from '../../../core/auth/roles.guard';
 import type { AuthenticatedRequest } from '../../../core/auth/authenticated-request';
 import { DoctorCredentialType, DoctorOnboardingStatus } from '@prisma/client';
@@ -186,6 +187,7 @@ describe('Doctors & Facilities Controllers', () => {
           provide: DOCTORS_SERVICE_TOKEN,
           useValue: service,
         },
+        { provide: ProfileBasicService, useValue: {} },
       ],
     })
       .overrideGuard(JwtAuthGuard)
@@ -516,7 +518,7 @@ describe('Doctors & Facilities Controllers', () => {
               getRequest: () => nonFacilityReq,
             }),
           } as any),
-        ).toThrow('Insufficient role');
+        ).toThrow('Vai trò của bạn không đủ quyền thực hiện thao tác này');
       }
     });
   });

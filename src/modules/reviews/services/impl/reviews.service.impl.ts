@@ -24,12 +24,12 @@ export class ReviewsServiceImpl implements IReviewsService {
   submitDoctorReview(actor: AuthenticatedUser, dto: SubmitDoctorReviewDto) {
     if (actor.role !== 'FAMILY_REP')
       throw new ForbiddenException(
-        'Only the family representative can submit reviews',
+        'Chỉ người đại diện gia đình mới được gửi đánh giá',
       );
     return this.repository.transaction(async (session) => {
       const encounter = await session.findEncounter(dto.encounterId);
       if (!encounter || encounter.contract.familyId !== actor.familyUnitId)
-        throw new NotFoundException('Encounter not found');
+        throw new NotFoundException('Không tìm thấy buổi khám');
       // Cho phép gia đình đánh giá ngay cả khi ca khám chưa chuyển sang COMPLETED,
       // chỉ chặn các ca chưa xác nhận / đã hủy / vắng mặt / đang tranh chấp, mỗi buổi đúng một lần.
       if (
@@ -37,9 +37,9 @@ export class ReviewsServiceImpl implements IReviewsService {
           encounter.encounterStatus,
         )
       )
-        throw new ConflictException('This encounter status cannot be reviewed');
+        throw new ConflictException('Trạng thái buổi khám này chưa thể đánh giá');
       if (await session.findReview(encounter.id))
-        throw new ConflictException('This encounter already has a review');
+        throw new ConflictException('Buổi khám này đã có đánh giá');
       const review = await session.createReview({
         encounterId: encounter.id,
         familyId: encounter.contract.familyId,

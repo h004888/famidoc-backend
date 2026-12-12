@@ -65,6 +65,16 @@ export class MatchingController {
     return this.matchingService.getMatchingOptions();
   }
 
+  @Get('matching/family-context')
+  @UseGuards(OptionalJwtAuthGuard)
+  @ApiOperation({
+    summary:
+      'Lấy bối cảnh sức khỏe gia đình đã ẩn danh (nếu đã đăng nhập) để gợi ý trước thông số tìm bác sĩ',
+  })
+  getFamilyMatchingContext(@Req() req: AuthenticatedRequest) {
+    return this.matchingService.getFamilyMatchingContext(req.user);
+  }
+
   @Post('matching/doctors')
   @UseGuards(OptionalJwtAuthGuard)
   @HttpCode(HttpStatus.OK)

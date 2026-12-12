@@ -687,7 +687,7 @@ export class DocumensoSyncService {
           data: {
             userId: admin.id,
             title: 'CSYT đã ký hợp đồng B2B — Chờ Admin ký kích hoạt',
-            content: `${contract.facility.facilityName} đã ký hợp đồng B2B ${contract.contractCode}. Vui lòng kiểm tra và ký số bước cuối.`,
+            content: `${contract.facility.facilityName} đã ký hợp đồng B2B. Vui lòng kiểm tra và ký số bước cuối.`,
             type: 'STAFFING_CONTRACT_FACILITY_SIGNED',
             referenceId: contract.id,
           },

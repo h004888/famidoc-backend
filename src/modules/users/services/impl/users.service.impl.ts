@@ -33,7 +33,6 @@ export class UsersServiceImpl implements IUsersService {
   updateUserProfile(userId: string, dto: UpdateProfileDto) {
     const hasAnyField =
       dto.fullName !== undefined ||
-      dto.avatarUrl !== undefined ||
       dto.address !== undefined ||
       dto.birthDate !== undefined ||
       dto.gender !== undefined ||

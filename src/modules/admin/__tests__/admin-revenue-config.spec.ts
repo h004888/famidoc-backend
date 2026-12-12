@@ -73,8 +73,8 @@ describe('AdminService revenue config', () => {
       action: 'ADMIN_UPDATE_REVENUE_CONFIG',
       clientIp: '1.2.3.4',
     });
-    expect(JSON.stringify(audit.metadata)).toContain('85');
-    expect(JSON.stringify(audit.metadata)).toContain('80');
+    expect(JSON.stringify(audit.details)).toContain('85');
+    expect(JSON.stringify(audit.details)).toContain('80');
   });
 
   it('DTO chặn tỷ lệ ngoài khoảng', () => {

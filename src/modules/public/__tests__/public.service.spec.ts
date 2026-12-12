@@ -327,6 +327,7 @@ describe('PublicServiceImpl', () => {
         facilityTier: 'CENTRAL',
         technicalLevel: 'SPECIALIZED',
         facilityTierName: 'Bệnh viện Tuyến Trung ương',
+        imageUrl: null,
         totalActiveDoctors: 5,
         specialties: ['Nội tổng quát', 'Tim mạch'],
       });
@@ -355,6 +356,27 @@ describe('PublicServiceImpl', () => {
         }),
         orderBy: { facilityName: 'asc' },
       });
+    });
+
+    it('trả ảnh đại diện của CSYT trong danh sách và chi tiết', async () => {
+      const facility = {
+        id: 'fac-1',
+        verificationStatus: 'ACTIVE',
+        user: { avatarUrl: '/images/medsev/facility.png' },
+        doctors: [],
+        _count: { doctors: 0 },
+      };
+      prismaService.healthcareFacility.count.mockResolvedValue(1);
+      prismaService.healthcareFacility.findMany.mockResolvedValue([facility]);
+      prismaService.healthcareFacility.findUnique = jest
+        .fn()
+        .mockResolvedValue(facility);
+
+      const list = await service.lookupHealthcareFacilities({});
+      const detail = await service.getPublicFacilityDetail('fac-1');
+
+      expect(list.items[0].imageUrl).toBe('/images/medsev/facility.png');
+      expect(detail.imageUrl).toBe('/images/medsev/facility.png');
     });
 
     it('should filter facilities by search keyword on facilityName only', async () => {
@@ -398,14 +420,15 @@ describe('PublicServiceImpl', () => {
           doctors: { some: { onboardingStatus: 'ACTIVE' } },
           AND: [
             {
-              OR: [
+              OR: expect.arrayContaining([
+                { provinceName: { contains: 'TP. Hồ Chí Minh', mode: 'insensitive' } },
                 { address: { contains: 'TP. Hồ Chí Minh', mode: 'insensitive' } },
                 { address: { contains: 'Hồ Chí Minh', mode: 'insensitive' } },
                 { address: { contains: 'Ho Chi Minh', mode: 'insensitive' } },
                 { address: { contains: 'TP.HCM', mode: 'insensitive' } },
                 { address: { contains: 'TPHCM', mode: 'insensitive' } },
                 { address: { contains: 'TP HCM', mode: 'insensitive' } },
-              ],
+              ]),
             },
           ],
         },
@@ -527,6 +550,34 @@ describe('PublicServiceImpl', () => {
       });
     });
 
+    it('should filter doctors by provinceName and address variants for any Vietnam province', async () => {
+      prismaService.doctor.count.mockResolvedValue(0);
+      prismaService.doctor.findMany.mockResolvedValue([]);
+
+      await service.lookupDoctorDirectory({
+        city: 'Tỉnh Bắc Ninh',
+        page: 1,
+        limit: 10,
+      });
+
+      expect(prismaService.doctor.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            AND: expect.arrayContaining([
+              {
+                OR: expect.arrayContaining([
+                  { facility: { provinceName: { contains: 'Tỉnh Bắc Ninh', mode: 'insensitive' } } },
+                  { facility: { provinceName: { contains: 'Bắc Ninh', mode: 'insensitive' } } },
+                  { facility: { address: { contains: 'Tỉnh Bắc Ninh', mode: 'insensitive' } } },
+                  { facility: { address: { contains: 'Bắc Ninh', mode: 'insensitive' } } },
+                ]),
+              },
+            ]),
+          }),
+        }),
+      );
+    });
+
     it('should expand academicTitle and city aliases for diacritic/abbreviation variants', async () => {
       prismaService.doctor.count.mockResolvedValue(0);
       prismaService.doctor.findMany.mockResolvedValue([]);
@@ -543,10 +594,11 @@ describe('PublicServiceImpl', () => {
           where: expect.objectContaining({
             AND: [
               {
-                OR: [
+                OR: expect.arrayContaining([
+                  { facility: { provinceName: { contains: 'Hà Nội', mode: 'insensitive' } } },
                   { facility: { address: { contains: 'Hà Nội', mode: 'insensitive' } } },
                   { facility: { address: { contains: 'Ha Noi', mode: 'insensitive' } } },
-                ],
+                ]),
               },
               {
                 OR: [

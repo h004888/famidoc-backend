@@ -98,7 +98,7 @@ export class SePayWebhookGuard implements CanActivate {
       );
     if (isTestRouteDisabled(request)) throw new UnauthorizedException();
     if (!Buffer.isBuffer(request.rawBody) || request.rawBody.length > 100_000)
-      throw new UnauthorizedException('Invalid webhook body');
+      throw new UnauthorizedException('Nội dung webhook không hợp lệ');
     const environment = this.config.getEnvironment();
     const body = request.body as { accountNumber?: unknown; gateway?: unknown };
     if (
@@ -107,7 +107,7 @@ export class SePayWebhookGuard implements CanActivate {
       body.gateway.length > 100 ||
       body.accountNumber.length > 34
     )
-      throw new UnauthorizedException('Invalid webhook account');
+      throw new UnauthorizedException('Tài khoản webhook không hợp lệ');
     const candidates = await this.settings!.repository.credentials(
       environment,
       body.gateway,
@@ -147,7 +147,7 @@ export class SePayWebhookGuard implements CanActivate {
       return timingSafeEqual(Buffer.from(signature.slice(7), 'hex'), expected);
     });
     if (!verified.length)
-      throw new UnauthorizedException('Invalid webhook credentials');
+      throw new UnauthorizedException('Thông tin xác thực webhook không hợp lệ');
     request.verifiedPaymentContext = {
       environment,
       monitoredAccountIds: [
@@ -167,7 +167,7 @@ export class SePayWebhookGuard implements CanActivate {
       );
     }
     if (isTestRouteDisabled(request)) {
-      throw new UnauthorizedException('Local test route is disabled');
+      throw new UnauthorizedException('Đường dẫn kiểm thử cục bộ đã bị tắt');
     }
     if (this.config.getWebhookAuthMethod() === 'apikey') {
       const actual = extractApiKey(request);
@@ -176,7 +176,7 @@ export class SePayWebhookGuard implements CanActivate {
         actual.length !== expected.length ||
         !timingSafeEqual(actual, expected)
       ) {
-        throw new UnauthorizedException('Invalid webhook API key');
+        throw new UnauthorizedException('Khóa API webhook không hợp lệ');
       }
       return true;
     }
@@ -199,7 +199,7 @@ export class SePayWebhookGuard implements CanActivate {
     // Chặn request quá cũ hoặc quá xa trong tương lai; retry hợp lệ cần chữ ký mới.
     if (this.isTimestampOutsideWindow(timestamp)) {
       throw new UnauthorizedException(
-        'Webhook timestamp is outside the allowed window',
+        'Thời điểm webhook nằm ngoài khoảng cho phép',
       );
     }
     const expected = computeSignature(secret, timestamp, request.rawBody);

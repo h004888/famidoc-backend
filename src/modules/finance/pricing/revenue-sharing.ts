@@ -12,13 +12,13 @@ export function calculateRevenueShares(
     vatVnd < 0 ||
     vatVnd > grossVnd
   )
-    throw new BadRequestException('Invalid invoice amounts');
+    throw new BadRequestException('Số tiền hóa đơn không hợp lệ');
   if (
     !Number.isFinite(platformRatePercent) ||
     platformRatePercent < 0 ||
     platformRatePercent > 100
   )
-    throw new BadRequestException('Invalid platform commission rate');
+    throw new BadRequestException('Tỷ lệ hoa hồng nền tảng không hợp lệ');
   // Tỷ lệ có tối đa 2 chữ số thập phân (Decimal(5,2)) nên quy ra phần vạn để tính số nguyên.
   const rateBasisPoints = BigInt(Math.round(platformRatePercent * 100));
   const netVnd = grossVnd - vatVnd;

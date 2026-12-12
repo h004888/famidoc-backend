@@ -79,7 +79,7 @@ describe('AdminService.updateDoctorPanelCapacity', () => {
         action: 'ADMIN_UPDATE_DOCTOR_PANEL_CAPACITY',
         resourceName: 'Doctor',
         resourceId: 'doc-1',
-        metadata: {
+        details: {
           previousMaxPanel: 4,
           newMaxPanel: 5,
           reason: 'Điều chỉnh tăng lên tối đa 5 hộ',

@@ -265,6 +265,7 @@ enum SupportCaseType {
   COMPLAINT_APPEAL
   COMPLAINT_QUESTION
   PAYMENT_ISSUE
+  FACILITY_REQUEST
 }
 
 enum SupportCaseStatus {
@@ -344,6 +345,19 @@ enum DoctorClinicalTier {
   JUNIOR
   STANDARD
   SENIOR
+}
+
+enum ProfileRevisionSubjectType {
+  DOCTOR
+  FACILITY
+}
+
+enum ProfileRevisionStatus {
+  PENDING_FACILITY_REVIEW
+  PENDING_ADMIN_REVIEW
+  APPROVED
+  REJECTED
+  CANCELLED
 }
 
 enum QuotaProposalStatus {
@@ -446,6 +460,8 @@ model User {
   authSessions                      AuthSession[]
   familySupportCases                SupportCase[]         @relation("SupportCaseFamilyUser")
   resolvedSupportCases              SupportCase[]         @relation("SupportCaseResolver")
+  technicalIssueReports             TechnicalIssueReport[] @relation("TechnicalIssueReporter")
+  resolvedTechnicalIssueReports     TechnicalIssueReport[] @relation("TechnicalIssueResolver")
   supportMessages                   SupportMessage[]      @relation("SupportMessageSender")
   reportedDoctorIncidents           DoctorContinuityIncident[] @relation("IncidentReporter")
   proposedDoctorIncidents           DoctorContinuityIncident[] @relation("IncidentProposer")
@@ -525,6 +541,8 @@ model HealthcareFacility {
   licenseNumber      String                     @unique @map("license_number") @db.VarChar(50)
   taxCode            String                     @unique @map("tax_code") @db.VarChar(20)
   address            String                     @db.Text
+  provinceName       String?                    @map("province_name") @db.VarChar(120)
+  wardName           String?                    @map("ward_name") @db.VarChar(120)
   hotline            String                     @db.VarChar(15)
   bankName           String                     @map("bank_name") @db.VarChar(100)
   bankBin            String?                    @map("bank_bin") @db.VarChar(20)
@@ -534,6 +552,8 @@ model HealthcareFacility {
   legalDocumentsUrl    String?                    @map("legal_documents_url") @db.Text
   legalDocumentKey     String?                    @map("legal_document_key") @db.Text
   businessLicenseKey   String?                    @map("business_license_key") @db.Text
+  legalDocumentFiles   Json?                      @map("legal_document_files") @db.JsonB
+  businessLicenseFiles Json?                      @map("business_license_files") @db.JsonB
   contactEmail         String?                    @map("contact_email") @db.VarChar(150)
   representativeName   String?                    @map("representative_name") @db.VarChar(100)
   licenseIssuer        String?                    @map("license_issuer") @db.VarChar(255)
@@ -561,8 +581,11 @@ model HealthcareFacility {
   matchingSessions    MatchingSession[]
   assignedQueueItems  MatchingQueueRequest[]     @relation("QueueAssignedFacility")
   continuityIncidents DoctorContinuityIncident[]
+  supportCases        SupportCase[]
+  profileRevisions    ProfileRevisionRequest[]
 
   @@index([facilityTierId])
+  @@index([provinceName])
   @@map("healthcare_facilities")
 }
 
@@ -635,6 +658,7 @@ model Doctor {
   originalIncidents    DoctorContinuityIncident[] @relation("IncidentOriginalDoctor")
   proposedIncidents    DoctorContinuityIncident[] @relation("IncidentProposedDoctor")
   replacementIncidents DoctorContinuityIncident[] @relation("IncidentReplacementDoctor")
+  profileRevisions     ProfileRevisionRequest[]
 
   @@index([clinicalTier, onboardingStatus], map: "idx_doctors_tier_status")
   @@index([clinicalTierId])
@@ -745,6 +769,8 @@ model DoctorCredential {
   issuingAuthority   String               @map("issuing_authority") @db.VarChar(200)
   fileUrl            String               @map("file_url") @db.VarChar(255)
   fileKey            String?              @map("file_key") @db.Text
+  /// Danh sách tệp scan (tối đa 5): [{ id, fileKey, fileName, mimeType, size, uploadedAt }]. fileKey/fileUrl giữ tệp đầu tiên để tương thích dữ liệu cũ.
+  files              Json?                @map("files")
   facilityVerified   Boolean              @default(false) @map("facility_verified")
   facilityVerifiedBy String?              @map("facility_verified_by") @db.Uuid
   facilityVerifiedAt DateTime?            @map("facility_verified_at") @db.Timestamptz()
@@ -759,6 +785,36 @@ model DoctorCredential {
   platformApprover User?  @relation("PlatformApprovedByUser", fields: [platformApprovedBy], references: [id])
 
   @@map("doctor_credentials")
+}
+
+/// Bản chỉnh sửa thông tin quan trọng chờ duyệt; hồ sơ hiện hành không đổi cho tới khi APPROVED.
+/// Mỗi hồ sơ tối đa 1 bản PENDING_* (partial unique index trong migration).
+model ProfileRevisionRequest {
+  id                 String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  subjectType        ProfileRevisionSubjectType @map("subject_type")
+  doctorId           String?                    @map("doctor_id") @db.Uuid
+  facilityId         String?                    @map("facility_id") @db.Uuid
+  status             ProfileRevisionStatus
+  proposedChanges    Json                       @map("proposed_changes") @db.JsonB
+  previousValues     Json                       @map("previous_values") @db.JsonB
+  proposedFiles      Json                       @default("[]") @map("proposed_files") @db.JsonB
+  rejectionReason    String?                    @map("rejection_reason") @db.Text
+  cancelReason       String?                    @map("cancel_reason") @db.Text
+  submittedBy        String                     @map("submitted_by") @db.Uuid
+  facilityReviewedBy String?                    @map("facility_reviewed_by") @db.Uuid
+  facilityReviewedAt DateTime?                  @map("facility_reviewed_at") @db.Timestamptz()
+  adminReviewedBy    String?                    @map("admin_reviewed_by") @db.Uuid
+  adminReviewedAt    DateTime?                  @map("admin_reviewed_at") @db.Timestamptz()
+  createdAt          DateTime                   @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt          DateTime                   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  doctor   Doctor?             @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  facility HealthcareFacility? @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId, createdAt(sort: Desc)])
+  @@index([facilityId, createdAt(sort: Desc)])
+  @@index([status, subjectType])
+  @@map("profile_revision_requests")
 }
 
 model DoctorTreatedCase {
@@ -1020,6 +1076,8 @@ model MedicalContract {
   heldTelehealth      Int                   @default(0) @map("held_telehealth")
   startDate           DateTime              @map("start_date") @db.Date
   endDate             DateTime              @map("end_date") @db.Date
+  // Hạn đặc cách (loại trừ) chỉ để xếp/đổi lịch khám bù sau khiếu nại; không đổi endDate của hợp đồng.
+  makeupGraceUntil    DateTime?             @map("makeup_grace_until") @db.Date
   contractStatus      MedicalContractStatus @default(PENDING_APPROVAL) @map("contract_status")
   holdExpiresAt       DateTime?             @map("hold_expires_at") @db.Timestamptz()
   signingDeadlineAt   DateTime?             @map("signing_deadline_at") @db.Timestamptz()
@@ -1253,6 +1311,7 @@ model DoctorContinuityIncident {
 // =========================================================================
 
 model Encounter {
+  technicalIssueReports TechnicalIssueReport[]
   id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   contractId         String              @map("contract_id") @db.Uuid
   doctorId           String              @map("doctor_id") @db.Uuid
@@ -1985,7 +2044,8 @@ model SupportCase {
   caseType          SupportCaseType   @map("case_type")
   status            SupportCaseStatus @default(OPEN)
   familyUserId      String            @map("family_user_id") @db.Uuid
-  contractId        String            @map("contract_id") @db.Uuid
+  contractId        String?           @map("contract_id") @db.Uuid
+  facilityId        String?           @map("facility_id") @db.Uuid
   complaintId       String?           @map("complaint_id") @db.Uuid
   invoiceId         String?           @map("invoice_id") @db.Uuid
   transactionId     String?           @map("transaction_id") @db.Uuid
@@ -1998,7 +2058,8 @@ model SupportCase {
 
   familyUser  User                @relation("SupportCaseFamilyUser", fields: [familyUserId], references: [id], onDelete: Restrict)
   resolver    User?               @relation("SupportCaseResolver", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
-  contract    MedicalContract     @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  contract    MedicalContract?    @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  facility    HealthcareFacility? @relation(fields: [facilityId], references: [id], onDelete: Restrict)
   complaint   Complaint?          @relation(fields: [complaintId], references: [id], onDelete: Restrict)
   invoice     Invoice?            @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
   transaction PaymentTransaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
@@ -2006,6 +2067,7 @@ model SupportCase {
 
   @@index([caseType, status, updatedAt], map: "idx_support_cases_type_status_updated")
   @@index([familyUserId, createdAt], map: "idx_support_cases_family_created")
+  @@index([facilityId, createdAt], map: "idx_support_cases_facility_created")
   @@index([complaintId], map: "idx_support_cases_complaint_id")
   @@index([invoiceId], map: "idx_support_cases_invoice_id")
   @@map("support_cases")
@@ -2346,4 +2408,47 @@ model DoctorSlotBooking {
   @@unique([contractId, slotDate])
   @@index([contractId])
   @@map("doctor_slot_bookings")
+}
+
+/// Báo lỗi kỹ thuật của nền tảng (gọi video, chat, lưu hồ sơ...) do gia đình, bác sĩ hoặc CSYT gửi thẳng cho Admin.
+enum TechnicalIssueArea {
+  VIDEO_CALL
+  CHAT
+  MEDICAL_RECORD
+  OTHER
+}
+
+enum TechnicalIssueStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+  CLOSED
+}
+
+model TechnicalIssueReport {
+  id               String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reportCode       String               @unique @map("report_code") @db.VarChar(30)
+  reporterUserId   String               @map("reporter_user_id") @db.Uuid
+  reporterRole     String               @map("reporter_role") @db.VarChar(30)
+  encounterId      String?              @map("encounter_id") @db.Uuid
+  area             TechnicalIssueArea
+  issueType        String               @map("issue_type") @db.VarChar(40)
+  description      String               @db.Text
+  /// Bối cảnh kỹ thuật (trình duyệt, trạng thái kết nối...), tuyệt đối không chứa nội dung bệnh án.
+  context          Json                 @default("{}") @db.JsonB
+  status           TechnicalIssueStatus @default(OPEN)
+  resolutionNote   String?              @map("resolution_note") @db.Text
+  resolvedByUserId String?              @map("resolved_by_user_id") @db.Uuid
+  resolvedAt       DateTime?            @map("resolved_at") @db.Timestamptz()
+  createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt        DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  reporter  User       @relation("TechnicalIssueReporter", fields: [reporterUserId], references: [id], onDelete: Restrict)
+  resolver  User?      @relation("TechnicalIssueResolver", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+  encounter Encounter? @relation(fields: [encounterId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt(sort: Desc)], map: "idx_technical_issues_status_created")
+  @@index([reporterUserId, createdAt(sort: Desc)], map: "idx_technical_issues_reporter_created")
+  @@index([encounterId], map: "idx_technical_issues_encounter")
+  @@map("technical_issue_reports")
 }

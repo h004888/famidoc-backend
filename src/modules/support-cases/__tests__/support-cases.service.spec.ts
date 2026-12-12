@@ -34,6 +34,12 @@ const FACILITY_ACTOR: AuthenticatedUser = {
   familyUnitId: null,
 };
 
+const DOCTOR_ACTOR: AuthenticatedUser = {
+  id: '45555555-5555-4555-8555-555555555555',
+  role: 'DOCTOR',
+  familyUnitId: null,
+};
+
 const CONTRACT_ID = '55555555-5555-4555-8555-555555555555';
 const COMPLAINT_ID = '66666666-6666-4666-8666-666666666666';
 const INVOICE_ID = '77777777-7777-4777-8777-777777777777';
@@ -110,6 +116,7 @@ function makeDetailRow(overrides: Record<string, unknown> = {}) {
 function createMocks() {
   const tx = {
     complaint: { findUnique: jest.fn() },
+    healthcareFacility: { findUnique: jest.fn() },
     medicalContract: { findUnique: jest.fn() },
     invoice: { findFirst: jest.fn() },
     paymentTransaction: { findFirst: jest.fn(), findMany: jest.fn() },
@@ -154,18 +161,94 @@ function createMocks() {
 }
 
 describe('SupportCasesService', () => {
-  it('chặn CSYT và Bác sĩ truy cập danh sách hoặc tải tệp hồ sơ hỗ trợ', async () => {
+  it('chặn Bác sĩ truy cập danh sách hoặc tải tệp hồ sơ hỗ trợ', async () => {
     const { service } = createMocks();
-    await expect(service.listCases(FACILITY_ACTOR, {})).rejects.toThrow(
+    await expect(service.listCases(DOCTOR_ACTOR, {})).rejects.toThrow(
       ForbiddenException,
     );
     await expect(
-      service.uploadAttachment(FACILITY_ACTOR, {
+      service.uploadAttachment(DOCTOR_ACTOR, {
         buffer: Buffer.from('abc'),
         mimetype: 'image/png',
         originalname: 'a.png',
       } as Express.Multer.File),
     ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('cho phép CSYT tạo yêu cầu gửi Nền tảng và nhắn tin trực tiếp với Admin', async () => {
+    const { service, tx } = createMocks();
+    tx.healthcareFacility.findUnique.mockResolvedValue({
+      id: 'fac-001',
+      facilityName: 'Phòng khám FamiCare Quận 3',
+    });
+    tx.supportCase.create.mockResolvedValue({
+      id: CASE_ID,
+      caseCode: 'YC-12345678',
+    });
+    tx.supportCase.findUnique.mockResolvedValue(
+      makeDetailRow({
+        caseCode: 'YC-12345678',
+        caseType: 'FACILITY_REQUEST',
+        familyUserId: FACILITY_ACTOR.id,
+        facilityId: 'fac-001',
+        contractId: null,
+        complaintId: null,
+        contract: null,
+        complaint: null,
+        facility: { id: 'fac-001', facilityName: 'Phòng khám FamiCare Quận 3' },
+        contextSnapshot: {
+          category: 'SETTLEMENT_RECONCILIATION',
+          subject: 'Đối soát chi trả kỳ tháng 11',
+          facilityName: 'Phòng khám FamiCare Quận 3',
+        },
+        messages: [
+          {
+            id: 'msg-1',
+            caseId: CASE_ID,
+            senderUserId: FACILITY_ACTOR.id,
+            senderRole: 'HEALTHCARE_FACILITY',
+            body: 'Nhờ nền tảng kiểm tra lại số tiền kỳ tháng 11.',
+            attachmentKeys: [],
+            createdAt: new Date('2026-11-22T10:00:00.000Z'),
+            senderUser: {
+              id: FACILITY_ACTOR.id,
+              fullName: 'Phòng khám FamiCare Quận 3',
+              role: 'HEALTHCARE_FACILITY',
+            },
+          },
+        ],
+      }),
+    );
+
+    const created = await service.createFacilityRequestCase(FACILITY_ACTOR, {
+      category: 'SETTLEMENT_RECONCILIATION',
+      subject: 'Đối soát chi trả kỳ tháng 11',
+      message: 'Nhờ nền tảng kiểm tra lại số tiền kỳ tháng 11.',
+    });
+
+    expect(created.caseType).toBe('FACILITY_REQUEST');
+    expect(created.contract).toBeNull();
+    expect(created.facility?.facilityName).toBe('Phòng khám FamiCare Quận 3');
+    expect(created.subject).toBe('Đối soát chi trả kỳ tháng 11');
+    expect(tx.notification.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: [
+          expect.objectContaining({
+            userId: ADMIN_ACTOR.id,
+            type: 'SUPPORT_CASE_FACILITY',
+          }),
+        ],
+      }),
+    );
+
+    // Admin có thể chốt RESOLVED cho FACILITY_REQUEST không cần resolutionSummary dài
+    await service.updateStatus(ADMIN_ACTOR, CASE_ID, { status: 'RESOLVED' });
+    expect(tx.supportCase.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: CASE_ID },
+        data: expect.objectContaining({ status: 'RESOLVED' }),
+      }),
+    );
   });
 
   it('cho phép gia đình tạo yêu cầu xem xét lại trên khiếu nại RESOLVED trong hạn 7 ngày và giữ nguyên phán quyết gốc', async () => {

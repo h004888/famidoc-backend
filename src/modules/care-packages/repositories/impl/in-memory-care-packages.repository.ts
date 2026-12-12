@@ -99,7 +99,7 @@ export class InMemoryCarePackagesRepository implements CarePackagesRepository {
           item.version === carePackage.version,
       )
     ) {
-      throw new ConflictException('Package code and version already exist');
+      throw new ConflictException('Mã gói và phiên bản đã tồn tại');
     }
     // Tách object lưu nội bộ khỏi object đầu vào và object trả về.
     this.packages.set(carePackage.id, structuredClone(carePackage));
@@ -113,7 +113,7 @@ export class InMemoryCarePackagesRepository implements CarePackagesRepository {
     const current = this.requirePackage(id);
     // Kiểm tra lại trạng thái mới nhất, phòng gói đã được công bố sau khi service đọc.
     if (current.status === CarePackageStatus.DEPRECATED) {
-      throw new ConflictException('Cannot edit a deprecated package');
+      throw new ConflictException('Không thể chỉnh sửa gói đã ngừng sử dụng');
     }
     const updated = {
       ...current,
@@ -201,7 +201,7 @@ export class InMemoryCarePackagesRepository implements CarePackagesRepository {
     }
     // Bản nháp chưa từng được bán nên không đi qua thao tác ngừng bán.
     if (current.status !== CarePackageStatus.ACTIVE) {
-      throw new ConflictException('Only active packages can be retired');
+      throw new ConflictException('Chỉ gói đang hoạt động mới có thể ngừng cung cấp');
     }
     const now = new Date().toISOString();
     // Giữ bản ghi, chỉ đổi trạng thái và cập nhật dấu thời gian.

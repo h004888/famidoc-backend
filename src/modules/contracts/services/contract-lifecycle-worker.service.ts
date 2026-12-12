@@ -1,3 +1,4 @@
+import { isWithinMakeupGrace } from '../pricing/contract-makeup-grace';
 import {
   Injectable,
   Logger,
@@ -103,9 +104,22 @@ export class ContractLifecycleWorkerService
       if (renewal.upgradedFromId) {
         const source = await tx.medicalContract.findUnique({
           where: { id: renewal.upgradedFromId },
-          select: { id: true, contractStatus: true, doctorId: true },
+          select: {
+            id: true,
+            contractStatus: true,
+            doctorId: true,
+            makeupGraceUntil: true,
+          },
         });
-        if (source && source.contractStatus === 'ACTIVE') {
+        // Còn hạn đặc cách khám bù: giữ kỳ cũ ACTIVE, worker sẽ chuyển EXPIRED sau khi hết hạn đó.
+        const sourceInMakeupGrace = Boolean(
+          source && isWithinMakeupGrace(source, today),
+        );
+        if (
+          source &&
+          source.contractStatus === 'ACTIVE' &&
+          !sourceInMakeupGrace
+        ) {
           await tx.medicalContract.update({
             where: { id: source.id },
             data: { contractStatus: 'EXPIRED' },
@@ -318,6 +332,8 @@ export class ContractLifecycleWorkerService
       where: {
         contractStatus: 'ACTIVE',
         endDate: { lt: today },
+        // Hợp đồng còn hạn đặc cách khám bù (makeupGraceUntil >= today) chưa bị hết hạn.
+        OR: [{ makeupGraceUntil: null }, { makeupGraceUntil: { lt: today } }],
       },
       select: {
         id: true,

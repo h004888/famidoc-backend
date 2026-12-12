@@ -320,6 +320,21 @@ UPDATE có đồng thời id và userId. Không tìm thấy hoặc không thuộ
 | 2 | `NotificationsServiceImpl.markNotificationAsRead` | `src/modules/notifications/services/impl/notifications.service.impl.ts:17` |
 | 3 | `NotificationsRepositoryImpl.markNotificationAsRead` | `src/modules/notifications/repositories/impl/notifications.repository.impl.ts:30` |
 
+## Ảnh đại diện và chỉnh sửa hồ sơ (change doctor-facility-profile-avatar-and-editing)
+
+| API | Vai trò | Hàm xử lý |
+| --- | --- | --- |
+| `PUT /api/v1/users/me/avatar` | Bác sĩ, CSYT | `AvatarService.updateMyAvatar` |
+| `PATCH /api/v1/doctors/me/basic-profile` | Bác sĩ ACTIVE | `ProfileBasicService.updateDoctor` |
+| `PATCH /api/v1/facilities/me/basic-profile` | CSYT ACTIVE | `ProfileBasicService.updateFacility` |
+| `POST /api/v1/doctors/me/profile-revisions`, `GET .../current`, `POST .../{id}/cancel` | Bác sĩ | `ProfileRevisionService.submitDoctor/getCurrent/cancel` |
+| `POST /api/v1/facilities/me/profile-revisions`, `GET .../current`, `POST .../{id}/cancel` | CSYT | `ProfileRevisionService.submitFacility/getCurrent/cancel` |
+| `GET /api/v1/facilities/me/doctor-profile-revisions`, `POST .../{id}/review` | CSYT | `ProfileRevisionService.listForFacility/reviewByFacility` |
+| `GET /api/v1/admin/profile-revisions`, `GET .../{id}`, `POST .../{id}/review` | Admin | `ProfileRevisionService.listForAdmin/getForAdmin/reviewByAdmin` |
+| `GET /api/v1/profile-revisions/{id}/files/{fileId}` | Chủ hồ sơ, CSYT trực thuộc, Admin | `ProfileRevisionService.getFile` |
+
+Luồng bản chỉnh sửa của bác sĩ: `PENDING_FACILITY_REVIEW` → `PENDING_ADMIN_REVIEW` → `APPROVED`; của CSYT bắt đầu ở `PENDING_ADMIN_REVIEW`. Cả hai có thể sang `REJECTED` (bắt buộc lý do) hoặc `CANCELLED` (rút lại, đình chỉ tài khoản, bác sĩ bị thay thế). Trạng thái ACTIVE của tài khoản không đổi trong suốt quá trình.
+
 ## Các bước hỗ trợ cần vẽ cùng phụ lục/nâng gói
 
 - GET `/api/v1/contracts/{id}/terms`: `ContractsController.getContractChangeTerms` → `ContractsServiceImpl.getContractChangeTerms`.

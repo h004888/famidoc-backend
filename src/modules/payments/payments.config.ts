@@ -16,18 +16,18 @@ export class PaymentsConfig {
       process.env.PAYMENTS_MODE !== 'simulation'
     )
       throw new ServiceUnavailableException(
-        'Demo helper functions are only available in local simulation',
+        'Các chức năng hỗ trợ demo chỉ khả dụng ở chế độ mô phỏng cục bộ',
       );
   }
   assertPaymentsEnabled() {
     const mode = process.env.PAYMENTS_MODE;
     if (!['simulation', 'sepay_test', 'live'].includes(mode ?? ''))
       throw new ServiceUnavailableException(
-        'Configure PAYMENTS_MODE before accepting payments',
+        'Cần cấu hình PAYMENTS_MODE trước khi nhận thanh toán',
       );
     if (mode === 'simulation' && process.env.NODE_ENV !== 'development')
       throw new ServiceUnavailableException(
-        'Local simulation is disabled outside development',
+        'Chế độ mô phỏng cục bộ bị tắt ngoài môi trường phát triển',
       );
   }
   getEnvironment(): 'TEST' | 'LIVE' {
@@ -55,18 +55,18 @@ export class PaymentsConfig {
       Number(ttl) > 1440
     )
       throw new ServiceUnavailableException(
-        'Configure the bank account, bank code and payment TTL',
+        'Cần cấu hình tài khoản ngân hàng, mã ngân hàng và thời hạn thanh toán',
       );
     if (process.env.PAYMENTS_MODE !== 'simulation' && Number(ttl) !== 15)
       throw new ServiceUnavailableException(
-        'Contract invoices must expire after 15 minutes',
+        'Hóa đơn hợp đồng phải hết hạn sau 15 phút',
       );
     if (
       process.env.PAYMENTS_MODE === 'live' &&
       (/^0+$/.test(accountNumber) || /test/i.test(gateway))
     )
       throw new ServiceUnavailableException(
-        'Replace the placeholder bank settings before enabling live payments',
+        'Vui lòng thay thông tin ngân hàng mẫu trước khi bật thanh toán thật',
       );
     return { accountNumber, gateway, ttlMinutes: Number(ttl) };
   }
@@ -75,7 +75,7 @@ export class PaymentsConfig {
     const secret = process.env.SEPAY_WEBHOOK_SECRET;
     if (!secret || secret.length < 32)
       throw new ServiceUnavailableException(
-        'Configure SEPAY_WEBHOOK_SECRET with at least 32 characters',
+        'Cần cấu hình SEPAY_WEBHOOK_SECRET tối thiểu 32 ký tự',
       );
     return secret;
   }
@@ -84,7 +84,7 @@ export class PaymentsConfig {
     const key = process.env.SEPAY_WEBHOOK_API_KEY;
     if (!key || key.length < 32)
       throw new ServiceUnavailableException(
-        'Configure SEPAY_WEBHOOK_API_KEY with at least 32 characters',
+        'Cần cấu hình SEPAY_WEBHOOK_API_KEY tối thiểu 32 ký tự',
       );
     return key;
   }
@@ -92,7 +92,7 @@ export class PaymentsConfig {
     const method = process.env.SEPAY_WEBHOOK_AUTH ?? 'hmac';
     if (!['hmac', 'apikey'].includes(method))
       throw new ServiceUnavailableException(
-        'Use hmac or apikey webhook authentication',
+        'Chỉ dùng xác thực webhook kiểu hmac hoặc apikey',
       );
     return method;
   }

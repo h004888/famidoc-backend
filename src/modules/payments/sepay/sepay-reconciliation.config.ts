@@ -20,7 +20,7 @@ export class SePayReconciliationConfig {
     const token = process.env[`SEPAY_API_TOKEN_${environment}`]?.trim();
     if (!token)
       throw new ServiceUnavailableException(
-        `Configure SEPAY_API_TOKEN_${environment} before running reconciliation`,
+        `Cần cấu hình SEPAY_API_TOKEN_${environment} trước khi chạy đối soát`,
       );
     return token;
   }
@@ -29,7 +29,7 @@ export class SePayReconciliationConfig {
     const id = process.env[`SEPAY_BANK_ACCOUNT_ID_${environment}`]?.trim();
     if (!id || !UUID.test(id))
       throw new ServiceUnavailableException(
-        `Configure SEPAY_BANK_ACCOUNT_ID_${environment} with the SePay account UUID`,
+        `Cần cấu hình SEPAY_BANK_ACCOUNT_ID_${environment} bằng UUID tài khoản SePay`,
       );
     return id;
   }
@@ -38,7 +38,7 @@ export class SePayReconciliationConfig {
     const value = process.env.SEPAY_RECONCILIATION_INTERVAL_MINUTES ?? '15';
     if (!/^\d+$/.test(value) || Number(value) < 5 || Number(value) > 1440)
       throw new ServiceUnavailableException(
-        'SEPAY_RECONCILIATION_INTERVAL_MINUTES must be between 5 and 1440',
+        'SEPAY_RECONCILIATION_INTERVAL_MINUTES phải nằm trong khoảng 5 đến 1440',
       );
     return Number(value) * 60_000;
   }
@@ -47,7 +47,7 @@ export class SePayReconciliationConfig {
     const value = process.env.SEPAY_RECONCILIATION_LOOKBACK_HOURS ?? '24';
     if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > 720)
       throw new ServiceUnavailableException(
-        'SEPAY_RECONCILIATION_LOOKBACK_HOURS must be between 1 and 720',
+        'SEPAY_RECONCILIATION_LOOKBACK_HOURS phải nằm trong khoảng 1 đến 720',
       );
     return Number(value) * 3_600_000;
   }

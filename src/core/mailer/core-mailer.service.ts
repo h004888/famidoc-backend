@@ -61,7 +61,7 @@ export class CoreMailerService implements OnModuleDestroy {
 
     if (!mailFrom || (!jmapConfig && !smtpUrl)) {
       throw new ServiceUnavailableException(
-        'Configure JMAP or SMTP_URL and MAIL_FROM to send email',
+        'Cần cấu hình JMAP hoặc SMTP_URL và MAIL_FROM để gửi email',
       );
     }
 
@@ -94,13 +94,13 @@ export class CoreMailerService implements OnModuleDestroy {
           `SMTP mail delivery failed: ${(smtpErr as Error)?.message ?? smtpErr}`,
         );
         throw new ServiceUnavailableException(
-          'Mail delivery service unavailable',
+          'Dịch vụ gửi email hiện không khả dụng',
         );
       }
     }
 
     throw new ServiceUnavailableException(
-      `Mail delivery service unavailable: ${(jmapError as Error)?.message ?? jmapError}`,
+      `Dịch vụ gửi email hiện không khả dụng: ${(jmapError as Error)?.message ?? jmapError}`,
     );
   }
 
