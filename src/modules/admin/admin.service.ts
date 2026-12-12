@@ -17,6 +17,11 @@ import {
   todayInVietnam,
 } from '../../core/business/business-helpers';
 import { PrismaService } from '../../core/database/prisma.service';
+import { StorageService } from '../../core/services/storage.service';
+import {
+  cancelPendingProfileRevisions,
+  deleteStoredFilesQuietly,
+} from '../doctors/utils/profile-revision-cancel.util';
 import {
   moneyToNumber,
   serializable,
@@ -139,6 +144,7 @@ export class AdminService {
   constructor(
     private readonly db: PrismaService,
     @Inject(AUTH_SERVICE_TOKEN) private readonly auth: IAuthService,
+    private readonly storage?: StorageService,
   ) {}
 
   async resendFacilityInvite(
@@ -251,7 +257,8 @@ export class AdminService {
       throw new ForbiddenException(
         'Tài khoản này không thể thay đổi trạng thái tại đây.',
       );
-    return serializable(this.db, async (tx) => {
+    let cancelledFiles: string[] = [];
+    const result = await serializable(this.db, async (tx) => {
       const user = await tx.user.findUnique({
         where: { id },
         select: {
@@ -309,8 +316,19 @@ export class AdminService {
           },
         },
       });
+      // Đình chỉ tài khoản thì bản chỉnh sửa hồ sơ đang chờ cũng hết hiệu lực.
+      cancelledFiles =
+        dto.status === 'SUSPENDED'
+          ? await cancelPendingProfileRevisions(
+              tx,
+              { userId: id },
+              'Hệ thống tự hủy do tài khoản bị tạm đình chỉ.',
+            )
+          : [];
       return updated;
     });
+    await deleteStoredFilesQuietly(this.storage, cancelledFiles);
+    return result;
   }
 
   async auditLogs({

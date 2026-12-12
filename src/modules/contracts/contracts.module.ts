@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AuthAccessModule } from '../../core/auth/auth-access.module';
 import { CareChatModule } from '../care-chat/care-chat.module';
 import { SchedulingModule } from '../scheduling/scheduling.module';
+import { StorageModule } from '../../core/services/storage.module';
 import { ContractsController } from './controllers/contracts.controller';
 import { DoctorContinuityController } from './controllers/doctor-continuity.controller';
 import { DocumensoWebhookController } from './controllers/documenso-webhook.controller';
@@ -20,7 +21,7 @@ import { ContractLifecycleWorkerService } from './services/contract-lifecycle-wo
 import { SigningDeadlineWorker } from './services/signing-deadline-worker.service';
 
 @Module({
-  imports: [AuthAccessModule, SchedulingModule, CareChatModule],
+  imports: [AuthAccessModule, SchedulingModule, CareChatModule, StorageModule],
   controllers: [
     ContractsController,
     DoctorContinuityController,

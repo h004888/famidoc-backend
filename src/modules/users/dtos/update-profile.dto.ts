@@ -2,7 +2,6 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsIn,
   IsString,
-  IsUrl,
   Length,
   Matches,
   MaxLength,
@@ -38,19 +37,6 @@ export class UpdateProfileDto {
   fullName?: string;
 
   // Thông tin liên hệ đã xác thực, vai trò và trạng thái không được sửa qua API này.
-  @ApiPropertyOptional({
-    description: 'Đường dẫn ảnh đại diện (phải bắt đầu bằng https://)',
-    example: 'https://storage.famidoc.vn/avatars/user_123.jpg',
-    maxLength: 255,
-  })
-  @ValidateIf((_o, v) => v !== undefined)
-  @IsUrl(
-    { protocols: ['https'], require_protocol: true },
-    { message: 'Đường dẫn ảnh đại diện phải là URL https hợp lệ.' },
-  )
-  @Length(1, 255, { message: 'Đường dẫn ảnh đại diện tối đa 255 ký tự.' })
-  avatarUrl?: string;
-
   @ApiPropertyOptional({
     description: 'Địa chỉ thường trú của hộ gia đình',
     example: '123 Nguyễn Trãi, Quận 1, TP.HCM',

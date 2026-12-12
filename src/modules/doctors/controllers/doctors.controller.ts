@@ -46,14 +46,20 @@ import {
   type IDoctorsService,
   type UploadedDoctorCredentialFiles,
 } from '../services/interfaces/doctors.service.interface';
+import { ProfileBasicService } from '../services/profile-basic.service';
+import { UpdateDoctorBasicProfileDto } from '../dtos/basic-profile.dto';
 
 const CREDENTIAL_UPLOAD_FIELDS = [
+  { name: 'cchnFiles', maxCount: 5 },
+  { name: 'degreeFiles', maxCount: 5 },
+  { name: 'familyMedicineFiles', maxCount: 5 },
   { name: 'cchnFile', maxCount: 1 },
   { name: 'practiceLicenseFile', maxCount: 1 },
   { name: 'degreeFile', maxCount: 1 },
   { name: 'familyMedicineFile', maxCount: 1 },
   { name: 'familyMedicineCertFile', maxCount: 1 },
   { name: 'files', maxCount: 5 },
+  { name: 'avatar', maxCount: 1 },
 ];
 
 @ApiTags('Doctors Management')
@@ -71,6 +77,7 @@ export class DoctorsController {
   constructor(
     @Inject(DOCTORS_SERVICE_TOKEN)
     private readonly service: IDoctorsService,
+    private readonly profileBasic: ProfileBasicService,
   ) {}
 
   @Put('me/credentials')
@@ -78,7 +85,7 @@ export class DoctorsController {
   @AllowOnboarding()
   @UseInterceptors(
     FileFieldsInterceptor(CREDENTIAL_UPLOAD_FIELDS, {
-      limits: { fileSize: 10 * 1024 * 1024, files: 5 },
+      limits: { fileSize: 10 * 1024 * 1024, files: 15 },
     }),
   )
   @ApiConsumes('multipart/form-data', 'application/json')
@@ -107,12 +114,25 @@ export class DoctorsController {
     );
   }
 
+  @Patch('me/basic-profile')
+  @Roles('DOCTOR')
+  @AllowOnboarding()
+  @ApiOperation({
+    summary: 'Bác sĩ ACTIVE tự sửa giới thiệu và số năm kinh nghiệm (lưu ngay)',
+  })
+  updateMyBasicProfile(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: UpdateDoctorBasicProfileDto,
+  ) {
+    return this.profileBasic.updateDoctor(req.user, dto, req.ip);
+  }
+
   @Put(':id/credentials')
   @Roles('DOCTOR', 'ADMIN')
   @AllowOnboarding()
   @UseInterceptors(
     FileFieldsInterceptor(CREDENTIAL_UPLOAD_FIELDS, {
-      limits: { fileSize: 10 * 1024 * 1024, files: 5 },
+      limits: { fileSize: 10 * 1024 * 1024, files: 15 },
     }),
   )
   @ApiConsumes('multipart/form-data', 'application/json')
@@ -161,6 +181,55 @@ export class DoctorsController {
       req.user,
       'me',
       credentialId,
+    );
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', 'inline');
+    res.send(bytes);
+  }
+
+  @Get('me/credentials/:credentialId/files/:fileId')
+  @Roles('DOCTOR')
+  @AllowOnboarding()
+  @ApiOperation({
+    summary: 'Bác sĩ xem lại một tệp scan cụ thể của giấy tờ chuyên môn',
+  })
+  async getMyCredentialFileById(
+    @Req() req: AuthenticatedRequest,
+    @Param('credentialId', new ParseUUIDPipe({ version: '4' }))
+    credentialId: string,
+    @Param('fileId') fileId: string,
+    @Res() res: Response,
+  ) {
+    const { bytes, contentType } = await this.service.getDoctorCredentialFile(
+      req.user,
+      'me',
+      credentialId,
+      fileId,
+    );
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', 'inline');
+    res.send(bytes);
+  }
+
+  @Get(':id/credentials/:credentialId/files/:fileId')
+  @Roles('DOCTOR', 'HEALTHCARE_FACILITY', 'ADMIN')
+  @AllowOnboarding()
+  @ApiOperation({
+    summary: 'Xem một tệp scan cụ thể trong giấy tờ chuyên môn của bác sĩ',
+  })
+  async getDoctorCredentialFileById(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('credentialId', new ParseUUIDPipe({ version: '4' }))
+    credentialId: string,
+    @Param('fileId') fileId: string,
+    @Res() res: Response,
+  ) {
+    const { bytes, contentType } = await this.service.getDoctorCredentialFile(
+      req.user,
+      id,
+      credentialId,
+      fileId,
     );
     res.setHeader('Content-Type', contentType);
     res.setHeader('Content-Disposition', 'inline');

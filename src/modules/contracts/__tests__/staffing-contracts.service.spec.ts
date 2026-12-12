@@ -275,6 +275,35 @@ describe('ContractsServiceImpl - Staffing Contracts', () => {
       );
     });
 
+    it('only allows a PENDING facility when called from the legal approval flow (allowPendingLegalApproval)', async () => {
+      sessionMock.findFacilityById!.mockResolvedValue({
+        ...mockFacility,
+        verificationStatus: 'PENDING',
+      } as any);
+
+      await expect(
+        service.createStaffingContract(adminUser, validDto, '127.0.0.1'),
+      ).rejects.toThrow(BadRequestException);
+
+      const result = await service.createStaffingContract(
+        adminUser,
+        validDto,
+        '127.0.0.1',
+        { allowPendingLegalApproval: true },
+      );
+      expect(result.status).toBe('PENDING_FACILITY_SIGNATURE');
+
+      sessionMock.findFacilityById!.mockResolvedValue({
+        ...mockFacility,
+        verificationStatus: 'SUSPENDED',
+      } as any);
+      await expect(
+        service.createStaffingContract(adminUser, validDto, '127.0.0.1', {
+          allowPendingLegalApproval: true,
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
     it('rejects HEALTHCARE_FACILITY or DOCTOR attempting to create B2B contract', async () => {
       await expect(
         service.createStaffingContract(facilityUser, validDto, '127.0.0.1'),

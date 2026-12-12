@@ -347,6 +347,19 @@ enum DoctorClinicalTier {
   SENIOR
 }
 
+enum ProfileRevisionSubjectType {
+  DOCTOR
+  FACILITY
+}
+
+enum ProfileRevisionStatus {
+  PENDING_FACILITY_REVIEW
+  PENDING_ADMIN_REVIEW
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
 enum QuotaProposalStatus {
   PENDING
   APPROVED
@@ -569,6 +582,7 @@ model HealthcareFacility {
   assignedQueueItems  MatchingQueueRequest[]     @relation("QueueAssignedFacility")
   continuityIncidents DoctorContinuityIncident[]
   supportCases        SupportCase[]
+  profileRevisions    ProfileRevisionRequest[]
 
   @@index([facilityTierId])
   @@index([provinceName])
@@ -644,6 +658,7 @@ model Doctor {
   originalIncidents    DoctorContinuityIncident[] @relation("IncidentOriginalDoctor")
   proposedIncidents    DoctorContinuityIncident[] @relation("IncidentProposedDoctor")
   replacementIncidents DoctorContinuityIncident[] @relation("IncidentReplacementDoctor")
+  profileRevisions     ProfileRevisionRequest[]
 
   @@index([clinicalTier, onboardingStatus], map: "idx_doctors_tier_status")
   @@index([clinicalTierId])
@@ -754,6 +769,8 @@ model DoctorCredential {
   issuingAuthority   String               @map("issuing_authority") @db.VarChar(200)
   fileUrl            String               @map("file_url") @db.VarChar(255)
   fileKey            String?              @map("file_key") @db.Text
+  /// Danh sách tệp scan (tối đa 5): [{ id, fileKey, fileName, mimeType, size, uploadedAt }]. fileKey/fileUrl giữ tệp đầu tiên để tương thích dữ liệu cũ.
+  files              Json?                @map("files")
   facilityVerified   Boolean              @default(false) @map("facility_verified")
   facilityVerifiedBy String?              @map("facility_verified_by") @db.Uuid
   facilityVerifiedAt DateTime?            @map("facility_verified_at") @db.Timestamptz()
@@ -768,6 +785,36 @@ model DoctorCredential {
   platformApprover User?  @relation("PlatformApprovedByUser", fields: [platformApprovedBy], references: [id])
 
   @@map("doctor_credentials")
+}
+
+/// Bản chỉnh sửa thông tin quan trọng chờ duyệt; hồ sơ hiện hành không đổi cho tới khi APPROVED.
+/// Mỗi hồ sơ tối đa 1 bản PENDING_* (partial unique index trong migration).
+model ProfileRevisionRequest {
+  id                 String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  subjectType        ProfileRevisionSubjectType @map("subject_type")
+  doctorId           String?                    @map("doctor_id") @db.Uuid
+  facilityId         String?                    @map("facility_id") @db.Uuid
+  status             ProfileRevisionStatus
+  proposedChanges    Json                       @map("proposed_changes") @db.JsonB
+  previousValues     Json                       @map("previous_values") @db.JsonB
+  proposedFiles      Json                       @default("[]") @map("proposed_files") @db.JsonB
+  rejectionReason    String?                    @map("rejection_reason") @db.Text
+  cancelReason       String?                    @map("cancel_reason") @db.Text
+  submittedBy        String                     @map("submitted_by") @db.Uuid
+  facilityReviewedBy String?                    @map("facility_reviewed_by") @db.Uuid
+  facilityReviewedAt DateTime?                  @map("facility_reviewed_at") @db.Timestamptz()
+  adminReviewedBy    String?                    @map("admin_reviewed_by") @db.Uuid
+  adminReviewedAt    DateTime?                  @map("admin_reviewed_at") @db.Timestamptz()
+  createdAt          DateTime                   @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt          DateTime                   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  doctor   Doctor?             @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  facility HealthcareFacility? @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId, createdAt(sort: Desc)])
+  @@index([facilityId, createdAt(sort: Desc)])
+  @@index([status, subjectType])
+  @@map("profile_revision_requests")
 }
 
 model DoctorTreatedCase {

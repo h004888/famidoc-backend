@@ -6,6 +6,7 @@ import {
   Inject,
   Param,
   ParseUUIDPipe,
+  Patch,
   Put,
   Query,
   Req,
@@ -44,6 +45,8 @@ import {
   createLegalDocumentStream,
   parseFacilityDocumentType,
 } from '../utils/legal-document-stream.util';
+import { ProfileBasicService } from '../services/profile-basic.service';
+import { UpdateFacilityBasicProfileDto } from '../dtos/basic-profile.dto';
 
 const FACILITY_LEGAL_UPLOAD_FIELDS = [
   { name: 'operatingLicenseFile', maxCount: 1 },
@@ -51,6 +54,7 @@ const FACILITY_LEGAL_UPLOAD_FIELDS = [
   { name: 'businessLicenseFile', maxCount: 1 },
   { name: 'operatingLicenseFiles', maxCount: 5 },
   { name: 'businessLicenseFiles', maxCount: 5 },
+  { name: 'avatar', maxCount: 1 },
 ];
 
 @ApiTags('Healthcare Facilities Management')
@@ -66,6 +70,7 @@ export class FacilitiesController {
   constructor(
     @Inject(DOCTORS_SERVICE_TOKEN)
     private readonly service: IDoctorsService,
+    private readonly profileBasic: ProfileBasicService,
   ) {}
 
   @Get('me')
@@ -104,6 +109,21 @@ export class FacilitiesController {
     @Req() req: AuthenticatedRequest,
   ): Promise<FacilityOverviewResponseDto> {
     return this.service.getMyFacilityOverview(req.user);
+  }
+
+  @Patch('me/basic-profile')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('HEALTHCARE_FACILITY')
+  @AllowOnboarding()
+  @ApiBearerAuth('JWT-auth')
+  @ApiOperation({
+    summary: 'CSYT ACTIVE tự sửa hotline và email liên hệ (lưu ngay)',
+  })
+  updateMyBasicProfile(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: UpdateFacilityBasicProfileDto,
+  ) {
+    return this.profileBasic.updateFacility(req.user, dto, req.ip);
   }
 
   @Put('me/legal-profile')

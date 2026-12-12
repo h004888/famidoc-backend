@@ -46,6 +46,7 @@ import {
   PublicBankItemDto,
   PublicBanksResponseDto,
 } from '../../dtos/public-banks-response.dto';
+import { resolveAvatarUrl } from '../../../../shared/utils/avatar-url.util';
 
 /** Ánh xạ gói dịch vụ sang dữ liệu công khai dùng chung cho danh sách và chi tiết gói. */
 function toPublicPackageItem(pkg: ServicePackage) {
@@ -532,6 +533,7 @@ export class PublicServiceImpl implements IPublicService {
           hotline: true,
           facilityTier: true,
           technicalLevel: true,
+          user: { select: { avatarUrl: true } },
           facilityTierCatalog: {
             select: {
               nameVi: true,
@@ -573,6 +575,7 @@ export class PublicServiceImpl implements IPublicService {
           facilityTier: fac.facilityTier,
           technicalLevel: fac.technicalLevel ?? null,
           facilityTierName: fac.facilityTierCatalog?.nameVi ?? null,
+          imageUrl: resolveAvatarUrl(fac.user?.avatarUrl, 'card'),
           totalActiveDoctors: fac._count.doctors,
           specialties,
         };
@@ -835,6 +838,7 @@ export class PublicServiceImpl implements IPublicService {
         hotline: true,
         contactEmail: true,
         verificationStatus: true,
+        user: { select: { avatarUrl: true } },
         facilityTier: true,
         technicalLevel: true,
         facilityTierCatalog: {
@@ -890,6 +894,7 @@ export class PublicServiceImpl implements IPublicService {
       tier: facility.facilityTierCatalog?.nameVi || facility.facilityTier,
       hospitalGrade: facility.facilityTierCatalog?.hospitalGrade ?? null,
       facilityCategory: facility.facilityTierCatalog?.facilityCategory ?? null,
+      imageUrl: resolveAvatarUrl(facility.user?.avatarUrl, 'card'),
       totalActiveDoctors: facility._count.doctors,
       specialties,
       createdAt: facility.createdAt,
@@ -948,7 +953,7 @@ export class PublicServiceImpl implements IPublicService {
       academicTitle: doctor.academicTitle,
       specialty: doctor.specialty,
       specialtyKey,
-      avatarUrl: doctor.user?.avatarUrl ?? null,
+      avatarUrl: resolveAvatarUrl(doctor.user?.avatarUrl, 'card'),
       bio: doctor.bio,
       isVerified:
         doctor.onboardingStatus === 'ACTIVE' && doctor.credentials.length > 0,
@@ -1262,7 +1267,7 @@ export class PublicServiceImpl implements IPublicService {
       maxPanelCapacity: quota.maxCapacity,
       remainingSlots: quota.remainingSlots,
       isQuotaFull: quota.isQuotaFull,
-      avatarUrl: doc.user?.avatarUrl || null,
+      avatarUrl: resolveAvatarUrl(doc.user?.avatarUrl, 'card'),
       ...doctorPricingTierView(doc),
       facility: doc.facility
         ? {

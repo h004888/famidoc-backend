@@ -144,6 +144,21 @@ interface TerminationConsent {
   termsHash: string;
 }
 /** Dòng "Phụ thu theo hạng" trên hợp đồng PDF, lấy từ báo giá đã chốt. */
+/** Di động 10 số (03/05/07/08/09), cố định 11 số (02x), chấp nhận tiền tố +84 thay cho 0. */
+const VN_PHONE_REGEX = /^(?:0|\+84)(?:[35789]\d{8}|2\d{9})$/;
+
+function isValidOnSiteContactName(name: string | null): name is string {
+  if (!name || name.length < 2 || name.length > 100) return false;
+  if (!/^[\p{L}\s]+$/u.test(name)) return false;
+  return (name.match(/\p{L}/gu)?.length ?? 0) >= 2;
+}
+
+/** Địa chỉ khám phải đủ dài và có chữ/số thật, không chấp nhận chuỗi ký tự vô nghĩa. */
+function isMeaningfulAddress(address: string): boolean {
+  const trimmed = address.trim();
+  return trimmed.length >= 5 && /[\p{L}\d]/u.test(trimmed);
+}
+
 function buildTierSurchargeContractLine(quote: CarePackageQuote) {
   return buildTierSurchargeFromSnapshot(quote.pricing, quote.benefits);
 }
@@ -1910,7 +1925,8 @@ export class ContractsServiceImpl
 
     if (
       dto.homeVisitAddress !== undefined &&
-      !isValidHomeVisitAddress(dto.homeVisitAddress)
+      (!isValidHomeVisitAddress(dto.homeVisitAddress) ||
+        !isMeaningfulAddress(dto.homeVisitAddress))
     ) {
       throw new BadRequestException(
         'Vui lòng nhập đầy đủ địa chỉ Khám tại nhà hợp lệ',
@@ -1974,6 +1990,17 @@ export class ContractsServiceImpl
       selectedPatients,
       initialHealthSnapshot,
     );
+    if (
+      dto.isProxyRegistration !== undefined &&
+      patientIds.length > 0 &&
+      dto.isProxyRegistration !== isProxyRegistration
+    ) {
+      throw new BadRequestException(
+        dto.isProxyRegistration
+          ? 'Hình thức "Đăng ký hộ cho người thân" không được bao gồm hồ sơ Chủ hộ trong danh sách thành viên'
+          : 'Hình thức "Trực tiếp tham gia" bắt buộc chọn hồ sơ Chủ hộ trong danh sách thành viên',
+      );
+    }
 
     const tierSurcharge = await this.resolveContractTierSurcharge(
       effectiveDoctorId ?? null,
@@ -2832,6 +2859,7 @@ export class ContractsServiceImpl
     actor: AuthenticatedUser,
     dto: CreateStaffingContractDto,
     ip: string,
+    options?: { allowPendingLegalApproval?: boolean },
   ): Promise<StaffingContractResponseDto> {
     if (actor.role !== 'ADMIN') {
       throw new ForbiddenException(
@@ -2855,7 +2883,13 @@ export class ContractsServiceImpl
         );
       }
       const facility = await session.findFacilityById(dto.facilityId);
-      if (!facility || facility.verificationStatus !== 'ACTIVE') {
+      // Luồng duyệt pháp lý tạo HĐ B2B ngay trước khi kích hoạt ACTIVE
+      // để CSYT không bao giờ ở trạng thái ACTIVE mà thiếu hợp đồng.
+      const isAllowedStatus =
+        facility?.verificationStatus === 'ACTIVE' ||
+        (options?.allowPendingLegalApproval === true &&
+          facility?.verificationStatus === 'PENDING');
+      if (!facility || !isAllowedStatus) {
         throw new BadRequestException(
           'Cơ sở y tế không tồn tại hoặc chưa được kích hoạt hoạt động',
         );
@@ -3138,7 +3172,7 @@ export class ContractsServiceImpl
           await session.createNotification({
             userId: admin.id,
             title: 'CSYT đã ký hợp đồng B2B — Chờ Admin ký kích hoạt',
-            content: `${contract.facility.facilityName} đã ký hợp đồng B2B ${contract.contractCode}. Vui lòng ký bước 2 để kích hoạt hợp đồng.`,
+            content: `${contract.facility.facilityName} đã ký hợp đồng B2B. Vui lòng ký bước 2 để kích hoạt hợp đồng.`,
             type: 'STAFFING_CONTRACT_FACILITY_SIGNED',
             referenceId: id,
           });
@@ -5951,12 +5985,14 @@ export class ContractsServiceImpl
       };
     }
 
-    const validPhone = Boolean(
-      onSiteContactPhone && /^(0|\+84)[0-9]{8,10}$/.test(onSiteContactPhone),
-    );
-    if (!onSiteContactName || onSiteContactName.length < 2 || !validPhone) {
+    if (!isValidOnSiteContactName(onSiteContactName)) {
       throw new BadRequestException(
-        'Vui lòng nhập đầy đủ họ tên (tối thiểu 2 ký tự) và số điện thoại Việt Nam hợp lệ cho đầu mối liên hệ tại điểm khám',
+        'Họ tên người liên hệ tại điểm khám phải từ 2 đến 100 ký tự, chỉ gồm chữ cái và khoảng trắng',
+      );
+    }
+    if (!onSiteContactPhone || !VN_PHONE_REGEX.test(onSiteContactPhone)) {
+      throw new BadRequestException(
+        'Số điện thoại người liên hệ tại điểm khám không hợp lệ (di động 10 số bắt đầu bằng 03/05/07/08/09, cố định 11 số bắt đầu bằng 02, hoặc dạng +84)',
       );
     }
 

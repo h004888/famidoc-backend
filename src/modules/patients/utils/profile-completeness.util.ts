@@ -62,6 +62,19 @@ export function isFutureBirthDate(rawDate: string): boolean {
   return dobIso > todayVn;
 }
 
+/** Chưa đủ `minAgeYears` tuổi tính theo ngày lịch Việt Nam (UTC+7). */
+export function isYoungerThan(rawDate: string, minAgeYears: number): boolean {
+  const parsed = new Date(rawDate);
+  if (Number.isNaN(parsed.getTime())) return false;
+  const dobIso = parsed.toISOString().slice(0, 10);
+  const todayVn = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+  }).format(new Date());
+  const maxYear = Number(todayVn.slice(0, 4)) - minAgeYears;
+  const maxDobIso = `${String(maxYear).padStart(4, '0')}${todayVn.slice(4)}`;
+  return dobIso > maxDobIso;
+}
+
 export function isBirthDateTooOld(rawDate: string, maxAgeYears = 120): boolean {
   const parsed = new Date(rawDate);
   if (Number.isNaN(parsed.getTime())) return false;

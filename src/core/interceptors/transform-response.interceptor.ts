@@ -13,6 +13,7 @@ import { Request, Response } from 'express';
 import { BYPASS_TRANSFORM_KEY } from '../decorators/bypass-transform.decorator';
 import { RESPONSE_MESSAGE_KEY } from '../decorators/response-message.decorator';
 import { ApiSuccessResponse } from '../types/api-response.interface';
+import { resolveNestedAvatarUrls } from '../../shared/utils/avatar-url.util';
 
 @Injectable()
 export class TransformResponseInterceptor<T> implements NestInterceptor<
@@ -46,7 +47,7 @@ export class TransformResponseInterceptor<T> implements NestInterceptor<
     return next.handle().pipe(
       map((data) =>
         this.transformResponseData(
-          data,
+          resolveNestedAvatarUrls(data),
           response?.statusCode || 200,
           rawRequestId,
           customMessage,

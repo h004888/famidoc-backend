@@ -36,6 +36,12 @@ import type {
   ReportDoctorIncidentDto,
   UpdateDoctorAvailabilityDto,
 } from '../dtos/report-doctor-incident.dto';
+import { resolveAvatarUrl } from '../../../shared/utils/avatar-url.util';
+import { StorageService } from '../../../core/services/storage.service';
+import {
+  cancelPendingProfileRevisions,
+  deleteStoredFilesQuietly,
+} from '../../doctors/utils/profile-revision-cancel.util';
 
 const OPEN_INCIDENT_STATUSES = [
   'OPEN',
@@ -150,6 +156,7 @@ export class DoctorContinuityService {
     private readonly prisma: PrismaService,
     private readonly slotLedger: SlotLedgerService,
     @Optional() private readonly careChatService?: CareChatService,
+    @Optional() private readonly storage?: StorageService,
   ) {}
 
   async reportIncident(
@@ -805,7 +812,7 @@ export class DoctorContinuityService {
         clinicalTier: doc.clinicalTier,
         ratingAvg: Number(doc.ratingAvg ?? 5),
         totalReviews: doc.totalReviews ?? 0,
-        avatarUrl: doc.user?.avatarUrl ?? null,
+        avatarUrl: resolveAvatarUrl(doc.user?.avatarUrl),
         activePanelCount: quota.activeAndHeldCount,
         maxPanelCapacity: quota.maxCapacity,
         remainingSlots: quota.remainingSlots,
@@ -1148,6 +1155,7 @@ export class DoctorContinuityService {
     const normalizedFamilyReason =
       typeof dto.reason === 'string' ? dto.reason.trim() || null : null;
 
+    let cancelledFiles: string[] = [];
     const result = await this.prisma.$transaction(async (tx) => {
       // Khóa dòng sự cố ngay đầu transaction để chống double-APPROVE / race với escalate
       if (typeof tx.$queryRaw === 'function') {
@@ -1441,6 +1449,13 @@ export class DoctorContinuityService {
         include: this.incidentInclude(),
       });
 
+      // Bác sĩ bị thay thế: bản chỉnh sửa hồ sơ đang chờ của họ không còn được xử lý.
+      cancelledFiles = await cancelPendingProfileRevisions(
+        tx,
+        { doctorId: incident.originalDoctorId },
+        'Hệ thống tự hủy do bác sĩ đã được thay thế theo sự cố bất khả kháng.',
+      );
+
       const conflictText =
         scheduleSyncSummary.conflictCount > 0
           ? ` Lưu ý: có ${scheduleSyncSummary.conflictCount} lịch hẹn sắp tới bị trùng lịch bác sĩ mới và đã được đánh dấu cần dời lịch.`
@@ -1508,6 +1523,8 @@ export class DoctorContinuityService {
 
       return this.serializeIncident(updated, now);
     });
+
+    await deleteStoredFilesQuietly(this.storage, cancelledFiles);
 
     if (
       this.careChatService &&

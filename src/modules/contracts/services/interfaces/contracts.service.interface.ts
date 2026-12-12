@@ -114,6 +114,7 @@ export interface IContractsService {
     actor: AuthenticatedUser,
     dto: CreateStaffingContractDto,
     ip: string,
+    options?: { allowPendingLegalApproval?: boolean },
   ): Promise<StaffingContractResponseDto>;
   updateStaffingContract(
     actor: AuthenticatedUser,

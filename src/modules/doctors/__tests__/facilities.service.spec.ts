@@ -74,6 +74,7 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
       role: 'HEALTHCARE_FACILITY',
       status: UserStatus.ACTIVE,
       mustChangePassword: true,
+      avatarUrl: 'avatars/fac-user-uuid-1/a.jpg',
     },
   };
 
@@ -568,6 +569,26 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
       businessLicenseFile: [validBusinessPdfFile],
     };
 
+    it('thiếu ảnh đại diện → 422 tại ô avatar, không đổi hồ sơ', async () => {
+      prismaService.healthcareFacility.findUnique.mockResolvedValue({
+        ...mockFacility,
+        user: { ...mockFacility.user, avatarUrl: null },
+      });
+
+      await expect(
+        service.submitFacilityLegalProfile(
+          facilityUser,
+          legalDto,
+          '127.0.0.1',
+          bothFiles,
+        ),
+      ).rejects.toMatchObject({
+        status: 422,
+        invalidParams: [expect.objectContaining({ field: 'avatar' })],
+      });
+      expect(prismaService.healthcareFacility.update).not.toHaveBeenCalled();
+    });
+
     it('DTO rejects missing address, licenseIssuer, or licenseDate and accepts complete payload', async () => {
       const pipe = new ValidationPipe({
         transform: true,
@@ -701,6 +722,90 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
           { type: 'body', metatype: SubmitFacilityLegalProfileDto },
         ),
       ).resolves.toMatchObject({ bankAccountHolder: 'CONG TY CO PHAN DAT' });
+    });
+
+    it('DTO hardens legal profile fields against junk input before demo', async () => {
+      const pipe = new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      });
+      const run = (patch: Record<string, unknown>) =>
+        pipe.transform(
+          { ...legalDto, ...patch },
+          { type: 'body', metatype: SubmitFacilityLegalProfileDto },
+        );
+
+      // facilityName: cùng quy tắc với form tạo CSYT
+      for (const facilityName of ['@@@@@', '123 abc', '<b>x</b>', 'Abcd']) {
+        await expect(run({ facilityName })).rejects.toMatchObject({ status: 400 });
+      }
+      await expect(
+        run({ facilityName: '  Phòng   khám​ An Sinh  ' }),
+      ).resolves.toMatchObject({ facilityName: 'Phòng khám An Sinh' });
+
+      // licenseNumber: chỉ chữ/số và / - . ; chuẩn hóa in hoa; chặn placeholder
+      for (const licenseNumber of ['1@#$%', '1 ;;;', 'PENDING_LICENSE_1']) {
+        await expect(run({ licenseNumber })).rejects.toMatchObject({ status: 400 });
+      }
+      await expect(
+        run({ licenseNumber: ' 01293 / byt-gphđ ' }),
+      ).resolves.toMatchObject({ licenseNumber: '01293/BYT-GPHĐ' });
+
+      // taxCode: chặn số lặp, chuẩn hóa 13 số về dạng có gạch
+      await expect(run({ taxCode: '0000000000' })).rejects.toMatchObject({ status: 400 });
+      await expect(run({ taxCode: '1111111111' })).rejects.toMatchObject({ status: 400 });
+      await expect(
+        run({ taxCode: '0102030405001' }),
+      ).resolves.toMatchObject({ taxCode: '0102030405-001' });
+
+      // address / licenseIssuer: phải có chữ
+      for (const address of ['12345', '.....', '1 a 2 3']) {
+        await expect(run({ address })).rejects.toMatchObject({ status: 400 });
+      }
+      for (const licenseIssuer of ['a', '@@a', '12']) {
+        await expect(run({ licenseIssuer })).rejects.toMatchObject({ status: 400 });
+      }
+
+      // hotline: số di động 9 chữ số không hợp lệ
+      await expect(run({ hotline: '091234567' })).rejects.toMatchObject({ status: 400 });
+      await expect(run({ hotline: '0987654321' })).resolves.toBeDefined();
+      await expect(run({ hotline: '+84 987 654 321' })).resolves.toBeDefined();
+
+      // bank
+      await expect(run({ bankName: '   ' })).rejects.toMatchObject({ status: 400 });
+      await expect(run({ bankName: 'CHƯA_CẬP_NHẬT' })).rejects.toMatchObject({ status: 400 });
+      for (const bankAccountNumber of ['1', '12345', 'ABC123456']) {
+        await expect(run({ bankAccountNumber })).rejects.toMatchObject({ status: 400 });
+      }
+      for (const bankAccountHolder of ['A', '123', '@@@', 'CHƯA_CẬP_NHẬT']) {
+        await expect(run({ bankAccountHolder })).rejects.toMatchObject({ status: 400 });
+      }
+    });
+
+    it('rejects licenseDate before 1950 and maps duplicate license/tax to field-level 409', async () => {
+      await expect(
+        service.submitFacilityLegalProfile(
+          facilityUser,
+          { ...legalDto, licenseDate: '1949-12-31' },
+          '127.0.0.1',
+          bothFiles,
+        ),
+      ).rejects.toThrow('không được trước ngày 01/01/1950');
+
+      prismaService.healthcareFacility.findFirst.mockResolvedValueOnce({ id: 'other' });
+      await expect(
+        service.submitFacilityLegalProfile(
+          facilityUser,
+          legalDto,
+          '127.0.0.1',
+          bothFiles,
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        errorCode: 'FACILITY_LICENSE_NUMBER_ALREADY_EXISTS',
+        invalidParams: [expect.objectContaining({ field: 'licenseNumber' })],
+      });
     });
 
     it('uploads both GPHĐ and ĐKKD scan files to S3, clears legalRejectionReason, and keeps verificationStatus PENDING', async () => {
@@ -1100,7 +1205,7 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
       expect(result.autoB2bContractWarning).toBeUndefined();
     });
 
-    it('auto-sends B2B contract with configured rates & 2-year term on approval, ignores ConflictException if already exists, and pauses approval (reverts to PENDING) when Documenso fails', async () => {
+    it('auto-sends B2B contract with configured rates & 2-year term on approval, ignores ConflictException if already exists, and never activates the facility when Documenso fails', async () => {
       const contractsSvc = {
         createStaffingContract: jest
           .fn()
@@ -1134,6 +1239,13 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
           endDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
         }),
         '127.0.0.1',
+        { allowPendingLegalApproval: true },
+      );
+      // Hợp đồng được sinh & gửi TRƯỚC khi CSYT chuyển ACTIVE
+      expect(
+        contractsSvc.createStaffingContract.mock.invocationCallOrder[0],
+      ).toBeLessThan(
+        prismaService.healthcareFacility.update.mock.invocationCallOrder.at(-1)!,
       );
       const sentPayload = contractsSvc.createStaffingContract.mock.calls[0][1];
       const startYear = Number(sentPayload.startDate.slice(0, 4));
@@ -1154,7 +1266,8 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
       expect(conflictRes.autoB2bContractSent).toBe(false);
       expect(conflictRes.autoB2bContractWarning).toBeUndefined();
 
-      // Unexpected Documenso/network failure pauses approval: reverts verificationStatus to PENDING, emits no FACILITY_LEGAL_VERIFIED side effects, and throws 503
+      // Documenso/network failure: facility is never switched to ACTIVE, no FACILITY_LEGAL_VERIFIED side effects, throws 503
+      prismaService.healthcareFacility.update.mockClear();
       prismaService.auditLog.create.mockClear();
       prismaService.notification.create.mockClear();
       contractsSvc.createStaffingContract.mockRejectedValueOnce(
@@ -1168,14 +1281,7 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
           '127.0.0.1',
         ),
       ).rejects.toThrow(ServiceUnavailableException);
-      expect(prismaService.healthcareFacility.update).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          where: { id: 'fac-uuid-1' },
-          data: expect.objectContaining({
-            verificationStatus: 'PENDING',
-          }),
-        }),
-      );
+      expect(prismaService.healthcareFacility.update).not.toHaveBeenCalled();
       expect(prismaService.auditLog.create).not.toHaveBeenCalled();
       expect(prismaService.notification.create).not.toHaveBeenCalled();
     });
@@ -1309,6 +1415,12 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
   });
 
   describe('Step 5: getMyFacility staffing flags', () => {
+    it('trả ảnh đại diện đã resolve cho màn hồ sơ và thẩm định', async () => {
+      const res = await service.getMyFacility(facilityUser);
+
+      expect(res.avatarUrl).toContain('avatars/fac-user-uuid-1/a.jpg');
+    });
+
     it('returns hasActiveStaffingContract=false and hasHistoricalStaffingContract=false when no B2B contract exists', async () => {
       prismaService.b2bStaffingContract.findFirst.mockResolvedValue(null);
 

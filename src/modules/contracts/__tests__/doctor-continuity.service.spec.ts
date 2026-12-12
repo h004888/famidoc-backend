@@ -514,8 +514,21 @@ describe('DoctorContinuityService', () => {
           conflictEncounterIds: ['enc-conflict'],
         }),
       } as any;
+      (tx as any).profileRevisionRequest = {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            { id: 'rev-1', proposedFiles: [{ fileKey: 'rev/cchn.pdf' }] },
+          ]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      };
+      const storage = { deleteFile: jest.fn().mockResolvedValue(undefined) };
       const prisma = { $transaction: jest.fn((fn: any) => fn(tx)) } as any;
-      const service = new DoctorContinuityService(prisma, slotLedger);
+      const service = new DoctorContinuityService(
+        prisma,
+        slotLedger,
+        storage as any,
+      );
 
       const res = await service.decideFamilyReplacement(
         { id: FAMILY_USER_ID, role: 'FAMILY_REP' } as any,
@@ -525,6 +538,15 @@ describe('DoctorContinuityService', () => {
       );
 
       expect(res.status).toBe('RESOLVED_REPLACED');
+      // Bản chỉnh sửa hồ sơ đang chờ của bác sĩ bị thay thế phải tự hủy.
+      expect(
+        (tx as any).profileRevisionRequest.updateMany,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: 'CANCELLED' }),
+        }),
+      );
+      expect(storage.deleteFile).toHaveBeenCalledWith('rev/cchn.pdf');
       expect(tx.medicalContract.update).toHaveBeenCalledWith({
         where: { id: CONTRACT_ID },
         data: { doctorId: CANDIDATE_DOCTOR_ID },

@@ -1,14 +1,11 @@
 import {
-  DOCTOR_DEGREE_LABELS,
   effectiveDoctorGroup,
   effectiveFacilityTier,
-  parseDoctorDegree,
 } from '../../../pricing-policy/pricing-tiers';
 import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  HttpStatus,
   Inject,
   Injectable,
   Logger,
@@ -22,6 +19,15 @@ import { PrismaService } from '../../../../core/database/prisma.service';
 import { StorageService } from '../../../../core/services/storage.service';
 import { VietnamAddressService } from '../../../../core/services/vietnam-address.service';
 import { validateUploadedDocumentFile } from '../../../../core/validation/document-file.validator';
+import { validateUploadedImageFile } from '../../../../core/validation/image-file.validator';
+import {
+  deleteAvatarQuietly,
+  uploadAvatarFile,
+} from '../../../../core/services/avatar-storage.util';
+import {
+  isUploadedAvatarKey,
+  resolveAvatarUrl,
+} from '../../../../shared/utils/avatar-url.util';
 import {
   getVietnamMonthWindow,
   todayInVietnam,
@@ -33,10 +39,14 @@ import {
   DoctorDegree,
   type Prisma,
 } from '@prisma/client';
+import {
+  assertFacilityLegalIdentityAvailable,
+  assertFacilityLicenseDate,
+  assertNoFacilityLegalPlaceholder,
+} from '../../utils/facility-legal-validation.util';
 import type {
   DoctorStatusCounts,
   FacilityLegalDocumentDto,
-  FacilityLegalDocumentEntry,
   FacilityLegalDocumentsResponse,
   FacilityLegalDocumentType,
   IDoctorsService,
@@ -66,7 +76,6 @@ import {
   ADMIN_FACILITY_SORT_OPTIONS,
 } from '../../dtos/list-admin-facilities-query.dto';
 import {
-  BaseApiException,
   BusinessConflictException,
   ValidationException,
 } from '../../../../core/exceptions/api.exception';
@@ -114,16 +123,53 @@ import {
   DEFAULT_DOCTOR_SPECIALTY,
   normalizeEmailValue,
   parseDoctorsExcelBuffer,
+  SUGGESTED_ACADEMIC_TITLES,
+  validateDoctorProvisionFields,
 } from '../../utils/doctor-excel-import.util';
+import {
+  buildSpecialtyNotInCatalogMessage,
+  DOCTOR_TITLE_HINT,
+  matchSpecialtyInCatalog,
+  parseDoctorTitle,
+  validateSpecialtyText,
+} from '../../utils/doctor-provision-validation.util';
+import {
+  validateDoctorCredentialItems,
+} from '../../utils/doctor-credential-validation.util';
 import {
   getVietnamesePhoneVariants,
   normalizeVietnameseMobilePhone,
   VN_MOBILE_PHONE_REGEX,
 } from '../../utils/vietnamese-phone.util';
+import {
+  resolveCredentialLabel,
+  readDoctorCredentialFiles,
+  planDoctorCredentialFiles,
+  uploadAndPrepareDoctorCredentials,
+} from '../../utils/doctor-credential-files.util';
+import {
+  DoctorProvisionCatalogs,
+  resolveDoctorCatalogSnapshots,
+  syncDoctorSpecialtiesInTx,
+  loadDoctorProvisionCatalogs,
+  resolveSubmittedDoctorProfile,
+  assertPracticeLicenseNumberAvailable,
+} from '../../utils/doctor-profile-submission.util';
+import {
+  FacilityLegalStoredEntry,
+  readFacilityLegalEntries,
+  uploadFacilityLegalFiles,
+} from '../../utils/facility-legal-files.util';
 
-type FacilityLegalStoredEntry = FacilityLegalDocumentEntry & {
-  fileKey: string;
-};
+interface ResolvedDoctorClassification {
+  errors: Array<{ field: 'specialty' | 'academicTitle'; message: string }>;
+  specialty: string;
+  specialtyIds: string[];
+  academicTitle?: string;
+  doctorDegree?: DoctorDegree;
+  degreeId?: string;
+  academicTitleId?: string;
+}
 
 @Injectable()
 export class DoctorsServiceImpl implements IDoctorsService {
@@ -230,149 +276,6 @@ export class DoctorsServiceImpl implements IDoctorsService {
     }
   }
 
-  private async resolveDoctorCatalogSnapshots(
-    tx: any,
-    input: {
-      clinicalTierId?: string;
-      degreeId?: string;
-      academicTitleId?: string;
-      specialtyIds?: string[];
-      specialty?: string;
-      academicTitle?: string;
-      doctorDegree?: DoctorDegree;
-      experienceYears?: number;
-    },
-  ): Promise<{
-    clinicalTierId?: string;
-    clinicalTier?: DoctorClinicalTier;
-    degreeId?: string;
-    doctorDegree?: DoctorDegree | null;
-    academicTitleId?: string;
-    academicTitle?: string | null;
-    specialty?: string;
-    resolvedSpecialtyIds: string[];
-  }> {
-    let clinicalTierId = input.clinicalTierId;
-    let clinicalTier: DoctorClinicalTier | undefined;
-
-    if (
-      clinicalTierId &&
-      typeof tx.doctorClinicalTierCatalog?.findUnique === 'function'
-    ) {
-      const tierRow = await tx.doctorClinicalTierCatalog.findUnique({
-        where: { id: clinicalTierId },
-      });
-      if (tierRow) {
-        clinicalTier = tierRow.clinicalTier ?? (tierRow.code as DoctorClinicalTier);
-      }
-    }
-
-    let degreeId = input.degreeId;
-    let degreeRow: any = null;
-    if (degreeId && typeof tx.doctorDegreeCatalog?.findUnique === 'function') {
-      degreeRow = await tx.doctorDegreeCatalog.findUnique({
-        where: { id: degreeId },
-      });
-    }
-
-    let academicTitleId = input.academicTitleId;
-    let titleRow: any = null;
-    if (
-      academicTitleId &&
-      typeof tx.doctorAcademicTitleCatalog?.findUnique === 'function'
-    ) {
-      titleRow = await tx.doctorAcademicTitleCatalog.findUnique({
-        where: { id: academicTitleId },
-      });
-    }
-
-    let doctorDegree: DoctorDegree | null | undefined = input.doctorDegree;
-    if (!doctorDegree && degreeRow?.code && degreeRow.code in DoctorDegree) {
-      doctorDegree = degreeRow.code as DoctorDegree;
-    } else if (
-      !doctorDegree &&
-      titleRow?.code &&
-      titleRow.code in DoctorDegree
-    ) {
-      doctorDegree = titleRow.code as DoctorDegree;
-    } else if (!doctorDegree && input.academicTitle) {
-      doctorDegree = parseDoctorDegree(input.academicTitle);
-    }
-
-    let academicTitle: string | null | undefined = input.academicTitle?.trim();
-    if (!academicTitle && (titleRow || degreeRow)) {
-      const parts = [
-        titleRow?.shortName ?? titleRow?.nameVi,
-        degreeRow?.shortName ?? degreeRow?.nameVi,
-      ].filter(Boolean);
-      academicTitle = parts.length > 0 ? parts.join(' ') : null;
-    } else if (!academicTitle && doctorDegree) {
-      academicTitle = DOCTOR_DEGREE_LABELS[doctorDegree];
-    }
-
-    const resolvedSpecialtyIds: string[] = [];
-    let specialty = input.specialty?.trim();
-    if (
-      Array.isArray(input.specialtyIds) &&
-      input.specialtyIds.length > 0 &&
-      typeof tx.medicalSpecialty?.findMany === 'function'
-    ) {
-      const uniqueIds = Array.from(new Set(input.specialtyIds));
-      const rows = await tx.medicalSpecialty.findMany({
-        where: { id: { in: uniqueIds } },
-      });
-      const byId = new Map<string, any>(rows.map((r: any) => [r.id, r]));
-      const orderedRows = uniqueIds
-        .map((id) => byId.get(id))
-        .filter(Boolean);
-      for (const r of orderedRows) {
-        resolvedSpecialtyIds.push(r.id);
-      }
-      if (!specialty && orderedRows.length > 0) {
-        specialty = orderedRows.map((r: any) => r.nameVi).join(' & ');
-      }
-    }
-
-    return {
-      ...(clinicalTierId ? { clinicalTierId } : {}),
-      ...(clinicalTier ? { clinicalTier } : {}),
-      ...(degreeId ? { degreeId } : {}),
-      ...(doctorDegree !== undefined ? { doctorDegree } : {}),
-      ...(academicTitleId ? { academicTitleId } : {}),
-      ...(academicTitle !== undefined ? { academicTitle } : {}),
-      ...(specialty ? { specialty } : {}),
-      resolvedSpecialtyIds,
-    };
-  }
-
-  private async syncDoctorSpecialtiesInTx(
-    tx: any,
-    doctorId: string,
-    specialtyIds: string[],
-    replaceExisting = false,
-  ) {
-    if (
-      specialtyIds.length === 0 ||
-      typeof tx.doctorSpecialty?.createMany !== 'function'
-    ) {
-      return;
-    }
-    if (
-      replaceExisting &&
-      typeof tx.doctorSpecialty?.deleteMany === 'function'
-    ) {
-      await tx.doctorSpecialty.deleteMany({ where: { doctorId } });
-    }
-    await tx.doctorSpecialty.createMany({
-      data: specialtyIds.map((specialtyId, index) => ({
-        doctorId,
-        specialtyId,
-        isPrimary: index === 0,
-      })),
-      skipDuplicates: true,
-    });
-  }
-
   private async createDoctorRecordsInTransaction(params: {
     actorUserId: string;
     facilityId: string;
@@ -392,7 +295,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
     passwordHash: string;
   }) {
     return this.prisma.$transaction(async (tx) => {
-      const catalogSnapshot = await this.resolveDoctorCatalogSnapshots(tx, {
+      const catalogSnapshot = await resolveDoctorCatalogSnapshots(tx, {
         clinicalTierId: params.clinicalTierId,
         degreeId: params.degreeId,
         academicTitleId: params.academicTitleId,
@@ -445,11 +348,11 @@ export class DoctorsServiceImpl implements IDoctorsService {
         include: {
           facility: true,
           credentials: true,
-          user: { select: { email: true, phone: true } },
+          user: { select: { email: true, phone: true, avatarUrl: true } },
         },
       });
 
-      await this.syncDoctorSpecialtiesInTx(
+      await syncDoctorSpecialtiesInTx(
         tx,
         doctor.id,
         catalogSnapshot.resolvedSpecialtyIds,
@@ -471,38 +374,253 @@ export class DoctorsServiceImpl implements IDoctorsService {
     });
   }
 
+  /**
+   * Chuẩn hoá chuyên khoa + học hàm/học vị theo danh mục CSDL.
+   * - Chuyên khoa: phải khớp danh mục đang hoạt động (chấp nhận tên cũ/viết tắt phổ biến).
+   *   Nếu CSDL chưa có danh mục → chỉ kiểm tra định dạng chữ.
+   * - Học hàm/học vị: chỉ nhận ký hiệu chuẩn (BS, BSNT, ThS, CKI, CKII, TS, PGS, GS).
+   */
+  private resolveDoctorClassification(
+    input: { specialty?: string; academicTitle?: string },
+    catalogs: DoctorProvisionCatalogs,
+  ): ResolvedDoctorClassification {
+    const errors: ResolvedDoctorClassification['errors'] = [];
+    const specialtyInput = input.specialty?.trim() || DEFAULT_DOCTOR_SPECIALTY;
+    let specialty = specialtyInput;
+    const specialtyIds: string[] = [];
+
+    if (catalogs.specialties.length > 0) {
+      const matched = matchSpecialtyInCatalog(specialtyInput, catalogs.specialties);
+      if (matched) {
+        specialty = matched.nameVi;
+        specialtyIds.push(matched.id);
+      } else {
+        errors.push({
+          field: 'specialty',
+          message: buildSpecialtyNotInCatalogMessage(
+            specialtyInput,
+            catalogs.specialties,
+          ),
+        });
+      }
+    } else {
+      const textError = validateSpecialtyText(specialtyInput);
+      if (textError) errors.push({ field: 'specialty', message: textError });
+    }
+
+    const result: ResolvedDoctorClassification = {
+      errors,
+      specialty,
+      specialtyIds,
+    };
+
+    const titleInput = input.academicTitle?.trim();
+    if (titleInput) {
+      const parsed = parseDoctorTitle(titleInput);
+      if (!parsed) {
+        errors.push({ field: 'academicTitle', message: DOCTOR_TITLE_HINT });
+      } else {
+        result.academicTitle = parsed.label;
+        result.doctorDegree = parsed.doctorDegree;
+        const degreeRow = parsed.degreeCode
+          ? catalogs.degrees.find((d) => d.code === parsed.degreeCode)
+          : undefined;
+        const titleRow = parsed.academicCode
+          ? catalogs.academicTitles.find((t) => t.code === parsed.academicCode)
+          : undefined;
+        if (degreeRow) result.degreeId = degreeRow.id;
+        if (titleRow) result.academicTitleId = titleRow.id;
+      }
+    }
+
+    return result;
+  }
+
+  /** Kiểm tra các ID danh mục do client gửi lên có tồn tại & còn hoạt động. */
+  private async assertDoctorCatalogIdsActive(dto: ProvisionDoctorDto) {
+    const invalidParams: Array<{ field: string; issue: string; message: string }> =
+      [];
+    const isInactive = (row: any) => !row || row.isActive === false;
+
+    if (dto.specialtyIds?.length) {
+      const uniqueIds = Array.from(new Set(dto.specialtyIds));
+      const rows =
+        typeof this.prisma.medicalSpecialty?.findMany === 'function'
+          ? await this.prisma.medicalSpecialty.findMany({
+              where: { id: { in: uniqueIds }, isActive: true },
+            })
+          : uniqueIds.map((id) => ({ id }));
+      const found = new Set((rows ?? []).map((r: any) => r.id));
+      if (uniqueIds.some((id) => !found.has(id))) {
+        invalidParams.push({
+          field: 'specialty',
+          issue: 'not_in_catalog',
+          message:
+            'Chuyên khoa đã chọn không tồn tại hoặc đã ngừng sử dụng. Vui lòng tải lại trang và chọn lại.',
+        });
+      }
+    }
+
+    if (
+      dto.degreeId &&
+      typeof this.prisma.doctorDegreeCatalog?.findUnique === 'function'
+    ) {
+      const row = await this.prisma.doctorDegreeCatalog.findUnique({
+        where: { id: dto.degreeId },
+      });
+      if (isInactive(row)) {
+        invalidParams.push({
+          field: 'academicTitle',
+          issue: 'not_in_catalog',
+          message: 'Học vị đã chọn không tồn tại hoặc đã ngừng sử dụng.',
+        });
+      }
+    }
+
+    if (
+      dto.academicTitleId &&
+      typeof this.prisma.doctorAcademicTitleCatalog?.findUnique === 'function'
+    ) {
+      const row = await this.prisma.doctorAcademicTitleCatalog.findUnique({
+        where: { id: dto.academicTitleId },
+      });
+      if (isInactive(row)) {
+        invalidParams.push({
+          field: 'academicTitle',
+          issue: 'not_in_catalog',
+          message: 'Học hàm đã chọn không tồn tại hoặc đã ngừng sử dụng.',
+        });
+      }
+    }
+
+    if (
+      dto.clinicalTierId &&
+      typeof this.prisma.doctorClinicalTierCatalog?.findUnique === 'function'
+    ) {
+      const row = await this.prisma.doctorClinicalTierCatalog.findUnique({
+        where: { id: dto.clinicalTierId },
+      });
+      if (isInactive(row)) {
+        invalidParams.push({
+          field: 'clinicalTierId',
+          issue: 'not_in_catalog',
+          message: 'Hạng lâm sàng đã chọn không tồn tại hoặc đã ngừng sử dụng.',
+        });
+      }
+    }
+
+    if (invalidParams.length > 0) {
+      throw new ValidationException(invalidParams, invalidParams[0].message);
+    }
+  }
+
+  /** Báo trùng email / SĐT theo từng trường để giao diện hiển thị đúng ô. */
+  private async assertDoctorContactAvailable(email: string, phone: string) {
+    const [emailOwner, phoneOwner] = await Promise.all([
+      this.prisma.user.findFirst({
+        where: { email: { equals: email, mode: 'insensitive' } },
+        select: { id: true },
+      }),
+      this.prisma.user.findFirst({
+        where: { phone: { in: getVietnamesePhoneVariants(phone) } },
+        select: { id: true },
+      }),
+    ]);
+    if (!emailOwner && !phoneOwner) return;
+
+    const invalidParams: Array<{
+      field: string;
+      issue: string;
+      message: string;
+      rejectedValue?: string;
+    }> = [];
+    if (emailOwner) {
+      invalidParams.push({
+        field: 'email',
+        issue: 'already_exists',
+        message: 'Email này đã được dùng cho một tài khoản khác trên hệ thống',
+        rejectedValue: email,
+      });
+    }
+    if (phoneOwner) {
+      invalidParams.push({
+        field: 'phone',
+        issue: 'already_exists',
+        message:
+          'Số điện thoại này đã được dùng cho một tài khoản khác trên hệ thống',
+        rejectedValue: phone,
+      });
+    }
+    const message =
+      emailOwner && phoneOwner
+        ? 'Email và số điện thoại của bác sĩ đã được dùng cho tài khoản khác trên hệ thống'
+        : invalidParams[0].message;
+    throw new BusinessConflictException(
+      emailOwner
+        ? DoctorErrorCode.DOCTOR_EMAIL_ALREADY_EXISTS
+        : DoctorErrorCode.DOCTOR_PHONE_ALREADY_EXISTS,
+      message,
+      message,
+      { invalidParams },
+    );
+  }
+
   async provisionDoctorAccount(
     actor: AuthenticatedUser,
     dto: ProvisionDoctorDto,
     ip: string,
   ): Promise<DoctorResponseDto> {
     const facility = await this.assertActiveFacilityWithB2bContract(actor);
-    const email = normalizeEmailValue(dto.email);
-    const phone = normalizeVietnameseMobilePhone(dto.phone);
-    if (!VN_MOBILE_PHONE_REGEX.test(phone)) {
-      throw new BadRequestException(
-        'Số điện thoại không đúng định dạng di động Việt Nam',
-      );
-    }
 
-    const existingUser = await this.prisma.user.findFirst({
-      where: {
-        OR: [
-          { email: { equals: email, mode: 'insensitive' } },
-          { phone: { in: getVietnamesePhoneVariants(phone) } },
-        ],
-      },
+    // Kiểm tra lại toàn bộ trường bằng cùng bộ quy tắc với import Excel
+    const { fieldErrors, value } = validateDoctorProvisionFields({
+      doctorName: dto.doctorName,
+      email: dto.email,
+      phone: dto.phone,
+      specialty: dto.specialty,
+      academicTitle: dto.academicTitle,
+      experienceYears: dto.experienceYears,
+      bio: dto.bio,
     });
-
-    if (existingUser) {
-      throw new ConflictException(
-        'Email hoặc số điện thoại của bác sĩ đã tồn tại trên hệ thống',
+    if (fieldErrors.length > 0) {
+      throw new ValidationException(
+        fieldErrors.map((e) => ({
+          field: e.field,
+          issue: 'invalid',
+          message: e.message,
+        })),
+        fieldErrors[0].message,
       );
     }
+    const { email, phone, doctorName } = value;
+
+    await this.assertDoctorCatalogIdsActive(dto);
+
+    const hasSpecialtyIds = Boolean(dto.specialtyIds?.length);
+    const catalogs = await loadDoctorProvisionCatalogs(this.prisma, );
+    const classification = this.resolveDoctorClassification(
+      {
+        specialty: hasSpecialtyIds ? DEFAULT_DOCTOR_SPECIALTY : value.specialty,
+        academicTitle: value.academicTitle,
+      },
+      catalogs,
+    );
+    if (classification.errors.length > 0) {
+      throw new ValidationException(
+        classification.errors.map((e) => ({
+          field: e.field,
+          issue: 'invalid',
+          message: e.message,
+        })),
+        classification.errors[0].message,
+      );
+    }
+
+    await this.assertDoctorContactAvailable(email, phone);
 
     const initialPassword = this.generateRandomInitialPassword();
     const initialPasswordHash = hashSync(initialPassword, 10);
-    const doctorName = dto.doctorName.trim();
+    const titleFromText = Boolean(classification.academicTitle);
 
     const result = await this.createDoctorRecordsInTransaction({
       actorUserId: actor.id,
@@ -511,17 +629,20 @@ export class DoctorsServiceImpl implements IDoctorsService {
       email,
       phone,
       doctorName,
-      specialty:
-        dto.specialty?.trim() ||
-        (dto.specialtyIds?.length ? '' : DEFAULT_DOCTOR_SPECIALTY),
-      academicTitle: dto.academicTitle?.trim() || undefined,
-      doctorDegree: dto.doctorDegree,
+      // Khi client gửi specialtyIds → lấy tên chuẩn từ danh mục
+      specialty: hasSpecialtyIds ? '' : classification.specialty,
+      academicTitle: classification.academicTitle,
+      doctorDegree: dto.doctorDegree ?? classification.doctorDegree,
       clinicalTierId: dto.clinicalTierId,
-      degreeId: dto.degreeId,
-      academicTitleId: dto.academicTitleId,
-      specialtyIds: dto.specialtyIds,
-      experienceYears: dto.experienceYears ?? 0,
-      bio: dto.bio?.trim() || undefined,
+      degreeId: titleFromText
+        ? (classification.degreeId ?? dto.degreeId)
+        : dto.degreeId,
+      academicTitleId: titleFromText
+        ? (classification.academicTitleId ?? dto.academicTitleId)
+        : dto.academicTitleId,
+      specialtyIds: hasSpecialtyIds ? dto.specialtyIds : classification.specialtyIds,
+      experienceYears: value.experienceYears,
+      bio: value.bio,
       passwordHash: initialPasswordHash,
     });
 
@@ -544,7 +665,11 @@ export class DoctorsServiceImpl implements IDoctorsService {
     actor: AuthenticatedUser,
   ): Promise<Buffer> {
     await this.assertActiveFacilityWithB2bContract(actor);
-    return buildDoctorImportTemplateWorkbookBuffer();
+    const catalogs = await loadDoctorProvisionCatalogs(this.prisma, );
+    return buildDoctorImportTemplateWorkbookBuffer({
+      specialties: catalogs.specialties.map((s) => s.nameVi),
+      academicTitles: SUGGESTED_ACADEMIC_TITLES,
+    });
   }
 
   private partitionParsedExcelRows(
@@ -736,9 +861,42 @@ export class DoctorsServiceImpl implements IDoctorsService {
       file.originalname,
     );
 
-    const { invalidRows, candidateRows } = this.partitionParsedExcelRows(
-      parsed.rows,
-    );
+    const { invalidRows, candidateRows: parsedCandidates } =
+      this.partitionParsedExcelRows(parsed.rows);
+
+    // Đối chiếu chuyên khoa / học vị với danh mục CSDL
+    const catalogs = await loadDoctorProvisionCatalogs(this.prisma, );
+    const candidateRows: BulkDoctorNormalizedRowDto[] = [];
+    for (const row of parsedCandidates) {
+      const classification = this.resolveDoctorClassification(
+        { specialty: row.specialty, academicTitle: row.academicTitle },
+        catalogs,
+      );
+      if (classification.errors.length > 0) {
+        invalidRows.push({
+          rowNumber: row.rowNumber,
+          raw: {
+            doctorName: row.doctorName,
+            email: row.email,
+            phone: row.phone,
+            specialty: row.specialty,
+            academicTitle: row.academicTitle,
+            experienceYears: row.experienceYears,
+            bio: row.bio,
+          },
+          errors: classification.errors.map((e) => e.message),
+        });
+        continue;
+      }
+      candidateRows.push({
+        ...row,
+        specialty: classification.specialty,
+        ...(classification.academicTitle
+          ? { academicTitle: classification.academicTitle }
+          : {}),
+      });
+    }
+
     const { validRows, existingRows } =
       await this.classifyExcelCandidateRowsAgainstDb(
         facility.id,
@@ -781,9 +939,19 @@ export class DoctorsServiceImpl implements IDoctorsService {
     }> = [];
 
     for (const item of items) {
-      const email = normalizeEmailValue(item.email);
-      const phone = normalizeVietnameseMobilePhone(item.phone);
-      const doctorName = item.doctorName.trim();
+      const { errors, value } = validateDoctorProvisionFields(item);
+      const { email, phone, doctorName } = value;
+
+      if (errors.length > 0) {
+        failedRows.push({
+          rowNumber: item.rowNumber,
+          doctorName: doctorName || String(item.doctorName ?? ''),
+          email: email || String(item.email ?? ''),
+          phone: phone || String(item.phone ?? ''),
+          reason: errors.join('; '),
+        });
+        continue;
+      }
 
       if (seenEmails.has(email) || seenPhones.has(phone)) {
         failedRows.push({
@@ -804,10 +972,10 @@ export class DoctorsServiceImpl implements IDoctorsService {
         email,
         phone,
         doctorName,
-        specialty: item.specialty?.trim() || DEFAULT_DOCTOR_SPECIALTY,
-        academicTitle: item.academicTitle?.trim() || undefined,
-        experienceYears: item.experienceYears ?? 0,
-        bio: item.bio?.trim() || undefined,
+        specialty: value.specialty || DEFAULT_DOCTOR_SPECIALTY,
+        academicTitle: value.academicTitle,
+        experienceYears: value.experienceYears,
+        bio: value.bio,
       });
     }
     return dedupedItems;
@@ -931,8 +1099,44 @@ export class DoctorsServiceImpl implements IDoctorsService {
 
     const failedRows: BulkImportFailedRowDto[] = [];
     const dedupedItems = this.deduplicateBulkImportItems(items, failedRows);
+
+    const catalogs = await loadDoctorProvisionCatalogs(this.prisma, );
+    const classifiedItems: Array<
+      (typeof dedupedItems)[number] & {
+        specialtyIds: string[];
+        doctorDegree?: DoctorDegree;
+        degreeId?: string;
+        academicTitleId?: string;
+      }
+    > = [];
+    for (const item of dedupedItems) {
+      const classification = this.resolveDoctorClassification(
+        { specialty: item.specialty, academicTitle: item.academicTitle },
+        catalogs,
+      );
+      if (classification.errors.length > 0) {
+        failedRows.push({
+          rowNumber: item.rowNumber,
+          doctorName: item.doctorName,
+          email: item.email,
+          phone: item.phone,
+          reason: classification.errors.map((e) => e.message).join('; '),
+        });
+        continue;
+      }
+      classifiedItems.push({
+        ...item,
+        specialty: classification.specialty,
+        academicTitle: classification.academicTitle,
+        specialtyIds: classification.specialtyIds,
+        doctorDegree: classification.doctorDegree,
+        degreeId: classification.degreeId,
+        academicTitleId: classification.academicTitleId,
+      });
+    }
+
     const readyToCreate = await this.filterExistingBulkImportUsers(
-      dedupedItems,
+      classifiedItems,
       failedRows,
     );
 
@@ -963,6 +1167,10 @@ export class DoctorsServiceImpl implements IDoctorsService {
           doctorName: item.doctorName,
           specialty: item.specialty,
           academicTitle: item.academicTitle,
+          doctorDegree: item.doctorDegree,
+          degreeId: item.degreeId,
+          academicTitleId: item.academicTitleId,
+          specialtyIds: item.specialtyIds,
           experienceYears: item.experienceYears,
           bio: item.bio,
           passwordHash: item.passwordHash,
@@ -1013,47 +1221,9 @@ export class DoctorsServiceImpl implements IDoctorsService {
     };
   }
 
-  private resolveCredentialLabel(type: DoctorCredentialType): string {
-    switch (type) {
-      case DoctorCredentialType.PRACTICE_LICENSE_CCHN:
-        return 'Chứng chỉ / Giấy phép hành nghề KBCB (CCHN/GPHN)';
-      case DoctorCredentialType.DEGREE:
-        return 'Bằng tốt nghiệp / chuyên môn';
-      case DoctorCredentialType.FAMILY_MEDICINE_CERT:
-        return 'Chứng chỉ / chứng nhận Y học gia đình';
-    }
-  }
-
-  private pickUploadedCredentialFile(
-    type: DoctorCredentialType,
-    index: number,
-    uploadedFiles?: UploadedDoctorCredentialFiles,
-  ): Express.Multer.File | undefined {
-    if (!uploadedFiles) return undefined;
-    if (type === DoctorCredentialType.PRACTICE_LICENSE_CCHN) {
-      return (
-        uploadedFiles.cchnFile?.[0] ||
-        uploadedFiles.practiceLicenseFile?.[0] ||
-        uploadedFiles.files?.[index]
-      );
-    }
-    if (type === DoctorCredentialType.DEGREE) {
-      return uploadedFiles.degreeFile?.[0] || uploadedFiles.files?.[index];
-    }
-    if (type === DoctorCredentialType.FAMILY_MEDICINE_CERT) {
-      return (
-        uploadedFiles.familyMedicineFile?.[0] ||
-        uploadedFiles.familyMedicineCertFile?.[0] ||
-        uploadedFiles.files?.[index]
-      );
-    }
-    return uploadedFiles.files?.[index];
-  }
-
   private validateDoctorCredentialSubmissionState(
     actor: AuthenticatedUser,
     doctor: any,
-    dto: SubmitDoctorCredentialsDto,
   ): void {
     if (actor.role === 'DOCTOR' && doctor.userId !== actor.id) {
       throw new ForbiddenException(
@@ -1081,134 +1251,6 @@ export class DoctorsServiceImpl implements IDoctorsService {
         'Tài khoản bác sĩ đang bị tạm đình chỉ (SUSPENDED), không thể nộp hồ sơ.',
       );
     }
-
-    const requiredTypes: DoctorCredentialType[] = [
-      DoctorCredentialType.PRACTICE_LICENSE_CCHN,
-      DoctorCredentialType.DEGREE,
-      DoctorCredentialType.FAMILY_MEDICINE_CERT,
-    ];
-    const todayVn = todayInVietnam();
-    const seenTypes = new Set<DoctorCredentialType>();
-    for (const c of dto.credentials) {
-      if (seenTypes.has(c.credentialType)) {
-        throw new BadRequestException(
-          `Loại giấy tờ ${this.resolveCredentialLabel(c.credentialType)} bị trùng lặp.`,
-        );
-      }
-      seenTypes.add(c.credentialType);
-
-      const issueDate = toVietnamCalendarDate(c.issueDate);
-      if (!issueDate) {
-        throw new BadRequestException(
-          `Ngày cấp chứng chỉ ${c.certificateNumber} không hợp lệ`,
-        );
-      }
-      if (issueDate > todayVn) {
-        throw new BadRequestException(
-          `Ngày cấp chứng chỉ ${c.certificateNumber} không được ở tương lai`,
-        );
-      }
-    }
-
-    const missingTypes = requiredTypes.filter((t) => !seenTypes.has(t));
-    if (missingTypes.length > 0) {
-      throw new BadRequestException(
-        `Thiếu tài liệu bắt buộc: ${missingTypes
-          .map((t) => this.resolveCredentialLabel(t))
-          .join(', ')}.`,
-      );
-    }
-  }
-
-  private async uploadAndPrepareDoctorCredentials(
-    actualDoctorId: string,
-    dto: SubmitDoctorCredentialsDto,
-    existingCredentials: any[],
-    uploadedFiles?: UploadedDoctorCredentialFiles,
-  ) {
-    const existingByType = new Map<DoctorCredentialType, any>(
-      (existingCredentials ?? []).map((c: any) => [c.credentialType, c]),
-    );
-
-    const preparedCredentials: Array<{
-      id: string;
-      doctorId: string;
-      credentialType: DoctorCredentialType;
-      certificateNumber: string;
-      issueDate: Date;
-      issuingAuthority: string;
-      fileKey: string;
-      fileUrl: string;
-      facilityVerified: boolean;
-      platformApproved: boolean;
-      rejectionReason: null;
-    }> = [];
-
-    for (let i = 0; i < dto.credentials.length; i++) {
-      const item = dto.credentials[i];
-      const label = this.resolveCredentialLabel(item.credentialType);
-      const uploadedFile = this.pickUploadedCredentialFile(
-        item.credentialType,
-        i,
-        uploadedFiles,
-      );
-      const credId = randomUUID();
-
-      let fileKey: string | undefined;
-      if (uploadedFile) {
-        const validated = validateUploadedDocumentFile(uploadedFile, {
-          maxBytes: 10 * 1024 * 1024,
-          label,
-        });
-        if (!this.storage) {
-          throw new ServiceUnavailableException('Kho lưu trữ chưa sẵn sàng.');
-        }
-        try {
-          fileKey = await this.storage.uploadFile(
-            {
-              ...uploadedFile,
-              mimetype: validated.contentType,
-              originalname: `${item.credentialType.toLowerCase()}.${validated.extension}`,
-            },
-            `doctor-credentials/${actualDoctorId}`,
-          );
-        } catch (err: any) {
-          this.logger.error(
-            `Upload chứng chỉ bác sĩ (${item.credentialType}) thất bại: ${err?.message || err}`,
-          );
-          throw new ServiceUnavailableException(
-            `Không thể lưu tệp ${label} lên hệ thống lưu trữ.`,
-          );
-        }
-      } else {
-        const prior = existingByType.get(item.credentialType);
-        if (prior?.fileKey) {
-          fileKey = prior.fileKey;
-        }
-      }
-
-      if (!fileKey) {
-        throw new BadRequestException(
-          `Vui lòng tải lên tệp scan (PDF, PNG hoặc JPEG) cho ${label}.`,
-        );
-      }
-
-      preparedCredentials.push({
-        id: credId,
-        doctorId: actualDoctorId,
-        credentialType: item.credentialType,
-        certificateNumber: item.certificateNumber.trim(),
-        issueDate: new Date(item.issueDate),
-        issuingAuthority: item.issuingAuthority.trim(),
-        fileKey,
-        fileUrl: `/api/v1/doctors/${actualDoctorId}/credentials/${credId}/file`,
-        facilityVerified: false,
-        platformApproved: false,
-        rejectionReason: null,
-      });
-    }
-
-    return preparedCredentials;
   }
 
   async submitDoctorCredentials(
@@ -1225,7 +1267,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
             include: {
               facility: true,
               credentials: true,
-              user: { select: { email: true, phone: true } },
+              user: { select: { email: true, phone: true, avatarUrl: true } },
             },
           })
         : await this.prisma.doctor.findUnique({
@@ -1233,7 +1275,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
             include: {
               facility: true,
               credentials: true,
-              user: { select: { email: true, phone: true } },
+              user: { select: { email: true, phone: true, avatarUrl: true } },
             },
           });
 
@@ -1242,16 +1284,52 @@ export class DoctorsServiceImpl implements IDoctorsService {
     }
 
     const actualDoctorId = doctor.id;
-    this.validateDoctorCredentialSubmissionState(actor, doctor, dto);
+    this.validateDoctorCredentialSubmissionState(actor, doctor);
 
-    const preparedCredentials = await this.uploadAndPrepareDoctorCredentials(
-      actualDoctorId,
+    // Gom toàn bộ lỗi hồ sơ cá nhân + 3 giấy tờ để giao diện hiện đúng từng ô một lần.
+    const credentialErrors = validateDoctorCredentialItems(dto.credentials ?? []);
+    const { plans: filePlans, errors: fileErrors } = planDoctorCredentialFiles(
       dto,
       doctor.credentials ?? [],
       uploadedFiles,
     );
+    const { errors: profileErrors, profile } =
+      await resolveSubmittedDoctorProfile(this.prisma, actor, doctor, dto);
+    const avatarFile = uploadedFiles?.avatar?.[0];
+    const avatarErrors = this.collectAvatarErrors(
+      avatarFile,
+      doctor.user?.avatarUrl,
+      actor.role === 'DOCTOR',
+    );
+    const invalidParams = [
+      ...profileErrors,
+      ...credentialErrors,
+      ...fileErrors,
+      ...avatarErrors,
+    ];
+    if (invalidParams.length > 0) {
+      throw new ValidationException(invalidParams as any, invalidParams[0].message);
+    }
+    // Kiểm tra trùng số CCHN trước khi tải tệp lên kho lưu trữ.
+    await assertPracticeLicenseNumberAvailable(this.prisma, actualDoctorId, dto.credentials);
 
-    const updatedDoctor = await this.prisma.$transaction(async (tx) => {
+    const preparedCredentials = await uploadAndPrepareDoctorCredentials(this.storage, this.logger, 
+      actualDoctorId,
+      dto,
+      filePlans,
+    );
+    const avatarKey = avatarFile
+      ? await uploadAvatarFile(this.storage, doctor.userId, avatarFile)
+      : null;
+
+    const submission = this.prisma.$transaction(async (tx) => {
+      if (avatarKey) {
+        await tx.user.update({
+          where: { id: doctor.userId },
+          data: { avatarUrl: avatarKey },
+        });
+      }
+
       await tx.doctorCredential.deleteMany({
         where: { doctorId: actualDoctorId },
       });
@@ -1260,14 +1338,14 @@ export class DoctorsServiceImpl implements IDoctorsService {
         data: preparedCredentials,
       });
 
-      const catalogSnapshot = await this.resolveDoctorCatalogSnapshots(tx, {
-        clinicalTierId: dto.clinicalTierId,
-        degreeId: dto.degreeId,
-        academicTitleId: dto.academicTitleId,
-        specialtyIds: dto.specialtyIds,
-        specialty: dto.specialty,
-        academicTitle: dto.academicTitle,
-        doctorDegree: dto.doctorDegree,
+      const catalogSnapshot = await resolveDoctorCatalogSnapshots(tx, {
+        clinicalTierId: profile.clinicalTierId,
+        degreeId: profile.degreeId,
+        academicTitleId: profile.academicTitleId,
+        specialtyIds: profile.specialtyIds,
+        specialty: profile.specialty,
+        academicTitle: profile.academicTitle,
+        doctorDegree: profile.doctorDegree,
       });
 
       const updated = await tx.doctor.update({
@@ -1288,29 +1366,29 @@ export class DoctorsServiceImpl implements IDoctorsService {
           ...(catalogSnapshot.clinicalTierId
             ? { clinicalTierId: catalogSnapshot.clinicalTierId }
             : {}),
-          ...(catalogSnapshot.degreeId
-            ? { degreeId: catalogSnapshot.degreeId }
-            : {}),
-          ...(catalogSnapshot.academicTitleId
-            ? { academicTitleId: catalogSnapshot.academicTitleId }
+          // Học hàm/học vị đã chuẩn hoá → ghi đè cả 2 mã danh mục (xoá mã cũ nếu
+          // bác sĩ hạ/đổi học hàm, VD từ PGS.TS.BS về BS.CKI).
+          ...(profile.academicTitle
+            ? {
+                degreeId: catalogSnapshot.degreeId ?? null,
+                academicTitleId: catalogSnapshot.academicTitleId ?? null,
+              }
             : {}),
           ...(catalogSnapshot.specialty
             ? { specialty: catalogSnapshot.specialty }
             : {}),
-          ...(dto.experienceYears !== undefined
-            ? { experienceYears: dto.experienceYears }
-            : {}),
-          ...(dto.bio !== undefined ? { bio: dto.bio.trim() || null } : {}),
+          experienceYears: profile.experienceYears,
+          ...(profile.bio !== undefined ? { bio: profile.bio } : {}),
           updatedAt: new Date(),
         },
         include: {
           facility: true,
           credentials: true,
-          user: { select: { email: true, phone: true } },
+          user: { select: { email: true, phone: true, avatarUrl: true } },
         },
       });
 
-      await this.syncDoctorSpecialtiesInTx(
+      await syncDoctorSpecialtiesInTx(
         tx,
         actualDoctorId,
         catalogSnapshot.resolvedSpecialtyIds,
@@ -1342,6 +1420,11 @@ export class DoctorsServiceImpl implements IDoctorsService {
 
       return updated;
     });
+    const updatedDoctor = await this.commitWithAvatar(
+      submission,
+      avatarKey,
+      doctor.user?.avatarUrl,
+    );
 
     return this.formatDoctor(updatedDoctor);
   }
@@ -1350,6 +1433,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
     actor: AuthenticatedUser,
     doctorId: string,
     credentialId: string,
+    fileId?: string,
   ): Promise<{ bytes: Buffer; contentType: string }> {
     const doctor =
       doctorId === 'me'
@@ -1382,17 +1466,21 @@ export class DoctorsServiceImpl implements IDoctorsService {
 
     const credential = await this.prisma.doctorCredential.findFirst({
       where: { id: credentialId, doctorId: doctor.id },
-      select: { fileKey: true },
+      select: { fileKey: true, files: true, credentialType: true },
     });
 
-    if (!credential?.fileKey) {
+    const entries = readDoctorCredentialFiles(credential);
+    const target = fileId
+      ? entries.find((entry) => entry.id === fileId)
+      : entries[0];
+    if (!target?.fileKey) {
       throw new NotFoundException('Không tìm thấy tệp chứng chỉ trên hệ thống');
     }
     if (!this.storage) {
       throw new ServiceUnavailableException('Kho lưu trữ chưa sẵn sàng.');
     }
 
-    return this.storage.downloadFile(credential.fileKey);
+    return this.storage.downloadFile(target.fileKey);
   }
 
   private async assertFacilityOperationalB2bContract(
@@ -1504,7 +1592,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
       if (missingTypes.length > 0) {
         throw new BadRequestException(
           `Bác sĩ chưa nộp đủ 3 loại văn bằng chứng chỉ bắt buộc để thẩm định (${missingTypes
-            .map((t) => this.resolveCredentialLabel(t))
+            .map((t) => resolveCredentialLabel(t))
             .join(', ')}).`,
         );
       }
@@ -1558,7 +1646,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
         include: {
           facility: true,
           credentials: true,
-          user: { select: { email: true, phone: true } },
+          user: { select: { email: true, phone: true, avatarUrl: true } },
         },
       });
 
@@ -1621,7 +1709,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
       include: {
         facility: true,
         credentials: true,
-        user: { select: { email: true, phone: true } },
+        user: { select: { email: true, phone: true, avatarUrl: true } },
       },
     });
 
@@ -1660,7 +1748,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
       include: {
         facility: true,
         credentials: true,
-        user: { select: { email: true, phone: true } },
+        user: { select: { email: true, phone: true, avatarUrl: true } },
       },
     });
 
@@ -1728,7 +1816,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
         include: {
           facility: true,
           credentials: true,
-          user: { select: { email: true, phone: true } },
+          user: { select: { email: true, phone: true, avatarUrl: true } },
         },
       });
 
@@ -1797,7 +1885,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
       include: {
         facility: true,
         credentials: true,
-        user: { select: { email: true, phone: true } },
+        user: { select: { email: true, phone: true, avatarUrl: true } },
       },
     });
 
@@ -1944,7 +2032,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
       include: {
         facility: true,
         credentials: true,
-        user: { select: { email: true, phone: true } },
+        user: { select: { email: true, phone: true, avatarUrl: true } },
       },
     });
 
@@ -2025,7 +2113,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
         include: {
           facility: true,
           credentials: true,
-          user: { select: { email: true, phone: true } },
+          user: { select: { email: true, phone: true, avatarUrl: true } },
         },
       });
       if (!doc) {
@@ -2041,7 +2129,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
       include: {
         facility: true,
         credentials: true,
-        user: { select: { email: true, phone: true } },
+        user: { select: { email: true, phone: true, avatarUrl: true } },
       },
     });
 
@@ -2156,7 +2244,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
         include: {
           facility: true,
           credentials: true,
-          user: { select: { email: true, phone: true } },
+          user: { select: { email: true, phone: true, avatarUrl: true } },
         },
         orderBy,
       }),
@@ -2265,6 +2353,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
       id: doctor.id,
       userId: doctor.userId,
       facilityId: doctor.facilityId,
+      avatarUrl: resolveAvatarUrl(doctor.user?.avatarUrl),
       ...(doctor.user?.email ? { email: doctor.user.email } : {}),
       ...(doctor.user?.phone ? { phone: doctor.user.phone } : {}),
       doctorName: doctor.doctorName,
@@ -2364,6 +2453,17 @@ export class DoctorsServiceImpl implements IDoctorsService {
               issueDate: c.issueDate,
               issuingAuthority: c.issuingAuthority,
               fileUrl: c.fileUrl,
+              files: readDoctorCredentialFiles(c).map((entry) => ({
+                id: entry.id,
+                fileName: entry.fileName,
+                mimeType: entry.mimeType,
+                size: entry.size,
+                uploadedAt: entry.uploadedAt,
+                fileUrl:
+                  entry.id === 'legacy'
+                    ? `/api/v1/doctors/${doctor.id}/credentials/${c.id}/file`
+                    : `/api/v1/doctors/${doctor.id}/credentials/${c.id}/files/${entry.id}`,
+              })),
               facilityVerified: c.facilityVerified,
               facilityVerifiedAt: c.facilityVerifiedAt,
               platformApproved: c.platformApproved,
@@ -2928,6 +3028,61 @@ export class DoctorsServiceImpl implements IDoctorsService {
     { createdAt: Date; response: FacilityResponseDto }
   >();
 
+  /** Ảnh bắt buộc khi nộp onboarding nếu tài khoản chưa có ảnh tự tải lên. */
+  private collectAvatarErrors(
+    file: Express.Multer.File | undefined,
+    currentAvatar: string | null | undefined,
+    required: boolean,
+  ): Array<{ field: string; issue: string; message: string }> {
+    if (file) {
+      try {
+        validateUploadedImageFile(file);
+        return [];
+      } catch (error) {
+        if (error instanceof ValidationException) {
+          return (error.invalidParams ?? []) as Array<{
+            field: string;
+            issue: string;
+            message: string;
+          }>;
+        }
+        throw error;
+      }
+    }
+    if (!required || isUploadedAvatarKey(currentAvatar)) return [];
+    return [
+      {
+        field: 'avatar',
+        issue: ValidationIssue.REQUIRED,
+        message: 'Vui lòng tải lên ảnh đại diện.',
+      },
+    ];
+  }
+
+  private pickFacilityAvatar(
+    files?: Express.Multer.File | UploadedFacilityLegalFiles,
+  ): Express.Multer.File | undefined {
+    if (!files || 'buffer' in files) return undefined;
+    return (files as UploadedFacilityLegalFiles).avatar?.[0];
+  }
+
+  /** Ghi DB lỗi thì xóa ảnh vừa tải; thành công thì dọn ảnh cũ. */
+  private async commitWithAvatar<T>(
+    write: Promise<T>,
+    newKey: string | null,
+    previousKey: string | null | undefined,
+  ): Promise<T> {
+    let result: T;
+    try {
+      result = await write;
+    } catch (error) {
+      await deleteAvatarQuietly(this.storage, newKey);
+      throw error;
+    }
+    if (newKey) await deleteAvatarQuietly(this.storage, previousKey);
+    return result;
+  }
+
   private resolveFacilityLegalFiles(
     filesOrSingle?: Express.Multer.File | UploadedFacilityLegalFiles,
   ): {
@@ -2955,65 +3110,6 @@ export class DoctorsServiceImpl implements IDoctorsService {
         ...(grouped.businessLicenseFile ?? []),
       ],
     };
-  }
-
-  /**
-   * Đọc danh sách tệp scan đã lưu (JSON) và tự sinh bản ghi cho dữ liệu cũ
-   * chỉ có 1 fileKey (trước khi hỗ trợ nhiều tệp).
-   */
-  private readFacilityLegalEntries(
-    facility: {
-      legalDocumentFiles?: unknown;
-      businessLicenseFiles?: unknown;
-      legalDocumentKey?: string | null;
-      businessLicenseKey?: string | null;
-    },
-    type: FacilityLegalDocumentType,
-  ): FacilityLegalStoredEntry[] {
-    const raw =
-      type === 'business'
-        ? facility.businessLicenseFiles
-        : facility.legalDocumentFiles;
-    const parsed = Array.isArray(raw) ? raw : [];
-    const entries = parsed
-      .filter((item) => item && typeof item === 'object')
-      .map((item) => {
-        const record = item as Record<string, unknown>;
-        return {
-          id: String(record.id ?? ''),
-          fileKey: String(record.fileKey ?? ''),
-          fileName: String(record.fileName ?? 'tai-lieu.pdf'),
-          mimeType: String(record.mimeType ?? 'application/pdf'),
-          size: Number(record.size ?? 0),
-          uploadedAt: String(record.uploadedAt ?? new Date(0).toISOString()),
-        };
-      })
-      .filter((entry) => entry.id && entry.fileKey);
-
-    if (entries.length > 0) {
-      return entries;
-    }
-
-    const legacyKey =
-      type === 'business'
-        ? facility.businessLicenseKey
-        : facility.legalDocumentKey;
-    if (!legacyKey) {
-      return [];
-    }
-    return [
-      {
-        id: `legacy-${type}`,
-        fileKey: legacyKey,
-        fileName:
-          type === 'business'
-            ? 'giay-phep-kinh-doanh.pdf'
-            : 'giay-phep-hoat-dong.pdf',
-        mimeType: 'application/pdf',
-        size: 0,
-        uploadedAt: new Date(0).toISOString(),
-      },
-    ];
   }
 
   private toFacilityLegalDocumentDtos(
@@ -3102,60 +3198,6 @@ export class DoctorsServiceImpl implements IDoctorsService {
       Boolean(facility.legalDocumentKey) &&
       Boolean(facility.businessLicenseKey)
     );
-  }
-
-  private async uploadFacilityLegalFiles(
-    facilityId: string,
-    files: Express.Multer.File[],
-    type: FacilityLegalDocumentType,
-  ): Promise<FacilityLegalStoredEntry[]> {
-    if (files.length === 0) return [];
-    if (!this.storage) {
-      throw new ServiceUnavailableException('Kho lưu trữ chưa sẵn sàng.');
-    }
-    const label =
-      type === 'business'
-        ? 'Bản scan Giấy phép kinh doanh'
-        : 'Bản scan Giấy phép hoạt động KBCB';
-    const entries: FacilityLegalStoredEntry[] = [];
-
-    for (const file of files) {
-      const validated = validateUploadedDocumentFile(file, {
-        maxBytes: 10 * 1024 * 1024,
-        label,
-      });
-      const originalName =
-        typeof file.originalname === 'string' && file.originalname.trim()
-          ? file.originalname.trim().slice(0, 240)
-          : `${type}-license.${validated.extension}`;
-      try {
-        const fileKey = await this.storage.uploadFile(
-          {
-            ...file,
-            mimetype: validated.contentType,
-            originalname: `${type}-license-${randomUUID()}.${validated.extension}`,
-          },
-          `facility-legal/${facilityId}`,
-        );
-        entries.push({
-          id: randomUUID(),
-          fileKey,
-          fileName: originalName,
-          mimeType: validated.contentType,
-          size: Number(file.size ?? 0),
-          uploadedAt: new Date().toISOString(),
-        });
-      } catch (err: any) {
-        this.logger.error(
-          `Upload ${label} CSYT (${facilityId}) thất bại: ${err?.message || err}`,
-        );
-        throw new ServiceUnavailableException(
-          `Không thể lưu ${label.toLowerCase()}.`,
-        );
-      }
-    }
-
-    return entries;
   }
 
   private async persistFacilityLegalProfileInTx(
@@ -3277,26 +3319,23 @@ export class DoctorsServiceImpl implements IDoctorsService {
       );
     }
 
-    const parsedLicenseDate = toVietnamCalendarDate(dto.licenseDate);
-    if (!parsedLicenseDate) {
-      throw new BadRequestException(
-        'Ngày cấp giấy phép hoạt động không hợp lệ',
-      );
-    }
-    if (parsedLicenseDate > todayInVietnam()) {
-      throw new BadRequestException(
-        'Ngày cấp giấy phép hoạt động không được ở tương lai',
-      );
-    }
+    const parsedLicenseDate = assertFacilityLicenseDate(dto.licenseDate);
+    assertNoFacilityLegalPlaceholder([
+      dto.licenseNumber,
+      dto.taxCode,
+      dto.bankName,
+      dto.bankAccountNumber,
+      dto.bankAccountHolder,
+    ]);
 
     const { operatingLicenseFiles, businessLicenseFiles } =
       this.resolveFacilityLegalFiles(filesOrSingle);
 
-    const existingOperating = this.readFacilityLegalEntries(
+    const existingOperating = readFacilityLegalEntries(
       facility,
       'operating',
     );
-    const existingBusiness = this.readFacilityLegalEntries(
+    const existingBusiness = readFacilityLegalEntries(
       facility,
       'business',
     );
@@ -3324,56 +3363,29 @@ export class DoctorsServiceImpl implements IDoctorsService {
       );
     }
 
-    const duplicateLicense = await this.prisma.healthcareFacility.findFirst({
-      where: {
-        licenseNumber: dto.licenseNumber.trim(),
-        id: { not: facility.id },
-      },
+    await assertFacilityLegalIdentityAvailable(this.prisma, facility.id, {
+      licenseNumber: dto.licenseNumber,
+      taxCode: dto.taxCode,
+      facilityName: dto.facilityName,
     });
 
-    if (duplicateLicense) {
-      throw new ConflictException(
-        'Số giấy phép hoạt động khám chữa bệnh đã được đăng ký bởi cơ sở y tế khác',
-      );
-    }
-
-    const duplicateTax = await this.prisma.healthcareFacility.findFirst({
-      where: {
-        taxCode: dto.taxCode.trim(),
-        id: { not: facility.id },
-      },
-    });
-
-    if (duplicateTax) {
-      throw new ConflictException(
-        'Mã số thuế doanh nghiệp đã được đăng ký bởi cơ sở y tế khác',
-      );
-    }
-
-    const duplicateName = await this.prisma.healthcareFacility.findFirst({
-      where: {
-        facilityName: {
-          equals: dto.facilityName.trim(),
-          mode: 'insensitive',
-        },
-        id: { not: facility.id },
-      },
-      select: { id: true },
-    });
-
-    if (duplicateName) {
-      throw new ConflictException(
-        'Tên cơ sở y tế đã được đăng ký bởi cơ sở y tế khác',
-      );
+    const avatarFile = this.pickFacilityAvatar(filesOrSingle);
+    const avatarErrors = this.collectAvatarErrors(
+      avatarFile,
+      facility.user?.avatarUrl,
+      true,
+    );
+    if (avatarErrors.length > 0) {
+      throw new ValidationException(avatarErrors, avatarErrors[0].message);
     }
 
     const [newOperatingEntries, newBusinessEntries] = await Promise.all([
-      this.uploadFacilityLegalFiles(
+      uploadFacilityLegalFiles(this.storage, this.logger, 
         facility.id,
         operatingLicenseFiles,
         'operating',
       ),
-      this.uploadFacilityLegalFiles(
+      uploadFacilityLegalFiles(this.storage, this.logger, 
         facility.id,
         businessLicenseFiles,
         'business',
@@ -3383,17 +3395,34 @@ export class DoctorsServiceImpl implements IDoctorsService {
     const operatingEntries = [...newOperatingEntries, ...existingOperating];
     const businessEntries = [...newBusinessEntries, ...existingBusiness];
 
-    const updated = await this.prisma.$transaction((tx) =>
-      this.persistFacilityLegalProfileInTx(
-        tx,
-        actor.id,
-        facility,
-        dto,
-        parsedLicenseDate,
-        operatingEntries,
-        businessEntries,
-        ip,
-      ),
+    const avatarKey = avatarFile
+      ? await uploadAvatarFile(this.storage, facility.userId, avatarFile)
+      : null;
+
+    const updated = await this.commitWithAvatar(
+      this.prisma.$transaction(async (tx) => {
+        if (avatarKey) {
+          await tx.user.update({
+            where: { id: facility.userId },
+            data: { avatarUrl: avatarKey },
+          });
+        }
+        const persisted = await this.persistFacilityLegalProfileInTx(
+          tx,
+          actor.id,
+          facility,
+          dto,
+          parsedLicenseDate,
+          operatingEntries,
+          businessEntries,
+          ip,
+        );
+        return avatarKey && persisted.user
+          ? { ...persisted, user: { ...persisted.user, avatarUrl: avatarKey } }
+          : persisted;
+      }),
+      avatarKey,
+      facility.user?.avatarUrl,
     );
 
     return this.formatFacility(updated);
@@ -3549,6 +3578,13 @@ export class DoctorsServiceImpl implements IDoctorsService {
       );
     }
 
+    // Duyệt: sinh & gửi Hợp đồng B2B qua Documenso TRƯỚC, chỉ khi thành công mới
+    // chuyển CSYT sang ACTIVE. Nếu bước gửi hợp đồng lỗi/bị ngắt giữa chừng, CSYT vẫn
+    // ở trạng thái chờ duyệt để Admin bấm "Xác nhận duyệt và gửi hợp đồng" lại.
+    const autoB2bOutcome = dto.approved
+      ? await this.autoSendB2bContractBeforeLegalActivation(actor, facilityId, ip)
+      : undefined;
+
     const updated = await this.prisma.$transaction((tx) =>
       this.applyFacilityLegalDecisionInTx(
         tx,
@@ -3565,11 +3601,6 @@ export class DoctorsServiceImpl implements IDoctorsService {
       return formatted;
     }
 
-    const autoB2bOutcome = await this.autoSendB2bContractAfterLegalApproval(
-      actor,
-      updated!.id,
-      ip,
-    );
     await this.emitFacilityLegalApprovedSideEffects(
       actor.id,
       updated!,
@@ -3655,7 +3686,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
     return { facilityRevenueRate: 85, platformCommissionRate: 15 };
   }
 
-  private async autoSendB2bContractAfterLegalApproval(
+  private async autoSendB2bContractBeforeLegalActivation(
     actor: AuthenticatedUser,
     facilityId: string,
     ip: string,
@@ -3691,6 +3722,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
           platformCommissionRate,
         },
         ip,
+        { allowPendingLegalApproval: true },
       );
       return { autoB2bContractSent: true };
     } catch (err) {
@@ -3701,20 +3733,6 @@ export class DoctorsServiceImpl implements IDoctorsService {
       this.logger.warn(
         `Tạm dừng duyệt pháp lý cho CSYT ${facilityId} do tự động gửi hợp đồng B2B thất bại: ${message}`,
       );
-      try {
-        await this.prisma.healthcareFacility.update({
-          where: { id: facilityId },
-          data: { verificationStatus: 'PENDING', updatedAt: new Date() },
-        });
-      } catch (rollbackErr) {
-        const rollbackMsg =
-          rollbackErr instanceof Error
-            ? rollbackErr.message
-            : String(rollbackErr);
-        this.logger.error(
-          `Không thể hoàn tác verificationStatus về PENDING cho CSYT ${facilityId}: ${rollbackMsg}`,
-        );
-      }
       throw new ServiceUnavailableException(
         'Không thể khởi tạo/gửi hợp đồng B2B qua Documenso. Quá trình duyệt pháp lý đã được tạm dừng để bạn thử lại sau.',
       );
@@ -4070,7 +4088,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
     }
 
     const firstEntry = facility
-      ? this.readFacilityLegalEntries(facility, docType)[0]
+      ? readFacilityLegalEntries(facility, docType)[0]
       : undefined;
 
     if (!firstEntry) {
@@ -4098,12 +4116,12 @@ export class DoctorsServiceImpl implements IDoctorsService {
 
     return {
       operating: this.toFacilityLegalDocumentDtos(
-        this.readFacilityLegalEntries(facility, 'operating'),
+        readFacilityLegalEntries(facility, 'operating'),
         baseUrl,
         'operating',
       ),
       business: this.toFacilityLegalDocumentDtos(
-        this.readFacilityLegalEntries(facility, 'business'),
+        readFacilityLegalEntries(facility, 'business'),
         baseUrl,
         'business',
       ),
@@ -4117,8 +4135,8 @@ export class DoctorsServiceImpl implements IDoctorsService {
   ): Promise<{ bytes: Buffer; contentType: string; fileName: string }> {
     const facility = await this.loadFacilityForLegalDocuments(actor, facilityId);
     const entries = [
-      ...this.readFacilityLegalEntries(facility, 'operating'),
-      ...this.readFacilityLegalEntries(facility, 'business'),
+      ...readFacilityLegalEntries(facility, 'operating'),
+      ...readFacilityLegalEntries(facility, 'business'),
     ];
     const entry = entries.find((item) => item.id === documentId);
     if (!entry) {
@@ -4162,11 +4180,11 @@ export class DoctorsServiceImpl implements IDoctorsService {
       );
     }
 
-    const operatingEntries = this.readFacilityLegalEntries(
+    const operatingEntries = readFacilityLegalEntries(
       facility,
       'operating',
     );
-    const businessEntries = this.readFacilityLegalEntries(
+    const businessEntries = readFacilityLegalEntries(
       facility,
       'business',
     );
@@ -4233,7 +4251,6 @@ export class DoctorsServiceImpl implements IDoctorsService {
 
     return { id: documentId, deleted: true };
   }
-
 
   async listFacilitiesForAdmin(
     actor: AuthenticatedUser,
@@ -4659,11 +4676,13 @@ export class DoctorsServiceImpl implements IDoctorsService {
     return {
       id: facility.id,
       userId: facility.userId,
+      avatarUrl: resolveAvatarUrl(facility.user?.avatarUrl),
       facilityName: facility.facilityName,
       licenseNumber: facility.licenseNumber,
       taxCode: facility.taxCode,
       address: facility.address,
       hotline: facility.hotline,
+      contactEmail: facility.contactEmail ?? null,
       bankName: facility.bankName,
       bankBin: facility.bankBin ?? null,
       bankCode: facility.bankCode ?? null,

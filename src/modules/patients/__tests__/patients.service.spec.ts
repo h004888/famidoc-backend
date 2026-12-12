@@ -136,6 +136,25 @@ describe('PatientsServiceImpl', () => {
       expect(result).toEqual(mockPatient);
     });
 
+    it('từ chối tạo hồ sơ Chủ hộ (SELF) chưa đủ 18 tuổi', async () => {
+      const minorBirthYear = new Date().getUTCFullYear() - 10;
+      await expect(
+        service.createPatient(mockFamilyRep, {
+          ...dto,
+          relationshipToRepresentative: 'SELF',
+          dateOfBirth: `${minorBirthYear}-01-01`,
+        }),
+      ).rejects.toThrow('Chủ hộ phải từ 18 tuổi trở lên.');
+      expect(repository.create).not.toHaveBeenCalled();
+    });
+
+    it('cho phép thành viên không phải Chủ hộ dưới 18 tuổi', async () => {
+      repository.create.mockResolvedValue(mockPatient);
+      await expect(service.createPatient(mockFamilyRep, dto)).resolves.toEqual(
+        mockPatient,
+      );
+    });
+
     it('FAMILY_REP chưa có familyUnitId trong JWT token thì truy vấn DB theo representativeUserId', async () => {
       const repWithoutFamilyId: AuthenticatedUser = {
         id: 'user-rep-uuid-1',
