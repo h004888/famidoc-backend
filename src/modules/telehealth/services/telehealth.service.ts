@@ -5,7 +5,9 @@ import {
   HttpStatus,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   EncounterStatus,
@@ -15,6 +17,10 @@ import {
 } from '@prisma/client';
 import { TelehealthErrorCode } from '../../../core/constants/error-codes.constant';
 import { BaseApiException } from '../../../core/exceptions/api.exception';
+import {
+  dispatchNotificationEmailsSafely,
+  type MailerSenderLike,
+} from '../../../core/mailer/notification-email.helper';
 import { StorageService } from '../../../core/services/storage.service';
 import { validateUploadedDocumentFile } from '../../../core/validation/document-file.validator';
 import {
@@ -95,11 +101,16 @@ export interface ConsultNoteView {
 
 @Injectable()
 export class TelehealthService {
+  private readonly logger = new Logger(TelehealthService.name);
+
   constructor(
     @Inject(TELEHEALTH_REPOSITORY_TOKEN)
     private readonly telehealthRepository: ITelehealthRepository,
     private readonly livekitClient: LivekitClientService,
     private readonly storageService: StorageService,
+    @Optional()
+    @Inject('MAILER_SERVICE')
+    private readonly mailer?: MailerSenderLike,
   ) {}
 
   /** encounterId → thời điểm đầu tiên thấy phòng trống (cho quy tắc tự đóng ca treo). */
@@ -248,19 +259,81 @@ export class TelehealthService {
     const now = new Date();
     this.assertWithinJoinWindow(encounter, now);
 
+    const hadDoctorJoined = Boolean(encounter.telehealthSession?.doctorJoinedAt);
+    // Gia đình được vào phòng chờ trước (trong cửa sổ vào phòng) dù bác sĩ chưa mở cuộc gọi.
+    // Chỉ khi bác sĩ thực sự lấy token thì ca mới chuyển CONFIRMED → IN_PROGRESS.
+
     const roomSid =
       encounter.telehealthSession?.roomSid ?? this.buildRoomSid(encounterId);
 
+    const isDoctorOpeningCall = actor.role === 'DOCTOR' && !hadDoctorJoined;
     const session =
       await this.telehealthRepository.upsertSessionAndStartEncounter({
         encounterId,
         roomSid,
         startedAt: now,
         shouldStartEncounter:
-          encounter.encounterStatus === EncounterStatus.CONFIRMED,
+          encounter.encounterStatus === EncounterStatus.CONFIRMED &&
+          actor.role === 'DOCTOR',
         actorRole: actor.role,
         joinedAt: now,
       });
+
+    const isFamilyFirstJoin =
+      actor.role === 'FAMILY_REP' &&
+      !hadDoctorJoined &&
+      encounter.encounterStatus === EncounterStatus.CONFIRMED &&
+      !encounter.telehealthSession?.familyJoinedAt;
+    if (isFamilyFirstJoin) {
+      const doctorUserId = encounter.doctor?.userId;
+      if (doctorUserId) {
+        await this.telehealthRepository.createNotification({
+          userId: doctorUserId,
+          title: 'Gia đình đã vào phòng chờ Tư vấn Video',
+          content:
+            'Gia đình đang chờ trong phòng gọi Video. Vui lòng mở phòng để bắt đầu buổi tư vấn.',
+          type: 'TELEHEALTH_FAMILY_WAITING',
+          referenceId: encounterId,
+        });
+      }
+    }
+
+    if (isDoctorOpeningCall) {
+      const repUserId = encounter.contract?.familyUnit?.representativeUserId;
+      const repUser = encounter.contract?.familyUnit?.representativeUser as
+        | { email?: string | null; fullName?: string | null }
+        | undefined;
+      if (repUserId) {
+        const doctorName =
+          encounter.doctor?.user?.fullName?.trim() || 'Bác sĩ phụ trách';
+        const roomOpenedTitle = 'Bác sĩ đã mở phòng Tư vấn Video';
+        const roomOpenedContent = `${doctorName} đã mở phòng gọi Video. Vui lòng nhấn tham gia cuộc gọi ngay.`;
+        await this.telehealthRepository.createNotification({
+          userId: repUserId,
+          title: roomOpenedTitle,
+          content: roomOpenedContent,
+          type: 'TELEHEALTH_ROOM_OPENED',
+          referenceId: encounterId,
+        });
+        await dispatchNotificationEmailsSafely({
+          mailer: this.mailer,
+          logger: this.logger,
+          items: [
+            {
+              userId: repUserId,
+              email: repUser?.email ?? null,
+              fullName: repUser?.fullName ?? null,
+              title: roomOpenedTitle,
+              content: roomOpenedContent,
+              type: 'TELEHEALTH_ROOM_OPENED',
+              referenceId: encounterId,
+              actionPath: `/family/telemedicine?encounterId=${encodeURIComponent(encounterId)}`,
+              actionLabel: 'Vào phòng Tư vấn Video',
+            },
+          ],
+        });
+      }
+    }
 
     const participantIdentity = `${actor.role}:${actor.id}`;
     const displayName = this.resolveDisplayName(encounter, actor);

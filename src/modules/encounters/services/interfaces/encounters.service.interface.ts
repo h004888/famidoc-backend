@@ -11,6 +11,7 @@ export const ENCOUNTERS_SERVICE_TOKEN = Symbol('IEncountersService');
 
 import type { CompleteEncounterDto } from '../../dtos/complete-encounter.dto';
 import type { UpdateParticipantAttendanceDto } from '../../dtos/update-participant-attendance.dto';
+import type { RecoverVideoEncounterDto } from '../../dtos/recover-video-encounter.dto';
 
 export interface IEncountersService {
   createPeriodicEncounter(
@@ -119,10 +120,18 @@ export interface IEncountersService {
   doctorManualSchedule(
     actor: AuthenticatedUser,
     encounterId: string,
-    dto: { proposedDate: string; slotWindow: 'MORNING' | 'AFTERNOON' },
+    dto: {
+      proposedDate: string;
+      slotWindow: 'MORNING' | 'AFTERNOON' | 'EVENING';
+    },
   ): Promise<unknown>;
   retryContractAutoSchedule(
     actor: AuthenticatedUser,
     contractId: string,
+  ): Promise<unknown>;
+  recoverVideoEncounter(
+    actor: AuthenticatedUser,
+    encounterId: string,
+    dto: RecoverVideoEncounterDto,
   ): Promise<unknown>;
 }

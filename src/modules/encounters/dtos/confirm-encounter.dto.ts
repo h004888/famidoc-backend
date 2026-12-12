@@ -1,5 +1,6 @@
 import {
   IsBoolean,
+  IsIn,
   IsISO8601,
   IsNotEmpty,
   IsOptional,
@@ -27,11 +28,13 @@ export class ConfirmEncounterDto {
 
   @ApiPropertyOptional({
     description: 'Đề xuất đổi sang khung buổi khác (COUNTER_PROPOSED)',
-    enum: ['MORNING', 'AFTERNOON'],
+    enum: ['MORNING', 'AFTERNOON', 'EVENING'],
   })
-  @IsString()
+  @IsIn(['MORNING', 'AFTERNOON', 'EVENING'], {
+    message: 'Khung buổi đề xuất phải là MORNING, AFTERNOON hoặc EVENING.',
+  })
   @IsOptional()
-  proposedSlotWindow?: 'MORNING' | 'AFTERNOON';
+  proposedSlotWindow?: 'MORNING' | 'AFTERNOON' | 'EVENING';
 
   @ApiPropertyOptional({
     description: 'Ngày đề xuất mới khi Bác sĩ đổi buổi (YYYY-MM-DD)',
@@ -39,4 +42,12 @@ export class ConfirmEncounterDto {
   @IsISO8601({ strict: true })
   @IsOptional()
   proposedDate?: string;
+
+  @ApiPropertyOptional({
+    description: 'Lý do từ chối lịch khám khi confirmed = false',
+    example: 'Bác sĩ có lịch hội chẩn đột xuất trong khung giờ này',
+  })
+  @IsString()
+  @IsOptional()
+  reason?: string;
 }

@@ -20,6 +20,7 @@ import {
   type SlotVisitType,
   type SlotWindowName,
 } from '../../scheduling/slot-ledger.service';
+import { mapTimeToSlotWindow } from '../../encounters/utils/two-slot-schedule.util';
 import {
   buildActiveAndHeldWhere,
   computeQuotaMetrics,
@@ -66,11 +67,15 @@ function inferSlotWindow(
   slotWindow: string | null | undefined,
   scheduledTime: Date | null | undefined,
 ): SlotWindowName {
-  if (slotWindow === 'MORNING' || slotWindow === 'AFTERNOON') {
+  if (
+    slotWindow === 'MORNING' ||
+    slotWindow === 'AFTERNOON' ||
+    slotWindow === 'EVENING'
+  ) {
     return slotWindow;
   }
   if (scheduledTime instanceof Date && !Number.isNaN(scheduledTime.getTime())) {
-    return scheduledTime.getUTCHours() < 12 ? 'MORNING' : 'AFTERNOON';
+    return mapTimeToSlotWindow(scheduledTime);
   }
   return 'MORNING';
 }

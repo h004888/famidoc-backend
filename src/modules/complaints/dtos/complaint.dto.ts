@@ -233,6 +233,18 @@ export class ResolveComplaintDto {
     { message: 'Kết quả phân định khiếu nại không hợp lệ.' },
   )
   outcome?: string;
+
+  @ApiPropertyOptional({
+    enum: ['REFUND_ONLY', 'RESCHEDULE_MAKEUP'],
+    description:
+      'Phương án bồi hoàn buổi khám (áp dụng khi giải quyết lỗi nền tảng PLATFORM_SYSTEM_ERROR hoặc sự cố ca Video): chỉ hoàn lượt hay tự động tạo lịch khám bù.',
+  })
+  @FieldFor('action', ['RESOLVE'])
+  @IsOptional()
+  @IsIn(['REFUND_ONLY', 'RESCHEDULE_MAKEUP'], {
+    message: 'Phương án hồi buổi khám không hợp lệ.',
+  })
+  recoveryMode?: 'REFUND_ONLY' | 'RESCHEDULE_MAKEUP';
 }
 
 export class DownloadComplaintEvidenceQueryDto {

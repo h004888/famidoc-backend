@@ -30,7 +30,12 @@ describe('MedicalBooksService — ReferralOrder & Patient Adherence', () => {
   beforeEach(() => {
     tx = {
       encounter: { findFirst: jest.fn() },
-      clinicalEmr: { findUnique: jest.fn(), update: jest.fn() },
+      clinicalEmr: {
+        findUnique: jest.fn(),
+        update: jest.fn(),
+        create: jest.fn(),
+      },
+      telehealthConsultNote: { findFirst: jest.fn().mockResolvedValue(null) },
       referralOrder: { upsert: jest.fn(), update: jest.fn() },
       patientDocument: { create: jest.fn() },
       notification: { create: jest.fn().mockResolvedValue({ id: 'notif-1' }) },

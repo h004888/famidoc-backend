@@ -77,6 +77,11 @@ export const FAMILY_ENCOUNTER_INCLUDE = {
       createdAt: true,
     },
   },
+  // Chỉ trả về lời dặn đã chia sẻ — gia đình không thấy bản nháp của bác sĩ.
+  consultNotes: {
+    where: { sharedAt: { not: null } },
+    select: { patientId: true, sharedAt: true },
+  },
 } as const;
 
 export const ADMIN_ENCOUNTER_DETAIL_INCLUDE =

@@ -7,6 +7,6 @@ export class DoctorManualScheduleDto {
   })
   proposedDate!: string;
 
-  @IsIn(['MORNING', 'AFTERNOON'])
-  slotWindow!: 'MORNING' | 'AFTERNOON';
+  @IsIn(['MORNING', 'AFTERNOON', 'EVENING'])
+  slotWindow!: 'MORNING' | 'AFTERNOON' | 'EVENING';
 }

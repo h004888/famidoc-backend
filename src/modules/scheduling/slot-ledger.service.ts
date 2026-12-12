@@ -1,7 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 
-export type SlotWindowName = 'MORNING' | 'AFTERNOON';
+export type SlotWindowName = 'MORNING' | 'AFTERNOON' | 'EVENING';
 export type SlotVisitType = 'HOME_VISIT' | 'VIDEO';
 
 export type OccupiedSlot = {
@@ -90,7 +90,11 @@ export class SlotLedgerService {
          AND (status = 'BOOKED' OR hold_expires_at > now())
        UNION ALL
        SELECT r.proposed_date::text AS date,
-              CASE WHEN EXTRACT(HOUR FROM r.proposed_time) < 12 THEN 'MORNING' ELSE 'AFTERNOON' END AS "slotWindow",
+              CASE
+                WHEN EXTRACT(HOUR FROM r.proposed_time) < 12 THEN 'MORNING'
+                WHEN EXTRACT(HOUR FROM r.proposed_time) < 18 THEN 'AFTERNOON'
+                ELSE 'EVENING'
+              END AS "slotWindow",
               e.contract_id AS "contractId",
               'HELD' AS status
        FROM encounter_reschedule_requests r
@@ -357,7 +361,10 @@ export class SlotLedgerService {
     }
   }
 
-  async releaseEncounter(tx: Tx, encounterId: string): Promise<void> {
+  async releaseEncounter(
+    tx: Pick<Tx, '$executeRawUnsafe'>,
+    encounterId: string,
+  ): Promise<void> {
     await tx.$executeRawUnsafe(
       `DELETE FROM doctor_slot_bookings WHERE encounter_id = $1::uuid`,
       encounterId,

@@ -5,10 +5,18 @@ import {
   HttpStatus,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../../../core/auth/authenticated-request';
 import { isValidHomeVisitAddress } from '../../../../core/business/business-helpers';
+import { PrismaService } from '../../../../core/database/prisma.service';
+import {
+  dispatchNotificationEmailsSafely,
+  type MailerSenderLike,
+  type NotificationEmailItem,
+} from '../../../../core/mailer/notification-email.helper';
 import {
   AuthErrorCode,
   AutoScheduleErrorCode,
@@ -40,6 +48,7 @@ import type { DecideRescheduleRequestDto } from '../../dtos/decide-reschedule-re
 import type { ListEncountersQueryDto } from '../../dtos/list-encounters-query.dto';
 import type { CompleteEncounterDto } from '../../dtos/complete-encounter.dto';
 import type { UpdateParticipantAttendanceDto } from '../../dtos/update-participant-attendance.dto';
+import type { RecoverVideoEncounterDto } from '../../dtos/recover-video-encounter.dto';
 import {
   computeHomeVisitDeadlines,
   isRecordOverdue,
@@ -62,7 +71,12 @@ import {
 } from '../../utils/encounter-schedule-meta.util';
 import {
   evaluateSlotWindowAvailability,
+  formatSlotWindowLabel,
+  getSlotWindowBounds,
+  getSlotWindowShortLabel,
+  getSameDayLastStartMinutes,
   isDayOffDate,
+  isVideoOnlySlotWindow,
   listWorkingDaysInRange,
   mapTimeToSlotWindow,
   slotWindowToScheduledTime,
@@ -384,14 +398,73 @@ export function getTimeWindowMinutes(timeObj: Date | string): number {
   return timeObj.getUTCHours() * 60 + timeObj.getUTCMinutes();
 }
 
+const SCHEDULE_EMAIL_NOTIFICATION_TYPES = new Set([
+  'ENCOUNTER_ADHOC_REQUESTED',
+  'ENCOUNTER_CONFIRMED',
+  'ENCOUNTER_CANCELLED',
+  'ENCOUNTER_FINALIZED_BY_DOCTOR',
+  'ENCOUNTER_PROPOSED',
+  'ENCOUNTER_RESCHEDULE_REQUESTED',
+  'ENCOUNTER_RESCHEDULE_APPROVED',
+  'ENCOUNTER_RESCHEDULE_REJECTED',
+  'ENCOUNTER_RESCHEDULE_WITHDRAWN',
+  'ENCOUNTER_CADENCE_CONFIRMED',
+]);
+
 @Injectable()
 export class EncountersServiceImpl implements IEncountersService {
+  private readonly logger = new Logger(EncountersServiceImpl.name);
+
   constructor(
     @Inject(ENCOUNTERS_REPOSITORY_TOKEN)
     private readonly repository: IEncountersRepository,
     @Inject(SlotLedgerService)
     private readonly slotLedger?: SlotLedgerService,
+    @Optional()
+    private readonly prisma?: PrismaService,
+    @Optional()
+    @Inject('MAILER_SERVICE')
+    private readonly mailer?: MailerSenderLike,
   ) {}
+
+  private async runNotifiedTransaction<T>(
+    work: (session: EncountersSession) => Promise<T>,
+  ): Promise<T> {
+    const emailQueue: NotificationEmailItem[] = [];
+    const enqueue = (item: Prisma.NotificationUncheckedCreateInput) => {
+      if (!item?.userId || !SCHEDULE_EMAIL_NOTIFICATION_TYPES.has(item.type)) {
+        return;
+      }
+      emailQueue.push({
+        userId: item.userId,
+        title: item.title,
+        content: item.content,
+        type: item.type,
+        referenceId: item.referenceId ?? null,
+      });
+    };
+
+    const result = await this.repository.transaction(async (rawSession) => {
+      const wrappedSession = Object.create(rawSession) as EncountersSession;
+      wrappedSession.createNotification = async (data) => {
+        enqueue(data);
+        return rawSession.createNotification(data);
+      };
+      wrappedSession.createNotifications = async (items) => {
+        for (const item of items) enqueue(item);
+        return rawSession.createNotifications(items);
+      };
+      return work(wrappedSession);
+    });
+
+    await dispatchNotificationEmailsSafely({
+      mailer: this.mailer,
+      prisma: this.prisma,
+      logger: this.logger,
+      items: emailQueue,
+    });
+    return result;
+  }
 
   private async validatePeriodicEncounterRequest(
     session: EncountersSession,
@@ -633,7 +706,7 @@ export class EncountersServiceImpl implements IEncountersService {
       );
     }
 
-    return this.repository.transaction(async (session) => {
+    return this.runNotifiedTransaction(async (session) => {
       const {
         contract,
         doctorId,
@@ -643,15 +716,43 @@ export class EncountersServiceImpl implements IEncountersService {
         tx,
       } = await this.validateAdHocEncounterRequest(session, actor, dto);
 
-      const resolvedSlotWindow: 'MORNING' | 'AFTERNOON' =
-        dto.slotWindow ??
-        (dto.desiredTime &&
-        Number.parseInt(dto.desiredTime.split(':')[0] || '8', 10) >= 12
-          ? 'AFTERNOON'
-          : 'MORNING');
+      const resolvedSlotWindow: SlotWindowName = dto.slotWindow
+        ? dto.slotWindow
+        : (() => {
+            const hour = dto.desiredTime
+              ? Number.parseInt(dto.desiredTime.split(':')[0] || '8', 10)
+              : Number.NaN;
+            if (Number.isFinite(hour) && hour >= 19) return 'EVENING';
+            if (Number.isFinite(hour) && hour >= 12) return 'AFTERNOON';
+            return 'MORNING';
+          })();
+      if (
+        isVideoOnlySlotWindow(resolvedSlotWindow) &&
+        dto.encounterType !== EncounterType.TELEHEALTH
+      ) {
+        throw new BadRequestException(
+          'Khung Tối (19:00 - 22:00) chỉ áp dụng cho Tư vấn Video, không áp dụng cho Khám tại nhà.',
+        );
+      }
+      const vnNowForCutoff = new Date(Date.now() + 7 * 60 * 60 * 1000);
+      const todayIsoForCutoff = vnNowForCutoff.toISOString().slice(0, 10);
+      const nowVnMinutesForCutoff =
+        vnNowForCutoff.getUTCHours() * 60 + vnNowForCutoff.getUTCMinutes();
+      if (
+        dto.desiredDate === todayIsoForCutoff &&
+        nowVnMinutesForCutoff > getSameDayLastStartMinutes(resolvedSlotWindow)
+      ) {
+        throw new BadRequestException(
+          `Đã quá giờ đặt trong ngày cho khung ${getSlotWindowShortLabel(resolvedSlotWindow)}. Vui lòng chọn ngày hoặc khung khác.`,
+        );
+      }
       const resolvedDesiredTime =
         dto.desiredTime ??
-        (resolvedSlotWindow === 'MORNING' ? '08:00:00' : '13:30:00');
+        (resolvedSlotWindow === 'MORNING'
+          ? '08:00:00'
+          : resolvedSlotWindow === 'EVENING'
+            ? '19:00:00'
+            : '13:30:00');
 
       const scheduledDate = parseDateOnly(dto.desiredDate);
       const scheduledTime = parseTimeToDate(resolvedDesiredTime);
@@ -781,7 +882,7 @@ export class EncountersServiceImpl implements IEncountersService {
         await session.createNotification({
           userId: contract.doctor.user.id,
           title: 'Yêu cầu Tư vấn Video mới từ gia đình',
-          content: `${ctxTag}Hộ gia đình yêu cầu Tư vấn Video ngày ${vnDate} (${resolvedSlotWindow === 'MORNING' ? 'Khung Sáng' : 'Khung Chiều'}). Nội dung: ${displayReason}`,
+          content: `${ctxTag}Hộ gia đình yêu cầu Tư vấn Video ngày ${vnDate} (Khung ${getSlotWindowShortLabel(resolvedSlotWindow)}). Nội dung: ${displayReason}`,
           type: 'ENCOUNTER_ADHOC_REQUESTED',
           referenceId: encounter.id,
         });
@@ -856,13 +957,30 @@ export class EncountersServiceImpl implements IEncountersService {
     });
   }
 
+  private normalizeRequiredReason(
+    raw: string | undefined | null,
+    errorMessage: string,
+  ): string {
+    const clean = typeof raw === 'string' ? raw.trim() : '';
+    if (clean.length < 3) {
+      throw new BadRequestException(errorMessage);
+    }
+    return clean;
+  }
+
   private async declineRequestedTelehealthEncounter(
     session: EncountersSession,
     actorId: string,
     encounter: any,
+    reason?: string,
   ) {
+    const cleanReason = this.normalizeRequiredReason(
+      reason,
+      'Vui lòng nhập lý do từ chối lịch Tư vấn Video (tối thiểu 3 ký tự)',
+    );
     const declined = await session.updateEncounter(encounter.id, {
       encounterStatus: EncounterStatus.CANCELLED,
+      cancelReason: cleanReason,
     });
     await session.releaseTelehealthQuota(encounter.contractId);
     const declineTx = (
@@ -879,7 +997,7 @@ export class EncountersServiceImpl implements IEncountersService {
     await session.createNotification({
       userId: encounter.contract.familyUnit.representativeUserId,
       title: 'Bác sĩ từ chối lịch Tư vấn Video',
-      content: `Bác sĩ chưa thể nhận lịch Tư vấn Video ngày ${encounter.scheduledDate.toISOString().slice(0, 10)}. Lượt tạm giữ đã được hoàn lại.`,
+      content: `Bác sĩ chưa thể nhận lịch Tư vấn Video ngày ${encounter.scheduledDate.toISOString().slice(0, 10)}. Lý do: ${cleanReason}. Lượt tạm giữ đã được hoàn lại.`,
       type: 'ENCOUNTER_CANCELLED',
       referenceId: encounter.id,
     });
@@ -952,7 +1070,7 @@ export class EncountersServiceImpl implements IEncountersService {
       );
     }
 
-    return this.repository.transaction(async (session) => {
+    return this.runNotifiedTransaction(async (session) => {
       const encounter = await session.findEncounter(encounterId);
       if (!encounter) throw new NotFoundException('Encounter not found');
       if (encounter.encounterStatus === EncounterStatus.CONFIRMED) {
@@ -986,6 +1104,7 @@ export class EncountersServiceImpl implements IEncountersService {
             session,
             actor.id,
             encounter,
+            dto.reason,
           );
         }
         throw new BadRequestException(
@@ -1082,8 +1201,12 @@ export class EncountersServiceImpl implements IEncountersService {
     if (!['FAMILY_REP', 'DOCTOR', 'ADMIN'].includes(actor.role)) {
       throw new ForbiddenException('Bạn không có quyền hủy lịch khám này');
     }
+    const cleanReason = this.normalizeRequiredReason(
+      reason,
+      'Vui lòng nhập lý do hủy lịch khám (tối thiểu 3 ký tự)',
+    );
 
-    return this.repository.transaction(async (session) => {
+    return this.runNotifiedTransaction(async (session) => {
       const encounter = await session.findEncounter(encounterId);
       if (!encounter) throw new NotFoundException('Encounter not found');
 
@@ -1146,13 +1269,42 @@ export class EncountersServiceImpl implements IEncountersService {
         encounterStatus: EncounterStatus.CANCELLED,
         needsReschedule: false,
         rescheduleNotice: null,
-        cancelReason: reason?.trim() || encounter.cancelReason,
+        cancelReason: cleanReason,
       });
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
       if (tx && this.slotLedger) {
         await this.slotLedger.releaseEncounter(tx, encounterId);
       }
       await session.createAuditLog(actor.id, 'CANCEL_ENCOUNTER', encounterId);
+      if (isTelehealth) {
+        const cancelNotifications: Prisma.NotificationUncheckedCreateInput[] = [];
+        const targetDateStr = encounter.scheduledDate.toISOString().slice(0, 10);
+        const vnDate = this.formatVnDateShort(targetDateStr);
+        const reasonNote = ` Lý do: ${cleanReason}.`;
+        const familyRepId = encounter.contract?.familyUnit?.representativeUserId;
+        const doctorUserId = encounter.doctor?.user?.id;
+        if (familyRepId && actor.role !== 'FAMILY_REP') {
+          cancelNotifications.push({
+            userId: familyRepId,
+            title: 'Lịch Tư vấn Video đã bị hủy',
+            content: `Lịch Tư vấn Video ngày ${vnDate} đã bị hủy.${refunded ? ' Lượt khám đã được hoàn lại vào hợp đồng.' : ''}${reasonNote}`,
+            type: 'ENCOUNTER_CANCELLED',
+            referenceId: encounterId,
+          });
+        }
+        if (doctorUserId && actor.role !== 'DOCTOR') {
+          cancelNotifications.push({
+            userId: doctorUserId,
+            title: 'Lịch Tư vấn Video đã được hủy',
+            content: `Hộ gia đình/Quản trị viên đã hủy lịch Tư vấn Video ngày ${vnDate}.${reasonNote}`,
+            type: 'ENCOUNTER_CANCELLED',
+            referenceId: encounterId,
+          });
+        }
+        if (cancelNotifications.length > 0) {
+          await session.createNotifications(cancelNotifications);
+        }
+      }
       return { ...enrichEncounterWithScheduleMeta(updated), refunded };
     });
   }
@@ -1979,11 +2131,9 @@ export class EncountersServiceImpl implements IEncountersService {
     if (isTelehealth) {
       return `lúc ${timeStr.slice(0, 5)} ngày ${vnDate}`;
     }
-    const hour = Number.parseInt(timeStr.slice(0, 2) || '8', 10);
-    const windowText =
-      hour < 12
-        ? 'Khung Sáng (08:00 - 11:30)'
-        : 'Khung Chiều (13:30 - 17:30)';
+    const windowText = formatSlotWindowLabel(
+      mapTimeToSlotWindow(timeStr),
+    );
     return `${windowText} ngày ${vnDate}`;
   }
 
@@ -2058,7 +2208,7 @@ export class EncountersServiceImpl implements IEncountersService {
       );
     }
 
-    return this.repository.transaction(async (session) => {
+    return this.runNotifiedTransaction(async (session) => {
       const encounter = await this.authorizeRescheduleEncounter(
         session,
         actor,
@@ -2220,11 +2370,16 @@ export class EncountersServiceImpl implements IEncountersService {
     request: any,
     dto: DecideRescheduleRequestDto,
     now: Date,
+    resolvedNote?: string | null,
   ): Prisma.EncounterRescheduleRequestUncheckedUpdateInput {
     const decisionEnum =
       dto.decision === 'APPROVE'
         ? RescheduleDecision.APPROVED
         : RescheduleDecision.REJECTED;
+    const noteValue =
+      resolvedNote ??
+      (dto.note ?? dto.rejectionReason)?.trim() ??
+      null;
     const updateData: Prisma.EncounterRescheduleRequestUncheckedUpdateInput = {};
 
     if (actor.role === 'FAMILY_REP') {
@@ -2234,7 +2389,7 @@ export class EncountersServiceImpl implements IEncountersService {
       updateData.familyDecision = decisionEnum;
       updateData.familyDecidedBy = actor.id;
       updateData.familyDecidedAt = now;
-      updateData.familyNote = dto.note ?? null;
+      updateData.familyNote = noteValue;
     } else if (actor.role === 'DOCTOR') {
       if (request.doctorDecision !== RescheduleDecision.PENDING) {
         throw new ConflictException('Doctor decision has already been recorded');
@@ -2242,20 +2397,20 @@ export class EncountersServiceImpl implements IEncountersService {
       updateData.doctorDecision = decisionEnum;
       updateData.doctorDecidedBy = actor.id;
       updateData.doctorDecidedAt = now;
-      updateData.doctorNote = dto.note ?? null;
+      updateData.doctorNote = noteValue;
     } else {
       // ADMIN override: resolve pending side(s)
       if (request.familyDecision === RescheduleDecision.PENDING) {
         updateData.familyDecision = decisionEnum;
         updateData.familyDecidedBy = actor.id;
         updateData.familyDecidedAt = now;
-        updateData.familyNote = dto.note ?? null;
+        updateData.familyNote = noteValue;
       }
       if (request.doctorDecision === RescheduleDecision.PENDING) {
         updateData.doctorDecision = decisionEnum;
         updateData.doctorDecidedBy = actor.id;
         updateData.doctorDecidedAt = now;
-        updateData.doctorNote = dto.note ?? null;
+        updateData.doctorNote = noteValue;
       }
     }
     return updateData;
@@ -2268,6 +2423,7 @@ export class EncountersServiceImpl implements IEncountersService {
     requestId: string,
     updateData: Prisma.EncounterRescheduleRequestUncheckedUpdateInput,
     now: Date,
+    rejectReason?: string | null,
   ) {
     updateData.status = 'REJECTED';
     updateData.resolvedAt = now;
@@ -2286,13 +2442,16 @@ export class EncountersServiceImpl implements IEncountersService {
       encounter.contract,
       isTelehealth,
     );
+    const reasonSuffix = rejectReason?.trim()
+      ? ` Lý do: ${rejectReason.trim()}.`
+      : '';
     const notifications: Prisma.NotificationUncheckedCreateInput[] = [];
     const familyRepUserId = encounter.contract.familyUnit.representativeUserId;
     if (familyRepUserId && familyRepUserId !== actorId) {
       notifications.push({
         userId: familyRepUserId,
         title: 'Yêu cầu đổi lịch đã bị từ chối',
-        content: `${rejectTag}Yêu cầu đổi lịch không được chấp thuận. Lịch khám cũ vẫn được giữ nguyên.`,
+        content: `${rejectTag}Yêu cầu đổi lịch không được chấp thuận.${reasonSuffix} Lịch khám cũ vẫn được giữ nguyên.`,
         type: 'ENCOUNTER_RESCHEDULE_REJECTED',
         referenceId: encounter.id,
       });
@@ -2301,7 +2460,7 @@ export class EncountersServiceImpl implements IEncountersService {
       notifications.push({
         userId: encounter.doctor.user.id,
         title: 'Yêu cầu đổi lịch đã bị từ chối',
-        content: `${rejectTag}Yêu cầu đổi lịch không được chấp thuận. Lịch khám cũ vẫn được giữ nguyên.`,
+        content: `${rejectTag}Yêu cầu đổi lịch không được chấp thuận.${reasonSuffix} Lịch khám cũ vẫn được giữ nguyên.`,
         type: 'ENCOUNTER_RESCHEDULE_REJECTED',
         referenceId: encounter.id,
       });
@@ -2314,7 +2473,7 @@ export class EncountersServiceImpl implements IEncountersService {
       notifications.push({
         userId: encounter.contract.facility.user.id,
         title: 'Thông báo đồng bộ: Yêu cầu đổi lịch bị từ chối',
-        content: `${rejectTag}Yêu cầu đổi lịch khám của ${encounter.doctor.doctorName} không được chấp thuận. Lịch khám cũ vẫn được giữ nguyên.`,
+        content: `${rejectTag}Yêu cầu đổi lịch khám của ${encounter.doctor.doctorName} không được chấp thuận.${reasonSuffix} Lịch khám cũ vẫn được giữ nguyên.`,
         type: 'ENCOUNTER_RESCHEDULE_REJECTED',
         referenceId: encounter.id,
       });
@@ -2341,8 +2500,15 @@ export class EncountersServiceImpl implements IEncountersService {
         'You are not authorized to review reschedule requests',
       );
     }
+    const rejectReason =
+      dto.decision === 'REJECT'
+        ? this.normalizeRequiredReason(
+            dto.note ?? dto.rejectionReason,
+            'Vui lòng nhập lý do từ chối yêu cầu đổi lịch (tối thiểu 3 ký tự)',
+          )
+        : dto.note?.trim() || null;
 
-    return this.repository.transaction(async (session) => {
+    return this.runNotifiedTransaction(async (session) => {
       if (actor.role === 'HEALTHCARE_FACILITY') {
         const fac = await session.findFacilityByUserId(actor.id);
         if (!fac) {
@@ -2391,6 +2557,7 @@ export class EncountersServiceImpl implements IEncountersService {
         request,
         dto,
         now,
+        rejectReason,
       );
 
       if (dto.decision === 'REJECT') {
@@ -2401,6 +2568,7 @@ export class EncountersServiceImpl implements IEncountersService {
           request.id,
           updateData,
           now,
+          rejectReason,
         );
       }
 
@@ -2457,6 +2625,7 @@ export class EncountersServiceImpl implements IEncountersService {
         rescheduleNotice: null,
         reminder24hSentAt: null,
         reminder2hSentAt: null,
+        reminder30mOverdueSentAt: null,
       });
 
       updateData.facilityDecision = RescheduleDecision.APPROVED;
@@ -3332,7 +3501,7 @@ export class EncountersServiceImpl implements IEncountersService {
       );
     }
 
-    return this.repository.transaction(async (session) => {
+    return this.runNotifiedTransaction(async (session) => {
       const contract = await session.findContract(contractId);
       if (!contract) throw new NotFoundException('Medical contract not found');
       if (contract.contractStatus !== 'ACTIVE') {
@@ -3391,7 +3560,7 @@ export class EncountersServiceImpl implements IEncountersService {
       for (const enc of readyEncounters) {
         if (tx && this.slotLedger) {
           const encSlotWindow =
-            (enc.slotWindow as 'MORNING' | 'AFTERNOON' | null) ??
+            (enc.slotWindow as SlotWindowName | null) ??
             mapTimeToSlotWindow(enc.scheduledTime);
           await this.slotLedger.book(tx, {
             doctorId: enc.doctorId,
@@ -3531,7 +3700,7 @@ export class EncountersServiceImpl implements IEncountersService {
     encounterId: string,
     requestId: string,
   ) {
-    return this.repository.transaction(async (session) => {
+    return this.runNotifiedTransaction(async (session) => {
       if (actor.role === 'HEALTHCARE_FACILITY') {
         const fac = await session.findFacilityByUserId(actor.id);
         if (!fac) {
@@ -3733,7 +3902,7 @@ export class EncountersServiceImpl implements IEncountersService {
     const days = [];
     let nearestAvailableSlot: {
       date: string;
-      slotWindow: 'MORNING' | 'AFTERNOON';
+      slotWindow: SlotWindowName;
       suggestedTime: string;
     } | null = null;
 
@@ -3742,11 +3911,10 @@ export class EncountersServiceImpl implements IEncountersService {
     const todayCandidate: Partial<Record<SlotWindowName, string>> = {};
     if (params.nowVnMinutes !== undefined) {
       const earliest = Math.ceil((params.nowVnMinutes + 15) / 15) * 15;
-      const windows: Array<[SlotWindowName, number, number]> = [
-        ['MORNING', 8 * 60, 11 * 60 + 30],
-        ['AFTERNOON', 13 * 60 + 30, 17 * 60],
-      ];
-      for (const [name, start, lastStart] of windows) {
+      const windows: SlotWindowName[] = ['MORNING', 'AFTERNOON', 'EVENING'];
+      for (const name of windows) {
+        const start = getSlotWindowBounds(name).startMinutes;
+        const lastStart = getSameDayLastStartMinutes(name);
         const minute = Math.max(start, earliest);
         if (minute <= lastStart) {
           todayCandidate[name] =
@@ -3785,8 +3953,10 @@ export class EncountersServiceImpl implements IEncountersService {
         params.occupiedMap,
         ctx,
       );
+      const eStatus = buildShiftStatus(iso, 'EVENING', params.occupiedMap, ctx);
       const morningTime = (isToday && todayCandidate.MORNING) || '08:00';
       const afternoonTime = (isToday && todayCandidate.AFTERNOON) || '13:30';
+      const eveningTime = (isToday && todayCandidate.EVENING) || '19:00';
       const morning = {
         ...mStatus,
         candidateTimes: mStatus.available ? [morningTime] : [],
@@ -3795,6 +3965,19 @@ export class EncountersServiceImpl implements IEncountersService {
         ...aStatus,
         candidateTimes: aStatus.available ? [afternoonTime] : [],
       };
+      const evening = {
+        ...eStatus,
+        candidateTimes: eStatus.available ? [eveningTime] : [],
+      };
+      if (
+        isToday &&
+        params.nowVnMinutes !== undefined &&
+        params.nowVnMinutes > getSameDayLastStartMinutes('EVENING') &&
+        eStatus.reasonCode === 'PAST'
+      ) {
+        evening.reason =
+          'Đã quá giờ đặt trong ngày cho khung Tối (chốt 20:00).';
+      }
 
       if (!nearestAvailableSlot) {
         if (morning.available) {
@@ -3809,6 +3992,12 @@ export class EncountersServiceImpl implements IEncountersService {
             slotWindow: 'AFTERNOON',
             suggestedTime: afternoonTime,
           };
+        } else if (evening.available) {
+          nearestAvailableSlot = {
+            date: iso,
+            slotWindow: 'EVENING',
+            suggestedTime: eveningTime,
+          };
         }
       }
 
@@ -3817,10 +4006,14 @@ export class EncountersServiceImpl implements IEncountersService {
         isDayOff: dayOff.isDayOff,
         outOfRange:
           (iso < params.todayIso ||
-            (isToday && !morning.available && !afternoon.available)) ||
+            (isToday &&
+              !morning.available &&
+              !afternoon.available &&
+              !evening.available)) ||
           isOutOfContract,
         morning,
         afternoon,
+        evening,
       });
     }
 
@@ -3940,7 +4133,10 @@ export class EncountersServiceImpl implements IEncountersService {
   async doctorManualSchedule(
     actor: AuthenticatedUser,
     encounterId: string,
-    dto: { proposedDate: string; slotWindow: 'MORNING' | 'AFTERNOON' },
+    dto: {
+      proposedDate: string;
+      slotWindow: 'MORNING' | 'AFTERNOON' | 'EVENING';
+    },
   ) {
     return this.repository.transaction(async (session) => {
       const encounter = await session.findEncounter(encounterId);
@@ -3954,6 +4150,14 @@ export class EncountersServiceImpl implements IEncountersService {
             'Bạn không phải bác sĩ được phân công phụ trách lịch khám này',
           );
         }
+      }
+      if (
+        isVideoOnlySlotWindow(dto.slotWindow) &&
+        encounter.encounterType !== EncounterType.TELEHEALTH
+      ) {
+        throw new BadRequestException(
+          'Khung Tối (19:00 - 22:00) chỉ áp dụng cho Tư vấn Video, không áp dụng cho Khám tại nhà.',
+        );
       }
 
       const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
@@ -4023,7 +4227,7 @@ export class EncountersServiceImpl implements IEncountersService {
               ? { totalMilestones: parsed.totalMilestones }
               : {}),
           },
-          `Bác sĩ đã xếp lịch thủ công (${dto.slotWindow === 'MORNING' ? 'Khung Sáng 08:00-11:30' : 'Khung Chiều 13:30-17:30'})`,
+          `Bác sĩ đã xếp lịch thủ công (${formatSlotWindowLabel(dto.slotWindow)})`,
         ),
       });
 
@@ -4119,6 +4323,299 @@ export class EncountersServiceImpl implements IEncountersService {
       return {
         scheduledCount: created.length,
         encounters: created.map((e) => enrichEncounterWithScheduleMeta(e)),
+      };
+    });
+  }
+
+  async recoverVideoEncounter(
+    actor: AuthenticatedUser,
+    encounterId: string,
+    dto: RecoverVideoEncounterDto,
+  ) {
+    if (actor.role !== 'ADMIN') {
+      throw new ForbiddenException(
+        'Chỉ Quản trị viên mới có quyền hồi lượt hoặc hồi buổi Tư vấn Video.',
+      );
+    }
+
+    return this.runNotifiedTransaction(async (session) => {
+      const encounter = await session.findEncounter(encounterId);
+      if (!encounter) {
+        throw new NotFoundException('Không tìm thấy ca Tư vấn Video.');
+      }
+      if (encounter.encounterType !== EncounterType.TELEHEALTH) {
+        throw new BadRequestException(
+          'Chức năng này chỉ áp dụng cho lịch Tư vấn Video (TELEHEALTH).',
+        );
+      }
+      if (encounter.encounterStatus === EncounterStatus.COMPLETED) {
+        throw new ConflictException(
+          'Ca Tư vấn Video đã hoàn tất, không thể hồi lượt khám.',
+        );
+      }
+      if (
+        dto.mode === 'REFUND_ONLY' &&
+        encounter.encounterStatus === EncounterStatus.NO_SHOW
+      ) {
+        throw new ConflictException(
+          'Ca Tư vấn Video đã ở trạng thái vắng mặt và lượt khám đã được hoàn trước đó, không thể hoàn thêm.',
+        );
+      }
+
+      const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
+      if (typeof tx?.auditLog?.findFirst === 'function') {
+        const priorRecovery = await tx.auditLog.findFirst({
+          where: {
+            resourceType: 'Encounter',
+            resourceId: encounterId,
+            action: { in: ['RECOVER_VIDEO_REFUND', 'RECOVER_VIDEO_MAKEUP'] },
+          },
+          select: { id: true },
+        });
+        if (priorRecovery) {
+          throw new ConflictException(
+            'Ca Tư vấn Video này đã được Admin hồi lượt hoặc tạo buổi khám bù trước đó.',
+          );
+        }
+      }
+
+      if (tx && this.slotLedger) {
+        await this.slotLedger.releaseEncounter(tx, encounterId);
+      }
+
+      const settleIfNeeded = async () => {
+        if (
+          encounter.encounterStatus !== EncounterStatus.NO_SHOW &&
+          encounter.encounterStatus !== EncounterStatus.CANCELLED
+        ) {
+          await session.updateEncounter(encounterId, {
+            encounterStatus: EncounterStatus.NO_SHOW,
+            cancelReason: dto.reason.trim(),
+          });
+        }
+      };
+
+      const familyRepId = encounter.contract?.familyUnit?.representativeUserId;
+      const doctorUserId = encounter.doctor?.user?.id;
+      const vnOldDate = this.formatVnDateShort(
+        encounter.scheduledDate.toISOString().slice(0, 10),
+      );
+
+      if (dto.mode === 'REFUND_ONLY') {
+        await settleIfNeeded();
+        const videoPolicy =
+          (
+            encounter.contract as {
+              servicePackage?: { videoQuotaPolicy?: string | null } | null;
+            }
+          )?.servicePackage?.videoQuotaPolicy ?? 'FIXED';
+        const refunded = videoPolicy === 'FIXED';
+        if (refunded) {
+          await session.refundTelehealthQuota(encounter.contractId);
+        }
+        await session.createAuditLog(actor.id, 'RECOVER_VIDEO_REFUND', encounterId);
+
+        const notifications: Prisma.NotificationUncheckedCreateInput[] = [];
+        if (familyRepId) {
+          notifications.push({
+            userId: familyRepId,
+            title: 'Admin đã hồi lại lượt Tư vấn Video cho gia đình',
+            content: `Buổi Tư vấn Video ngày ${vnOldDate} đã được Admin xác nhận bồi hoàn${refunded ? ' (+1 lượt vào hợp đồng)' : ''}. Lý do: ${dto.reason.trim()}`,
+            type: 'ENCOUNTER_CANCELLED',
+            referenceId: encounterId,
+          });
+        }
+        if (doctorUserId && doctorUserId !== familyRepId) {
+          notifications.push({
+            userId: doctorUserId,
+            title: 'Admin đã xử lý hồi lượt ca Tư vấn Video',
+            content: `Buổi Tư vấn Video ngày ${vnOldDate} đã được Admin đóng và bồi hoàn lượt cho gia đình. Lý do: ${dto.reason.trim()}`,
+            type: 'ENCOUNTER_CANCELLED',
+            referenceId: encounterId,
+          });
+        }
+        if (notifications.length > 0) {
+          await session.createNotifications(notifications);
+        }
+
+        return {
+          mode: 'REFUND_ONLY' as const,
+          recoveredEncounterId: encounterId,
+          refunded,
+          makeupEncounter: null,
+        };
+      }
+
+      // mode === 'RESCHEDULE_MAKEUP'
+      await settleIfNeeded();
+
+      let pickedDate: Date | null = null;
+      let pickedWindow: SlotWindowName = 'MORNING';
+      let pickedTime: Date | null = null;
+
+      if (dto.targetDate) {
+        const parsedDate = parseDateOnly(dto.targetDate);
+        const dayOff = isDayOffDate(parsedDate);
+        if (dayOff.isDayOff) {
+          throw new BadRequestException(
+            dayOff.reason || 'Ngày hồi buổi khám đã chọn là ngày nghỉ.',
+          );
+        }
+        const resolvedTimeStr =
+          dto.scheduledTime?.trim() ||
+          (dto.slotWindow === 'EVENING'
+            ? '19:30'
+            : dto.slotWindow === 'AFTERNOON'
+              ? '14:00'
+              : '09:00');
+        const resolvedTime = parseTimeToDate(resolvedTimeStr);
+        pickedWindow =
+          dto.slotWindow ?? mapTimeToSlotWindow(resolvedTime);
+        const conflict = await this.checkEncounterSlotConflict(
+          session,
+          encounter.doctorId,
+          parsedDate,
+          resolvedTime,
+          encounterId,
+        );
+        if (conflict.hasConflict) {
+          throw new ConflictException(conflict.reason);
+        }
+        pickedDate = parsedDate;
+        pickedTime = resolvedTime;
+      } else {
+        const contractRange = encounter.contract as unknown as {
+          endDate?: Date | null;
+        };
+        const nowUtc = new Date();
+        const vnNow = new Date(nowUtc.getTime() + 7 * 60 * 60 * 1000);
+        const tomorrowIso = new Date(
+          Date.UTC(
+            vnNow.getUTCFullYear(),
+            vnNow.getUTCMonth(),
+            vnNow.getUTCDate() + 1,
+          ),
+        );
+        const maxEnd = contractRange?.endDate
+          ? new Date(contractRange.endDate)
+          : new Date(tomorrowIso.getTime() + 30 * 86_400_000);
+
+        for (
+          let cursor = new Date(tomorrowIso);
+          cursor <= maxEnd;
+          cursor = new Date(cursor.getTime() + 86_400_000)
+        ) {
+          if (isDayOffDate(cursor).isDayOff) continue;
+          const overlaps = await session.findDoctorOverlappingEncounters(
+            encounter.doctorId,
+            cursor,
+            encounterId,
+          );
+          const busyWindows = new Set(
+            overlaps.map((o) =>
+              o.slotWindow === 'AFTERNOON' ||
+              o.slotWindow === 'EVENING' ||
+              o.slotWindow === 'MORNING'
+                ? o.slotWindow
+                : mapTimeToSlotWindow(o.scheduledTime),
+            ),
+          );
+          for (const win of ['MORNING', 'AFTERNOON', 'EVENING'] as const) {
+            if (!busyWindows.has(win)) {
+              pickedDate = cursor;
+              pickedWindow = win;
+              pickedTime = parseTimeToDate(
+                win === 'MORNING'
+                  ? '09:00'
+                  : win === 'EVENING'
+                    ? '19:30'
+                    : '14:00',
+              );
+              break;
+            }
+          }
+          if (pickedDate) break;
+        }
+      }
+
+      if (!pickedDate || !pickedTime) {
+        throw new ConflictException(
+          'Không tìm thấy khung giờ trống phù hợp để tạo buổi Tư vấn Video bù. Vui lòng chọn ngày cụ thể hoặc dùng chế độ hoàn lượt.',
+        );
+      }
+
+      const participantIds = (encounter.participants ?? []).map(
+        (p: { patientId: string }) => p.patientId,
+      );
+      const pickedDateStr = pickedDate.toISOString().slice(0, 10);
+      const pickedTimeStr = pickedTime.toISOString().slice(11, 16);
+
+      const makeup = await session.createEncounter({
+        contractId: encounter.contractId,
+        doctorId: encounter.doctorId,
+        encounterType: EncounterType.TELEHEALTH,
+        category: encounter.category,
+        visitScope: encounter.visitScope,
+        scheduledDate: pickedDate,
+        scheduledTime: pickedTime,
+        slotWindow: pickedWindow,
+        encounterStatus: EncounterStatus.CONFIRMED,
+        confirmedAt: new Date(),
+        cancelReason: serializeEncounterScheduleMeta(
+          { stage: 'AUTO_CONFIRMED', slotWindow: pickedWindow },
+          `Buổi Tư vấn Video bù do Admin tạo lại từ ca ${encounterId.slice(0, 8)}: ${dto.reason.trim()}`,
+        ),
+        ...(participantIds.length > 0
+          ? {
+              participants: {
+                create: participantIds.map((patientId: string) => ({ patientId })),
+              },
+            }
+          : {}),
+      });
+
+      if (tx && this.slotLedger) {
+        await this.slotLedger.book(tx, {
+          doctorId: encounter.doctorId,
+          contractId: encounter.contractId,
+          date: pickedDateStr,
+          slotWindow: pickedWindow,
+          visitType: 'VIDEO',
+          encounterId: makeup.id,
+        });
+      }
+
+      await session.createAuditLog(actor.id, 'RECOVER_VIDEO_MAKEUP', encounterId);
+
+      const vnNewDate = this.formatVnDateShort(pickedDateStr);
+      const makeupNotifications: Prisma.NotificationUncheckedCreateInput[] = [];
+      if (familyRepId) {
+        makeupNotifications.push({
+          userId: familyRepId,
+          title: 'Admin đã hồi buổi Tư vấn Video mới cho gia đình',
+          content: `Buổi Tư vấn Video bù mới cho ca ngày ${vnOldDate} đã được xếp vào lúc ${pickedTimeStr} ngày ${vnNewDate}. Lý do: ${dto.reason.trim()}`,
+          type: 'ENCOUNTER_CONFIRMED',
+          referenceId: makeup.id,
+        });
+      }
+      if (doctorUserId && doctorUserId !== familyRepId) {
+        makeupNotifications.push({
+          userId: doctorUserId,
+          title: 'Admin đã xếp lại buổi Tư vấn Video bù mới',
+          content: `Buổi Tư vấn Video bù mới cho ca ngày ${vnOldDate} đã được xếp vào lúc ${pickedTimeStr} ngày ${vnNewDate}. Lý do: ${dto.reason.trim()}`,
+          type: 'ENCOUNTER_CONFIRMED',
+          referenceId: makeup.id,
+        });
+      }
+      if (makeupNotifications.length > 0) {
+        await session.createNotifications(makeupNotifications);
+      }
+
+      return {
+        mode: 'RESCHEDULE_MAKEUP' as const,
+        recoveredEncounterId: encounterId,
+        refunded: false,
+        makeupEncounter: enrichEncounterWithScheduleMeta(makeup),
       };
     });
   }

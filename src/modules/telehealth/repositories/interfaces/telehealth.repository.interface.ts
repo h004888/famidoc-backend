@@ -10,7 +10,7 @@ export const TELEHEALTH_ENCOUNTER_INCLUDE = {
     include: {
       familyUnit: {
         include: {
-          representativeUser: { select: { id: true, fullName: true } },
+          representativeUser: { select: { id: true, fullName: true, email: true } },
         },
       },
     },
