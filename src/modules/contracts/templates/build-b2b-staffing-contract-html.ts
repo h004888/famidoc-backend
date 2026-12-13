@@ -4,6 +4,13 @@ import {
   type PlatformAdminSignerLike,
 } from './platform-legal-identity';
 
+export const B2B_SETTLEMENT_SCHEDULE_DAYS = {
+  prepareDays: '05',
+  reviewDays: '05',
+  disputeDays: '03',
+  payoutDays: '05',
+} as const;
+
 export interface B2bAppliedPricingInput {
   policyVersion?: number | null;
   facilityTier: string;
@@ -225,11 +232,13 @@ const B2B_STAFFING_CONTRACT_STYLES = `  <style>
     }
     .signature-card .sig-sub { font-size: 9.5pt; color: #475569; margin-bottom: 8px; }
     .signature-card .sig-space {
-      min-height: 82px;
-      flex: 1 1 auto;
+      height: 106px;
+      flex: 0 0 auto;
       display: flex;
-      align-items: center;
-      justify-content: center;
+      align-items: flex-start;
+      justify-content: flex-start;
+      padding: 8px 0 0 15.72mm;
+      box-sizing: border-box;
     }
     .signature-card .sig-note {
       font-size: 9pt;
@@ -266,51 +275,55 @@ function buildB2bHeaderAndPartiesHtml(
     </div>
 
     <div class="title-block">
-      <h1>HỢP ĐỒNG NGUYÊN TẮC HỢP TÁC CUNG ỨNG NHÂN LỰC &amp; DỊCH VỤ Y TẾ B2B</h1>
+      <h1>HỢP ĐỒNG NGUYÊN TẮC HỢP TÁC<br/>DỊCH VỤ CHĂM SÓC SỨC KHỎE GIA ĐÌNH</h1>
       <div class="meta-row">
-        <span><strong>Số hợp đồng:</strong> ${escapeHtml(input.contractNumber)}</span>
+        <span><strong>Số:</strong> ${escapeHtml(input.contractNumber)}/HĐNT-FAMIDOC</span>
         <span><strong>Ngày lập:</strong> ${escapeHtml(dates.createdDateStr)}</span>
-        <span><strong>Thời hạn:</strong> ${escapeHtml(dates.startDateStr)} – ${escapeHtml(dates.endDateStr)}</span>
+        <span><strong>Thời hạn:</strong> ${escapeHtml(dates.startDateStr)} &ndash; ${escapeHtml(dates.endDateStr)}</span>
       </div>
     </div>
 
     <div class="legal-basis">
-      <div class="section-title">CĂN CỨ PHÁP LÝ</div>
       <ul>
-        <li>Bộ luật Dân sự số 91/2015/QH13 ngày 24/11/2015;</li>
-        <li>Luật Thương mại số 36/2005/QH11 ngày 14/06/2005;</li>
-        <li>Luật Khám bệnh, chữa bệnh số 15/2023/QH15 ngày 09/01/2023 và Nghị định số 96/2023/NĐ-CP ngày 30/12/2023;</li>
-        <li>Thông tư số 21/2019/TT-BYT ngày 21/08/2019 hướng dẫn thí điểm về hoạt động y học gia đình và Thông tư số 32/2023/TT-BYT ngày 31/12/2023;</li>
-        <li>Luật Giao dịch điện tử số 20/2023/QH15 ngày 22/06/2023 (Điều 22, 23, 34–38 về chữ ký điện tử chuyên dùng và hợp đồng điện tử);</li>
-        <li>Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định số 13/2023/NĐ-CP ngày 17/04/2023 về bảo vệ dữ liệu cá nhân;</li>
-        <li>Nhu cầu, năng lực pháp lý và sự tự nguyện thỏa thuận của Hai Bên thông qua Nền tảng FamiDoc.</li>
+        <li>Căn cứ Bộ luật Dân sự số 91/2015/QH13 ngày 24/11/2015;</li>
+        <li>Căn cứ Luật Thương mại số 36/2005/QH11 ngày 14/06/2005;</li>
+        <li>Căn cứ Luật Khám bệnh, chữa bệnh số 15/2023/QH15 ngày 09/01/2023 và Nghị định số 96/2023/NĐ-CP ngày 30/12/2023 của Chính phủ;</li>
+        <li>Căn cứ Thông tư số 21/2019/TT-BYT về hoạt động y học gia đình, Thông tư số 32/2023/TT-BYT, Thông tư số 26/2025/TT-BYT ngày 30/06/2025 của Bộ Y tế về đơn thuốc và việc kê đơn thuốc hóa dược, sinh phẩm trong điều trị ngoại trú và các văn bản sửa đổi, bổ sung có liên quan;</li>
+        <li>Căn cứ Luật Giao dịch điện tử số 20/2023/QH15 ngày 22/06/2023 về chữ ký điện tử và hợp đồng điện tử;</li>
+        <li>Căn cứ Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 ngày 26/06/2025 và Nghị định số 356/2025/NĐ-CP ngày 31/12/2025 của Chính phủ quy định chi tiết một số điều và biện pháp thi hành Luật Bảo vệ dữ liệu cá nhân;</li>
+        <li>Căn cứ nhu cầu, năng lực pháp lý và sự tự nguyện thỏa thuận của Hai (02) Bên thông qua Nền tảng FamiDoc.</li>
       </ul>
     </div>
 
     <p>
-      Hôm nay, thông qua hệ thống ký kết điện tử FamiDoc tại <strong>https://sign.famidoc.online</strong>, Hai Bên dưới đây cùng thống nhất giao kết Hợp đồng nguyên tắc B2B với các nội dung sau:
+      Hôm nay, ngày ${escapeHtml(dates.createdDateStr)}, Hai (02) Bên dưới đây tự nguyện giao kết Hợp đồng nguyên tắc hợp tác dịch vụ chăm sóc sức khỏe gia đình thông qua hệ thống ký điện tử của Nền tảng FamiDoc:
     </p>
 
-    <div class="section-title">I. THÔNG TIN CÁC BÊN KÝ KẾT</div>
-
     <div class="party-box">
-      <div class="party-heading">1. BÊN A (Bên vận hành Nền tảng Công nghệ Y tế)</div>
+      <div class="party-heading">BÊN A: ĐƠN VỊ VẬN HÀNH NỀN TẢNG FAMIDOC</div>
       <div class="field-line"><span class="field-label">Tên doanh nghiệp:</span> ${escapeHtml(platformLegal.companyName)}</div>
       <div class="field-line"><span class="field-label">Mã số doanh nghiệp / MST:</span> ${escapeHtml(platformLegal.taxCode)}</div>
-      <div class="field-line"><span class="field-label">Địa chỉ trụ sở:</span> ${escapeHtml(platformLegal.address)}</div>
+      <div class="field-line"><span class="field-label">Địa chỉ trụ sở chính:</span> ${escapeHtml(platformLegal.address)}</div>
       <div class="field-line"><span class="field-label">Người đại diện:</span> ${escapeHtml(platformLegal.representative)}</div>
       <div class="field-line"><span class="field-label">Email / Hotline hỗ trợ:</span> ${escapeHtml(platformLegal.supportContact)}</div>
+      <div class="field-line"><em>(Sau đây gọi tắt là "Bên A")</em></div>
     </div>
 
     <div class="party-box">
-      <div class="party-heading">2. BÊN B (Cơ sở khám bệnh, chữa bệnh đối tác)</div>
+      <div class="party-heading">BÊN B: CƠ SỞ KHÁM BỆNH, CHỮA BỆNH ĐỐI TÁC</div>
       <div class="field-line"><span class="field-label">Tên cơ sở y tế:</span> ${escapeHtml(input.facilityName)}</div>
-      <div class="field-line"><span class="field-label">Giấy phép hoạt động KBCB số:</span> ${escapeHtml(input.facilityLicenseNumber)} — <span class="field-label">Cơ quan cấp:</span> ${escapeHtml(dates.licenseIssuer)} — <span class="field-label">Ngày cấp:</span> ${escapeHtml(dates.licenseDateStr)}</div>
-      <div class="field-line"><span class="field-label">Mã số thuế / Mã số DN:</span> ${escapeHtml(input.facilityTaxCode)}</div>
-      <div class="field-line"><span class="field-label">Địa chỉ trụ sở:</span> ${escapeHtml(input.facilityAddress)}</div>
-      <div class="field-line"><span class="field-label">Người đại diện:</span> ${escapeHtml(input.facilityRepresentativeName)} — <span class="field-label">Email:</span> ${escapeHtml(input.facilityEmail)} — <span class="field-label">SĐT / Hotline:</span> ${escapeHtml(input.facilityPhone)} / ${escapeHtml(dates.facilityHotline)}</div>
-      <div class="field-line"><span class="field-label">Tài khoản quyết toán B2B:</span> ${escapeHtml(input.facilityBankName)} — STK: ${escapeHtml(input.facilityBankAccountNumber)} (${escapeHtml(input.facilityBankAccountHolder)})</div>
-    </div>`;
+      <div class="field-line"><span class="field-label">Giấy phép hoạt động KBCB:</span> Số: ${escapeHtml(input.facilityLicenseNumber)} (Cơ quan cấp: ${escapeHtml(dates.licenseIssuer)}; Ngày cấp: ${escapeHtml(dates.licenseDateStr)})</div>
+      <div class="field-line"><span class="field-label">Mã số thuế / Mã số doanh nghiệp:</span> ${escapeHtml(input.facilityTaxCode)}</div>
+      <div class="field-line"><span class="field-label">Địa chỉ trụ sở chính:</span> ${escapeHtml(input.facilityAddress)}</div>
+      <div class="field-line"><span class="field-label">Người đại diện:</span> ${escapeHtml(input.facilityRepresentativeName)}</div>
+      <div class="field-line"><span class="field-label">Email / SĐT / Hotline:</span> ${escapeHtml(input.facilityEmail)} / ${escapeHtml(input.facilityPhone)} / ${escapeHtml(dates.facilityHotline)}</div>
+      <div class="field-line"><span class="field-label">Tài khoản thụ hưởng quyết toán:</span> Ngân hàng: ${escapeHtml(input.facilityBankName)} &mdash; STK: ${escapeHtml(input.facilityBankAccountNumber)} &mdash; Chủ tài khoản: ${escapeHtml(input.facilityBankAccountHolder)}</div>
+      <div class="field-line"><em>(Sau đây gọi tắt là "Bên B")</em></div>
+    </div>
+
+    <p>
+      Bên A vận hành Nền tảng công nghệ FamiDoc; Bên B là cơ sở khám bệnh, chữa bệnh hợp pháp tổ chức cung cấp dịch vụ chăm sóc sức khỏe cho các hộ gia đình. Hai (02) Bên thống nhất phạm vi hợp tác, cơ chế chia sẻ doanh thu, quyết toán hằng tháng và trách nhiệm khi chấm dứt hợp tác theo các điều khoản sau:
+    </p>`;
 }
 
 function formatVndPdf(amount: number): string {
@@ -376,118 +389,165 @@ function buildB2bClausesAndSignaturesHtml(
   supplementaryTerms: string,
 ): string {
   const appliedPricingHtml = buildB2bAppliedPricingHtml(input.appliedPricing);
-  return `    <div class="section-title">II. TỶ LỆ PHÂN CHIA DOANH THU &amp; THỜI HẠN HIỆU LỰC</div>
+  return `    <div class="section-title">ĐIỀU 1: PHẠM VI VÀ ĐIỀU KIỆN HỢP TÁC</div>
+    <div class="clause-item">
+      <strong>1.1. Phạm vi dịch vụ hợp tác.</strong> Bên B là cơ sở khám bệnh, chữa bệnh đã được xác minh và đủ điều kiện hoạt động theo pháp luật. Bên B bố trí bác sĩ thuộc quyền quản lý chuyên môn của mình thực hiện dịch vụ chăm sóc sức khỏe cho hộ gia đình theo đúng hai (02) hình thức trên FamiDoc là Khám tại nhà và Tư vấn từ xa qua video, trong phạm vi hành nghề và quyền lợi ghi tại Hợp đồng 04 Bên (không bao gồm dịch vụ khám trực tiếp tại cơ sở y tế).
+    </div>
+    <div class="clause-item">
+      <strong>1.2. Ủy quyền tiếp nhận và đối chiếu thanh toán.</strong> Bên A vận hành hạ tầng đặt lịch, ký điện tử và đối chiếu giao dịch. Theo ủy quyền hợp pháp của Bên B, Bên A tiếp nhận khoản thanh toán của hộ gia đình thông qua mã VietQR công bố trên FamiDoc, đối chiếu tự động qua SePay và lập bảng quyết toán hằng tháng theo Điều 3. Hai Bên xác nhận thông tin tài khoản thụ hưởng và phạm vi ủy quyền bằng văn bản/hồ sơ điện tử trước khi áp dụng.
+    </div>
+    <div class="clause-item">
+      <strong>1.3. Điều kiện tham gia mạng lưới.</strong> Bên B phải duy trì Hợp đồng nguyên tắc này ở trạng thái Đang hiệu lực để được phép cấp tài khoản bác sĩ và tham gia ký kết các Hợp đồng 04 Bên mới trên FamiDoc.
+    </div>
+    <div class="clause-item">
+      <strong>1.4. Phân định trách nhiệm độc lập và ranh giới buổi khám hợp lệ.</strong> Bên B chịu trách nhiệm tổ chức dịch vụ y tế và quản lý chuyên môn đối với toàn bộ đội ngũ bác sĩ trực thuộc; các bác sĩ không phải là nhân viên, người lao động hay đại lý của Bên A (FamiDoc). Việc Bên A thẩm định cấp 2 chỉ giới hạn ở kiểm tra tính hợp lệ hình thức hồ sơ tại thời điểm phê duyệt, không phải là sự bảo lãnh cho hành vi cá nhân hay hoạt động ngoài hệ thống của bác sĩ. Một buổi khám/tư vấn chỉ được công nhận thuộc phạm vi FamiDoc khi có đầy đủ mã buổi khám đã xác nhận, nhật ký xác nhận tiếp đón/phiên Video và hồ sơ bệnh án SOAP phát hành trên hệ thống. Khi phát sinh sự cố liên quan đến cả Hai Bên trong buổi khám hợp lệ, mỗi Bên chịu trách nhiệm xử lý phần việc của mình và phối hợp thông báo kịp thời cho hộ gia đình.
+    </div>
+
+    <div class="section-title">ĐIỀU 2: BÁC SĨ, THẨM ĐỊNH HAI CẤP VÀ PHÂN CÔNG</div>
+    <div class="clause-item">
+      <strong>2.1. Cấp tài khoản bác sĩ.</strong> Trong thời gian Hợp đồng có hiệu lực, Bên B chủ động tạo từng tài khoản bác sĩ hoặc nhập danh sách hàng loạt qua tệp Excel trên Cổng Cơ sở y tế của FamiDoc.
+    </div>
+    <div class="clause-item">
+      <strong>2.2. Hồ sơ hành nghề và thẩm định hai (02) cấp.</strong> Bên B chịu trách nhiệm kiểm tra giấy phép/chứng chỉ hành nghề còn hiệu lực, bằng cấp chuyên môn và chứng nhận đào tạo y học gia đình theo tiêu chuẩn mạng lưới FamiDoc. Bên B thực hiện thẩm định cấp 1; Bên A kiểm tra hồ sơ và phê duyệt cấp 2. Bác sĩ chỉ được phép tiếp nhận hộ gia đình sau khi hoàn tất cả hai cấp thẩm định và được kích hoạt.
+    </div>
+    <div class="clause-item">
+      <strong>2.3. Hạn mức tiếp nhận hộ gia đình và ca trực.</strong> Mặc định mỗi bác sĩ phụ trách tối đa 05 hộ gia đình cùng thời điểm. Khi có nhu cầu điều chỉnh hạn mức, Bên B gửi đề nghị để Bên A xem xét phê duyệt. Bên B cập nhật lịch ca trực/khung làm việc của bác sĩ để hệ thống đối chiếu tránh trùng lịch.
+    </div>
+    <div class="clause-item">
+      <strong>2.4. Xử lý khi bác sĩ không thể tiếp tục phụ trách.</strong> Bên B có nghĩa vụ thông báo ngay cho Bên A khi bác sĩ nghỉ việc, tạm đình chỉ hoặc mất điều kiện hành nghề. Bên A phối hợp tạm khóa tiếp nhận Hợp đồng 04 Bên mới đối với bác sĩ đó; Hai Bên rà soát các buổi khám còn mở, thông báo cho hộ gia đình, bảo toàn hồ sơ bệnh án và đề xuất phương án chuyển tiếp bác sĩ thay thế theo Hợp đồng 04 Bên.
+    </div>
+
+    <div class="section-title">ĐIỀU 3: TỶ LỆ CHIA DOANH THU VÀ QUYẾT TOÁN HẰNG THÁNG</div>
     <table class="pricing-table">
       <tr>
-        <th>Tỷ lệ doanh thu Bên B (Cơ sở Y tế) hưởng</th>
-        <td><strong>${input.facilityRevenueRate}%</strong> trên doanh thu thuần thực thu phát sinh</td>
+        <th>Thông số tài chính &amp; thời hạn</th>
+        <td><strong>Nội dung áp dụng</strong></td>
       </tr>
       <tr>
-        <th>Phí vận hành Nền tảng Bên A (FamiDoc) hưởng</th>
-        <td><strong>${input.platformCommissionRate}%</strong> trên doanh thu thuần thực thu phát sinh</td>
+        <th>Phí nền tảng FamiDoc (Bên A)</th>
+        <td><strong>${input.platformCommissionRate}%</strong> trên số tiền thực thu của hóa đơn đủ điều kiện, làm tròn xuống đến đồng</td>
+      </tr>
+      <tr>
+        <th>Phần doanh thu của Cơ sở y tế (Bên B)</th>
+        <td>Phần còn lại (tương ứng <strong>${input.facilityRevenueRate}%</strong> số tiền thực thu)</td>
       </tr>
       <tr>
         <th>Thời hạn hiệu lực Hợp đồng</th>
-        <td>Từ ngày <strong>${escapeHtml(startDateStr)}</strong> đến hết ngày <strong>${escapeHtml(endDateStr)}</strong></td>
+        <td>Ngày bắt đầu: <strong>${escapeHtml(startDateStr)}</strong> &mdash; Mốc kết thúc: <strong>${escapeHtml(endDateStr)}</strong> (theo giờ Việt Nam)</td>
       </tr>
       <tr>
-        <th>Chu kỳ đối soát &amp; Giải ngân</th>
-        <td>Định kỳ hằng tháng — chốt quyết toán và chi trả từ <strong>ngày 15 tháng kế tiếp</strong> cho doanh thu trọn tháng dương lịch trước đó</td>
+        <th>Nguyên tắc ghi nhận &amp; quyết toán</th>
+        <td>Phân bổ theo số ngày phục vụ thực tế trong từng tháng dương lịch đã kết thúc</td>
       </tr>
     </table>${appliedPricingHtml}
-
-    <div class="section-title">III. NỘI DUNG CÁC ĐIỀU KHOẢN HỢP TÁC</div>
-
-    <div class="glossary-box">
-      <div class="clause-item"><strong>Điều 1. Giải thích thuật ngữ:</strong></div>
-      <div class="clause-item sub"><strong>1.1. Nền tảng FamiDoc:</strong> Hệ thống phần mềm quản lý bác sĩ gia đình, hồ sơ sức khỏe điện tử, ký kết điện tử và đối soát thanh toán do Bên A vận hành.</div>
-      <div class="clause-item sub"><strong>1.2. Hợp đồng Dịch vụ 4 bên (MedicalContract):</strong> Hợp đồng cung cấp dịch vụ chăm sóc sức khỏe gia đình giao kết giữa Hộ gia đình, Bên B, Bác sĩ trực thuộc Bên B và Bên A trên cơ sở Hợp đồng B2B này.</div>
-      <div class="clause-item sub"><strong>1.3. Thẩm định 2 cấp:</strong> Quy trình kiểm duyệt hồ sơ Bác sĩ gồm Cấp 1 do Bên B xác thực và Cấp 2 do Bên A hậu kiểm kích hoạt trước khi đạt trạng thái ACTIVE.</div>
-      <div class="clause-item sub"><strong>1.4. Định biên hộ gia đình (Panel Capacity):</strong> Số lượng hộ gia đình tối đa mỗi Bác sĩ được phụ trách đồng thời (tối đa <strong>5 hộ gia đình/bác sĩ</strong>) nhằm bảo đảm an toàn chuyên môn.</div>
-    </div>
-
     <div class="clause-item">
-      <strong>Điều 2. Phạm vi và Mô hình hợp tác:</strong>
-      <div class="clause-item sub"><strong>2.1.</strong> Bên B đồng ý cung ứng đội ngũ Bác sĩ thuộc quản lý hợp pháp của mình tham gia Nền tảng FamiDoc để thực hiện khám chữa bệnh tại nhà, tư vấn sức khỏe từ xa (Telehealth) và khám tại cơ sở cho các Hộ gia đình đăng ký gói dịch vụ trên FamiDoc.</div>
-      <div class="clause-item sub"><strong>2.2.</strong> Bên A cung cấp hạ tầng công nghệ, tiếp nhận đăng ký gói dịch vụ, điều phối ký kết Hợp đồng 4 bên điện tử, thu hộ qua VietQR và thực hiện đối soát, giải ngân định kỳ cho Bên B.</div>
-      <div class="clause-item sub"><strong>2.3.</strong> Hợp đồng B2B này đang có hiệu lực là điều kiện tiên quyết để Bên B khởi tạo tài khoản Bác sĩ mới và tham gia ký kết Hợp đồng 4 bên với Hộ gia đình.</div>
+      <strong>3.1. Tỷ lệ phân chia doanh thu.</strong> Trên tổng số tiền thực thu của mỗi hóa đơn đủ điều kiện (gồm hóa đơn gói dịch vụ gốc và hóa đơn phụ lục có phí), Bên A hưởng phí nền tảng <strong>${input.platformCommissionRate}%</strong>, làm tròn xuống đến đồng; Bên B hưởng phần còn lại, tương ứng <strong>${input.facilityRevenueRate}%</strong>. Phí chuyển khoản ngân hàng hoặc phí dịch vụ cổng thanh toán (nếu có) được xử lý theo thỏa thuận riêng và không khấu trừ trước khi tính tỷ lệ phân chia.
     </div>
-
     <div class="clause-item">
-      <strong>Điều 3. Tiêu chuẩn Nhân sự Y tế &amp; Thẩm định 2 cấp:</strong>
-      <div class="clause-item sub"><strong>3.1.</strong> Mọi Bác sĩ do Bên B khởi tạo phải đáp ứng đầy đủ điều kiện hành nghề theo quy định pháp luật và nộp đủ <strong>03 tài liệu scan bắt buộc</strong>: (i) Chứng chỉ / Giấy phép hành nghề KBCB (CCHN/GPHN) còn hiệu lực; (ii) Bằng tốt nghiệp chuyên môn y khoa; (iii) Chứng chỉ / Chứng nhận đào tạo Y học gia đình.</div>
-      <div class="clause-item sub"><strong>3.2.</strong> Bác sĩ chỉ được tiếp nhận Hộ gia đình và ký Hợp đồng 4 bên sau khi hoàn tất thẩm định Cấp 1 (Bên B) và Cấp 2 (Bên A) để chuyển sang trạng thái ACTIVE.</div>
-      <div class="clause-item sub"><strong>3.3.</strong> Bên B chịu trách nhiệm về tính hợp pháp của nhân sự mình quản lý; khi Bác sĩ hết hạn giấy phép, nghỉ việc hoặc bị đình chỉ hành nghề, Bên B phải thông báo ngay và phối hợp bố trí Bác sĩ thay thế cho các Hộ gia đình đang phụ trách.</div>
+      <strong>3.2. Công thức phân bổ theo số ngày phục vụ:</strong> Hai Bên xác định tổng phần hưởng của từng Bên trên toàn bộ hóa đơn trước, sau đó phân bổ từng phần theo số ngày phục vụ thực tế của mỗi tháng dương lịch:
+      <div class="clause-item sub"><strong>a) Ngày bắt đầu phân bổ.</strong> Là ngày muộn nhất giữa: ngày bắt đầu gói dịch vụ, ngày hệ thống ghi nhận thanh toán và ngày kích hoạt phụ lục (đối với hóa đơn phụ lục). Mọi mốc ngày được xác định theo giờ Việt Nam.</div>
+      <div class="clause-item sub"><strong>b) Tổng số ngày làm mẫu số phân bổ.</strong> Là tổng số ngày tính từ ngày bắt đầu phân bổ đến mốc kết thúc gốc của Hợp đồng gia đình. Trường hợp Hợp đồng gia đình chấm dứt sớm, việc ghi nhận doanh thu dừng tại ngày chấm dứt, nhưng tổng số ngày làm mẫu số vẫn giữ theo mốc kết thúc gốc.</div>
+      <div class="clause-item sub"><strong>c) Tính theo hiệu lũy kế.</strong> Tiền lũy kế của mỗi Bên đến cuối kỳ bằng: (Tổng phần hưởng của Bên đó trên hóa đơn &times; Số ngày phục vụ lũy kế) / Tổng số ngày phân bổ, làm tròn xuống đến đồng. Số tiền ghi nhận trong tháng bằng tiền lũy kế đến hết tháng này trừ đi tiền lũy kế đến hết tháng trước.</div>
+      <div class="clause-item sub"><strong>d) Bảo toàn tổng và tính nhất quán.</strong> Khi hộ gia đình sử dụng trọn kỳ hạn, tổng số tiền qua các tháng của mỗi Bên luôn khớp chính xác phần hưởng trên hóa đơn. Hóa đơn đã phát sinh bảng kê kỳ trước tiếp tục giữ nhất quán cơ sở ghi nhận đã áp dụng. Phần giá trị chưa ghi nhận khi chấm dứt sớm được xử lý theo biên bản đối chiếu giữa các Bên (nếu có).</div>
     </div>
-
     <div class="clause-item">
-      <strong>Điều 4. Tỷ lệ phân chia doanh thu, Cơ chế đối soát &amp; Nghĩa vụ thuế:</strong>
-      <div class="clause-item sub"><strong>4.1.</strong> Hai Bên áp dụng tỷ lệ phân chia doanh thu thuần là <strong>${input.facilityRevenueRate}% cho Bên B</strong> và <strong>${input.platformCommissionRate}% phí vận hành nền tảng cho Bên A</strong> đối với các Hợp đồng 4 bên và Phụ lục phát sinh hợp lệ thuộc phạm vi Bên B.</div>
-      <div class="clause-item sub"><strong>4.2.</strong> Doanh thu thuần làm căn cứ quyết toán là tổng giá trị hóa đơn đã thanh toán thành công (PAID) trong kỳ đối soát, trừ đi các khoản hoàn trả cho Hộ gia đình (nếu có theo Hợp đồng 4 bên hoặc giải quyết khiếu nại).</div>
-      <div class="clause-item sub"><strong>4.3.</strong> Ngay khi hóa đơn thanh toán thành công (PAID), hệ thống chốt tỷ lệ <strong>${input.facilityRevenueRate}% quỹ chi trả Bên B / ${input.platformCommissionRate}% phí nền tảng Bên A</strong>, chia đều quỹ Bên B theo số tháng hiệu lực của gói và chốt giải ngân định kỳ từ <strong>ngày 15 tháng kế tiếp</strong> qua Bảng quyết toán điện tử (FacilitySettlement) trên Nền tảng FamiDoc (hợp đồng mua trong tháng nào thì Kỳ 1 giải ngân vào ngày 15 tháng sau). Sau khi Bên B xác nhận, Bên A giải ngân về tài khoản thụ hưởng nêu tại Mục I; trường hợp có sai lệch, Bên B có quyền gửi yêu cầu đối soát lại kèm chứng từ trước khi chốt chi trả.</div>
-      <div class="clause-item sub"><strong>4.4.</strong> Mỗi Bên tự kê khai, xuất hóa đơn và thực hiện đầy đủ nghĩa vụ thuế, phí phát sinh từ phần doanh thu/hoa hồng mình được hưởng theo quy định pháp luật thuế Việt Nam.</div>
+      <strong>3.3. Đối soát, xác nhận bảng quyết toán và chuyển khoản:</strong>
+      <div class="clause-item sub"><strong>a) Quy trình và mốc thời hạn.</strong> Sau khi kết thúc mỗi tháng dương lịch, Bên A lập bảng quyết toán trong vòng ${B2B_SETTLEMENT_SCHEDULE_DAYS.prepareDays} ngày làm việc. Bên B kiểm tra, bấm xác nhận hoặc gửi phản hồi sai lệch kèm lý do trong vòng ${B2B_SETTLEMENT_SCHEDULE_DAYS.reviewDays} ngày làm việc kể từ ngày nhận bảng. Hai Bên phối hợp xử lý sai lệch (nếu có) trong vòng ${B2B_SETTLEMENT_SCHEDULE_DAYS.disputeDays} ngày làm việc. Bên A chuyển khoản về tài khoản thụ hưởng của Bên B và tải mã giao dịch cùng chứng từ lên FamiDoc trong vòng ${B2B_SETTLEMENT_SCHEDULE_DAYS.payoutDays} ngày làm việc kể từ khi bảng được xác nhận.</div>
+      <div class="clause-item sub"><strong>b) Xử lý khi Bên B chậm phản hồi.</strong> Trường hợp quá thời hạn phản hồi nêu tại điểm (a) mà Bên B không bấm xác nhận và cũng không gửi thông báo sai lệch có căn cứ, Bên A gửi thông báo nhắc lần cuối; nếu sau 03 ngày làm việc tiếp theo Bên B vẫn không phản hồi, bảng quyết toán được coi là tạm thống nhất theo số liệu hệ thống để không làm gián đoạn chu kỳ đối soát, và mọi điều chỉnh phát sinh về sau (nếu có) sẽ xử lý theo điểm (c).</div>
+      <div class="clause-item sub"><strong>c) Điều chỉnh sau khi đã chi trả.</strong> Bảng quyết toán đã chi trả được lưu cố định làm căn cứ đối chiếu. Hóa đơn đối soát bổ sung, khoản hoàn trả ngoài hệ thống hoặc sai lệch phát hiện sau kỳ chi trả được lập biên bản điều chỉnh riêng, ghi rõ số tiền, lý do, kỳ hạch toán bù trừ và chứng từ đính kèm.</div>
     </div>
-
     <div class="clause-item">
-      <strong>Điều 5. Quyền và Nghĩa vụ của Các Bên:</strong>
-      <div class="clause-item sub"><strong>5.1. Bên A (FamiDoc):</strong> Bảo đảm vận hành hạ tầng công nghệ ổn định, bảo mật bệnh án điện tử và đối soát minh bạch; không can thiệp chuyên môn y khoa độc lập; thanh toán đúng hạn cho Bên B; có quyền tạm khóa Bác sĩ hoặc từ chối ký Hợp đồng 4 bên nếu phát hiện vi phạm định biên 5 hộ hoặc hồ sơ pháp lý hết hiệu lực.</div>
-      <div class="clause-item sub"><strong>5.2. Bên B (Cơ sở Y tế):</strong> Chịu trách nhiệm pháp lý cơ sở chủ quản đối với GPHĐ KBCB, hạ tầng khám chữa bệnh từ xa và chất lượng chuyên môn của Bác sĩ trực thuộc; cam kết duy trì <strong>Bảo hiểm trách nhiệm nghề nghiệp khám bệnh, chữa bệnh</strong> còn hiệu lực trong suốt thời hạn Hợp đồng và chịu trách nhiệm liên đới bồi thường thiệt hại phát sinh từ lỗi chuyên môn của Bác sĩ trực thuộc; bảo đảm Bác sĩ tiếp nhận hồ sơ thành viên trong 24 giờ, ghi nhận tức thời dữ liệu lâm sàng lên hệ thống và tuân thủ giới hạn tối đa 5 hộ gia đình/bác sĩ.</div>
+      <strong>3.4. Thuế và hóa đơn, chứng từ.</strong> Hai Bên phân biệt rõ hóa đơn dịch vụ y tế (do Bên B cung cấp cho hộ gia đình), hóa đơn phí nền tảng (do Bên A xuất cho Bên B tương ứng <strong>${input.platformCommissionRate}%</strong>) và chứng từ chuyển khoản chi trả thu hộ. Mỗi Bên tự thực hiện nghĩa vụ lập hóa đơn, kê khai và nộp thuế theo quy định pháp luật; việc lập hóa đơn thay (nếu có) phải có văn bản ủy nhiệm hợp lệ. Khoản phí nền tảng <strong>${input.platformCommissionRate}%</strong> đã bao gồm thuế GTGT (nếu phát sinh); khoản <strong>${input.facilityRevenueRate}%</strong> chi trả cho Bên B được ghi nhận trước khi xử lý nghĩa vụ thuế của Bên B, trừ trường hợp pháp luật quy định khác.
     </div>
 
+    <div class="section-title">ĐIỀU 4: QUYỀN VÀ NGHĨA VỤ CỦA HAI BÊN</div>
     <div class="clause-item">
-      <strong>Điều 6. Bảo vệ dữ liệu cá nhân, Bảo mật thông tin &amp; Không lôi kéo:</strong>
-      <div class="clause-item sub"><strong>6.1.</strong> Hai Bên tuân thủ Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định 13/2023/NĐ-CP; hồ sơ sức khỏe, chỉ số sinh tồn và thông tin định danh Hộ gia đình là <strong>Dữ liệu cá nhân nhạy cảm</strong>, chỉ phục vụ khám chữa bệnh và quyết toán hợp lệ, nghiêm cấm mua bán hoặc chuyển giao trái phép.</div>
-      <div class="clause-item sub"><strong>6.2.</strong> Trong thời hạn Hợp đồng, Bên B và Bác sĩ trực thuộc không được tự ý tiếp cận hoặc thỏa thuận giao dịch trực tiếp ngoài nền tảng đối với các Hộ gia đình do Bên A kết nối nhằm né tránh phí vận hành nền tảng.</div>
+      <strong>4.1. Quyền và nghĩa vụ của Bên A.</strong> Vận hành ổn định Nền tảng FamiDoc, phòng tư vấn từ xa, kho lưu trữ hồ sơ sức khỏe và nhật ký phục vụ đối chiếu; thực hiện thẩm định bác sĩ cấp 2; hỗ trợ tra soát thanh toán, lập bảng quyết toán và chuyển khoản đúng hạn theo Điều 3. Bên A không can thiệp vào quyết định chuyên môn y khoa thuộc thẩm quyền của Bên B và bác sĩ.
     </div>
-
     <div class="clause-item">
-      <strong>Điều 7. Hiệu lực, Sửa đổi &amp; Đàm phán lại Hợp đồng:</strong>
-      <div class="clause-item sub"><strong>7.1.</strong> Hợp đồng có hiệu lực kể từ thời điểm hoàn tất đủ 02 chữ ký điện tử tuần tự trên Documenso cho đến hết ngày ${escapeHtml(endDateStr)}.</div>
-      <div class="clause-item sub"><strong>7.2.</strong> Trước khi ký hoàn tất, Bên B có quyền gửi yêu cầu chỉnh sửa kèm lý do cụ thể trên hệ thống để Bên A cập nhật và phát hành lại dự thảo mới. Mọi sửa đổi sau khi Hợp đồng đã có hiệu lực phải được Hai Bên xác nhận bằng văn bản hoặc phụ lục điện tử.</div>
+      <strong>4.2. Quyền và nghĩa vụ của Bên B.</strong> Duy trì đầy đủ giấy phép hoạt động KBCB và điều kiện hành nghề của bác sĩ; thực hiện thẩm định cấp 1; cập nhật chính xác lịch trực và tài khoản thụ hưởng quyết toán; chủ trì xác minh phản ánh chuyên môn và phối hợp điều phối thay thế khi xảy ra sự cố buổi khám.
     </div>
-
     <div class="clause-item">
-      <strong>Điều 8. Tạm ngừng, Chấm dứt hợp đồng &amp; Nghĩa vụ bàn giao:</strong>
-      <div class="clause-item sub"><strong>8.1.</strong> Bên B có quyền gửi yêu cầu chấm dứt trước hạn kèm lý do hợp lệ; Bên A kiểm tra tác động phụ thuộc (Hợp đồng 4 bên đang hiệu lực/chờ xử lý, lịch khám mở, khiếu nại chưa đóng và kỳ quyết toán chưa chi trả) trước khi phê duyệt chấm dứt.</div>
-      <div class="clause-item sub"><strong>8.2.</strong> Khi Hợp đồng chuyển trạng thái TERMINATED, Bên B ngừng khởi tạo Bác sĩ mới và ngừng tiếp nhận Hợp đồng 4 bên mới, nhưng vẫn có nghĩa vụ phối hợp hoàn tất hoặc bàn giao an toàn các Hợp đồng 4 bên và lịch khám đang thực hiện. Toàn bộ công nợ quyết toán (FacilitySettlement) hợp lệ vẫn được bảo toàn để hoàn tất thanh toán.</div>
+      <strong>4.3. Phối hợp xử lý sự cố.</strong> Bên B xử lý các vấn đề về tổ chức khám và chuyên môn y khoa; Bên A xử lý lỗi kỹ thuật hệ thống và đối chiếu thanh toán thuộc phạm vi vận hành. Hai Bên phối hợp khắc phục sự cố và chịu trách nhiệm tương ứng theo nguyên nhân, thiệt hại thực tế và pháp luật áp dụng.
     </div>
 
+    <div class="section-title">ĐIỀU 5: BẢO MẬT THÔNG TIN VÀ BẢO VỆ DỮ LIỆU CÁ NHÂN</div>
     <div class="clause-item">
-      <strong>Điều 9. Công nhận chữ ký điện tử &amp; Trình tự ký kết trên Documenso:</strong>
-      <div class="clause-item sub"><strong>9.1.</strong> Căn cứ Điều 22, 23, 34–38 Luật Giao dịch điện tử 20/2023/QH15, Hai Bên công nhận chữ ký điện tử thực hiện trên hệ thống Documenso của FamiDoc (kèm xác thực tài khoản, IP, dấu thời gian UTC+7 và mã băm SHA-256) có giá trị pháp lý tương đương chữ ký tay và con dấu của người đại diện hợp pháp.</div>
-      <div class="clause-item sub"><strong>9.2.</strong> Trình tự ký tuần tự 2 bước: (1) Đại diện Bên B (Cơ sở Y tế) ký xác nhận đầu tiên; (2) Đại diện Bên A (Quản trị viên Nền tảng FamiDoc) ký chốt hiệu lực bước hai để kích hoạt Hợp đồng (ACTIVE).</div>
+      <strong>5.1. Mục đích và nguyên tắc xử lý dữ liệu.</strong> Hai Bên chỉ thu thập, lưu trữ và xử lý thông tin định danh, giao dịch và hồ sơ sức khỏe đúng mục đích thực hiện Hợp đồng này và Hợp đồng 04 Bên, tuân thủ Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định số 356/2025/NĐ-CP. Hồ sơ sức khỏe được bảo vệ nghiêm ngặt theo tiêu chuẩn dữ liệu cá nhân nhạy cảm.
     </div>
-
     <div class="clause-item">
-      <strong>Điều 10. Bất khả kháng, Giải quyết tranh chấp &amp; Hiệu lực chung:</strong>
-      <div class="clause-item sub"><strong>10.1.</strong> Khi xảy ra sự kiện bất khả kháng, Bên bị ảnh hưởng thông báo trong vòng 48 giờ để Hai Bên phối hợp điều chỉnh hoặc gia hạn tương ứng.</div>
-      <div class="clause-item sub"><strong>10.2.</strong> Tranh chấp phát sinh ưu tiên thương lượng hòa giải trong 15 ngày; nếu không đạt thỏa thuận, một trong Hai Bên có quyền khởi kiện tại <strong>Tòa án nhân dân có thẩm quyền</strong> tại Việt Nam giải quyết theo pháp luật Việt Nam.</div>
-      <div class="clause-item sub"><strong>10.3.</strong> Hợp đồng lập bằng tiếng Việt dạng thông điệp dữ liệu điện tử lưu trữ toàn vẹn trên FamiDoc và Documenso, có giá trị pháp lý như nhau đối với cả Hai Bên.</div>
+      <strong>5.2. Phân quyền và giới hạn truy cập.</strong> Bên B quản lý hồ sơ phục vụ KBCB và phân quyền cho nhân sự đúng nhiệm vụ; Bên A chỉ xử lý dữ liệu trong phạm vi cần thiết để vận hành kỹ thuật, lưu trữ, hỗ trợ tra soát và quyết toán. Hai Bên bảo mật tuyệt đối thông tin tài khoản, khóa truy cập và dữ liệu khách hàng.
+    </div>
+    <div class="clause-item">
+      <strong>5.3. Sự cố an toàn dữ liệu và bàn giao khi kết thúc.</strong> Bên phát hiện sự cố rò rỉ hoặc xâm phạm dữ liệu có nghĩa vụ thông báo ngay cho Bên kia, lưu giữ nhật ký cần thiết và phối hợp khắc phục, báo cáo cơ quan chức năng theo luật định. Khi kết thúc hợp tác, Hai Bên cử đầu mối bàn giao, rà soát thu hồi quyền truy cập và lưu trữ hồ sơ theo đúng thời hạn pháp luật quy định.
     </div>
 
-    <div class="section-title">IV. ĐIỀU KHOẢN BỔ SUNG / THỎA THUẬN ĐẶC THÙ</div>
-    <div class="additional-terms-box">${escapeHtml(supplementaryTerms)}</div>
+    <div class="section-title">ĐIỀU 6: KÝ ĐIỆN TỬ, THỜI HẠN VÀ HIỆU LỰC TỒN LƯU</div>
+    <div class="clause-item">
+      <strong>6.1. Giao kết bằng chữ ký điện tử và giá trị chứng cứ.</strong> Hai Bên sử dụng hệ thống ký điện tử Documenso tích hợp trên FamiDoc để giao kết Hợp đồng này. Email và tài khoản ký phải trùng khớp với thông tin đại diện tại phần Thông tin Hai Bên. Hai Bên thừa nhận chữ ký điện tử gắn với nhật ký xác thực của Documenso và FamiDoc (IP, thời gian, mã định danh người ký, mã băm PDF) có giá trị ràng buộc pháp lý đầy đủ theo Luật Giao dịch điện tử số 20/2023/QH15 và không phủ nhận hiệu lực Hợp đồng chỉ vì hình thức điện tử.
+    </div>
+    <div class="clause-item">
+      <strong>6.2. Thứ tự ký điện tử.</strong> Đại diện có thẩm quyền của Bên B kiểm tra nội dung và ký xác nhận trước (Bước 1). Sau khi Bên B ký xong, đại diện có thẩm quyền của Bên A ký chốt hiệu lực (Bước 2).
+    </div>
+    <div class="clause-item">
+      <strong>6.3. Thời hạn hiệu lực, không tự động gia hạn và hiệu lực tồn lưu.</strong> Trước khi Bên B ký Bước 1, Bên B có thể đề nghị chỉnh sửa dự thảo kèm lý do để Bên A cập nhật; nếu nội dung thay đổi sau khi đã có chữ ký, Hai Bên lập và ký bản mới. Thời hạn hợp tác tính từ mốc muộn hơn giữa ngày bắt đầu dự kiến và thời điểm hoàn tất đủ hai (02) chữ ký cho đến mốc kết thúc tại Điều 3, và Hợp đồng không tự động gia hạn. Trường hợp Hợp đồng này hết hạn nhưng vẫn còn các Hợp đồng 04 Bên đang trong thời gian phục vụ, các điều khoản về nghĩa vụ cung cấp dịch vụ, bảo mật dữ liệu (Điều 5) và phân chia/quyết toán doanh thu <strong>${input.platformCommissionRate}%&ndash;${input.facilityRevenueRate}%</strong> (Điều 3) vẫn tiếp tục có hiệu lực tồn lưu cho đến khi hoàn tất phục vụ và tất toán toàn bộ các Hợp đồng 04 Bên đó.
+    </div>
 
+    <div class="section-title">ĐIỀU 7: CHẤM DỨT HỢP TÁC VÀ BÀN GIAO</div>
+    <div class="clause-item">
+      <strong>7.1. Đề nghị chấm dứt sớm và hủy dự thảo:</strong>
+      <div class="clause-item sub"><strong>a)</strong> Bên B có thể gửi đề nghị chấm dứt hợp tác sớm trên FamiDoc kèm lý do cụ thể để Bên A xem xét xử lý.</div>
+      <div class="clause-item sub"><strong>b)</strong> Bên A có quyền hủy bản dự thảo chưa kích hoạt hoặc xử lý đề nghị chấm dứt của Bên B. Trường hợp một Bên vi phạm nghiêm trọng nghĩa vụ, Bên B bị thu hồi/hết hạn giấy phép hoạt động KBCB hoặc có căn cứ chấm dứt theo pháp luật, Bên thực hiện thông báo bằng văn bản/hình thức lưu trữ được, nêu rõ lý do và tiến hành chấm dứt theo Hợp đồng và pháp luật.</div>
+    </div>
+    <div class="clause-item">
+      <strong>7.2. Kiểm tra điều kiện trước khi chấm dứt.</strong> Hai Bên rà soát danh sách Hợp đồng 04 Bên đang hiệu lực, các buổi khám chưa hoàn tất, khiếu nại đang xử lý và công nợ quyết toán. Hệ thống mặc định chặn thao tác chấm dứt thông thường nếu còn Hợp đồng gia đình hoặc buổi khám thuộc nhóm đang mở. Trường hợp buộc phải chấm dứt ngay do mất điều kiện hành nghề hoặc sự kiện bắt buộc, Bên A ghi nhận phương án bàn giao, đầu mối và mốc thời hạn xử lý; mọi khiếu nại và công nợ được đưa vào biên bản bàn giao.
+    </div>
+    <div class="clause-item">
+      <strong>7.3. Nghĩa vụ sau khi kết thúc hợp tác.</strong> Kể từ thời điểm Hợp đồng hết hạn hoặc chấm dứt, Bên B ngừng tạo tài khoản bác sĩ mới và ngừng tiếp nhận Hợp đồng 04 Bên mới theo Hợp đồng này. Hai Bên phối hợp rà soát danh sách hộ gia đình và lịch khám đang mở để tiếp tục phục vụ trọn kỳ hoặc chuyển tiếp sang cơ sở/bác sĩ thay thế, hoàn tất quyết toán công nợ, xử lý khiếu nại và bảo quản hồ sơ bệnh án đúng quy định.
+    </div>
+
+    <div class="section-title">ĐIỀU 8: BẤT KHẢ KHÁNG, CHỐNG GIAO DỊCH VÒNG NGOÀI, VI PHẠM VÀ TRANH CHẤP</div>
+    <div class="clause-item">
+      <strong>8.1. Sự kiện bất khả kháng.</strong> Bên bị ảnh hưởng bởi sự kiện bất khả kháng phải thông báo kịp thời bằng hình thức có thể lưu trữ, nêu rõ nghĩa vụ bị ảnh hưởng và biện pháp khắc phục. Hai Bên phối hợp giảm thiểu thiệt hại và điều chỉnh nghĩa vụ tương ứng theo thực tế và pháp luật.
+    </div>
+    <div class="clause-item">
+      <strong>8.2. Nghiêm cấm giao dịch vòng ngoài, sự cố ngoài hệ thống, bồi hoàn ngược và chế tài vi phạm.</strong> Trong thời hạn Hợp đồng, Bên B cam kết quán triệt đội ngũ bác sĩ trực thuộc chỉ sử dụng thông tin liên hệ của hộ gia đình để điều phối lịch khám đã chốt trên FamiDoc; không tự ý lôi kéo hoặc tiếp nhận hộ gia đình sang thăm khám, tư vấn, bán thuốc, thực hiện thủ thuật xâm lấn ngoài phạm vi gói, kê đơn giấy hoặc thu tiền mặt/chuyển khoản riêng ngoài nền tảng. Mọi hoạt động khám, tư vấn, bán thuốc, kê đơn hoặc can thiệp y tế do Bên B hoặc bác sĩ trực thuộc thực hiện không thông qua quy trình đặt lịch và ghi nhận trên FamiDoc (kể cả khi hộ gia đình chủ động liên hệ riêng, hoặc việc tự ý bán thuốc/tiêm truyền ngoài đơn thuốc điện tử trong buổi khám), nếu xảy ra sự cố y khoa, tai biến, biến chứng, ảnh hưởng đến sức khỏe, tính mạng người bệnh hoặc tranh chấp pháp lý, thì Bên B và/hoặc bác sĩ trực tiếp thực hiện phải tự chịu hoàn toàn trách nhiệm chuyên môn, bồi thường dân sự và trách nhiệm trước pháp luật; Bên A (FamiDoc) được miễn trừ hoàn toàn mọi trách nhiệm liên đới. Khi có bằng chứng xác thực về hành vi vi phạm, Bên A có quyền đơn phương tạm khóa tài khoản bác sĩ/CSYT, đình chỉ tiếp nhận hộ mới hoặc chấm dứt Hợp đồng ngay lập tức. Bên vi phạm phải trực tiếp giải quyết và bồi hoàn toàn bộ thiệt hại, chi phí pháp lý hợp lý nếu hành vi vi phạm làm phát sinh khiếu kiện đối với Bên A, đồng thời chịu phạt vi phạm tối đa 08% giá trị phần nghĩa vụ bị vi phạm theo Điều 301 Luật Thương mại số 36/2005/QH11. Đối với sự cố kỹ thuật vận hành thuộc về Bên A, biện pháp khắc phục ưu tiên là sửa lỗi kỹ thuật và khôi phục quyền lợi lịch khám; Bên A không chịu trách nhiệm đối với thiệt hại gián tiếp và (trừ trường hợp pháp luật không cho phép giới hạn) tổng trách nhiệm bồi thường thiệt hại trực tiếp có chứng cứ của Bên A chỉ giới hạn tối đa trong phần phí nền tảng <strong>${input.platformCommissionRate}%</strong> thực nhận từ các hóa đơn liên quan trong kỳ phát sinh sự cố.
+    </div>
+    <div class="clause-item">
+      <strong>8.3. Thông báo và sửa đổi Hợp đồng.</strong> Mọi thông báo chính thức được gửi qua FamiDoc hoặc đầu mối email đã đăng ký. Thông báo liên quan đến tài khoản thụ hưởng, tỷ lệ chia tiền, thời hạn hoặc chấm dứt Hợp đồng phải ở hình thức có thể lưu trữ và xác minh. Mọi sửa đổi Hợp đồng đang có hiệu lực phải được đại diện có thẩm quyền của Hai Bên xác nhận bằng phụ lục/văn bản.
+    </div>
+    <div class="clause-item">
+      <strong>8.4. Giải quyết tranh chấp.</strong> Hai Bên ưu tiên giải quyết mọi tranh chấp thông qua thương lượng, hòa giải. Trường hợp không đạt được thỏa thuận, Bên có quyền có thể yêu cầu Tòa án có thẩm quyền tại Việt Nam giải quyết theo pháp luật Việt Nam.
+    </div>
+    <div class="clause-item">
+      <strong>8.5. Thỏa thuận riêng (nếu có):</strong>
+      <div class="additional-terms-box">${escapeHtml(supplementaryTerms)}</div>
+    </div>
+    <div class="clause-item">
+      <strong>8.6. Lưu trữ bản Hợp đồng hoàn tất.</strong> Mỗi Bên có quyền tải xuống bản PDF hoàn chỉnh đã có đủ hai (02) chữ ký điện tử. Khi phát sinh đối chiếu, bản PDF hoàn tất kèm nhật ký ký điện tử lưu trên FamiDoc/Documenso là căn cứ pháp lý chính thức.
+    </div>
+
+    <div class="section-title">XÁC NHẬN GIAO KẾT CỦA HAI (02) BÊN</div>
     <div class="signature-grid">
       <div class="signature-card">
-        <div class="sig-title">ĐẠI DIỆN BÊN B (CƠ SỞ Y TẾ)</div>
-        <div class="sig-sub">Ký và xác nhận đầu tiên (Bước 1)</div>
+        <div class="sig-title">ĐẠI DIỆN BÊN A (NỀN TẢNG FAMIDOC)</div>
+        <div class="sig-sub">(Ký điện tử chốt hiệu lực &ndash; Bước 2)</div>
         <div class="sig-space">
-          <p style="font-family: monospace; font-size: 2px; color: #ffffff; margin: 4px 0;">${DOCUMENSO_SIGNATURE_MARKERS.HEALTHCARE_FACILITY}</p>
+          <p style="font-family: monospace; font-size: 2px; color: #ffffff; margin: 0; line-height: 1;">${DOCUMENSO_SIGNATURE_MARKERS.ADMIN}</p>
         </div>
-        <div class="sig-note">${escapeHtml(input.facilityRepresentativeName)}</div>
+        <div class="sig-note">Họ và tên: ${escapeHtml(platformLegal.representative)}</div>
       </div>
       <div class="signature-card">
-        <div class="sig-title">ĐẠI DIỆN BÊN A (NỀN TẢNG FAMIDOC)</div>
-        <div class="sig-sub">Ký chốt hiệu lực sau Bên B (Bước 2)</div>
+        <div class="sig-title">ĐẠI DIỆN BÊN B (CƠ SỞ Y TẾ ĐỐI TÁC)</div>
+        <div class="sig-sub">(Ký điện tử xác nhận &ndash; Bước 1)</div>
         <div class="sig-space">
-          <p style="font-family: monospace; font-size: 2px; color: #ffffff; margin: 4px 0;">${DOCUMENSO_SIGNATURE_MARKERS.ADMIN}</p>
+          <p style="font-family: monospace; font-size: 2px; color: #ffffff; margin: 0; line-height: 1;">${DOCUMENSO_SIGNATURE_MARKERS.HEALTHCARE_FACILITY}</p>
         </div>
-        <div class="sig-note">${escapeHtml(platformLegal.representative)}</div>
+        <div class="sig-note">Họ và tên: ${escapeHtml(input.facilityRepresentativeName)}</div>
       </div>
     </div>
     <p class="sig-footer-note">
-      <strong>Lưu ý đối chiếu:</strong> Chữ ký điện tử của Hai Bên được thực hiện trên hệ thống Documenso và lưu kèm nhật ký kiểm toán điện tử (danh tính, email xác thực, IP, dấu thời gian và mã băm SHA-256) theo Luật Giao dịch điện tử 20/2023/QH15.
+      Nhật ký ký điện tử trên hệ thống Documenso và FamiDoc là một phần không tách rời dùng để đối chiếu bản Hợp đồng hoàn tất.
     </p>`;
 }
 

@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <title>Hợp đồng cung cấp dịch vụ chăm sóc sức khỏe gia đình 4 bên - FamiDoc</title>
+  <title>Hợp đồng dịch vụ chăm sóc sức khỏe gia đình - FamiDoc</title>
   <style>
     @page {
       size: A4;
@@ -10,8 +10,8 @@
     }
     body {
       font-family: 'DejaVu Serif', 'Liberation Serif', 'Times New Roman', serif;
-      font-size: 11pt;
-      line-height: 1.48;
+      font-size: 10.5pt;
+      line-height: 1.46;
       color: #111827;
       margin: 0;
       padding: 0;
@@ -21,7 +21,7 @@
     }
     .header-quoc-hieu {
       text-align: center;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
     .header-quoc-hieu .country {
       font-size: 11.5pt;
@@ -37,30 +37,27 @@
     }
     .title-block {
       text-align: center;
-      margin: 16px 0 12px 0;
+      margin: 14px 0 10px 0;
     }
     .title-block h1 {
-      font-size: 14pt;
+      font-size: 13.5pt;
       font-weight: bold;
       text-transform: uppercase;
       line-height: 1.35;
-      margin: 0 auto 8px auto;
+      margin: 0 auto 6px auto;
       max-width: 165mm;
-      word-break: keep-all;
-      overflow-wrap: normal;
-      hyphens: none;
     }
-    .meta-row {
-      display: flex;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 10px 32px;
-      font-size: 11pt;
-      align-items: center;
-      border-top: 1px solid #d1d5db;
-      border-bottom: 1px solid #d1d5db;
-      padding: 6px 8px;
-      background-color: #f9fafb;
+    .contract-number-line {
+      font-size: 10.5pt;
+      font-weight: bold;
+    }
+    .legal-basis ul {
+      margin: 6px 0 8px 18px;
+      padding: 0;
+    }
+    .legal-basis li {
+      margin-bottom: 3px;
+      text-align: justify;
     }
     .section-title {
       font-size: 11pt;
@@ -70,71 +67,49 @@
       border-bottom: 1px solid #d1d5db;
       padding-bottom: 2px;
     }
-    .legal-basis ul {
-      margin: 4px 0 8px 18px;
-      padding: 0;
-    }
-    .legal-basis li {
-      margin-bottom: 3px;
-    }
-    .glossary-box {
-      border: 1px solid #cbd5e1;
-      background-color: #f9fafb;
-      padding: 8px 10px;
-      margin: 6px 0;
-      border-radius: 4px;
-    }
-    .party-box {
-      border: 1px solid #e5e7eb;
-      background-color: #f9fafb;
-      padding: 8px 10px;
-      margin-bottom: 8px;
-      border-radius: 4px;
-      break-inside: avoid;
-      page-break-inside: avoid;
-    }
     .party-heading {
       font-weight: bold;
-      margin-bottom: 4px;
+      text-transform: uppercase;
+      margin: 10px 0 4px 0;
       color: #0f172a;
     }
-    .field-line {
-      margin: 3px 0;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
+    .party-alias {
+      font-style: italic;
+      margin: 3px 0 8px 0;
     }
-    .field-label {
-      font-weight: bold;
-    }
-    .inline-field {
-      display: inline-block;
-      border-bottom: 1px dotted #94a3b8;
-      vertical-align: middle;
-    }
-    .pricing-table {
+    table.doc-table {
       width: 100%;
       border-collapse: collapse;
-      margin: 8px 0;
-      font-size: 10.5pt;
+      margin: 6px 0 10px 0;
+      font-size: 10pt;
       break-inside: avoid;
       page-break-inside: avoid;
     }
-    .pricing-table th,
-    .pricing-table td {
+    table.doc-table th,
+    table.doc-table td {
       border: 1px solid #cbd5e1;
-      padding: 6px 8px;
+      padding: 5px 8px;
       text-align: left;
-      vertical-align: middle;
+      vertical-align: top;
     }
-    .pricing-table th {
+    table.doc-table th {
       background-color: #f1f5f9;
       font-weight: bold;
-      width: 42%;
     }
-    .pricing-table .formula {
-      font-family: 'DejaVu Serif', 'Liberation Serif', 'Times New Roman', serif;
+    table.party-table th {
+      width: 34%;
+      background-color: #f8fafc;
+    }
+    table.pricing-table td.amount,
+    table.pricing-table th.amount {
+      text-align: right;
+      white-space: nowrap;
+      width: 28%;
+    }
+    table.pricing-table td.stt,
+    table.pricing-table th.stt {
+      text-align: center;
+      width: 42px;
     }
     p {
       margin: 5px 0;
@@ -142,76 +117,85 @@
     }
     .clause-item {
       margin: 5px 0;
-      padding-left: 22px;
-      text-indent: -22px;
       text-align: justify;
-      break-inside: avoid;
-      page-break-inside: avoid;
     }
     .clause-item.sub {
-      padding-left: 44px;
-      text-indent: -22px;
+      padding-left: 18px;
       margin-top: 3px;
     }
     .additional-terms-box {
       border: 1px solid #cbd5e1;
-      padding: 8px;
-      min-height: 54px;
+      padding: 6px 10px;
+      min-height: 28px;
       background-color: #ffffff;
-      margin: 6px 0;
+      margin: 4px 0 8px 0;
+      white-space: pre-wrap;
     }
-    .signature-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 14px;
-      margin-top: 14px;
+    table.signature-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
       break-inside: avoid;
       page-break-inside: avoid;
     }
-    .signature-card {
+    table.signature-table td {
+      width: 50%;
       border: 1px solid #cbd5e1;
       padding: 10px;
-      border-radius: 4px;
       text-align: center;
+      vertical-align: top;
       background-color: #fafafa;
-      min-height: 160px;
-      display: flex;
-      flex-direction: column;
-      break-inside: avoid;
-      page-break-inside: avoid;
     }
-    .signature-card .sig-title {
+    table.signature-table tr.sig-row-top td {
+      border-bottom: none;
+      padding-bottom: 0;
+      vertical-align: top;
+    }
+    table.signature-table tr.sig-row-bottom td {
+      border-top: none;
+      padding-top: 0;
+      vertical-align: bottom;
+    }
+    .sig-header {
+      margin-bottom: 4px;
+    }
+    .sig-title {
       font-weight: bold;
-      font-size: 10.5pt;
+      font-size: 10pt;
       text-transform: uppercase;
       margin-bottom: 2px;
     }
-    .signature-card .sig-sub {
-      font-size: 9.5pt;
+    .sig-sub {
+      font-size: 9pt;
       color: #475569;
-      margin-bottom: 8px;
+      margin-bottom: 6px;
     }
-    .signature-card .sig-space {
-      min-height: 90px;
-      flex: 1 1 auto;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .signature-card .sig-note {
+    .sig-meta {
       font-size: 9pt;
       color: #334155;
+      margin-bottom: 6px;
+    }
+    .sig-space {
+      height: 106px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: flex-start;
+      padding: 8px 0 0 16.65mm;
+      box-sizing: border-box;
+    }
+    .sig-note {
+      font-size: 9.5pt;
+      color: #111827;
       border-top: 1px dotted #94a3b8;
       padding-top: 4px;
-      margin-top: 6px;
+      margin-top: 4px;
     }
     .sig-footer-note {
       font-size: 9.5pt;
       color: #334155;
       margin-top: 8px;
       text-align: justify;
-      break-inside: avoid;
-      page-break-inside: avoid;
+      font-style: italic;
     }
   </style>
 </head>
@@ -223,344 +207,505 @@
     </div>
 
     <div class="title-block">
-      <h1>HỢP ĐỒNG CUNG CẤP DỊCH VỤ CHĂM SÓC SỨC KHỎE GIA ĐÌNH (4 BÊN)</h1>
-      <div class="meta-row">
-        <span>
-          <strong>Số hợp đồng:</strong>
-          {{contract_number}}
-        </span>
-        <span>
-          <strong>Ngày lập:</strong>
-          {{created_date_vi}}
-        </span>
-      </div>
+      <h1>HỢP ĐỒNG DỊCH VỤ CHĂM SÓC SỨC KHỎE GIA ĐÌNH</h1>
+      <div class="contract-number-line">Số: {{contract_number}}/HĐDV-FAMIDOC</div>
     </div>
 
     <div class="legal-basis">
-      <div class="section-title">CĂN CỨ PHÁP LÝ</div>
       <ul>
-        <li>Bộ luật Dân sự số 91/2015/QH13 ngày 24/11/2015 (Điều 513, 517, 519, 520 về Hợp đồng dịch vụ);</li>
-        <li>Luật Khám bệnh, chữa bệnh số 15/2023/QH15 ngày 09/01/2023 (Điều 80 về khám bệnh, chữa bệnh từ xa) và Nghị định 96/2023/NĐ-CP ngày 30/12/2023 (Điều 39, Điều 87);</li>
-        <li>Thông tư 21/2019/TT-BYT ngày 21/08/2019 hướng dẫn thí điểm về hoạt động y học gia đình (Điều 3, Điều 4) và Thông tư 32/2023/TT-BYT ngày 31/12/2023 (Phụ lục V, Phụ lục IX);</li>
-        <li>Luật Giao dịch điện tử số 20/2023/QH15 ngày 22/06/2023 (Điều 22, 23, 34–38 về chữ ký điện tử chuyên dùng và hợp đồng điện tử);</li>
-        <li>Luật Bảo vệ quyền lợi người tiêu dùng số 19/2023/QH15 ngày 20/06/2023 (Điều 23, Điều 25 về hợp đồng theo mẫu);</li>
-        <li>Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 và Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân (Điều 2, Điều 11);</li>
-        <li>Nhu cầu và sự tự nguyện thỏa thuận của bốn (04) Bên thông qua Nền tảng FamiDoc.</li>
+        <li>Căn cứ Bộ luật Dân sự số 91/2015/QH13 ngày 24/11/2015;</li>
+        <li>Căn cứ Luật Bảo vệ quyền lợi người tiêu dùng số 19/2023/QH15 ngày 20/06/2023;</li>
+        <li>Căn cứ Luật Khám bệnh, chữa bệnh số 15/2023/QH15 ngày 09/01/2023 và Nghị định số 96/2023/NĐ-CP ngày 30/12/2023 của Chính phủ;</li>
+        <li>Căn cứ Thông tư số 21/2019/TT-BYT về hoạt động y học gia đình, Thông tư số 32/2023/TT-BYT, Thông tư số 26/2025/TT-BYT ngày 30/06/2025 của Bộ Y tế về đơn thuốc và việc kê đơn thuốc hóa dược, sinh phẩm trong điều trị ngoại trú và các văn bản sửa đổi, bổ sung có liên quan;</li>
+        <li>Căn cứ Luật Giao dịch điện tử số 20/2023/QH15 ngày 22/06/2023 về chữ ký điện tử và hợp đồng điện tử;</li>
+        <li>Căn cứ Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 ngày 26/06/2025 và Nghị định số 356/2025/NĐ-CP ngày 31/12/2025 của Chính phủ quy định chi tiết một số điều và biện pháp thi hành Luật Bảo vệ dữ liệu cá nhân;</li>
+        <li>Căn cứ nhu cầu, năng lực pháp lý và sự tự nguyện thỏa thuận của bốn (04) Bên thông qua Nền tảng FamiDoc.</li>
       </ul>
     </div>
 
     <p>
-      Hôm nay, thông qua hệ thống ký kết điện tử FamiDoc tại <strong>https://sign.famidoc.online</strong>, bốn (04) Bên dưới đây cùng thống nhất giao kết Hợp đồng với các nội dung sau:
+      Hôm nay, ngày {{created_date_vi}}, các Bên dưới đây tự nguyện giao kết Hợp đồng dịch vụ chăm sóc sức khỏe gia đình thông qua hệ thống ký điện tử của Nền tảng FamiDoc:
     </p>
 
-    <div class="section-title">GIẢI THÍCH THUẬT NGỮ</div>
-    <div class="glossary-box">
-      <div class="clause-item"><strong>ACTIVE (Đang hiệu lực):</strong> Trạng thái Hợp đồng đã đủ bốn (04) chữ ký và Bên A đã hoàn tất thanh toán; từ thời điểm này dịch vụ chính thức được cung cấp và thời hạn gói được tính.</div>
-      <div class="clause-item"><strong>PENDING_PAYMENT (Chờ thanh toán):</strong> Trạng thái Hợp đồng đã đủ bốn (04) chữ ký nhưng Bên A chưa hoàn tất thanh toán trong thời hạn quy định tại Điều 3.</div>
-      <div class="clause-item"><strong>memberCount (Số suất thành viên):</strong> Tổng số suất thành viên (người thuộc hộ gia đình của Bên A) mà Bên A đăng ký mua, tối đa đúng bằng số suất ghi tại Mục 2.1 của Hợp đồng.</div>
-      <div class="clause-item"><strong>Tư vấn từ xa (telemedicine):</strong> Việc khám bệnh, tư vấn, theo dõi và hướng dẫn chăm sóc từ xa giữa Bên C với thành viên của Bên A qua Nền tảng FamiDoc, tuân thủ Điều 80 Luật Khám bệnh, chữa bệnh số 15/2023/QH15 và Nghị định 96/2023/NĐ-CP.</div>
-    </div>
+    <div class="party-heading">BÊN A: ĐẠI DIỆN HỘ GIA ĐÌNH</div>
+    <table class="doc-table party-table">
+      <tr>
+        <th>Họ và tên người đại diện:</th>
+        <td>{{party_a_name}}</td>
+      </tr>
+      <tr>
+        <th>Số CCCD / Định danh cá nhân:</th>
+        <td>{{party_a_citizen_id}}</td>
+      </tr>
+      <tr>
+        <th>Nhóm chăm sóc / Tư cách đăng ký:</th>
+        <td>{{care_group_name}} &mdash; {{party_a_registration_role}}</td>
+      </tr>
+      <tr>
+        <th>Danh sách thành viên thụ hưởng:</th>
+        <td>{{beneficiary_members_summary}}</td>
+      </tr>
+      <tr>
+        <th>Địa chỉ liên hệ / Khám tại nhà:</th>
+        <td>{{party_a_address}}</td>
+      </tr>
+      <tr>
+        <th>Số điện thoại chính:</th>
+        <td>{{party_a_phone}}</td>
+      </tr>
+      <tr>
+        <th>Số điện thoại người thân dự phòng:</th>
+        <td>{{on_site_contact_summary}}</td>
+      </tr>
+      <tr>
+        <th>Email tài khoản FamiDoc:</th>
+        <td>{{party_a_email}}</td>
+      </tr>
+    </table>
+    <div class="party-alias">(Sau đây gọi tắt là "Bên A")</div>
 
-    <div class="section-title">ĐIỀU 1. THÔNG TIN CÁC BÊN THAM GIA</div>
+    <div class="party-heading">BÊN B: CƠ SỞ KHÁM BỆNH, CHỮA BỆNH</div>
+    <table class="doc-table party-table">
+      <tr>
+        <th>Tên cơ sở y tế:</th>
+        <td>{{party_b_facility_name}}</td>
+      </tr>
+      <tr>
+        <th>Giấy phép hoạt động KBCB:</th>
+        <td>Số: {{party_b_license_number}} (Cơ quan cấp: {{party_b_license_issuer}}; Ngày cấp: {{party_b_license_date}})</td>
+      </tr>
+      <tr>
+        <th>Mã số thuế / Mã số doanh nghiệp:</th>
+        <td>{{party_b_tax_code}}</td>
+      </tr>
+      <tr>
+        <th>Địa chỉ trụ sở chính:</th>
+        <td>{{party_b_address}}</td>
+      </tr>
+      <tr>
+        <th>Người đại diện:</th>
+        <td>{{party_b_representative}}</td>
+      </tr>
+      <tr>
+        <th>Hotline / Email liên hệ:</th>
+        <td>{{party_b_contact}}</td>
+      </tr>
+    </table>
+    <div class="party-alias">(Sau đây gọi tắt là "Bên B")</div>
 
-    <div class="party-box">
-      <div class="party-heading">1. BÊN A (Bên sử dụng dịch vụ - Đại diện Hộ gia đình)</div>
-      <div class="field-line">
-        <span class="field-label">Họ và tên:</span>
-        {{party_a_name}}
-      </div>
-      <div class="field-line">
-        <span class="field-label">Vai trò tham gia của Bên A:</span>
-        {{party_a_registration_role}}
-      </div>
-      <div class="field-line">
-        <span class="field-label">Nhóm chăm sóc:</span>
-        {{care_group_name}}
-      </div>
-      <div class="field-line">
-        <span class="field-label">Địa chỉ liên hệ / chăm sóc tại nhà:</span>
-        {{party_a_address}}
-      </div>
-      <div class="field-line">
-        <span class="field-label">Điện thoại:</span>
-        {{party_a_phone}}
-        <span class="field-label">Email tài khoản:</span>
-        {{party_a_email}}
-      </div>
-      <div class="field-line">
-        <span class="field-label">Đầu mối liên hệ tại điểm khám:</span>
-        {{on_site_contact_summary}}
-      </div>
-    </div>
+    <div class="party-heading">BÊN C: BÁC SĨ GIA ĐÌNH PHỤ TRÁCH</div>
+    <table class="doc-table party-table">
+      <tr>
+        <th>Họ và tên bác sĩ:</th>
+        <td>{{party_c_doctor_name}}</td>
+      </tr>
+      <tr>
+        <th>Học hàm / Học vị:</th>
+        <td>{{party_c_academic_title_degree}}</td>
+      </tr>
+      <tr>
+        <th>Cấp bậc chuyên môn:</th>
+        <td>{{party_c_clinical_tier}}</td>
+      </tr>
+      <tr>
+        <th>Số CCHN / Giấy phép hành nghề:</th>
+        <td>{{party_c_license_number}}</td>
+      </tr>
+      <tr>
+        <th>Chuyên khoa phụ trách:</th>
+        <td>{{party_c_specialty}}</td>
+      </tr>
+      <tr>
+        <th>Email / Số điện thoại liên hệ:</th>
+        <td>{{party_c_contact}}</td>
+      </tr>
+    </table>
+    <div class="party-alias">(Sau đây gọi tắt là "Bên C")</div>
 
-    <div class="party-box">
-      <div class="party-heading">2. BÊN B (Cơ sở khám bệnh, chữa bệnh chủ quản)</div>
-      <div class="field-line">
-        <span class="field-label">Tên cơ sở y tế:</span>
-        {{party_b_facility_name}}
-      </div>
-      <div class="field-line">
-        <span class="field-label">Giấy phép hoạt động KBCB số:</span>
-        {{party_b_license_number}}
-        <span class="field-label">Địa chỉ trụ sở:</span>
-        {{party_b_address}}
-      </div>
-      <div class="field-line">
-        <span class="field-label">Người đại diện:</span>
-        {{party_b_representative}}
-        <span class="field-label">Liên hệ:</span>
-        {{party_b_contact}}
-      </div>
-    </div>
+    <div class="party-heading">BÊN D: ĐƠN VỊ VẬN HÀNH NỀN TẢNG FAMIDOC</div>
+    <table class="doc-table party-table">
+      <tr>
+        <th>Tên doanh nghiệp:</th>
+        <td>{{party_d_company_name}}</td>
+      </tr>
+      <tr>
+        <th>Mã số doanh nghiệp / MST:</th>
+        <td>{{party_d_tax_code}}</td>
+      </tr>
+      <tr>
+        <th>Địa chỉ trụ sở:</th>
+        <td>{{party_d_address}}</td>
+      </tr>
+      <tr>
+        <th>Người đại diện:</th>
+        <td>{{party_d_representative}}</td>
+      </tr>
+      <tr>
+        <th>Email / Hotline hỗ trợ:</th>
+        <td>{{party_d_contact}}</td>
+      </tr>
+    </table>
+    <div class="party-alias">(Sau đây gọi tắt là "Bên D")</div>
 
-    <div class="party-box">
-      <div class="party-heading">3. BÊN C (Bác sĩ Gia đình trực tiếp phụ trách chuyên môn)</div>
-      <div class="field-line">
-        <span class="field-label">Họ và tên bác sĩ:</span>
-        {{party_c_doctor_name}}
-        <span class="field-label">Số CCHN/GPHN:</span>
-        {{party_c_license_number}}
-      </div>
-      <div class="field-line">
-        <span class="field-label">Chuyên khoa phụ trách:</span>
-        {{party_c_specialty}}
-        <span class="field-label">Email/Liên hệ:</span>
-        {{party_c_contact}}
-      </div>
-    </div>
+    <p>
+      Bên A đăng ký gói chăm sóc sức khỏe cho hộ gia đình (chỉ bao gồm hình thức khám tại nhà và tư vấn từ xa qua video). Bên B tổ chức cung cấp dịch vụ y tế, Bên C trực tiếp phụ trách chuyên môn và Bên D vận hành nền tảng công nghệ. Bốn (04) Bên cùng thống nhất ký kết Hợp đồng với các điều khoản sau đây:
+    </p>
 
-    <div class="party-box">
-      <div class="party-heading">4. BÊN D (Bên cung cấp nền tảng công nghệ &amp; trung gian kết nối)</div>
-      <div class="field-line">
-        <span class="field-label">Tên doanh nghiệp:</span>
-        {{party_d_company_name}}
-        <span class="field-label">Mã số DN:</span>
-        {{party_d_tax_code}}
-      </div>
-      <div class="field-line">
-        <span class="field-label">Địa chỉ trụ sở:</span>
-        {{party_d_address}}
-        <span class="field-label">Người đại diện:</span>
-        {{party_d_representative}}
-      </div>
-      <div class="field-line">
-        <span class="field-label">Email / Hotline hỗ trợ:</span>
-        {{party_d_contact}}
-      </div>
-    </div>
-
-    <div class="section-title">ĐIỀU 2. ĐỐI TƯỢNG HỢP ĐỒNG, GÓI DỊCH VỤ VÀ SỐ SUẤT THÀNH VIÊN</div>
-
+    <div class="section-title">ĐIỀU 1: GÓI DỊCH VỤ, THÀNH VIÊN VÀ NGƯỜI ĐẠI DIỆN</div>
     <div class="clause-item">
-      <strong>2.1. Thông tin gói dịch vụ và định mức:</strong> Các Bên thống nhất nội dung gói dịch vụ và định mức quyền lợi như sau:
+      <strong>1.1. Thông tin gói dịch vụ.</strong> Bên A lựa chọn gói dịch vụ và số suất thành viên trước khi ký Hợp đồng. Mỗi suất dành cho một (01) thành viên cố định của hộ gia đình. Sau khi Hợp đồng được kích hoạt, Bên A tạo và quản lý danh sách hồ sơ từng thành viên trên tài khoản FamiDoc gắn với mã Hợp đồng này trong phạm vi số suất đã đăng ký.
     </div>
-    <table class="pricing-table">
+    <table class="doc-table">
       <tr>
-        <th>Gói dịch vụ đăng ký</th>
-        <td>
-          {{package_name}} (Mã: {{package_code}})
-        </td>
+        <th style="width: 38%;">Thông số gói dịch vụ</th>
+        <th>Nội dung áp dụng</th>
       </tr>
       <tr>
-        <th>Chu kỳ &amp; thời hạn gói</th>
-        <td>
-          {{billing_cycle_label}} — Thời hạn: {{duration_days}} ngày kể từ ngày kích hoạt (ACTIVE)
-        </td>
+        <td>Tên gói dịch vụ / Mã gói</td>
+        <td>{{package_name}} (Mã gói: {{package_code}})</td>
       </tr>
       <tr>
-        <th>Phạm vi định mức quyền lợi</th>
-        <td>
-          {{package_entitlements_summary}}
-        </td>
+        <td>Thời hạn gói dịch vụ</td>
+        <td>{{billing_cycle_label}} ({{duration_days}} ngày).<br/>Ngày bắt đầu: Kể từ thời điểm Hợp đồng được kích hoạt (ACTIVE) sau khi đủ 04 chữ ký và thanh toán hợp lệ.<br/>Mốc kết thúc: Sau đủ {{duration_months}} tháng ({{duration_days}} ngày) kể từ ngày kích hoạt (theo giờ Việt Nam).</td>
       </tr>
       <tr>
-        <th>Số suất thành viên (memberCount)</th>
-        <td>
-          {{member_count}} thành viên (Gói chuẩn bao gồm sẵn: {{included_members}} thành viên)
-        </td>
+        <td>Hạn mức lượt khám tại nhà &amp; tư vấn từ xa (Video)</td>
+        <td>{{home_visits_quota}} lượt khám tại nhà &amp; {{telehealth_quota_label}}</td>
       </tr>
       <tr>
-        <th>Danh sách thành viên thụ hưởng</th>
-        <td>
-          {{beneficiary_members_summary}}
-        </td>
+        <td>Số suất thành viên gia đình</td>
+        <td>Đã bao gồm: {{included_members}} suất &nbsp;|&nbsp; Đăng ký: {{member_count}} suất<br/>Tính phí thêm: {{extra_members}} suất &nbsp;|&nbsp; Tối đa cho phép: {{max_members}} suất</td>
+      </tr>
+      <tr>
+        <td>Đơn giá thêm 01 suất thành viên / tháng</td>
+        <td>{{extra_member_unit_price_vnd}} VNĐ / suất / tháng</td>
+      </tr>
+      <tr>
+        <td>Đơn giá mua thêm 01 lượt khám tại nhà (phụ lục)</td>
+        <td>{{extra_home_visit_unit_price_vnd}} (đã gồm phụ thu cấp bậc bác sĩ nếu có)</td>
       </tr>
     </table>
 
     <div class="clause-item">
-      <strong>2.2. Chi tiết giá trị thanh toán:</strong> Giá trị thanh toán được xác định rõ ràng theo công thức sau:
+      <strong>1.2. Quản lý nhiều Hợp đồng theo nhóm chăm sóc.</strong> Mỗi hộ gia đình có thể đăng ký và duy trì nhiều Hợp đồng chăm sóc sức khỏe gia đình độc lập cho các nhóm chăm sóc khác nhau trên FamiDoc. Mỗi Hợp đồng được quản lý tách biệt theo mã Hợp đồng và nhóm chăm sóc (<strong>{{care_group_name}}</strong>) về danh sách thành viên, hạn mức lượt khám, bác sĩ phụ trách và thanh toán.
     </div>
-    <table class="pricing-table">
+
+    <div class="clause-item">
+      <strong>1.3. Tư cách đại diện, sự đồng ý và cam đoan trung thực của Bên A.</strong> Bên A là chủ tài khoản đại diện duy nhất của hộ gia đình trên FamiDoc và chịu hoàn toàn trách nhiệm trước pháp luật về tính chính xác, trung thực của thông tin định danh, thông tin sức khỏe và phạm vi đại diện đã khai báo:
+      <div class="clause-item sub">
+        <strong>a)</strong> Đối với thành viên chưa đủ năng lực hành vi dân sự hoặc cần người đại diện, Bên A cam đoan có đầy đủ tư cách đại diện hợp pháp theo quy định pháp luật.
+      </div>
+      <div class="clause-item sub">
+        <strong>b)</strong> Đối với thành viên trưởng thành có thể tự quyết định, do Nền tảng không xác minh trực tiếp chữ ký giấy của từng thành viên, Bên A cam đoan đã có sự đồng ý có thể kiểm chứng của từng người về việc đăng ký dịch vụ, khai báo tiền sử y tế, quản lý lịch khám và truy cập hồ sơ sức khỏe theo phạm vi phân quyền tại Điều 6. Mọi khiếu nại hoặc tranh chấp phát sinh do Bên A khai báo sai tư cách đại diện hoặc thiếu sự đồng ý của thành viên thuộc trách nhiệm giải quyết độc lập của Bên A; Bên B, Bên C và Bên D được miễn trừ trách nhiệm liên đới.
+      </div>
+    </div>
+
+    <div class="section-title">ĐIỀU 2: GIÁ GÓI, THANH TOÁN VÀ KÍCH HOẠT</div>
+    <div class="clause-item">
+      <strong>2.1. Giá gói và tổng số tiền phải thanh toán.</strong> Giá trị thanh toán được chốt cố định trước khi ký. Nếu số suất thành viên đăng ký vượt số suất đã bao gồm trong giá gốc của gói, phụ phí bằng số suất vượt mức nhân với đơn giá thêm một suất mỗi tháng và nhân với số tháng của gói (ví dụ: gói đã bao gồm 04 suất và cho phép tối đa 06 suất, nếu gia đình đăng ký 06 suất thì chỉ trả phụ phí cho 02 suất vượt mức).
+    </div>
+    <table class="doc-table pricing-table">
       <tr>
-        <th>Giá gốc gói dịch vụ (chưa gồm phụ phí thành viên bổ sung)</th>
-        <td>{{base_price_vnd}} VNĐ</td>
+        <th class="stt">STT</th>
+        <th>Hạng mục thanh toán</th>
+        <th class="amount">Thành tiền (VNĐ)</th>
       </tr>
       <tr>
-        <th>Phụ phí thành viên bổ sung — Công thức: [Số suất bổ sung] x [Đơn giá mỗi suất] = [Tổng phụ phí]</th>
-        <td>
-          <span class="formula">
-            {{extra_members}} suất x {{extra_member_unit_price_vnd}} VNĐ/suất = <strong>{{extra_member_total_vnd}} VNĐ</strong>
-          </span>
-        </td>
+        <td class="stt">1</td>
+        <td>Giá gốc gói dịch vụ (đã bao gồm {{included_members}} suất thành viên chuẩn của gói)</td>
+        <td class="amount">{{base_price_vnd}} VNĐ</td>
       </tr>
       <tr>
-        <th>Phụ thu theo hạng CSYT và trình độ bác sĩ — tính theo từng lượt khám tại nhà và tư vấn video</th>
-        <td>
-          <span class="formula">{{tier_surcharge_summary}} = <strong>{{tier_surcharge_total_vnd}} VNĐ</strong></span>
-        </td>
+        <td class="stt">2</td>
+        <td>Phụ phí suất thành viên vượt mức đã bao gồm ({{extra_members}} suất &times; {{extra_member_unit_price_vnd}} VNĐ/suất/tháng)</td>
+        <td class="amount">{{extra_member_total_vnd}} VNĐ</td>
       </tr>
       <tr>
-        <th>TỔNG GIÁ TRỊ THANH TOÁN (Giá gốc + Phụ phí thành viên bổ sung + Phụ thu theo hạng)</th>
-        <td><strong>{{total_price_vnd}} VNĐ</strong></td>
+        <td class="stt">3</td>
+        <td>Phụ thu theo cấp bậc chuyên môn của Bác sĩ ({{tier_surcharge_summary}})</td>
+        <td class="amount">{{tier_surcharge_total_vnd}} VNĐ</td>
+      </tr>
+      <tr>
+        <td class="stt"></td>
+        <td><strong>TỔNG GIÁ TRỊ THANH TOÁN</strong></td>
+        <td class="amount"><strong>{{total_price_vnd}} VNĐ</strong></td>
       </tr>
     </table>
+    <p><strong>Bằng chữ:</strong> {{total_price_words}}</p>
 
     <div class="clause-item">
-      <strong>2.3. Cơ chế định danh thành viên (trước hoặc sau kích hoạt):</strong>
-      Bên A được lựa chọn khai báo danh sách bệnh nhân tương ứng (<em>patientIds</em>) của các suất thành viên <strong>ngay tại thời điểm giao kết Hợp đồng này</strong> hoặc <strong>bổ sung/cập nhật sau khi Hợp đồng được kích hoạt (ACTIVE)</strong>, nhưng tổng số không được vượt quá đúng số <em>memberCount</em> nêu tại Mục 2.1. Ngay khi Hợp đồng có đủ bốn (04) chữ ký và Bên A hoàn tất thanh toán, Bên B và Bên C có nghĩa vụ <strong>tiếp nhận hồ sơ các thành viên được định danh trong vòng 24 giờ</strong> kể từ khi Bên A khai báo trên Nền tảng FamiDoc. Trường hợp Bên B hoặc Bên C từ chối tiếp nhận vì lý do chuyên môn hoặc vì vượt quá định mức an toàn, họ phải thông báo rõ ràng bằng thông điệp dữ liệu trên FamiDoc và <strong>hoàn trả 100% giá trị phần bị từ chối trong vòng 03 ngày làm việc</strong> kể từ ngày tiếp nhận lý do từ chối. Trường hợp tăng thêm suất thành viên hoặc nâng cấp gói vượt hạn mức, các Bên giao kết Phụ lục hợp đồng điện tử riêng.
+      <strong>2.2. Phương thức thanh toán.</strong> Bên B tổ chức cung cấp dịch vụ y tế và ủy quyền cho Bên D tiếp nhận khoản thanh toán của Bên A theo Hợp đồng nguyên tắc hợp tác giữa Bên B và Bên D. Sau khi có đủ chữ ký hợp lệ của bốn (04) Bên, Bên A thanh toán đúng số tiền đã chốt bằng chuyển khoản qua mã VietQR hiển thị trên FamiDoc. Bên D đối chiếu tự động dữ liệu giao dịch qua SePay.
     </div>
 
-    <div class="section-title">ĐIỀU 3. PHƯƠNG THỨC, THỜI HẠN THANH TOÁN VÀ KÍCH HOẠT</div>
     <div class="clause-item">
-      <strong>3.1. Phương thức thanh toán:</strong> Chuyển khoản định danh qua VietQR hiển thị trên hệ thống FamiDoc ngay sau khi hoàn tất đủ bốn (04) chữ ký trên Hợp đồng này.
-    </div>
-    <div class="clause-item">
-      <strong>3.2. Thời hạn thanh toán:</strong> Trong vòng
-      {{payment_window_hours}}
-      giờ kể từ khi Hợp đồng chuyển sang trạng thái Chờ thanh toán (PENDING_PAYMENT). Quá thời hạn trên mà chưa thanh toán, yêu cầu giao kết tự động hủy và không phát sinh phạt vi phạm đối với Bên A.
-    </div>
-    <div class="clause-item">
-      <strong>3.3. Thời điểm có hiệu lực dịch vụ:</strong> Ngay tại thời điểm hệ thống Bên D ghi nhận giao dịch thanh toán thành công (trạng thái ACTIVE).
-    </div>
-
-    <div class="section-title">ĐIỀU 4. PHẠM VI CHUYÊN MÔN, ĐỊA ĐIỂM VÀ AN TOÀN Y KHOA</div>
-    <div class="clause-item">
-      <strong>4.1. Địa điểm và phương thức cung cấp:</strong> Tư vấn/khám chữa bệnh từ xa qua nền tảng FamiDoc tuân thủ Điều 80 Luật Khám bệnh, chữa bệnh 15/2023/QH15 và Nghị định 96/2023/NĐ-CP; khám, theo dõi ban đầu và chăm sóc tại nhà trong phạm vi {{service_area}} tuân thủ Thông tư 21/2019/TT-BYT và Thông tư 32/2023/TT-BYT.
-    </div>
-    <div class="clause-item">
-      <strong>4.2. Giới hạn phụ trách hộ gia đình:</strong> Bên B và Bên C bảo đảm mỗi bác sĩ gia đình không nhận phụ trách vượt quá hạn mức an toàn tối đa 30 hộ gia đình đang hoạt động tại cùng một thời điểm.
-    </div>
-    <div class="clause-item">
-      <strong>4.3. Lưu ý cấp cứu y khoa:</strong> Dịch vụ bác sĩ gia đình không thay thế dịch vụ cấp cứu 115 hoặc hồi sức tích cực. Khi phát hiện dấu hiệu đe dọa tính mạng, Bên C hướng dẫn sơ cứu ban đầu và điều phối chuyển tuyến cấp cứu kịp thời.
-    </div>
-
-    <div class="section-title">ĐIỀU 5. QUYỀN VÀ NGHĨA VỤ CÁC BÊN</div>
-    <div class="clause-item">
-      <strong>5.1. Bên A:</strong> Được cung cấp dịch vụ đúng số suất thành viên, đúng định mức và bác sĩ phụ trách; có quyền khiếu nại, yêu cầu giảm giá dịch vụ hoặc bồi thường theo Điều 519 Bộ luật Dân sự 2015 nếu dịch vụ không đạt chất lượng đã thỏa thuận; có nghĩa vụ cung cấp trung thực thông tin sức khỏe thành viên sau kích hoạt và thanh toán đúng thỏa thuận.
-    </div>
-    <div class="clause-item">
-      <strong>5.2. Bên B (Cơ sở y tế):</strong>
+      <strong>2.3. Thời hạn giữ chỗ và hiệu lực mã VietQR:</strong>
       <div class="clause-item sub">
-        <strong>5.2.a.</strong> Chịu trách nhiệm pháp lý cơ sở chủ quản đối với giấy phép hoạt động KBCB, hạ tầng khám chữa bệnh từ xa và phân công Bên C; khi cần bố trí bác sĩ thay thế tương đương phải thông báo và được sự đồng ý của Bên A theo Điều 517 Bộ luật Dân sự 2015.
+        <strong>a) Thời hạn giữ chỗ.</strong> FamiDoc hiển thị thời điểm hết hạn giữ chỗ của từng Hợp đồng dự thảo. Thời hạn giữ chỗ mặc định là {{payment_window_hours}} giờ kể từ lúc tạo dự thảo, trừ khi hệ thống thông báo mốc khác. Nếu quá hạn giữ chỗ mà chưa hoàn tất ký và thanh toán, hệ thống có thể hủy bản nháp và giải phóng chỗ của bác sĩ; Bên A cần kiểm tra lại trạng thái Hợp đồng trên FamiDoc trước khi chuyển tiền.
       </div>
       <div class="clause-item sub">
-        <strong>5.2.b.</strong> Bên B cam kết duy trì bảo hiểm trách nhiệm nghề nghiệp khám bệnh, chữa bệnh (KBCB) còn hiệu lực trong suốt thời hạn Hợp đồng và <strong>chịu trách nhiệm liên đới bồi thường</strong> cho Bên A khi thiệt hại phát sinh từ lỗi chuyên môn của Bên C trong quá trình cung cấp dịch vụ thuộc phạm vi Hợp đồng, không loại trừ quyền yêu cầu bồi thường trực tiếp của Bên A theo Điều 519 Bộ luật Dân sự 2015.
-      </div>
-    </div>
-    <div class="clause-item">
-      <strong>5.3. Bên C (Bác sĩ phụ trách):</strong>
-      <div class="clause-item sub">
-        <strong>5.3.a.</strong> Trực tiếp thực hiện thăm khám, tư vấn, lập kế hoạch theo dõi cho các thành viên hộ Bên A; chịu trách nhiệm chuyên môn về chẩn đoán, chỉ định, kê đơn và bảo mật tuyệt đối hồ sơ bệnh án.
+        <strong>b) Hiệu lực mã VietQR.</strong> Mỗi mã VietQR có hiệu lực trong 15 phút kể từ thời điểm cấp. Trước khi xác nhận chuyển tiền, Bên A có trách nhiệm kiểm tra chính xác số tài khoản thụ hưởng, số tiền và nội dung chuyển khoản do FamiDoc cung cấp. Nếu mã đã hết hạn và Bên A chưa chuyển tiền, Bên A tạo mã VietQR mới trên hệ thống.
       </div>
       <div class="clause-item sub">
-        <strong>5.3.b.</strong> Bên C có nghĩa vụ <strong>ghi nhận tức thời</strong> trên Nền tảng FamiDoc mọi kết quả đánh giá lâm sàng, hoạt động sơ cứu và các chỉ định chuyển tuyến của mình dưới dạng <strong>thông điệp dữ liệu điện tử</strong> có dấu thời gian, bảo đảm truy vết được đầy đủ trên hồ sơ sức khỏe điện tử của thành viên thuộc hộ Bên A.
+        <strong>c) Trường hợp đã chuyển tiền.</strong> Nếu Bên A đã chuyển khoản theo mã hết hạn hoặc chưa thấy trạng thái thanh toán cập nhật, Bên A không tự ý chuyển lại nhiều lần mà phải kiểm tra lịch sử giao dịch hoặc gửi yêu cầu tra soát theo Điều 2.5. Việc mã VietQR hết hạn không làm mất quyền đối chiếu đối với khoản tiền ngân hàng đã ghi có thực tế.
+      </div>
+    </div>
+
+    <div class="clause-item">
+      <strong>2.4. Điều kiện kích hoạt Hợp đồng.</strong> Hợp đồng chuyển sang trạng thái Đang hiệu lực (ACTIVE) khi và chỉ khi đáp ứng đồng thời các điều kiện sau: (a) Đã có đủ chữ ký điện tử hợp lệ của cả bốn (04) Bên; (b) Bên B và Bên C đủ điều kiện hoạt động/hành nghề và Bên C còn hạn mức tiếp nhận hộ gia đình; (c) Số suất thành viên phù hợp với cấu hình gói; và (d) Hệ thống ghi nhận khoản thanh toán hợp lệ, khớp đúng số tài khoản thụ hưởng, nội dung chuyển khoản và số tiền phải trả.
+    </div>
+
+    <div class="clause-item">
+      <strong>2.5. Tra soát thanh toán, chuyển sai và nguyên tắc xử lý ngoài hệ thống:</strong>
+      <div class="clause-item sub">
+        <strong>a) Chậm ghi nhận giao dịch.</strong> Nếu Bên A đã chuyển khoản thành công nhưng trạng thái Hợp đồng chưa cập nhật, Bên A gửi yêu cầu hỗ trợ tra soát kèm mã Hợp đồng, số tiền, thời điểm chuyển và chứng từ/ủy nhiệm chi. Bên D tiếp nhận, đối chiếu sao kê ngân hàng/SePay và thông báo kết quả cho Bên A.
+      </div>
+      <div class="clause-item sub">
+        <strong>b) Chuyển sai số tiền, sai nội dung hoặc chuyển nhiều lần.</strong> Do Nền tảng không có chức năng hoàn tiền tự động, mọi khoản tiền chuyển sai số tiền, sai nội dung chuyển khoản, chuyển thừa hoặc chuyển trùng nhiều lần đều được ghi nhận ở trạng thái chờ đối soát thủ công. Bên A cung cấp đầy đủ chứng từ giao dịch liên quan để Bên D đối chiếu và xử lý hoàn trả thủ công ngoài hệ thống theo Điều 7.4(c), không phát sinh tiền lãi chậm trả nếu sai sót xuất phát từ phía Bên A. Trường hợp Bên A chuyển nhầm sang tài khoản không phải tài khoản FamiDoc công bố, Bên A tự làm việc với ngân hàng chuyển tiền; Bên D chỉ hỗ trợ xác nhận thông tin thanh toán đã hiển thị trên hệ thống.
+      </div>
+      <div class="clause-item sub">
+        <strong>c) Chống ghi nhận trùng lặp.</strong> Mỗi giao dịch ngân hàng hợp lệ chỉ được ghi nhận một (01) lần duy nhất. Thông báo lặp từ ngân hàng hoặc đơn vị trung gian không làm phát sinh thêm tiền, thêm lượt khám hay kéo dài thời hạn gói.
+      </div>
+      <div class="clause-item sub">
+        <strong>d) Đã nhận tiền nhưng chưa đủ điều kiện kích hoạt.</strong> Nếu khoản thanh toán đã được đối chiếu nhưng Hợp đồng còn thiếu điều kiện tại Điều 2.4, Bên D thông báo cụ thể điều kiện còn thiếu và phối hợp xử lý. Nếu cuối cùng không thể kích hoạt dịch vụ, các Bên thực hiện hoàn trả toàn bộ khoản đã thu ngoài hệ thống theo Điều 7.4(c).
+      </div>
+    </div>
+
+    <div class="section-title">ĐIỀU 3: LỊCH KHÁM, HỒ SƠ Y KHOA VÀ GIỚI HẠN PHẠM VI DỊCH VỤ</div>
+    <div class="clause-item">
+      <strong>3.1. Hình thức khám và nguyên tắc tính lượt.</strong> Hợp đồng này chỉ áp dụng đối với hai (02) hình thức dịch vụ được quản lý trên FamiDoc là Khám tại nhà và Tư vấn từ xa qua video (không bao gồm dịch vụ khám trực tiếp tại cơ sở y tế):
+      <div class="clause-item sub">
+        <strong>a) Khám tại nhà.</strong> Bên C đề xuất khung giờ và Bên A xác nhận. Khi lịch được xác nhận, hệ thống trừ 01 lượt khám tại nhà vào hạn mức tại Điều 1. Nếu Bên A và Bên C thống nhất đổi ngày hoặc giờ cho cùng buổi khám theo Điều 3.3, hệ thống giữ nguyên lượt đã trừ và không trừ thêm lượt.
+      </div>
+      <div class="clause-item sub">
+        <strong>b) Tư vấn từ xa qua video.</strong> Đối với gói có giới hạn lượt tư vấn, hệ thống tạm giữ 01 lượt khi Bên A gửi yêu cầu và chính thức trừ lượt khi Bên C xác nhận lịch. Nếu yêu cầu bị từ chối hoặc hết hạn trước khi xác nhận, lượt tạm giữ được giải phóng lại ngay. Việc nhắn tin thống nhất lịch hoặc kết nối lại cuộc gọi bị rớt mạng trong cùng một phiên tư vấn không bị tính thêm lượt.
+      </div>
+      <div class="clause-item sub">
+        <strong>c) Buổi khám bị hủy hoặc gián đoạn.</strong> Nếu buổi khám không thực hiện được do vắng mặt hoặc lỗi kết nối, Bên A và Bên C cập nhật tình trạng trên FamiDoc để xử lý lượt theo Điều 3.3. Khi có bất đồng, Bên B xác minh chuyên môn/điều phối và Bên D đối chiếu nhật ký hệ thống theo Điều 8.
+      </div>
+    </div>
+
+    <div class="clause-item">
+      <strong>3.2. Xác nhận lịch khám:</strong>
+      <div class="clause-item sub">
+        <strong>a) Khám tại nhà.</strong> Bên C rà soát và gửi Bên A ngày, khung giờ, địa chỉ và thành viên dự kiến khám (nếu hệ thống gợi ý tự động thì hiển thị dưới dạng lịch đề xuất). Buổi khám chỉ chính thức có hiệu lực khi Bên A bấm xác nhận.
+      </div>
+      <div class="clause-item sub">
+        <strong>b) Tư vấn từ xa.</strong> Bên A chọn ngày và khung giờ mong muốn; Bên C chốt giờ cụ thể trong khung đó. Nếu Bên C đề xuất khung giờ khác, lịch mới chỉ có hiệu lực sau khi Bên A đồng ý.
+      </div>
+      <div class="clause-item sub">
+        <strong>c) Kiểm tra trống lịch.</strong> Trước khi chốt lịch, hệ thống tự động kiểm tra trùng lịch và thông báo kết quả cho Bên A và Bên C. Nếu khung giờ đã kín hoặc hết hạn xác nhận, hai bên chọn khung giờ khác trong quyền lợi còn lại của gói.
+      </div>
+    </div>
+
+    <div class="clause-item">
+      <strong>3.3. Đổi lịch, nhắc lịch, vắng mặt và khám bù:</strong>
+      <div class="clause-item sub">
+        <strong>a) Đổi lịch và mốc báo trước 20 giờ.</strong> Bên A hoặc Bên C gửi đề xuất đổi ngày/giờ trên FamiDoc chậm nhất lúc 20:00 của ngày liền trước ngày khám cũ (theo giờ Việt Nam), và ngày khám mới cũng phải đáp ứng mốc báo trước 20:00 của ngày liền trước. Thời hạn phản hồi đề xuất là 24 giờ kể từ lúc gửi hoặc cho đến giờ khám cũ (tùy mốc nào đến trước). Khi chưa có sự đồng ý của cả hai bên, lịch cũ vẫn có hiệu lực. Nếu xảy ra sự cố kỹ thuật khiến trạng thái đổi lịch không cập nhật dù hai bên đã thống nhất, bên phát hiện báo ngay cho Bên D để đối chiếu; trong thời gian xác minh, hệ thống không tự đánh dấu vắng mặt hoặc trừ thêm lượt.
+      </div>
+      <div class="clause-item sub">
+        <strong>b) Nhắc lịch.</strong> Hệ thống hỗ trợ gửi thông báo nhắc lịch trước khoảng 24 giờ và 02 giờ. Bên A và Bên C có trách nhiệm chủ động theo dõi lịch đã xác nhận trên FamiDoc.
+      </div>
+      <div class="clause-item sub">
+        <strong>c) Xử lý vắng mặt hoặc gián đoạn.</strong> Khi không thể tham gia buổi khám đã xác nhận, bên bận phải thông báo ngay cho bên còn lại. Nếu buổi khám không thực hiện được do Bên C vắng mặt hoặc do sự cố kỹ thuật từ FamiDoc, hai bên thống nhất lịch thay thế bằng chính lượt cũ hoặc hủy buổi khám để trả 01 lượt về hạn mức Hợp đồng. Ngược lại, nếu Bên A vắng mặt không báo trước quá mốc quy định hoặc từ chối tiếp đón mà không có lý do bất khả kháng (được xác minh qua nhật ký hệ thống và Bên B), lượt khám đó được coi là đã sử dụng.
+      </div>
+      <div class="clause-item sub">
+        <strong>d) Khám bù đối với gói Trải nghiệm 01 tháng.</strong> Trường hợp Bên A và Bên C đều có việc đột xuất, đã thông báo cho nhau và không thể thực hiện buổi khám trong thời hạn gói, hai bên có quyền thống nhất và thực hiện 01 buổi khám bù trong vòng 07 ngày theo lịch kể từ mốc kết thúc tại Điều 1 mà không phải mua gói mới hay trả thêm phí. Quá 07 ngày mà vẫn không sắp xếp được lịch chung, yêu cầu khám bù hết hiệu lực và các bên vẫn giữ quyền phản ánh theo Điều 8 nếu có tranh chấp.
+      </div>
+    </div>
+
+    <div class="clause-item">
+      <strong>3.4. Xác nhận có mặt thực tế tại nhà và lập hồ sơ bệnh án.</strong> Do Nền tảng không giám sát định vị GPS thời gian thực tại nhà riêng của Bên A, khi thực hiện khám tại nhà, Bên C có nghĩa vụ bấm cập nhật trạng thái có mặt và Bên A có nghĩa vụ bấm xác nhận tiếp đón ngay trên FamiDoc. Sau buổi khám, Bên C lập và khóa hồ sơ bệnh án (SOAP), ghi nhận sinh hiệu, kê đơn thuốc nội bộ hoặc giấy chuyển tuyến (nếu có chỉ định chuyên môn) đầy đủ trên hệ thống. Nhật ký xác nhận tiếp đón và hồ sơ bệnh án trên FamiDoc là căn cứ chính thức xác định buổi khám đã hoàn thành.
+    </div>
+
+    <div class="clause-item">
+      <strong>3.5. Phạm vi loại trừ y khoa và nghiêm cấm giao dịch ngoài hệ thống.</strong> Để bảo vệ an toàn người bệnh và ranh giới trách nhiệm giữa các Bên, bốn (04) Bên thống nhất ràng buộc các nguyên tắc bắt buộc sau:
+      <div class="clause-item sub">
+        <strong>a) Không thay thế dịch vụ cấp cứu 24/7.</strong> Gói dịch vụ chăm sóc sức khỏe gia đình không áp dụng cho các tình huống cấp cứu đe dọa tính mạng, tai nạn chấn thương nặng hoặc diễn tiến bệnh nguy kịch. Khi phát sinh tình huống cấp cứu, Bên A phải gọi ngay 115 hoặc đưa người bệnh đến cơ sở y tế có khoa cấp cứu gần nhất, không chờ lịch khám qua FamiDoc.
+      </div>
+      <div class="clause-item sub">
+        <strong>b) Chi phí và chỉ định nằm ngoài gói.</strong> Giá gói không bao gồm chi phí thuốc, vật tư y tế tiêu hao đặc thù, xét nghiệm cận lâm sàng, chẩn đoán hình ảnh, thủ thuật xâm lấn hoặc khám chữa bệnh tại bệnh viện/phòng khám. Việc kê đơn thuốc thực hiện theo đúng quy định của Bộ Y tế (không bao gồm thuốc gây nghiện, thuốc hướng thần ngoài phạm vi đơn thuốc thông thường). Ngay cả trong buổi khám đã đặt lịch hợp lệ trên FamiDoc, Bên D không bán thuốc, không cung cấp vật tư y tế và không chấp thuận việc tự mua bán thuốc trực tiếp hay thực hiện thủ thuật xâm lấn (tiêm, truyền dịch, tiểu phẫu...) ngoài phạm vi gói và ngoài đơn thuốc điện tử ghi nhận trên hệ thống; nếu Bên C tự ý bán thuốc hoặc thực hiện thủ thuật ngoài quy định và Bên A tự nguyện đồng ý thì hai bên tự chịu hoàn toàn trách nhiệm, Bên D được miễn trừ tuyệt đối. Bên A cam kết tuân thủ hướng dẫn chuyên môn, không tự ý thay đổi liều dùng và không sử dụng đơn thuốc cho người ngoài danh sách thành viên Hợp đồng.
+      </div>
+      <div class="clause-item sub">
+        <strong>c) Nghiêm cấm thỏa thuận, khám và giao dịch ngoài hệ thống; phân định trách nhiệm hai chiều.</strong> Bên A, Bên B và Bên C cam kết thực hiện toàn bộ việc đặt lịch, xác nhận tiếp đón, thăm khám, lập hồ sơ bệnh án, kê đơn và thanh toán quyền lợi gói thông qua Nền tảng FamiDoc; không tự ý liên hệ riêng, hẹn khám riêng, thu tiền mặt/chuyển khoản cá nhân hoặc kê đơn giấy ngoài hệ thống nhằm bỏ qua quy trình ghi nhận. Trường hợp Bên A tự ý liên hệ, hẹn lịch, nhận tư vấn, sử dụng dịch vụ khám, nhận đơn thuốc hoặc thanh toán trực tiếp cho Bên C hay Bên B mà không thông qua FamiDoc, Bên A phải tự chịu hoàn toàn trách nhiệm đối với mọi rủi ro về sức khỏe, tính mạng, tai biến y khoa, sai sót chuyên môn và thiệt hại tài chính phát sinh; mọi phát sinh đó nằm ngoài phạm vi bảo vệ của Hợp đồng này. Ngược lại, trường hợp Bên C hoặc Bên B tự ý tiếp nhận, thăm khám, tư vấn, kê đơn, can thiệp y tế hoặc thu tiền của Bên A không thông qua quy trình ghi nhận trên FamiDoc mà xảy ra sự cố, tai biến y khoa, biến chứng, ảnh hưởng đến sức khỏe, tính mạng của người bệnh hoặc tranh chấp pháp lý, thì Bên C và/hoặc Bên B (bên trực tiếp thực hiện hoặc chấp thuận cho thực hiện) phải tự chịu hoàn toàn trách nhiệm chuyên môn, bồi thường dân sự và trách nhiệm trước pháp luật đối với Bên A và người bệnh. Trong mọi trường hợp nêu trên, Bên D (FamiDoc) &mdash; và Bên B nếu Bên C tự ý thực hiện mà không có sự đồng ý của Bên B &mdash; được miễn trừ hoàn toàn mọi trách nhiệm liên đới về chuyên môn, tài chính và pháp lý đối với mọi hoạt động không được ghi nhận trên nhật ký hệ thống.
+      </div>
+      <div class="clause-item sub">
+        <strong>d) Tiêu chí nhận diện buổi khám thuộc phạm vi FamiDoc và quyền xử lý vi phạm.</strong> Một buổi khám hoặc tư vấn chỉ được công nhận nằm trong phạm vi quản lý của FamiDoc khi đáp ứng đủ: (i) có mã buổi khám đã xác nhận trên hệ thống, (ii) có nhật ký xác nhận tiếp đón tại nhà hoặc phiên tư vấn Video trên FamiDoc, và (iii) có hồ sơ bệnh án SOAP / đơn thuốc điện tử (nếu có chỉ định) phát hành trên FamiDoc. Mọi trao đổi qua Zalo, SMS hoặc điện thoại cá nhân không gắn với mã buổi khám đang mở mặc nhiên là giao dịch dân sự riêng ngoài hệ thống. Thông tin SĐT/email của các Bên trong Hợp đồng chỉ phục vụ điều phối lịch đã chốt trên FamiDoc; khi có bằng chứng xác thực về hành vi khám riêng, thu tiền riêng hoặc kê đơn ngoài hệ thống, Bên D có quyền đơn phương tạm khóa tài khoản, đình chỉ quyền tiếp nhận hộ mới hoặc chấm dứt Hợp đồng ngay lập tức mà không phát sinh nghĩa vụ bồi thường cho bên vi phạm.
+      </div>
+    </div>
+
+    <div class="section-title">ĐIỀU 4: PHỤ LỤC, NÂNG CẤP VÀ GIA HẠN</div>
+    <div class="clause-item">
+      <strong>4.1. Bổ sung quyền lợi giữa kỳ (Phụ lục Hợp đồng).</strong> Trong thời gian Hợp đồng đang có hiệu lực, Bên A hoặc Bên D có thể khởi tạo Phụ lục gắn với Hợp đồng gốc để bổ sung quyền lợi:
+      <div class="clause-item sub">
+        <strong>a) Mua thêm lượt khám tại nhà.</strong> Phí phụ lục bằng số lượt mua thêm nhân với đơn giá mỗi lượt đã chốt tại Điều 1.1 (gồm phụ thu cấp bậc bác sĩ nếu có).
+      </div>
+      <div class="clause-item sub">
+        <strong>b) Thêm suất thành viên gia đình.</strong> Tổng số suất mới phải đủ cho các thành viên đang tham gia, nằm trong giới hạn gói và không vượt quá mức tối đa 06 suất áp dụng cho phụ lục giữa kỳ trên FamiDoc. Chỉ số suất mới vượt mức đã bao gồm trong giá gói mới tính phí theo công thức: Số suất tính phí thêm &times; Đơn giá thêm suất/tháng &times; Số tháng Hợp đồng gốc &times; (Số ngày còn lại / Tổng số ngày của Hợp đồng gốc), tính tại ngày lập phụ lục theo giờ Việt Nam và làm tròn lên một (01) lần đến bội số 1.000 đồng.
+      </div>
+      <div class="clause-item sub">
+        <strong>c) Xác nhận và kích hoạt phụ lục.</strong> Bên A xác nhận trước; sau đó Bên B, Bên C và Bên D xác nhận cùng nội dung bằng tài khoản của từng bên theo bất kỳ thứ tự nào. Phụ lục miễn phí có hiệu lực ngay khi đủ xác nhận; phụ lục có phí có hiệu lực sau khi Bên A thanh toán qua VietQR và hệ thống đối chiếu thành công. Quyền lợi phụ lục áp dụng đến mốc kết thúc của Hợp đồng gốc.
+      </div>
+    </div>
+
+    <div class="clause-item">
+      <strong>4.2. Gia hạn và nâng cấp gói.</strong> Hợp đồng tự động chấm dứt vào mốc kết thúc ghi tại Điều 1 và không tự động gia hạn. Bên D gửi thông báo trước ngày hết hạn để Bên A chủ động lựa chọn. Trong vòng 07 ngày theo lịch kể từ mốc kết thúc, Bên A có thể đăng ký gia hạn (cùng dòng gói) hoặc nâng cấp (gói kỳ hạn dài hơn) bằng việc lập, ký đủ bốn (04) bên và thanh toán Hợp đồng mới theo Điều 2 và Điều 9. Bên A không phát sinh bất kỳ nghĩa vụ thanh toán nào cho kỳ mới nếu chưa ký Hợp đồng mới.
+    </div>
+
+    <div class="section-title">ĐIỀU 5: QUYỀN VÀ NGHĨA VỤ CỦA CÁC BÊN</div>
+    <div class="clause-item">
+      <strong>5.1. Quyền và nghĩa vụ của Bên A.</strong> Được sử dụng đầy đủ quyền lợi dịch vụ đã thanh toán, xem hồ sơ sức khỏe theo phạm vi đại diện, đánh giá chất lượng và gửi phản ánh/khiếu nại. Bên A có nghĩa vụ thanh toán đúng hạn; khai báo đầy đủ, trung thực tiền sử dị ứng, bệnh nền và thuốc đang sử dụng; bảo đảm tư cách đại diện và sự đồng ý của thành viên theo Điều 1.3; xác nhận tiếp đón và tuân thủ hướng dẫn chuyên môn, giới hạn loại trừ tại Điều 3.5.
+    </div>
+    <div class="clause-item">
+      <strong>5.2. Quyền và nghĩa vụ của Bên B.</strong> Duy trì đầy đủ giấy phép hoạt động KBCB; kiểm tra, giám sát điều kiện hành nghề của Bên C; quản lý chất lượng chuyên môn; xác minh phản ánh/khiếu nại chuyên môn và kịp thời phối hợp bàn giao, đề xuất phương án chuyển tiếp nếu Bên C không thể tiếp tục phụ trách.
+    </div>
+    <div class="clause-item">
+      <strong>5.3. Quyền và nghĩa vụ của Bên C.</strong> Trực tiếp khám tại nhà, tư vấn từ xa và lập/khóa hồ sơ bệnh án đúng phạm vi chuyên môn được cấp phép; giữ bí mật thông tin người bệnh; tuân thủ hạn mức hộ gia đình đã duyệt; thông báo kịp thời khi không thể thực hiện lịch khám và tuân thủ nghiêm cấm giao dịch ngoài hệ thống tại Điều 3.5(c).
+    </div>
+    <div class="clause-item">
+      <strong>5.4. Quyền và nghĩa vụ của Bên D (tách bạch vai trò công nghệ).</strong> Vận hành ổn định hệ thống đặt lịch, phòng tư vấn từ xa, ký điện tử, lưu trữ hồ sơ sức khỏe, đối chiếu thanh toán VietQR/SePay và lưu giữ nhật ký phục vụ tra soát; tiếp nhận, xử lý sự cố kỹ thuật và hỗ trợ điều phối khi có phản ánh. Bên D là đơn vị vận hành nền tảng công nghệ, không trực tiếp thực hiện hoạt động khám, chữa bệnh; Bên C (Bác sĩ) không phải nhân viên, người lao động hay đại lý của Bên D mà thuộc quyền quản lý chuyên môn của Bên B (Cơ sở y tế). Việc Bên D thực hiện thẩm định hồ sơ cấp 2 chỉ giới hạn ở kiểm tra tính hợp lệ hình thức giấy tờ tại thời điểm xét duyệt, không phải là sự bảo lãnh đối với hành vi cá nhân hay hoạt động hành nghề ngoài hệ thống của Bên C.
+    </div>
+    <div class="clause-item">
+      <strong>5.5. Nguyên tắc khắc phục sự cố, giới hạn trách nhiệm và bồi hoàn ngược.</strong> Mỗi Bên chịu trách nhiệm độc lập đối với nghĩa vụ thuộc phạm vi của mình. Đối với các sự cố kỹ thuật hoặc gián đoạn vận hành phát sinh từ FamiDoc, biện pháp khắc phục ưu tiên và mặc định là sửa lỗi kỹ thuật, khôi phục lượt khám vào hạn mức gói, hỗ trợ đổi lịch thay thế hoặc gia hạn thời gian sử dụng tương ứng &mdash; không quy đổi thành tiền mặt và không hoàn tiền gói (trừ trường hợp duy nhất không thể kích hoạt dịch vụ ngay từ đầu theo Điều 7.4(c) hoặc theo bản án/quyết định có hiệu lực của cơ quan có thẩm quyền). Bên D không chịu trách nhiệm đối với thiệt hại gián tiếp, ngẫu nhiên, tổn thất thu nhập hoặc sự cố đường truyền/thiết bị từ phía người dùng; trường hợp phát sinh trách nhiệm bồi thường theo pháp luật do lỗi kỹ thuật trực tiếp có chứng cứ rõ ràng từ Bên D, mức trách nhiệm chỉ giới hạn ở thiệt hại thực tế trực tiếp được chứng minh tương ứng với phần phí vận hành nền tảng của phần dịch vụ bị ảnh hưởng. Trường hợp Bên A, Bên B hoặc Bên C vi phạm cam kết giao dịch ngoài hệ thống làm phát sinh khiếu nại, khiếu kiện, thiệt hại uy tín hoặc chi phí pháp lý cho Bên D, bên vi phạm phải trực tiếp đứng ra giải quyết và bồi hoàn toàn bộ thiệt hại, chi phí hợp lý cho Bên D.
+    </div>
+
+    <div class="section-title">ĐIỀU 6: BẢO VỆ DỮ LIỆU CÁ NHÂN VÀ HỒ SƠ SỨC KHỎE</div>
+    <div class="clause-item">
+      <strong>6.1. Phạm vi và nguyên tắc bảo vệ.</strong> Các Bên thu thập, lưu trữ và xử lý thông tin định danh, thông tin giao dịch và hồ sơ sức khỏe đúng mục đích thực hiện Hợp đồng và tuân thủ Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15 cùng Nghị định số 356/2025/NĐ-CP. Thông tin sức khỏe được bảo vệ theo tiêu chuẩn dữ liệu cá nhân nhạy cảm.
+    </div>
+    <div class="clause-item">
+      <strong>6.2. Phân quyền truy cập và bảo mật tài khoản.</strong> Bên B quản lý hồ sơ phục vụ KBCB và giám sát chuyên môn; Bên C chỉ được truy cập hồ sơ của các thành viên trong phạm vi phân công; Bên D phân quyền kỹ thuật tối thiểu để vận hành, lưu trữ và hỗ trợ; Bên A truy cập theo phạm vi đại diện tại Điều 1.3. Mỗi Bên tự chịu trách nhiệm bảo mật tài khoản, mật khẩu và thiết bị đăng nhập của mình.
+    </div>
+    <div class="clause-item">
+      <strong>6.3. Quyền của chủ thể dữ liệu và xử lý sự cố.</strong> Thành viên hoặc người đại diện hợp pháp có quyền yêu cầu tra cứu, chỉnh sửa hoặc trích xuất hồ sơ y khoa qua Bên B và quản lý tài khoản/quyền truy cập qua Bên D. Các Bên lưu trữ hồ sơ đúng thời hạn pháp luật quy định, thu hồi quyền truy cập ngay khi thay đổi phân công bác sĩ và phối hợp thông báo, khắc phục kịp thời nếu xảy ra sự cố an toàn dữ liệu.
+    </div>
+
+    <div class="section-title">ĐIỀU 7: THỜI HẠN, CHẤM DỨT VÀ XỬ LÝ TÀI CHÍNH NGOÀI HỆ THỐNG</div>
+    <div class="clause-item">
+      <strong>7.1. Thời hạn hiệu lực.</strong> Quyền sử dụng dịch vụ phát sinh kể từ thời điểm Hợp đồng được kích hoạt theo Điều 2.4 và kéo dài đến mốc kết thúc tại Điều 1.1. Nếu dữ liệu hiển thị trên hệ thống có sai lệch so với bản Hợp đồng đã ký, Bên D phối hợp đối chiếu bản PDF đã ký và nhật ký hệ thống để điều chỉnh kịp thời.
+    </div>
+    <div class="clause-item">
+      <strong>7.2. Chấm dứt Hợp đồng trước hạn theo thỏa thuận.</strong> Bên A, Bên B hoặc Bên D có thể khởi tạo yêu cầu chấm dứt trước hạn kèm lý do cụ thể trên FamiDoc. Trong quy trình đồng thuận, Bên A, Bên B và Bên C xác nhận cùng nội dung; Bên D phê duyệt hoàn tất khi đủ xác nhận và không còn buổi khám nào đang diễn ra. Trường hợp chấm dứt theo căn cứ pháp luật hoặc có tranh chấp, các Bên xử lý theo Điều 8.
+    </div>
+    <div class="clause-item">
+      <strong>7.3. Thay đổi bác sĩ phụ trách và chuyển tiếp.</strong> Nếu Bên C không thể tiếp tục phụ trách (nghỉ việc, tạm đình chỉ, mất điều kiện hành nghề) hoặc hợp tác B2B giữa Bên B và Bên D chấm dứt, Bên B thông báo ngay cho Bên A và Bên D. Bên B và Bên D rà soát lịch mở, bảo toàn hồ sơ sức khỏe và đề xuất phương án chuyển tiếp bác sĩ thay thế; nếu cần ký Hợp đồng mới, các Bên đối chiếu rõ quyền lợi và giá trị còn lại với Bên A trước khi thực hiện.
+    </div>
+    <div class="clause-item">
+      <strong>7.4. Xử lý quyền lợi và tài chính khi kết thúc Hợp đồng.</strong> Khi Hợp đồng hết hạn hoặc chấm dứt, hệ thống dừng cấp quyền sử dụng dịch vụ mới nhưng vẫn lưu trữ lịch sử khám và giao dịch phục vụ tra cứu. Nền tảng FamiDoc không thực hiện hoàn tiền tự động; mọi khoản hoàn trả tài chính (nếu phát sinh) được các Bên đối chiếu bằng biên bản và xử lý chuyển khoản thủ công ngoài hệ thống như sau:
+      <div class="clause-item sub">
+        <strong>a) Hết hạn đúng kỳ.</strong> Quyền khám bù gói Trải nghiệm áp dụng theo Điều 3.3(d). Các lượt chưa sử dụng khác hết hiệu lực theo điều kiện gói, trừ trường hợp lượt không thể thực hiện do lỗi từ bên cung cấp dịch vụ thì các Bên xác minh và thống nhất phương án bù quyền lợi hoặc đối chiếu xử lý.
+      </div>
+      <div class="clause-item sub">
+        <strong>b) Chấm dứt trước hạn sau khi đã sử dụng một phần dịch vụ.</strong> Các Bên lập biên bản đối chiếu khoản tiền đã thu và phần dịch vụ/thời gian đã cung cấp để xác định giá trị còn lại (nếu có), ghi rõ bên có trách nhiệm chi trả, phương thức và thời hạn thanh toán ngoài hệ thống. Việc cấn trừ sang Hợp đồng mới chỉ thực hiện khi có sự đồng ý rõ ràng của Bên A.
+      </div>
+      <div class="clause-item sub">
+        <strong>c) Đã thanh toán nhưng không thể kích hoạt và chưa sử dụng dịch vụ (hoặc chuyển thừa/chuyển sai).</strong> Bên B và Bên D phối hợp xác minh chứng từ ngân hàng, lập xác nhận và hoàn trả thủ công ngoài hệ thống toàn bộ khoản tiền đủ điều kiện hoàn lại cho Bên A trong thời hạn tối đa 07 ngày làm việc kể từ ngày hai bên hoàn tất đối chiếu và nhận đầy đủ thông tin tài khoản ngân hàng chính chủ của Bên A.
+      </div>
+    </div>
+
+    <div class="section-title">ĐIỀU 8: HỖ TRỢ, KHIẾU NẠI VÀ GIẢI QUYẾT TRANH CHẤP</div>
+    <div class="clause-item">
+      <strong>8.1. Tiếp nhận và xử lý phản ánh, khiếu nại:</strong>
+      <div class="clause-item sub">
+        <strong>a)</strong> Bên A hoặc Bên C có quyền gửi phản ánh liên quan đến buổi khám trên FamiDoc, kèm chứng cứ định dạng PDF, PNG hoặc JPEG (tối đa 05 MB mỗi tệp). Bên D tiếp nhận hồ sơ, Bên B xác minh nội dung chuyên môn và Bên D ghi nhận, thông báo kết quả xử lý cuối cùng.
+      </div>
+      <div class="clause-item sub">
+        <strong>b)</strong> Đối với lỗi kỹ thuật hoặc sai lệch giao dịch, Bên A gửi yêu cầu hỗ trợ qua FamiDoc hoặc đầu mối liên hệ tại Hợp đồng để Bên D kiểm tra và thông báo tiến độ xử lý.
+      </div>
+      <div class="clause-item sub">
+        <strong>c)</strong> Nếu chưa đồng ý với kết quả giải quyết khiếu nại, Bên A có quyền gửi yêu cầu xem xét lại qua kênh hỗ trợ nội bộ trong vòng 07 ngày kể từ ngày nhận kết quả. Quy định này không hạn chế quyền khiếu nại tới cơ quan có thẩm quyền hoặc khởi kiện theo pháp luật.
       </div>
     </div>
     <div class="clause-item">
-      <strong>5.4. Bên D (Nền tảng FamiDoc):</strong> Bảo đảm vận hành hạ tầng công nghệ, lưu trữ hồ sơ điện tử và đối soát thanh toán minh bạch; không can thiệp chuyên môn y khoa; không loại trừ trách nhiệm pháp lý đối với lỗi hệ thống hoặc bảo mật thuộc phạm vi nền tảng (tuân thủ Điều 25 Luật 19/2023/QH15).
+      <strong>8.2. Sự kiện bất khả kháng.</strong> Bên chịu ảnh hưởng của sự kiện bất khả kháng theo quy định Bộ luật Dân sự phải thông báo kịp thời cho các Bên liên quan, nêu rõ nghĩa vụ bị ảnh hưởng và áp dụng biện pháp hợp lý để hạn chế thiệt hại. Việc miễn trách nhiệm hoặc điều chỉnh nghĩa vụ thực hiện theo mức độ ảnh hưởng thực tế và pháp luật áp dụng.
+    </div>
+    <div class="clause-item">
+      <strong>8.3. Vi phạm và bồi thường thiệt hại.</strong> Bên vi phạm nghĩa vụ có trách nhiệm khắc phục vi phạm và bồi thường thiệt hại thực tế theo phạm vi trách nhiệm tại Điều 5.5 và quy định pháp luật.
+    </div>
+    <div class="clause-item">
+      <strong>8.4. Giải quyết tranh chấp.</strong> Mọi tranh chấp phát sinh từ hoặc liên quan đến Hợp đồng này trước hết được giải quyết thông qua thương lượng, hòa giải trên tinh thần thiện chí. Trường hợp không đạt được thỏa thuận, bên có quyền có thể yêu cầu Tòa án có thẩm quyền tại Việt Nam giải quyết theo pháp luật Việt Nam.
     </div>
 
-    <div class="section-title">ĐIỀU 6. BẢO VỆ DỮ LIỆU CÁ NHÂN VÀ DỮ LIỆU SỨC KHỎE NHẠY CẢM</div>
+    <div class="section-title">ĐIỀU 9: KÝ ĐIỆN TỬ, THÔNG BÁO VÀ ĐIỀU KHOẢN THI HÀNH</div>
     <div class="clause-item">
-      <strong>6.1. Thông báo dữ liệu nhạy cảm:</strong> Theo Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 và Khoản 4 Điều 2 Nghị định 13/2023/NĐ-CP, thông tin tình trạng sức khỏe, chỉ số sinh tồn và hồ sơ bệnh án của Bên A và thành viên là <strong>DỮ LIỆU CÁ NHÂN NHẠY CẢM</strong>.
+      <strong>9.1. Giao kết bằng chữ ký điện tử và giá trị chứng cứ.</strong> Các Bên thống nhất sử dụng hệ thống ký điện tử Documenso tích hợp trên Nền tảng FamiDoc để giao kết Hợp đồng này. Email và tài khoản dùng để ký điện tử phải trùng khớp với thông tin đã khai báo tại phần Thông tin các Bên. Các Bên thừa nhận rằng chữ ký điện tử thực hiện qua tài khoản/email đã đăng ký gắn với nhật ký xác thực điện tử của Documenso và FamiDoc (gồm địa chỉ IP, dấu thời gian, mã định danh người ký và mã băm tệp PDF) thể hiện ý chí chính thức, có giá trị ràng buộc pháp lý đầy đủ theo Luật Giao dịch điện tử số 20/2023/QH15; các Bên cam kết tự bảo mật tài khoản/email của mình và không phủ nhận hiệu lực của Hợp đồng chỉ vì lý do được giao kết bằng phương tiện điện tử.
     </div>
     <div class="clause-item">
-      <strong>6.2. Sự đồng ý rõ ràng (Điều 11 Nghị định 13/2023/NĐ-CP):</strong> Bên A tự nguyện đồng ý để Bên B, Bên C và Bên D xử lý dữ liệu nhằm mục đích duy nhất: (i) cung cấp dịch vụ y tế gia đình; (ii) lưu trữ hồ sơ sức khỏe điện tử theo luật định; (iii) thanh toán và hỗ trợ khách hàng. Nghiêm cấm mua bán, chuyển giao trái phép cho bên thứ ba.
+      <strong>9.2. Thứ tự ký điện tử.</strong> Bên A kiểm tra nội dung và thực hiện ký đầu tiên (Bước 1). Sau khi Bên A ký hoàn tất, Bên B, Bên C và Bên D thực hiện ký song song theo bất kỳ thứ tự nào (Bước 2). Hệ thống chỉ mở bước thanh toán VietQR khi đã ghi nhận đủ chữ ký hợp lệ của cả bốn (04) Bên.
     </div>
     <div class="clause-item">
-      <strong>6.3. An toàn &amp; quyền chủ thể dữ liệu:</strong> Bên D áp dụng mã hóa, phân quyền nghiêm ngặt và nghĩa vụ thông báo/khắc phục sự cố rò rỉ trong 72 giờ; Bên A có quyền truy cập, chỉnh sửa, rút lại đồng ý hoặc yêu cầu xóa dữ liệu theo quy định pháp luật.
+      <strong>9.3. Thông báo và sửa đổi Hợp đồng.</strong> Mọi thông báo chính thức được gửi qua hệ thống FamiDoc hoặc email/đầu mối liên hệ đã đăng ký. Các thông báo liên quan đến tiền, thời hạn và chấm dứt Hợp đồng phải ở hình thức có thể lưu trữ và đối chiếu. Mọi sửa đổi, bổ sung Hợp đồng đang có hiệu lực phải được bốn (04) Bên xác nhận trên cùng một phiên bản Phụ lục/văn bản theo quy trình áp dụng.
+    </div>
+    <div class="clause-item">
+      <strong>9.4. Thỏa thuận riêng (nếu có):</strong>
+      <div class="additional-terms-box">{{additional_terms}}</div>
+    </div>
+    <div class="clause-item">
+      <strong>9.5. Lưu trữ bản Hợp đồng hoàn tất.</strong> Sau khi hoàn tất bốn (04) chữ ký, mỗi Bên có quyền tải xuống bản PDF hoàn chỉnh có dấu xác thực của hệ thống. Khi phát sinh đối chiếu hoặc tranh chấp, bản PDF hoàn tất kèm nhật ký ký điện tử lưu trên FamiDoc/Documenso là bản có giá trị pháp lý chính thức.
     </div>
 
-    <div class="section-title">ĐIỀU 7. THỜI HẠN, CHẤM DỨT HỢP ĐỒNG, HOÀN TRẢ VÀ BẤT KHẢ KHÁNG</div>
-    <div class="clause-item">
-      <strong>7.1. Thời hạn &amp; Không tự động gia hạn:</strong> Hợp đồng có hiệu lực đúng số ngày quy định tại Điều 2 kể từ thời điểm ACTIVE và <strong>KHÔNG tự động gia hạn hoặc tự động trừ tiền</strong> nếu Bên A chưa xác nhận đồng ý trước khi hết hạn (tuân thủ Khoản 13 Điều 25 Luật 19/2023/QH15).
-    </div>
-    <div class="clause-item">
-      <strong>7.2. Đơn phương chấm dứt trước hạn &amp; Công thức hoàn tiền cố định (Điều 520 BLDS 2015, Điều 25 Luật 19/2023/QH15):</strong>
-      Bên B, C, D không được đơn phương tăng giá hay sửa đổi bất lợi trong kỳ hạn hợp đồng đang hiệu lực; nếu có điều chỉnh chính sách chung bắt buộc, phải báo trước để Bên A lựa chọn chấm dứt và nhận hoàn trả. Bên A có quyền đơn phương chấm dứt bằng thông báo trước ít nhất 07 ngày. Khi Bên A đơn phương chấm dứt trước hạn, giá trị hoàn trả được tính theo <strong>công thức cố định khóa trên văn bản Hợp đồng</strong>: <strong>[Tổng giá trị thanh toán] trừ đi [Giá trị các lượt khám tại nhà hoặc tư vấn từ xa thực tế đã hoàn thành tính theo đơn giá niêm yết công khai của từng lượt lẻ]</strong>. Việc hoàn trả <strong>không áp dụng bất kỳ khoản phí phạt hay phụ phí hành chính nào</strong> đối với Bên A và được thực hiện <strong>trong vòng 05 ngày làm việc</strong> kể từ ngày Hợp đồng chấm dứt.
-    </div>
-    <div class="clause-item">
-      <strong>7.3. Bất khả kháng:</strong> Thiên tai, dịch bệnh theo công bố cơ quan nhà nước hoặc sự cố hạ tầng diện rộng làm gián đoạn dịch vụ sẽ được gia hạn bù thời gian tương ứng hoặc thỏa thuận phương án bảo đảm quyền lợi Bên A.
-    </div>
-
-    <div class="section-title">ĐIỀU 8. ĐIỀU KHOẢN BỔ SUNG / THỎA THUẬN ĐẶC THÙ</div>
-    <div class="additional-terms-box">
-      {{additional_terms}}
-    </div>
-
-    <div class="section-title">ĐIỀU 9. CÔNG NHẬN CHỮ KÝ ĐIỆN TỬ VÀ TRÌNH TỰ KÝ KẾT TRÊN DOCUMENSO</div>
-    <div class="clause-item">
-      <strong>9.1. Thỏa thuận công nhận chữ ký điện tử chuyên dùng:</strong> Căn cứ Khoản 2 Điều 22, Điều 23 và Điều 34–38 Luật Giao dịch điện tử 20/2023/QH15, bốn (04) Bên thống nhất công nhận chữ ký điện tử thực hiện trên hệ thống ký kết Documenso của FamiDoc (<code>https://sign.famidoc.online</code>) kết hợp xác thực tài khoản đăng nhập từng Bên, nhật ký kiểm toán điện tử (IP, dấu thời gian UTC+7, email xác nhận) và mã băm toàn vẹn tài liệu (SHA-256) là điều kiện kiểm tra hiệu lực chữ ký điện tử chuyên dùng, có giá trị pháp lý tương đương chữ ký tay và con dấu (nếu có).
-    </div>
-    <div class="clause-item">
-      <strong>9.2. Trình tự ký kết 2 pha:</strong> (1) Bên A (Đại diện Hộ gia đình) kiểm tra nội dung và ký đầu tiên trên Documenso; (2) Ngay sau khi Bên A hoàn tất ký, hệ thống mở khóa đồng thời cho Bên B, Bên C và Bên D xem xét và ký song song không phụ thuộc thứ tự giữa ba bên. Hợp đồng chỉ chuyển sang bước thanh toán khi đủ 04 chữ ký xác nhận.
-    </div>
-
-    <div class="section-title">ĐIỀU 10. GIẢI QUYẾT TRANH CHẤP VÀ HIỆU LỰC CHUNG</div>
-    <div class="clause-item">
-      <strong>10.1. Giải quyết tranh chấp:</strong> Ưu tiên thương lượng, hòa giải trong vòng 15 ngày kể từ ngày phát sinh khiếu nại; nếu không đạt thỏa thuận, Bên A có quyền lựa chọn giải quyết tranh chấp tại <strong>Trọng tài Thương mại theo thủ tục rút gọn</strong> tại tổ chức trọng tài được thành lập theo pháp luật Việt Nam, hoặc yêu cầu <strong>Tòa án nhân dân có thẩm quyền</strong> tại Việt Nam giải quyết (không hạn chế quyền khởi kiện của Bên A); việc lựa chọn một trong hai hình thức không làm mất quyền khiếu nại với cơ quan bảo vệ quyền lợi người tiêu dùng.
-    </div>
-    <div class="clause-item">
-      <strong>10.2. Hiệu lực văn bản điện tử:</strong> Hợp đồng lập bằng tiếng Việt dạng thông điệp dữ liệu điện tử lưu trữ toàn vẹn trên FamiDoc và bản PDF hoàn chỉnh xuất từ Documenso, có giá trị pháp lý như nhau cho cả 04 Bên.
-    </div>
-
-    <div class="section-title">ĐIỀU 11. ĐIỀU KHOẢN CHUNG</div>
-    <div class="clause-item">
-      <strong>11.1. Ngôn ngữ ưu tiên:</strong> Hợp đồng này được lập bằng tiếng Việt. Trong trường hợp có bản dịch sang ngôn ngữ khác, bản tiếng Việt luôn là bản có giá trị ưu tiên cao nhất trong việc giải thích các điều khoản.
-    </div>
-    <div class="clause-item">
-      <strong>11.2. Tính độc lập từng phần:</strong> Nếu một hoặc nhiều điều khoản của Hợp đồng bị tuyên là vô hiệu, không thể thi hành hoặc trái pháp luật, điều khoản đó chỉ bị vô hiệu trong phạm vi tối thiểu cần thiết; các điều khoản còn lại vẫn giữ nguyên hiệu lực và tiếp tục được các Bên thực hiện đầy đủ.
-    </div>
-    <div class="clause-item">
-      <strong>11.3. Thông báo và liên hệ chính thức:</strong> Mọi thông báo, khiếu nại, yêu cầu hoặc thỏa thuận liên quan đến Hợp đồng phải được gửi bằng thông điệp dữ liệu qua Nền tảng FamiDoc hoặc qua email chính thức của các Bên đã khai báo tại Điều 1; thời điểm gửi tính từ thời điểm hệ thống xác nhận đã giao thành công. Bên D hỗ trợ kỹ thuật qua email <strong>support@famidoc.online</strong>.
-    </div>
-
-    <div class="signature-grid">
-      <div class="signature-card">
-        <div class="sig-title">ĐẠI DIỆN BÊN A</div>
-        <div class="sig-sub">Đại diện Hộ gia đình (Ký đầu tiên)</div>
-        <div class="sig-space">
-          <p style="font-family: monospace; font-size: 2px; color: #ffffff; margin: 4px 0;">[[SIG_FAMILY_REP]]</p>
-        </div>
-        <div class="sig-note">Ký và đối chiếu Chứng thư xác thực</div>
-      </div>
-      <div class="signature-card">
-        <div class="sig-title">ĐẠI DIỆN BÊN B</div>
-        <div class="sig-sub">Cơ sở khám bệnh, chữa bệnh (Ký song song sau Bên A)</div>
-        <div class="sig-space">
-          <p style="font-family: monospace; font-size: 2px; color: #ffffff; margin: 4px 0;">[[SIG_HEALTHCARE_FACILITY]]</p>
-        </div>
-        <div class="sig-note">Ký và đối chiếu Chứng thư xác thực</div>
-      </div>
-      <div class="signature-card">
-        <div class="sig-title">ĐẠI DIỆN BÊN C</div>
-        <div class="sig-sub">Bác sĩ Gia đình phụ trách (Ký song song sau Bên A)</div>
-        <div class="sig-space">
-          <p style="font-family: monospace; font-size: 2px; color: #ffffff; margin: 4px 0;">[[SIG_ASSIGNED_DOCTOR]]</p>
-        </div>
-        <div class="sig-note">Ký và đối chiếu Chứng thư xác thực</div>
-      </div>
-      <div class="signature-card">
-        <div class="sig-title">ĐẠI DIỆN BÊN D</div>
-        <div class="sig-sub">Nền tảng FamiDoc (Ký song song sau Bên A)</div>
-        <div class="sig-space">
-          <p style="font-family: monospace; font-size: 2px; color: #ffffff; margin: 4px 0;">[[SIG_ADMIN]]</p>
-        </div>
-        <div class="sig-note">Ký và đối chiếu Chứng thư xác thực</div>
-      </div>
-    </div>
+    <div class="section-title">XÁC NHẬN GIAO KẾT CỦA BỐN (04) BÊN</div>
+    <table class="signature-table">
+      <tr class="sig-row-top">
+        <td>
+          <div class="sig-header">
+            <div class="sig-title">ĐẠI DIỆN BÊN A (HỘ GIA ĐÌNH)</div>
+            <div class="sig-sub">(Ký điện tử &ndash; Bước 1: Ký đầu tiên)</div>
+            <div class="sig-meta">Tư cách: Chủ hộ / Người đại diện hợp pháp<br/>(Cam đoan có đủ sự đồng ý của các thành viên)</div>
+          </div>
+        </td>
+        <td>
+          <div class="sig-header">
+            <div class="sig-title">ĐẠI DIỆN BÊN B (CƠ SỞ Y TẾ)</div>
+            <div class="sig-sub">(Ký điện tử &ndash; Bước 2: Ký song song sau Bên A)</div>
+          </div>
+        </td>
+      </tr>
+      <tr class="sig-row-bottom">
+        <td>
+          <div class="sig-space">
+            <p style="font-family: monospace; font-size: 2px; color: #ffffff; margin: 0; line-height: 1;">[[SIG_FAMILY_REP]]</p>
+          </div>
+          <div class="sig-note">Họ và tên: {{party_a_name}}</div>
+        </td>
+        <td>
+          <div class="sig-space">
+            <p style="font-family: monospace; font-size: 2px; color: #ffffff; margin: 0; line-height: 1;">[[SIG_HEALTHCARE_FACILITY]]</p>
+          </div>
+          <div class="sig-note">Họ và tên: {{party_b_representative}}</div>
+        </td>
+      </tr>
+      <tr class="sig-row-top">
+        <td>
+          <div class="sig-header">
+            <div class="sig-title">BÊN C (BÁC SĨ GIA ĐÌNH PHỤ TRÁCH)</div>
+            <div class="sig-sub">(Ký điện tử &ndash; Bước 2: Ký song song sau Bên A)</div>
+            <div class="sig-meta">Số CCHN / GPHN: {{party_c_license_number}}<br/>(Bác sĩ trực tiếp phụ trách chuyên môn)</div>
+          </div>
+        </td>
+        <td>
+          <div class="sig-header">
+            <div class="sig-title">ĐẠI DIỆN BÊN D (NỀN TẢNG FAMIDOC)</div>
+            <div class="sig-sub">(Ký điện tử &ndash; Bước 2: Ký song song sau Bên A)</div>
+          </div>
+        </td>
+      </tr>
+      <tr class="sig-row-bottom">
+        <td>
+          <div class="sig-space">
+            <p style="font-family: monospace; font-size: 2px; color: #ffffff; margin: 0; line-height: 1;">[[SIG_ASSIGNED_DOCTOR]]</p>
+          </div>
+          <div class="sig-note">Họ và tên: {{party_c_doctor_name}}</div>
+        </td>
+        <td>
+          <div class="sig-space">
+            <p style="font-family: monospace; font-size: 2px; color: #ffffff; margin: 0; line-height: 1;">[[SIG_ADMIN]]</p>
+          </div>
+          <div class="sig-note">Họ và tên: {{party_d_representative}}</div>
+        </td>
+      </tr>
+    </table>
     <p class="sig-footer-note">
-      <strong>Lưu ý đối chiếu:</strong> Chữ ký điện tử của từng Bên được thực hiện trên hệ thống Documenso và đối chiếu với <strong>Chứng thư xác thực</strong> tương ứng của Bên ký (danh tính, email xác thực và nhật ký kiểm toán điện tử); thông tin Chứng thư được lưu cùng bản PDF Hợp đồng làm bằng chứng hiệu lực theo Luật Giao dịch điện tử 20/2023/QH15.
+      Nhật ký ký điện tử trên hệ thống Documenso và FamiDoc là một phần không tách rời dùng để đối chiếu bản Hợp đồng hoàn tất.
     </p>
   </div>
 </body>
