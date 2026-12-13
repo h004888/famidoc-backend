@@ -28,17 +28,45 @@ export interface UploadedFacilityLegalFiles {
   operatingLicenseFile?: Express.Multer.File[];
   file?: Express.Multer.File[];
   businessLicenseFile?: Express.Multer.File[];
+  operatingLicenseFiles?: Express.Multer.File[];
+  businessLicenseFiles?: Express.Multer.File[];
+  /** Ảnh đại diện (1 tệp) */
+  avatar?: Express.Multer.File[];
+}
+
+export interface FacilityLegalDocumentEntry {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  uploadedAt: string;
+}
+
+export interface FacilityLegalDocumentDto extends FacilityLegalDocumentEntry {
+  fileUrl: string;
+}
+
+export interface FacilityLegalDocumentsResponse {
+  operating: FacilityLegalDocumentDto[];
+  business: FacilityLegalDocumentDto[];
 }
 
 export type FacilityLegalDocumentType = 'operating' | 'business';
 
 export interface UploadedDoctorCredentialFiles {
+  /** Tối đa 5 tệp / giấy tờ */
+  cchnFiles?: Express.Multer.File[];
+  degreeFiles?: Express.Multer.File[];
+  familyMedicineFiles?: Express.Multer.File[];
+  /** Tên trường cũ (1 tệp) — vẫn hỗ trợ để tương thích */
   cchnFile?: Express.Multer.File[];
   practiceLicenseFile?: Express.Multer.File[];
   degreeFile?: Express.Multer.File[];
   familyMedicineFile?: Express.Multer.File[];
   familyMedicineCertFile?: Express.Multer.File[];
   files?: Express.Multer.File[];
+  /** Ảnh đại diện (1 tệp) */
+  avatar?: Express.Multer.File[];
 }
 
 export const DOCTORS_SERVICE_TOKEN = Symbol('IDoctorsService');
@@ -86,6 +114,23 @@ export interface IDoctorsService {
     actor?: AuthenticatedUser,
     docType?: FacilityLegalDocumentType,
   ): Promise<{ bytes: Buffer; contentType: string }>;
+
+  listFacilityLegalDocuments(
+    actor: AuthenticatedUser,
+    facilityId?: string,
+  ): Promise<FacilityLegalDocumentsResponse>;
+
+  getFacilityLegalDocumentById(
+    actor: AuthenticatedUser,
+    documentId: string,
+    facilityId?: string,
+  ): Promise<{ bytes: Buffer; contentType: string; fileName: string }>;
+
+  deleteFacilityLegalDocument(
+    actor: AuthenticatedUser,
+    documentId: string,
+    ip: string,
+  ): Promise<{ id: string; deleted: boolean }>;
 
   verifyFacilityLegal(
     actor: AuthenticatedUser,
@@ -142,6 +187,7 @@ export interface IDoctorsService {
     actor: AuthenticatedUser,
     doctorId: string,
     credentialId: string,
+    fileId?: string,
   ): Promise<{ bytes: Buffer; contentType: string }>;
 
   approveDoctorCredentialsByFacility(

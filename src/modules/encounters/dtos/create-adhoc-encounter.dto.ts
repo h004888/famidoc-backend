@@ -2,6 +2,7 @@ import {
   IsArray,
   IsEnum,
   IsISO8601,
+  IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -75,12 +76,14 @@ export class CreateAdHocEncounterDto {
 
   @ApiPropertyOptional({
     description:
-      'Khung buổi mong muốn: MORNING (Sáng 08:00-11:30) hoặc AFTERNOON (Chiều 13:30-17:30)',
-    enum: ['MORNING', 'AFTERNOON'],
+      'Khung buổi mong muốn: MORNING (Sáng 08:00-11:30), AFTERNOON (Chiều 13:30-17:30) hoặc EVENING (Tối 19:00-22:00, chỉ dành cho Tư vấn Video)',
+    enum: ['MORNING', 'AFTERNOON', 'EVENING'],
   })
-  @IsString()
+  @IsIn(['MORNING', 'AFTERNOON', 'EVENING'], {
+    message: 'Khung buổi phải là MORNING, AFTERNOON hoặc EVENING.',
+  })
   @IsOptional()
-  slotWindow?: 'MORNING' | 'AFTERNOON';
+  slotWindow?: 'MORNING' | 'AFTERNOON' | 'EVENING';
 
   @ApiPropertyOptional({
     description: 'Chip chủ đề hỏi nhanh 1 chạm',

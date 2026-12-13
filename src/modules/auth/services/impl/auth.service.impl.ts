@@ -56,6 +56,7 @@ import type { IAuthRepository } from '../../repositories/interfaces/auth.reposit
 import type { IAuthService } from '../interfaces/auth.service.interface';
 import { CreateAuthDto } from '../../dtos/create-auth.dto';
 import { UpdateAuthDto } from '../../dtos/update-auth.dto';
+import { resolveAvatarUrl } from '../../../../shared/utils/avatar-url.util';
 
 const JWT_REMEMBER_EXPIRES_IN = '15m';
 const JWT_SESSION_EXPIRES_IN = '15m';
@@ -445,7 +446,7 @@ export class AuthServiceImpl implements IAuthService {
       fullName: user.fullName,
       role: user.role,
       status: user.status,
-      avatarUrl: user.avatarUrl,
+      avatarUrl: resolveAvatarUrl(user.avatarUrl, 'thumb'),
       mustChangePassword: Boolean(user.mustChangePassword),
     };
   }

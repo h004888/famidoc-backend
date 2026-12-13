@@ -177,6 +177,33 @@ describeDb('SlotLedgerService', () => {
     });
   });
 
+  it('listOccupied: đề xuất dời ca 19:30 xếp vào khung EVENING, không đụng AFTERNOON cùng ngày', async () => {
+    await inRollbackTx(async (tx, f) => {
+      await tx.$executeRawUnsafe(
+        `INSERT INTO encounter_reschedule_requests
+          (encounter_id, requested_by_role, requested_by_user_id, proposed_date, proposed_time, reason)
+         VALUES ($1::uuid, 'FAMILY_REP', gen_random_uuid(), $2::date, $3::time, 'test')`,
+        f.encounterX,
+        '2099-03-05',
+        '19:30:00',
+      );
+
+      const rows = await ledger.listOccupied(
+        tx,
+        f.doctorId,
+        '2099-03-05',
+        '2099-03-05',
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        date: '2099-03-05',
+        slotWindow: 'EVENING',
+        status: 'HELD',
+      });
+      expect(rows.map((r) => r.slotWindow)).not.toContain('AFTERNOON');
+    });
+  });
+
   it('confirmContract với opts nhả ca HELD sai bác sĩ hoặc đã qua ngày tối thiểu', async () => {
     await inRollbackTx(async (tx, f) => {
       await ledger.hold(tx, {

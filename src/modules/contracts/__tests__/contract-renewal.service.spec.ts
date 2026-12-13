@@ -692,7 +692,10 @@ describe('Contract Renewal Workflow (R1–R9)', () => {
           action: 'REQUEST',
           reason: 'Gia đình muốn hủy gói ngay lập tức',
         }),
-      ).rejects.toThrow(ConflictException);
+      ).rejects.toMatchObject({
+        status: 409,
+        errorCode: 'CONTRACT_HAS_ONGOING_ENCOUNTER',
+      });
       expect(session.updateContractStatus).not.toHaveBeenCalled();
     });
 

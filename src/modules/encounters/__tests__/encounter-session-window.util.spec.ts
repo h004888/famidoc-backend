@@ -1,5 +1,6 @@
 import {
   computeHomeVisitDeadlines,
+  computeVideoSessionDeadlines,
   isRecordOverdue,
 } from '../utils/encounter-session-window.util';
 
@@ -51,6 +52,52 @@ describe('encounter-session-window.util', () => {
     );
     expect(deadlines.autoCloseAt.toISOString()).toBe(
       new Date('2026-11-27T17:30:00+07:00').toISOString(),
+    );
+  });
+
+  it('computes EVENING session deadlines for 19:30 / EVENING slot', () => {
+    const deadlines = computeHomeVisitDeadlines({
+      scheduledDate: '2026-12-15',
+      scheduledTime: '19:30:00',
+      slotWindow: 'EVENING',
+    });
+
+    expect(deadlines.sessionWindow).toBe('EVENING');
+    expect(deadlines.sessionStartAt.toISOString()).toBe(
+      new Date('2026-12-15T19:00:00+07:00').toISOString(),
+    );
+    expect(deadlines.sessionEndAt.toISOString()).toBe(
+      new Date('2026-12-15T22:00:00+07:00').toISOString(),
+    );
+    expect(deadlines.autoCloseAt.toISOString()).toBe(
+      new Date('2026-12-17T22:00:00+07:00').toISOString(),
+    );
+  });
+
+  it('Video ca Tối dùng mốc kết thúc khung 22:00 và nới join window khi bắt đầu 21:30', () => {
+    const early = computeVideoSessionDeadlines({
+      scheduledDate: '2026-12-15',
+      scheduledTime: '19:30:00',
+      slotWindow: 'EVENING',
+    });
+    expect(early.sessionWindow).toBe('EVENING');
+    expect(early.slotWindowEndAt.toISOString()).toBe(
+      new Date('2026-12-15T22:00:00+07:00').toISOString(),
+    );
+    expect(early.windowEndAt.toISOString()).toBe(
+      new Date('2026-12-15T22:00:00+07:00').toISOString(),
+    );
+
+    const late = computeVideoSessionDeadlines({
+      scheduledDate: '2026-12-15',
+      scheduledTime: '21:30:00',
+      slotWindow: 'EVENING',
+    });
+    expect(late.joinWindowEndAt.toISOString()).toBe(
+      new Date('2026-12-15T23:30:00+07:00').toISOString(),
+    );
+    expect(late.windowEndAt.toISOString()).toBe(
+      new Date('2026-12-15T23:30:00+07:00').toISOString(),
     );
   });
 

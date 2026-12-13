@@ -229,6 +229,97 @@ describe('ContractsServiceImpl — multi-contract care group initiation', () => 
     expect(result.careGroupName).toBe('Bố mẹ Q.3');
   });
 
+  describe('validate đầu vào khởi tạo hợp đồng', () => {
+    const baseDto = {
+      packageId: 'pkg-1',
+      doctorId: 'doc-1',
+      memberCount: 1,
+      patientIds: ['p-self'],
+      memberHealthDeclarations: [{ patientId: 'p-self', noKnownAllergies: true }],
+      homeVisitAddress: '10 Nguyễn Thị Thập, Quận 7, TP.HCM',
+    };
+
+    it.each([
+      ['09123456789', 'di động 11 số'],
+      ['012345678', 'quá ngắn'],
+      ['0123456789', 'đầu số 01 không còn sử dụng'],
+      ['+8412345678', '+84 sai đầu số'],
+    ])('từ chối số điện thoại người liên hệ %s (%s)', async (phone) => {
+      const { service } = createHarness({ familyHomeAddress: '' });
+      await expect(
+        service.createInitialMedicalContract(familyRep as any, {
+          ...baseDto,
+          onSiteContactName: 'Nguyễn Văn Bố',
+          onSiteContactPhone: phone,
+        }),
+      ).rejects.toThrow(/Số điện thoại người liên hệ/);
+    });
+
+    it.each(['0912345678', '+84912345678', '02838123456'])(
+      'chấp nhận số điện thoại hợp lệ %s',
+      async (phone) => {
+        const { service, createMedicalContract } = createHarness({
+          familyHomeAddress: '',
+        });
+        await service.createInitialMedicalContract(familyRep as any, {
+          ...baseDto,
+          onSiteContactName: 'Nguyễn Văn Bố',
+          onSiteContactPhone: phone,
+        });
+        expect(createMedicalContract).toHaveBeenCalledWith(
+          expect.objectContaining({ onSiteContactPhone: phone }),
+        );
+      },
+    );
+
+    it('từ chối họ tên người liên hệ chứa số hoặc ký tự đặc biệt', async () => {
+      const { service } = createHarness({ familyHomeAddress: '' });
+      await expect(
+        service.createInitialMedicalContract(familyRep as any, {
+          ...baseDto,
+          onSiteContactName: 'Bố 123',
+          onSiteContactPhone: '0912345678',
+        }),
+      ).rejects.toThrow(/Họ tên người liên hệ/);
+    });
+
+    it('từ chối địa chỉ khám tại nhà vô nghĩa', async () => {
+      const { service } = createHarness({ familyHomeAddress: '' });
+      await expect(
+        service.createInitialMedicalContract(familyRep as any, {
+          ...baseDto,
+          homeVisitAddress: '...',
+        }),
+      ).rejects.toThrow(/địa chỉ Khám tại nhà/);
+    });
+
+    it('từ chối khi hình thức "Trực tiếp tham gia" nhưng không chọn Chủ hộ', async () => {
+      const { service } = createHarness({ familyHomeAddress: '' });
+      await expect(
+        service.createInitialMedicalContract(familyRep as any, {
+          ...baseDto,
+          memberCount: 2,
+          patientIds: ['p-father', 'p-mother'],
+          memberHealthDeclarations: [
+            { patientId: 'p-father', noKnownAllergies: true },
+            { patientId: 'p-mother', noKnownAllergies: true },
+          ],
+          isProxyRegistration: false,
+        }),
+      ).rejects.toThrow(/bắt buộc chọn hồ sơ Chủ hộ/);
+    });
+
+    it('từ chối khi hình thức "Đăng ký hộ" nhưng lại chọn Chủ hộ', async () => {
+      const { service } = createHarness({ familyHomeAddress: '' });
+      await expect(
+        service.createInitialMedicalContract(familyRep as any, {
+          ...baseDto,
+          isProxyRegistration: true,
+        }),
+      ).rejects.toThrow(/không được bao gồm hồ sơ Chủ hộ/);
+    });
+  });
+
   it('trực tiếp tham gia (có SELF) → isProxyRegistration=false, cho phép bỏ trống onSiteContact và backfill homeAddress khi rỗng', async () => {
     const { service, createMedicalContract, updateFamilyHomeAddress } =
       createHarness({ familyHomeAddress: '' });

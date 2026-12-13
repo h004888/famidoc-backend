@@ -403,13 +403,21 @@ export class PrescriptionsService {
         status: HttpStatus.NOT_FOUND,
         message: 'Không tìm thấy buổi khám đủ điều kiện kê đơn.',
       });
-    if (LOCKED_VISIT_STATUSES.has(visit.encounterStatus)) {
+    const isTelehealthVisit = ['TELEHEALTH', 'TELEMEDICINE'].includes(
+      String(visit.encounterType || '').toUpperCase(),
+    );
+    const isLockedForPrescription =
+      ['DISPUTED', 'NO_SHOW', 'CANCELLED'].includes(visit.encounterStatus) ||
+      (visit.encounterStatus === 'COMPLETED' && !isTelehealthVisit);
+    if (isLockedForPrescription) {
       throwVisitRecordLocked(
         'Ca khám đã hoàn tất hoặc đang bị khóa (khiếu nại/vắng mặt/đã hủy), không thể kê đơn thuốc.',
       );
     }
-    this.assertHomeVisitClinicalEligible(visit);
-    assertHomeVisitArrivalConfirmed(visit);
+    if (!isTelehealthVisit) {
+      this.assertHomeVisitClinicalEligible(visit);
+      assertHomeVisitArrivalConfirmed(visit);
+    }
     // Chọn đúng người bệnh khi một buổi khám có nhiều thành viên.
     const patientIds = new Set([
       ...visit.participants.map(({ patient }) => patient.id),
@@ -427,7 +435,9 @@ export class PrescriptionsService {
         'Vui lòng chọn thành viên được khám để kê đơn.',
       );
     }
-    this.assertHomeVisitClinicalEligible(visit, targetPatientId);
+    if (!isTelehealthVisit) {
+      this.assertHomeVisitClinicalEligible(visit, targetPatientId);
+    }
     const existingEmr = visit.clinicalEmrs.find(
       (emr) => emr.patientId === targetPatientId,
     );
@@ -462,25 +472,52 @@ export class PrescriptionsService {
     }
     let emrId = existingEmr?.id;
     if (!emrId) {
-      if (!dto.exam)
-        throw visitFieldError(
-          'exam',
-          ValidationIssue.REQUIRED,
-          'Vui lòng nhập thông tin khám trước khi gửi đơn.',
-        );
-      const emr = await tx.clinicalEmr.create({
-        data: {
-          encounterId,
-          patientId: targetPatientId,
-          chiefComplaint: dto.exam.chiefComplaint,
-          clinicalFindings: dto.exam.clinicalFindings,
-          icd10Code: dto.exam.icd10Code,
-          icd10Diagnosis: dto.exam.icd10Diagnosis,
-          treatmentPlan: dto.exam.treatmentPlan,
-        },
-        select: { id: true },
-      });
-      emrId = emr.id;
+      if (isTelehealthVisit) {
+        // Ca Tư vấn Video không lập bệnh án lâm sàng. Tạo EMR tối thiểu (đã chốt)
+        // để neo đơn thuốc và để gia đình thấy đơn trong Sổ khám.
+        const consultNote = await tx.telehealthConsultNote.findFirst({
+          where: { encounterId, patientId: targetPatientId },
+          select: { conditionSummary: true },
+        });
+        const created = await tx.clinicalEmr.create({
+          data: {
+            encounterId,
+            patientId: targetPatientId,
+            chiefComplaint:
+              dto.exam?.chiefComplaint ??
+              consultNote?.conditionSummary?.trim() ??
+              '',
+            clinicalFindings: dto.exam?.clinicalFindings ?? '',
+            icd10Code: dto.exam?.icd10Code ?? '',
+            icd10Diagnosis: dto.exam?.icd10Diagnosis ?? '',
+            treatmentPlan: dto.exam?.treatmentPlan ?? '',
+            isFinalized: true,
+            finalizedAt: new Date(),
+          },
+          select: { id: true },
+        });
+        emrId = created.id;
+      } else {
+        if (!dto.exam)
+          throw visitFieldError(
+            'exam',
+            ValidationIssue.REQUIRED,
+            'Vui lòng nhập thông tin khám trước khi gửi đơn.',
+          );
+        const emr = await tx.clinicalEmr.create({
+          data: {
+            encounterId,
+            patientId: targetPatientId,
+            chiefComplaint: dto.exam.chiefComplaint,
+            clinicalFindings: dto.exam.clinicalFindings,
+            icd10Code: dto.exam.icd10Code,
+            icd10Diagnosis: dto.exam.icd10Diagnosis,
+            treatmentPlan: dto.exam.treatmentPlan,
+          },
+          select: { id: true },
+        });
+        emrId = emr.id;
+      }
     }
     return { visit, emrId };
   }

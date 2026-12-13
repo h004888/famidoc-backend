@@ -20,6 +20,7 @@ export function parseFacilityDocumentType(
 export function createLegalDocumentStream(
   bytes: Buffer,
   contentType: string,
+  fileName?: string,
 ): StreamableFile {
   const extension =
     contentType === 'image/png'
@@ -27,8 +28,11 @@ export function createLegalDocumentStream(
       : contentType === 'image/jpeg'
         ? 'jpg'
         : 'pdf';
+  const safeName = (fileName || `facility-license.${extension}`)
+    .replace(/["\\\r\n]/g, '_')
+    .slice(0, 180);
   return new StreamableFile(bytes, {
     type: contentType,
-    disposition: `inline; filename="facility-license.${extension}"`,
+    disposition: `inline; filename="${safeName}"`,
   });
 }

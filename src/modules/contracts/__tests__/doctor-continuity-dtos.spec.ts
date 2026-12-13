@@ -1,4 +1,6 @@
+import { ValidationPipe } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
+import { ValidationException } from '../../../core/exceptions/api.exception';
 import { validate } from 'class-validator';
 import {
   ReportDoctorIncidentDto,
@@ -74,9 +76,45 @@ describe('Doctor continuity DTO validations', () => {
     const rejectValid = plainToInstance(FamilyReplacementDecisionDto, {
       decision: 'REJECT',
       reason: 'Gia đình muốn chọn bác sĩ khác có kinh nghiệm lão khoa',
-      requestAnotherDoctor: true,
+      rejectAction: 'WAIT_ANOTHER',
     });
     expect(await validate(rejectValid)).toHaveLength(0);
+  });
+
+  it('family-decision: REJECT thiếu rejectAction hoặc TERMINATE thiếu lý do -> 422', async () => {
+    const pipe = new ValidationPipe({
+      transform: true,
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      exceptionFactory: (errors) =>
+        new ValidationException(
+          errors.map((error) => ({
+            name: error.property,
+            message: Object.values(error.constraints ?? {}).join(' '),
+          })) as any,
+        ),
+    });
+    const run = (body: Record<string, unknown>) =>
+      pipe.transform(body, {
+        type: 'body',
+        metatype: FamilyReplacementDecisionDto,
+      });
+
+    await expect(run({ decision: 'REJECT' })).rejects.toMatchObject({
+      status: 422,
+    });
+    await expect(
+      run({ decision: 'REJECT', rejectAction: 'TERMINATE' }),
+    ).rejects.toMatchObject({ status: 422 });
+    await expect(
+      run({ decision: 'REJECT', rejectAction: 'TERMINATE', reason: 'ngắn' }),
+    ).rejects.toMatchObject({ status: 422 });
+    await expect(
+      run({ decision: 'REJECT', requestAnotherDoctor: true }),
+    ).rejects.toMatchObject({ status: 422 });
+    await expect(
+      run({ decision: 'REJECT', rejectAction: 'WAIT_ANOTHER' }),
+    ).resolves.toBeDefined();
   });
 
   it('kiểm tra ProposeReplacementDoctorDto, EscalateIncidentDto, UpdateDoctorAvailabilityDto và ListDoctorIncidentsQueryDto', async () => {

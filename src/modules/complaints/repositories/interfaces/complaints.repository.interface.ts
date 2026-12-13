@@ -26,6 +26,25 @@ export const COMPLAINT_B2B_CONTRACT_INCLUDE = {
 export const COMPLAINT_INCLUDE = {
   contract: { include: COMPLAINT_CONTRACT_INCLUDE },
   b2bContract: { include: COMPLAINT_B2B_CONTRACT_INCLUDE },
+  encounter: {
+    select: {
+      id: true,
+      encounterType: true,
+      encounterStatus: true,
+      scheduledDate: true,
+      scheduledTime: true,
+      slotWindow: true,
+      telehealthSession: {
+        select: {
+          startedAt: true,
+          endedAt: true,
+          durationSeconds: true,
+          doctorJoinedAt: true,
+          familyJoinedAt: true,
+        },
+      },
+    },
+  },
   complainantUser: { select: { id: true, fullName: true, role: true } },
   messages: {
     orderBy: { createdAt: 'asc' as const },
@@ -177,6 +196,11 @@ export interface ComplaintsSession {
     status: 'NO_SHOW' | 'COMPLETED' | 'PENDING_RECORD',
     refund: { contractId: string; encounterType: string } | null,
   ): Promise<boolean>;
+  /** Chuyển ca từ CONFIRMED/IN_PROGRESS/DISPUTED sang NO_SHOW và hoàn lượt (dùng cho lỗi nền tảng PLATFORM_SYSTEM_ERROR). */
+  settlePlatformErrorEncounter?(
+    encounterId: string,
+    refund: { contractId: string; encounterType: string } | null,
+  ): Promise<boolean>;
   /** Cấp hạn đặc cách khám bù (endDate + số ngày) cho hợp đồng; trả về hạn mới hoặc null nếu không tìm thấy hợp đồng. */
   grantMakeupGrace?(
     contractId: string,
@@ -190,7 +214,7 @@ export interface ComplaintsSession {
   ): Promise<{
     makeupEncounterId: string;
     scheduledDate: Date;
-    slotWindow: 'MORNING' | 'AFTERNOON';
+    slotWindow: 'MORNING' | 'AFTERNOON' | 'EVENING';
   } | null>;
 }
 export interface IComplaintsRepository {

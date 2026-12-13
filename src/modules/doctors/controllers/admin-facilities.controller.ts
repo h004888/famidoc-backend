@@ -218,6 +218,37 @@ export class AdminFacilitiesController {
     return createLegalDocumentStream(bytes, contentType);
   }
 
+  @Get(':id/legal-documents')
+  @ApiParam({ name: 'id', description: 'UUID của cơ sở y tế' })
+  @ApiOperation({
+    summary: 'Danh sách toàn bộ tệp scan hồ sơ pháp lý của CSYT',
+  })
+  listLegalDocuments(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
+    return this.service.listFacilityLegalDocuments(req.user, id);
+  }
+
+  @Get(':id/legal-documents/:documentId/file')
+  @BypassTransform()
+  @ApiParam({ name: 'id', description: 'UUID của cơ sở y tế' })
+  @ApiParam({ name: 'documentId', description: 'UUID tệp scan hồ sơ pháp lý' })
+  @ApiOperation({ summary: 'Xem/tải một tệp scan hồ sơ pháp lý của CSYT' })
+  async getLegalDocumentById(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('documentId') documentId: string,
+  ) {
+    const { bytes, contentType, fileName } =
+      await this.service.getFacilityLegalDocumentById(
+        req.user,
+        documentId,
+        id,
+      );
+    return createLegalDocumentStream(bytes, contentType, fileName);
+  }
+
   @Patch(':id/verify-legal')
   @ApiOperation({
     summary: 'Quản trị viên thẩm định hồ sơ pháp lý & Kích hoạt đối tác',

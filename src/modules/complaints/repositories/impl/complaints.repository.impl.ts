@@ -189,6 +189,9 @@ export class PrismaComplaintsSession implements ComplaintsSession {
         scheduledTime: true,
         slotWindow: true,
         familyConfirmedArrivalAt: true,
+        telehealthSession: {
+          select: { doctorJoinedAt: true },
+        },
       },
     });
   }
@@ -224,6 +227,25 @@ export class PrismaComplaintsSession implements ComplaintsSession {
       data: { encounterStatus: status },
     });
     if (updated.count === 0) return false;
+    return this.applyQuotaRefundIfNeeded(refund);
+  }
+  async settlePlatformErrorEncounter(
+    encounterId: string,
+    refund: { contractId: string; encounterType: string } | null,
+  ) {
+    const updated = await this.tx.encounter.updateMany({
+      where: {
+        id: encounterId,
+        encounterStatus: { in: ['CONFIRMED', 'IN_PROGRESS', 'DISPUTED'] },
+      },
+      data: { encounterStatus: 'NO_SHOW' },
+    });
+    if (updated.count === 0) return false;
+    return this.applyQuotaRefundIfNeeded(refund);
+  }
+  private async applyQuotaRefundIfNeeded(
+    refund: { contractId: string; encounterType: string } | null,
+  ) {
     if (!refund) return true;
     // Hoàn đúng lượt đã trừ khi xác nhận ca, theo cùng quy tắc với luồng hủy/không đến của video.
     if (refund.encounterType === 'HOME_VISIT') {
@@ -380,6 +402,7 @@ export class PrismaComplaintsSession implements ComplaintsSession {
           missed.contractId,
           contract.startDate,
           effectiveContractEnd(contract),
+          isTelehealth,
         )
       : null;
 
@@ -467,6 +490,7 @@ export class PrismaComplaintsSession implements ComplaintsSession {
     contractId: string,
     contractStartDate: Date | null,
     contractEndDate: Date | null,
+    isTelehealth: boolean,
     now = new Date(),
   ): Promise<{ slotDate: Date; slotWindow: SlotWindow } | null> {
     const startUtc = resolveMakeupSearchStartDate(contractStartDate, now);
@@ -520,7 +544,9 @@ export class PrismaComplaintsSession implements ComplaintsSession {
       if (enc.contractId === contractId) contractBusyDays.add(iso);
       if (enc.doctorId === doctorId) {
         const win =
-          enc.slotWindow === 'MORNING' || enc.slotWindow === 'AFTERNOON'
+          enc.slotWindow === 'MORNING' ||
+          enc.slotWindow === 'AFTERNOON' ||
+          enc.slotWindow === 'EVENING'
             ? enc.slotWindow
             : mapTimeToSlotWindow(enc.scheduledTime);
         doctorBusySlots.add(`${iso}:${win}`);
@@ -535,7 +561,10 @@ export class PrismaComplaintsSession implements ComplaintsSession {
       if (isDayOffDate(cursor).isDayOff) continue;
       const iso = toUtcIsoDate(cursor);
       if (contractBusyDays.has(iso)) continue;
-      for (const slotWindow of ['MORNING', 'AFTERNOON'] as const) {
+      const windows: readonly SlotWindow[] = isTelehealth
+        ? ['MORNING', 'AFTERNOON', 'EVENING']
+        : ['MORNING', 'AFTERNOON'];
+      for (const slotWindow of windows) {
         if (!doctorBusySlots.has(`${iso}:${slotWindow}`)) {
           return { slotDate: cursor, slotWindow };
         }
@@ -578,10 +607,14 @@ export class PrismaComplaintsSession implements ComplaintsSession {
     const slotLabel = isTelehealth
       ? slotWindow === 'MORNING'
         ? 'khung Sáng (09:00)'
-        : 'khung Chiều (14:00)'
+        : slotWindow === 'EVENING'
+          ? 'khung Tối (19:00)'
+          : 'khung Chiều (14:00)'
       : slotWindow === 'MORNING'
         ? 'khung Sáng (08:00 - 11:30)'
-        : 'khung Chiều (13:30 - 17:30)';
+        : slotWindow === 'EVENING'
+          ? 'khung Tối (19:00 - 22:00)'
+          : 'khung Chiều (13:30 - 17:30)';
     const dateLabel = formatUtcDateVi(slotDate);
     const refText = options?.complaintCode ? ` (${options.complaintCode})` : '';
 
@@ -821,7 +854,8 @@ function resolveMakeupParticipantIds(
 }
 
 function telehealthDefaultTime(slotWindow: SlotWindow): Date {
-  const hour = slotWindow === 'MORNING' ? 9 : 14;
+  const hour =
+    slotWindow === 'MORNING' ? 9 : slotWindow === 'EVENING' ? 19 : 14;
   return new Date(Date.UTC(1970, 0, 1, hour, 0, 0, 0));
 }
 

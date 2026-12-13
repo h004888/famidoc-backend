@@ -66,6 +66,7 @@ import {
   DEFAULT_VACANCY_WEIGHT,
   MatchingConfigService,
 } from './matching-config.service';
+import { resolveAvatarUrl } from '../../../shared/utils/avatar-url.util';
 
 const DEFAULT_MAX_JEV_CANDIDATES = DEFAULT_MAX_CANDIDATES;
 
@@ -1247,7 +1248,7 @@ export class DoctorMatchingService
       totalReviews: entry.doc.totalReviews,
       remainingSlots: entry.quota.remainingSlots,
       maxPanelCapacity: entry.quota.maxCapacity,
-      avatarUrl: entry.doc.user?.avatarUrl ?? null,
+      avatarUrl: resolveAvatarUrl(entry.doc.user?.avatarUrl),
     });
 
     const toFacilitySummary = (facility: {
@@ -1652,7 +1653,7 @@ export class DoctorMatchingService
             remainingSlots,
             isQuotaFull,
             maxPanelCapacity: session.matchedDoctor.maxPanelCapacity,
-            avatarUrl: session.matchedDoctor.user?.avatarUrl ?? null,
+            avatarUrl: resolveAvatarUrl(session.matchedDoctor.user?.avatarUrl),
           }
         : null,
       facility:
@@ -1880,7 +1881,7 @@ export class DoctorMatchingService
             remainingSlots,
             isQuotaFull,
             maxPanelCapacity: queue.assignedDoctor.maxPanelCapacity,
-            avatarUrl: queue.assignedDoctor.user?.avatarUrl ?? null,
+            avatarUrl: resolveAvatarUrl(queue.assignedDoctor.user?.avatarUrl),
           }
         : null,
       facility:

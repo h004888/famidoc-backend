@@ -179,7 +179,7 @@ describe('TelehealthService - phòng Video, ghi chú bác sĩ & hoàn tất ca',
       expect((err as BaseApiException).getStatus()).toBe(409);
     });
 
-    it('cho vào sớm khi tăng TELEHEALTH_JOIN_EARLY_MINUTES (chế độ demo)', async () => {
+    it('bác sĩ mở sớm khi tăng TELEHEALTH_JOIN_EARLY_MINUTES (chế độ demo) và thông báo mời gia đình', async () => {
       process.env.TELEHEALTH_JOIN_EARLY_MINUTES = '600';
       const { date, time } = toVnDateAndTime(Date.now() + 3 * 60 * 60 * 1000);
       repo.findEncounterForTelehealth.mockResolvedValue(
@@ -194,10 +194,13 @@ describe('TelehealthService - phòng Video, ghi chú bác sĩ & hoàn tất ca',
         id: 'sess-1',
       } as any);
 
-      const res = await service.issueSessionToken('enc-1', familyActor);
+      const res = await service.issueSessionToken('enc-1', doctorActor);
       expect(res.token).toBe('jwt');
       expect(livekit.createParticipantToken).toHaveBeenCalledWith(
-        expect.objectContaining({ name: 'Nguyễn Thị Lan' }),
+        expect.objectContaining({ name: 'BS. Trần Minh' }),
+      );
+      expect(repo.createNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'TELEHEALTH_ROOM_OPENED' }),
       );
     });
 

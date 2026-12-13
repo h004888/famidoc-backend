@@ -29,6 +29,7 @@ import {
   type ContractsSession,
   type ChangeContract,
 } from '../interfaces/contracts.repository.interface';
+import { resolveAvatarUrl } from '../../../../shared/utils/avatar-url.util';
 @Injectable()
 export class ContractsRepositoryImpl implements IContractsRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -745,7 +746,7 @@ export class PrismaContractsSession implements ContractsSession {
               activeContractRow.doctor.facility?.facilityName ||
               activeContractRow.facility?.facilityName ||
               'Cơ sở y tế liên kết FamiDoc',
-            avatarUrl: activeContractRow.doctor.user?.avatarUrl ?? null,
+            avatarUrl: resolveAvatarUrl(activeContractRow.doctor.user?.avatarUrl),
             phone:
               activeContractRow.doctor.user?.phone ||
               activeContractRow.doctor.facility?.hotline ||

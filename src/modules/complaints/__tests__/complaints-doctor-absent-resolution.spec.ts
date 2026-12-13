@@ -71,10 +71,13 @@ describe('ComplaintsServiceImpl – giải phóng ca DISPUTED (B8)', () => {
   let session: jest.Mocked<ComplaintsSession>;
   let service: ComplaintsServiceImpl;
   let settleDisputedEncounter: jest.Mock;
+  let settlePlatformErrorEncounter: jest.Mock;
   let findDisputedEncounter: jest.Mock;
+  let mailer: { sendMail: jest.Mock };
 
   beforeEach(() => {
     settleDisputedEncounter = jest.fn().mockResolvedValue(true);
+    settlePlatformErrorEncounter = jest.fn().mockResolvedValue(true);
     findDisputedEncounter = jest.fn().mockResolvedValue({
       id: encounterId,
       contractId,
@@ -82,6 +85,7 @@ describe('ComplaintsServiceImpl – giải phóng ca DISPUTED (B8)', () => {
       encounterStatus: 'DISPUTED',
       doctorCompletedAt: null,
     });
+    mailer = { sendMail: jest.fn().mockResolvedValue({ messageId: 'm1' }) };
     session = {
       findContract: jest.fn(),
       encounterBelongsToContract: jest.fn(),
@@ -93,15 +97,30 @@ describe('ComplaintsServiceImpl – giải phóng ca DISPUTED (B8)', () => {
       markEncounterDisputed: jest.fn(),
       findDisputedEncounter,
       settleDisputedEncounter,
-      scheduleMakeupEncounter: jest.fn(),
+      settlePlatformErrorEncounter,
+      scheduleMakeupEncounter: jest.fn().mockResolvedValue({
+        makeupEncounterId: 'makeup-1',
+        scheduledDate: new Date('2026-12-14T00:00:00.000Z'),
+        slotWindow: 'MORNING',
+      }),
       grantMakeupGrace: jest.fn().mockResolvedValue(new Date()),
     } as jest.Mocked<ComplaintsSession>;
     const repository: IComplaintsRepository = {
       transaction: (work) => work(session),
     };
+    const mockPrisma: any = {
+      user: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'family', email: 'fam@example.com', fullName: 'Gia đình' },
+          { id: 'doctor', email: 'doc@example.com', fullName: 'Bác sĩ' },
+        ]),
+      },
+    };
     service = new ComplaintsServiceImpl(
       repository,
       {} as unknown as StorageService,
+      mockPrisma,
+      mailer,
     );
   });
 
@@ -334,6 +353,49 @@ describe('ComplaintsServiceImpl – giải phóng ca DISPUTED (B8)', () => {
       notes: 'Bù lượt khám.',
     });
     expect(session.scheduleMakeupEncounter).not.toHaveBeenCalled();
+  });
+
+  it('PLATFORM_SYSTEM_ERROR trên ca TELEHEALTH: hỗ trợ REFUND_ONLY và RESCHEDULE_MAKEUP + gửi email', async () => {
+    findDisputedEncounter.mockResolvedValue({
+      id: encounterId,
+      contractId,
+      encounterType: 'TELEHEALTH',
+      encounterStatus: 'CONFIRMED',
+      doctorCompletedAt: null,
+    });
+    session.findComplaint.mockResolvedValue(
+      complaint({
+        complaintCode: 'CMP-SYS-01',
+        complaintCategory: 'PLATFORM_SYSTEM_ERROR',
+        facilityReviewedAt: null,
+      }),
+    );
+
+    await service.resolveComplaint(adminUser, 'c', {
+      action: 'RESOLVE',
+      outcome: 'SERVICE_CORRECTION',
+      recoveryMode: 'REFUND_ONLY',
+      notes: 'Lỗi máy chủ LiveKit, hoàn lại 1 lượt cho gia đình.',
+    });
+    expect(settlePlatformErrorEncounter).toHaveBeenCalledWith(encounterId, {
+      contractId,
+      encounterType: 'TELEHEALTH',
+    });
+    expect(session.scheduleMakeupEncounter).not.toHaveBeenCalled();
+    expect(mailer.sendMail).toHaveBeenCalledWith(
+      expect.objectContaining({ to: 'fam@example.com' }),
+    );
+
+    await service.resolveComplaint(adminUser, 'c', {
+      action: 'RESOLVE',
+      outcome: 'SERVICE_CORRECTION',
+      recoveryMode: 'RESCHEDULE_MAKEUP',
+      notes: 'Lỗi kết nối, xếp buổi khám Video bù cho gia đình.',
+    });
+    expect(session.scheduleMakeupEncounter).toHaveBeenCalledWith(encounterId, {
+      complaintId: 'c0000000-0000-4000-8000-000000000001',
+      complaintCode: 'CMP-SYS-01',
+    });
   });
 });
 

@@ -1,7 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
-  IsBoolean,
   IsIn,
   IsOptional,
   IsString,
@@ -36,6 +35,10 @@ function MinTrimmedLengthWhen(
       },
     });
   };
+}
+
+function isFamilyTerminate(obj: any): boolean {
+  return obj.decision === 'REJECT' && obj.rejectAction === 'TERMINATE';
 }
 
 export class ProposeReplacementDoctorDto {
@@ -121,37 +124,41 @@ export class FamilyReplacementDecisionDto {
   termsHash?: string;
 
   @ApiPropertyOptional({
-    description: 'Lý do từ chối bác sĩ thay thế (bắt buộc khi REJECT; tùy chọn tối đa 1000 ký tự khi APPROVE)',
-    example: 'Gia đình mong muốn bác sĩ có chuyên sâu hơn về nội tim mạch',
+    enum: ['WAIT_ANOTHER', 'TERMINATE'],
+    description:
+      'Bắt buộc khi REJECT: WAIT_ANOTHER chờ CSYT đề xuất bác sĩ khác, TERMINATE chấm dứt hợp đồng ngay',
+    example: 'WAIT_ANOTHER',
   })
   @ValidateIf(
     (o: FamilyReplacementDecisionDto) =>
-      o.decision === 'REJECT' || o.reason !== undefined,
+      o.decision === 'REJECT' || o.rejectAction !== undefined,
+  )
+  @IsIn(['WAIT_ANOTHER', 'TERMINATE'], {
+    message:
+      'Khi từ chối vui lòng chọn chờ bác sĩ khác (WAIT_ANOTHER) hoặc chấm dứt hợp đồng (TERMINATE)',
+  })
+  rejectAction?: 'WAIT_ANOTHER' | 'TERMINATE';
+
+  @ApiPropertyOptional({
+    description:
+      'Lý do / ghi chú của gia đình. Bắt buộc từ 10 đến 2000 ký tự khi chấm dứt hợp đồng (TERMINATE), tùy chọn trong các trường hợp còn lại',
+    example: 'Gia đình không còn nhu cầu tiếp tục gói chăm sóc với bác sĩ khác',
+  })
+  @ValidateIf(
+    (o: FamilyReplacementDecisionDto) =>
+      isFamilyTerminate(o) || o.reason !== undefined,
   )
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,
   )
   @IsString({ message: 'Lý do / ghi chú phải là chuỗi ký tự hợp lệ' })
-  @MaxLength(1000, {
-    message: 'Lý do / ghi chú không được vượt quá 1000 ký tự',
+  @MaxLength(2000, {
+    message: 'Lý do / ghi chú không được vượt quá 2000 ký tự',
   })
-  @MinTrimmedLengthWhen(
-    (o: FamilyReplacementDecisionDto) => o.decision === 'REJECT',
-    5,
-    {
-      message: 'Khi từ chối vui lòng nêu lý do từ 5 đến 1000 ký tự',
-    },
-  )
+  @MinTrimmedLengthWhen(isFamilyTerminate, 10, {
+    message: 'Khi chấm dứt hợp đồng vui lòng nêu lý do từ 10 đến 2000 ký tự',
+  })
   reason?: string;
-
-  @ApiPropertyOptional({
-    description:
-      'Khi từ chối: true để yêu cầu CSYT đề xuất bác sĩ khác (quay lại OPEN), false để chuyển trạng thái ESCALATED_NO_REPLACEMENT',
-    default: true,
-  })
-  @IsOptional()
-  @IsBoolean()
-  requestAnotherDoctor?: boolean;
 }
 
 export class EscalateIncidentDto {
@@ -167,4 +174,46 @@ export class EscalateIncidentDto {
     message: 'Lý do chuyển xử lý tiếp phải từ 10 đến 2000 ký tự',
   })
   reason!: string;
+}
+
+export class TerminateIncidentContractDto {
+  @ApiProperty({
+    description: 'Lý do Quản trị viên chấm dứt hợp đồng từ hồ sơ sự cố',
+    example: 'Cơ sở y tế xác nhận không còn bác sĩ phù hợp để tiếp nhận',
+  })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString({ message: 'Vui lòng nhập lý do chấm dứt hợp đồng' })
+  @Length(10, 2000, {
+    message: 'Lý do chấm dứt hợp đồng phải từ 10 đến 2000 ký tự',
+  })
+  reason!: string;
+}
+
+export class WithdrawReplacementProposalDto {
+  @ApiPropertyOptional({
+    description: 'Ghi chú của Cơ sở y tế khi rút đề xuất',
+    example: 'Cơ sở muốn đề xuất bác sĩ có lịch trống phù hợp hơn',
+  })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString({ message: 'Ghi chú phải là chuỗi ký tự hợp lệ' })
+  @MaxLength(1000, { message: 'Ghi chú không được vượt quá 1000 ký tự' })
+  note?: string;
+}
+
+export class CloseIncidentDoctorResumedDto {
+  @ApiProperty({
+    description: 'Ghi chú xác nhận bác sĩ đã hồi phục và tiếp tục phụ trách',
+    example: 'Bác sĩ đã xuất viện và quay lại làm việc',
+  })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString({ message: 'Vui lòng nhập ghi chú đóng hồ sơ' })
+  @Length(5, 1000, { message: 'Ghi chú đóng hồ sơ phải từ 5 đến 1000 ký tự' })
+  note!: string;
 }

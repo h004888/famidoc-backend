@@ -1925,6 +1925,11 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
           createdAt: true,
         },
       });
+      // Gia đình chỉ nhận lời dặn đã chia sẻ, không nhận bản nháp.
+      expect(familyInclude?.consultNotes).toEqual({
+        where: { sharedAt: { not: null } },
+        select: { patientId: true, sharedAt: true },
+      });
     });
 
     it('getFamilyTimetable truyền { includeDoctorReview: true } và trả về doctorReview', async () => {

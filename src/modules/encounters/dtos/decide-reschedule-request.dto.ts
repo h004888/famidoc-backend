@@ -19,4 +19,11 @@ export class DecideRescheduleRequestDto {
   @IsString()
   @IsOptional()
   note?: string;
+
+  @ApiPropertyOptional({
+    description: 'Bí danh lý do từ chối yêu cầu đổi lịch (nếu không dùng note)',
+  })
+  @IsString()
+  @IsOptional()
+  rejectionReason?: string;
 }

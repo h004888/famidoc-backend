@@ -137,6 +137,7 @@ import { assertSigningDeadline } from '../signing-deadline';
 import { computeContractHoldExpiresAt } from '../../pricing/doctor-quota.helper';
 import { buildTierSurchargeFromSnapshot } from '../../tier-surcharge-from-snapshot';
 import { buildPricingBreakdown } from '../../contract-pricing-breakdown';
+import { terminateContractInSession } from '../../utils/contract-termination.util';
 interface TerminationConsent {
   role: SignerRole;
   userId: string;
@@ -144,6 +145,21 @@ interface TerminationConsent {
   termsHash: string;
 }
 /** Dòng "Phụ thu theo hạng" trên hợp đồng PDF, lấy từ báo giá đã chốt. */
+/** Di động 10 số (03/05/07/08/09), cố định 11 số (02x), chấp nhận tiền tố +84 thay cho 0. */
+const VN_PHONE_REGEX = /^(?:0|\+84)(?:[35789]\d{8}|2\d{9})$/;
+
+function isValidOnSiteContactName(name: string | null): name is string {
+  if (!name || name.length < 2 || name.length > 100) return false;
+  if (!/^[\p{L}\s]+$/u.test(name)) return false;
+  return (name.match(/\p{L}/gu)?.length ?? 0) >= 2;
+}
+
+/** Địa chỉ khám phải đủ dài và có chữ/số thật, không chấp nhận chuỗi ký tự vô nghĩa. */
+function isMeaningfulAddress(address: string): boolean {
+  const trimmed = address.trim();
+  return trimmed.length >= 5 && /[\p{L}\d]/u.test(trimmed);
+}
+
 function buildTierSurchargeContractLine(quote: CarePackageQuote) {
   return buildTierSurchargeFromSnapshot(quote.pricing, quote.benefits);
 }
@@ -1913,7 +1929,8 @@ export class ContractsServiceImpl
 
     if (
       dto.homeVisitAddress !== undefined &&
-      !isValidHomeVisitAddress(dto.homeVisitAddress)
+      (!isValidHomeVisitAddress(dto.homeVisitAddress) ||
+        !isMeaningfulAddress(dto.homeVisitAddress))
     ) {
       throw new BadRequestException(
         'Vui lòng nhập đầy đủ địa chỉ Khám tại nhà hợp lệ',
@@ -1977,6 +1994,17 @@ export class ContractsServiceImpl
       selectedPatients,
       initialHealthSnapshot,
     );
+    if (
+      dto.isProxyRegistration !== undefined &&
+      patientIds.length > 0 &&
+      dto.isProxyRegistration !== isProxyRegistration
+    ) {
+      throw new BadRequestException(
+        dto.isProxyRegistration
+          ? 'Hình thức "Đăng ký hộ cho người thân" không được bao gồm hồ sơ Chủ hộ trong danh sách thành viên'
+          : 'Hình thức "Trực tiếp tham gia" bắt buộc chọn hồ sơ Chủ hộ trong danh sách thành viên',
+      );
+    }
 
     const tierSurcharge = await this.resolveContractTierSurcharge(
       effectiveDoctorId ?? null,
@@ -2835,6 +2863,7 @@ export class ContractsServiceImpl
     actor: AuthenticatedUser,
     dto: CreateStaffingContractDto,
     ip: string,
+    options?: { allowPendingLegalApproval?: boolean },
   ): Promise<StaffingContractResponseDto> {
     if (actor.role !== 'ADMIN') {
       throw new ForbiddenException(
@@ -2858,7 +2887,13 @@ export class ContractsServiceImpl
         );
       }
       const facility = await session.findFacilityById(dto.facilityId);
-      if (!facility || facility.verificationStatus !== 'ACTIVE') {
+      // Luồng duyệt pháp lý tạo HĐ B2B ngay trước khi kích hoạt ACTIVE
+      // để CSYT không bao giờ ở trạng thái ACTIVE mà thiếu hợp đồng.
+      const isAllowedStatus =
+        facility?.verificationStatus === 'ACTIVE' ||
+        (options?.allowPendingLegalApproval === true &&
+          facility?.verificationStatus === 'PENDING');
+      if (!facility || !isAllowedStatus) {
         throw new BadRequestException(
           'Cơ sở y tế không tồn tại hoặc chưa được kích hoạt hoạt động',
         );
@@ -3111,6 +3146,12 @@ export class ContractsServiceImpl
           );
         }
 
+        if (this.documensoClient?.isConfigured()) {
+          throw new ConflictException(
+            'Hợp đồng nhân lực B2B đang được ký trên Documenso. Vui lòng ký trực tiếp trên Documenso thay vì ký thủ công.',
+          );
+        }
+
         const updated = session.updateStaffingContract
           ? await session.updateStaffingContract(id, {
               facilitySignedAt: new Date(),
@@ -3135,7 +3176,7 @@ export class ContractsServiceImpl
           await session.createNotification({
             userId: admin.id,
             title: 'CSYT đã ký hợp đồng B2B — Chờ Admin ký kích hoạt',
-            content: `${contract.facility.facilityName} đã ký hợp đồng B2B ${contract.contractCode}. Vui lòng ký bước 2 để kích hoạt hợp đồng.`,
+            content: `${contract.facility.facilityName} đã ký hợp đồng B2B. Vui lòng ký bước 2 để kích hoạt hợp đồng.`,
             type: 'STAFFING_CONTRACT_FACILITY_SIGNED',
             referenceId: id,
           });
@@ -3159,6 +3200,12 @@ export class ContractsServiceImpl
       if (contract.documensoEnvelopeId && !signedPdfUrl) {
         throw new BadRequestException(
           'Cần hoàn tất ký Documenso hoặc đính kèm link HTTPS của bản hợp đồng B2B đã ký.',
+        );
+      }
+
+      if (this.documensoClient?.isConfigured()) {
+        throw new ConflictException(
+          'Hợp đồng nhân lực B2B đang được ký trên Documenso. Vui lòng hoàn tất ký trên Documenso; hệ thống không hỗ trợ ký thủ công.',
         );
       }
 
@@ -5586,73 +5633,6 @@ export class ContractsServiceImpl
     return item;
   }
 
-  private async executeImmediateTermination(
-    session: ContractsSession,
-    actor: AuthenticatedUser,
-    id: string,
-    contract: ChangeContract,
-    reason: string,
-    options: { childStatus: 'CANCELLED' | 'TERMINATED' },
-  ) {
-    if (await session.hasEncounterInProgress(id))
-      throw new ConflictException(
-        'Vui lòng hoàn tất buổi khám đang diễn ra trước khi chấm dứt hợp đồng',
-      );
-    // Chấm dứt quyền dịch vụ, giải phóng panel & giữ chỗ; giữ nguyên tiền đã nhận và toàn bộ bệnh án.
-    await session.updateContractStatus(id, 'TERMINATED', reason);
-    await session.cancelUnpaidRights(id);
-    const tx = session.getTx?.();
-    if (tx && this.slotLedger?.releaseContractHolds) {
-      await this.slotLedger.releaseContractHolds(tx, id);
-    }
-    if (tx?.doctorContinuityIncident?.updateMany) {
-      await tx.doctorContinuityIncident.updateMany({
-        where: {
-          contractId: id,
-          status: {
-            in: [
-              'OPEN',
-              'PENDING_DOCTOR_ACCEPT',
-              'PENDING_FAMILY_CONSENT',
-              'ESCALATED_NO_REPLACEMENT',
-            ],
-          },
-        },
-        data: {
-          status: 'CANCELLED',
-          resolvedAt: new Date(),
-        },
-      });
-    }
-    const childRenewals =
-      (await session.findChildRenewalsBySourceId?.(id)) ?? [];
-    for (const child of childRenewals) {
-      if (
-        child.contractStatus === 'PENDING_PAYMENT' ||
-        child.contractStatus === 'PENDING_ACTIVATION'
-      ) {
-        await session.updateContractStatus(
-          child.id,
-          options.childStatus,
-          'Hủy kỳ gia hạn chờ hiệu lực do hợp đồng kỳ hiện tại bị chấm dứt',
-        );
-        await session.cancelUnpaidRights(child.id);
-        if (tx && this.slotLedger?.releaseContractHolds) {
-          await this.slotLedger.releaseContractHolds(tx, child.id);
-        }
-        await session.recordChange(
-          actor.id,
-          child,
-          'CANCEL_RENEWAL_ON_SOURCE_TERMINATION',
-          child.id,
-        );
-      }
-    }
-    if (contract.doctorId) {
-      await session.refreshDoctorPanel(contract.doctorId);
-    }
-  }
-
   private async approveContractTermination(
     session: ContractsSession,
     actor: AuthenticatedUser,
@@ -5685,13 +5665,16 @@ export class ContractsServiceImpl
       throw new ConflictException(
         'Gia đình, cơ sở y tế và bác sĩ phụ trách phải đồng ý trước khi Quản trị viên duyệt',
       );
-    await this.executeImmediateTermination(
+    await terminateContractInSession(
       session,
-      actor,
-      id,
-      contract,
-      item.reason,
-      { childStatus: 'CANCELLED' },
+      { slotLedger: this.slotLedger },
+      {
+        actor,
+        contractId: id,
+        contract,
+        reason: item.reason,
+        childStatus: 'CANCELLED',
+      },
     );
     const updated = await session.updateTermination(id, item.id, {
       status: 'APPROVED',
@@ -5742,13 +5725,16 @@ export class ContractsServiceImpl
               'Vui lòng nhập lý do hủy gói dịch vụ',
             );
           }
-          await this.executeImmediateTermination(
+          await terminateContractInSession(
             session,
-            actor,
-            id,
-            contract,
-            reason,
-            { childStatus: 'TERMINATED' },
+            { slotLedger: this.slotLedger },
+            {
+              actor,
+              contractId: id,
+              contract,
+              reason,
+              childStatus: 'TERMINATED',
+            },
           );
           await session.recordChange(
             actor.id,
@@ -5942,12 +5928,14 @@ export class ContractsServiceImpl
       };
     }
 
-    const validPhone = Boolean(
-      onSiteContactPhone && /^(0|\+84)[0-9]{8,10}$/.test(onSiteContactPhone),
-    );
-    if (!onSiteContactName || onSiteContactName.length < 2 || !validPhone) {
+    if (!isValidOnSiteContactName(onSiteContactName)) {
       throw new BadRequestException(
-        'Vui lòng nhập đầy đủ họ tên (tối thiểu 2 ký tự) và số điện thoại Việt Nam hợp lệ cho đầu mối liên hệ tại điểm khám',
+        'Họ tên người liên hệ tại điểm khám phải từ 2 đến 100 ký tự, chỉ gồm chữ cái và khoảng trắng',
+      );
+    }
+    if (!onSiteContactPhone || !VN_PHONE_REGEX.test(onSiteContactPhone)) {
+      throw new BadRequestException(
+        'Số điện thoại người liên hệ tại điểm khám không hợp lệ (di động 10 số bắt đầu bằng 03/05/07/08/09, cố định 11 số bắt đầu bằng 02, hoặc dạng +84)',
       );
     }
 
