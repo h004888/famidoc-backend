@@ -9,6 +9,7 @@ import {
   buildDocumensoContractFieldValues,
   buildDocumensoContractHtml,
   escapeHtml,
+  formatVndInWords,
   validateRealPartyContractData,
 } from '../templates/build-documenso-contract-html';
 import type { BuildDocumensoContractHtmlInput } from '../templates/build-documenso-contract-html';
@@ -18,27 +19,23 @@ describe('Documenso Four-Party Master Contract Template (VN Legal Standard)', ()
 
   it('nạp được file HTML mẫu và chứa đầy đủ thông tin 4 bên đúng quy ước A/B/C/D', () => {
     expect(html).toContain('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM');
-    expect(html).toContain(
-      '1. BÊN A (Bên sử dụng dịch vụ - Đại diện Hộ gia đình)',
-    );
-    expect(html).toContain('2. BÊN B (Cơ sở khám bệnh, chữa bệnh chủ quản)');
-    expect(html).toContain(
-      '3. BÊN C (Bác sĩ Gia đình trực tiếp phụ trách chuyên môn)',
-    );
-    expect(html).toContain('4. BÊN D (Bên cung cấp nền tảng công nghệ');
+    expect(html).toContain('BÊN A: ĐẠI DIỆN HỘ GIA ĐÌNH');
+    expect(html).toContain('BÊN B: CƠ SỞ KHÁM BỆNH, CHỮA BỆNH');
+    expect(html).toContain('BÊN C: BÁC SĨ GIA ĐÌNH PHỤ TRÁCH');
+    expect(html).toContain('BÊN D: ĐƠN VỊ VẬN HÀNH NỀN TẢNG FAMIDOC');
   });
 
   it('khai báo đầy đủ căn cứ pháp luật Việt Nam bắt buộc cho hợp đồng y tế điện tử 4 bên', () => {
     expect(html).toContain('91/2015/QH13');
+    expect(html).toContain('19/2023/QH15');
     expect(html).toContain('15/2023/QH15');
     expect(html).toContain('96/2023/NĐ-CP');
     expect(html).toContain('21/2019/TT-BYT');
     expect(html).toContain('32/2023/TT-BYT');
+    expect(html).toContain('26/2025/TT-BYT');
     expect(html).toContain('20/2023/QH15');
-    expect(html).toContain('19/2023/QH15');
     expect(html).toContain('91/2025/QH15');
-    expect(html).toContain('13/2023/NĐ-CP');
-    expect(html).toContain('https://sign.famidoc.online');
+    expect(html).toContain('356/2025/NĐ-CP');
   });
 
   it('không còn thẻ text-field hay signature-field của DocuSeal', () => {
@@ -48,143 +45,153 @@ describe('Documenso Four-Party Master Contract Template (VN Legal Standard)', ()
     expect(html).not.toContain('</signature-field>');
   });
 
-  it('chứa placeholder đủ 35 biến DOCUMENSO_FIELD_NAMES (không còn party_a_id_number)', () => {
+  it('chứa đầy đủ các placeholder mới và không còn ........ hay <!-- NEW_FIELD: -->', () => {
     expect(DOCUMENSO_FIELD_NAMES).not.toContain('party_a_id_number');
     expect(html).not.toContain('{{party_a_id_number}}');
-    expect(html).not.toContain('CCCD/Định danh');
-    for (const fieldName of DOCUMENSO_FIELD_NAMES) {
+    expect(html).not.toContain('<!-- NEW_FIELD:');
+    expect(html).not.toContain('........');
+    const requiredTemplateFields = [
+      'contract_number',
+      'created_date_vi',
+      'party_a_name',
+      'party_a_citizen_id',
+      'party_a_registration_role',
+      'care_group_name',
+      'party_a_address',
+      'party_a_phone',
+      'party_a_email',
+      'on_site_contact_summary',
+      'beneficiary_members_summary',
+      'party_b_facility_name',
+      'party_b_license_number',
+      'party_b_license_issuer',
+      'party_b_license_date',
+      'party_b_tax_code',
+      'party_b_address',
+      'party_b_representative',
+      'party_b_contact',
+      'party_c_doctor_name',
+      'party_c_academic_title_degree',
+      'party_c_clinical_tier',
+      'party_c_license_number',
+      'party_c_specialty',
+      'party_c_contact',
+      'party_d_company_name',
+      'party_d_tax_code',
+      'party_d_address',
+      'party_d_representative',
+      'party_d_contact',
+      'package_name',
+      'package_code',
+      'billing_cycle_label',
+      'duration_months',
+      'duration_days',
+      'home_visits_quota',
+      'telehealth_quota_label',
+      'member_count',
+      'included_members',
+      'max_members',
+      'base_price_vnd',
+      'extra_members',
+      'extra_member_unit_price_vnd',
+      'extra_member_total_vnd',
+      'extra_home_visit_unit_price_vnd',
+      'tier_surcharge_summary',
+      'tier_surcharge_total_vnd',
+      'total_price_vnd',
+      'total_price_words',
+      'payment_window_hours',
+      'additional_terms',
+    ];
+    for (const fieldName of requiredTemplateFields) {
       expect(html).toContain(`{{${fieldName}}}`);
     }
   });
 
-  it('bố cục đánh số phân cấp không còn danh sách dấu chấm tròn clause-list và có chống ngắt dòng', () => {
-    // Không còn <ul class="clause-list"> hay CSS .clause-list ở Điều 3–11
+  it('bố cục đánh số phân cấp dùng div.clause-item kèm break-inside: avoid', () => {
     expect(html).not.toContain('clause-list');
     expect(html).not.toContain('<ul class="clause-');
-    // Đánh số phân cấp bằng div.clause-item kèm break-inside: avoid
     expect(html).toContain('class="clause-item"');
     expect(html).toContain('class="clause-item sub"');
     expect(html).toContain('break-inside: avoid');
-    // Điều 2 đánh số liên tục 2.1 / 2.2 / 2.3
+    expect(html).toContain('<strong>1.1.');
+    expect(html).toContain('<strong>1.2.');
     expect(html).toContain('<strong>2.1.');
     expect(html).toContain('<strong>2.2.');
     expect(html).toContain('<strong>2.3.');
   });
 
-  it('đủ 4 marker chữ ký ASCII [[SIG_*]] với styling vô hình', () => {
+  it('đủ 4 marker chữ ký ASCII [[SIG_*]] xuất hiện đúng 1 lần với styling vô hình', () => {
     for (const role of DOCUMENSO_RECIPIENT_ROLES) {
       const marker = DOCUMENSO_SIGNATURE_MARKERS[role];
-      expect(html).toContain(marker);
+      const matches = html.split(marker).length - 1;
+      expect(matches).toBe(1);
     }
     expect(html).toContain(
       'font-family: monospace; font-size: 2px; color: #ffffff;',
     );
   });
 
-  it('lưới chữ ký 2x2 có min-height khoảng trống vùng ký và ghi chú đối chiếu Chứng thư xác thực', () => {
-    expect(html).toContain('grid-template-columns: 1fr 1fr');
-    expect(html).toContain('min-height: 160px');
-    expect(html).toContain('min-height: 90px');
+  it('bảng chữ ký 2x2 có chiều cao khoảng trống vùng ký chuẩn (106px) và ghi chú nhật ký Documenso', () => {
+    expect(html).toContain('table.signature-table');
+    expect(html).toContain('height: 106px');
     expect(html).toContain('class="sig-space"');
-    expect(html).toContain('Ký và đối chiếu Chứng thư xác thực');
-    expect(html).toContain('Chứng thư xác thực');
-  });
-
-  it('giải thích thuật ngữ hệ thống bằng tiếng Việt (ACTIVE, PENDING_PAYMENT, memberCount, telemedicine)', () => {
-    expect(html).toContain('GIẢI THÍCH THUẬT NGỮ');
-    expect(html).toContain('ACTIVE (Đang hiệu lực)');
-    expect(html).toContain('PENDING_PAYMENT (Chờ thanh toán)');
-    expect(html).toContain('memberCount (Số suất thành viên)');
-    expect(html).toContain('Tư vấn từ xa (telemedicine)');
-    expect(html).toContain('Điều 80 Luật Khám bệnh, chữa bệnh số 15/2023/QH15');
-  });
-
-  it('Điều 2.3 bao quát patientIds trước/sau kích hoạt, tiếp nhận 24 giờ và hoàn trả 100% trong 03 ngày làm việc', () => {
     expect(html).toContain(
-      '<strong>2.3. Cơ chế định danh thành viên (trước hoặc sau kích hoạt):</strong>',
-    );
-    expect(html).toContain('patientIds');
-    expect(html).toContain(
-      'tiếp nhận hồ sơ các thành viên được định danh trong vòng 24 giờ',
-    );
-    expect(html).toContain(
-      'hoàn trả 100% giá trị phần bị từ chối trong vòng 03 ngày làm việc',
+      'Nhật ký ký điện tử trên hệ thống Documenso và FamiDoc là một phần không tách rời',
     );
   });
 
-  it('Điều 5 có đủ khoản 5.2.b (bảo hiểm & trách nhiệm liên đới) và 5.3.b (ghi nhận tức thời thông điệp dữ liệu)', () => {
-    expect(html).toContain('<strong>5.2.b.</strong>');
+  it('Điều 1.1 dùng quy tắc ngày bắt đầu/kết thúc theo kích hoạt ACTIVE (Option A) và Điều 1.2 hỗ trợ nhiều hợp đồng theo nhóm chăm sóc', () => {
     expect(html).toContain(
-      'bảo hiểm trách nhiệm nghề nghiệp khám bệnh, chữa bệnh (KBCB)',
+      'Kể từ thời điểm Hợp đồng được kích hoạt (ACTIVE) sau khi đủ 04 chữ ký và thanh toán hợp lệ',
     );
-    expect(html).toContain('chịu trách nhiệm liên đới bồi thường');
-    expect(html).toContain('<strong>5.3.b.</strong>');
-    expect(html).toContain('ghi nhận tức thời');
-    expect(html).toContain('thông điệp dữ liệu điện tử');
+    expect(html).toContain(
+      'Sau đủ {{duration_months}} tháng ({{duration_days}} ngày) kể từ ngày kích hoạt (theo giờ Việt Nam)',
+    );
+    expect(html).not.toContain(
+      'Mỗi hộ gia đình chỉ có duy nhất một (01) Hợp đồng',
+    );
+    expect(html).toContain(
+      'Mỗi hộ gia đình có thể đăng ký và duy trì nhiều Hợp đồng chăm sóc sức khỏe gia đình độc lập',
+    );
   });
 
-  it('Điều 7.2 khóa công thức hoàn tiền cố định, không phí phạt/phụ phí, hoàn trả 05 ngày làm việc', () => {
-    expect(html).toContain(
-      '<strong>7.2. Đơn phương chấm dứt trước hạn &amp; Công thức hoàn tiền cố định',
-    );
-    expect(html).toContain(
-      '[Tổng giá trị thanh toán] trừ đi [Giá trị các lượt khám tại nhà hoặc tư vấn từ xa thực tế đã hoàn thành tính theo đơn giá niêm yết công khai của từng lượt lẻ]',
-    );
-    expect(html).toContain(
-      'không áp dụng bất kỳ khoản phí phạt hay phụ phí hành chính nào',
-    );
-    expect(html).toContain('trong vòng 05 ngày làm việc');
+  it('Điều 2–9 bao quát quy trình thanh toán VietQR/SePay, chống giao dịch ngoài hệ thống, phụ lục, bảo vệ dữ liệu và ký Documenso', () => {
+    expect(html).toContain('ĐIỀU 2: GIÁ GÓI, THANH TOÁN VÀ KÍCH HOẠT');
+    expect(html).toContain('ĐIỀU 3: LỊCH KHÁM, HỒ SƠ Y KHOA VÀ GIỚI HẠN PHẠM VI DỊCH VỤ');
+    expect(html).toContain('ĐIỀU 4: PHỤ LỤC, NÂNG CẤP VÀ GIA HẠN');
+    expect(html).toContain('ĐIỀU 5: QUYỀN VÀ NGHĨA VỤ CỦA CÁC BÊN');
+    expect(html).toContain('ĐIỀU 6: BẢO VỆ DỮ LIỆU CÁ NHÂN VÀ HỒ SƠ SỨC KHỎE');
+    expect(html).toContain('ĐIỀU 7: THỜI HẠN, CHẤM DỨT VÀ XỬ LÝ TÀI CHÍNH NGOÀI HỆ THỐNG');
+    expect(html).toContain('ĐIỀU 8: HỖ TRỢ, KHIẾU NẠI VÀ GIẢI QUYẾT TRANH CHẤP');
+    expect(html).toContain('ĐIỀU 9: KÝ ĐIỆN TỬ, THÔNG BÁO VÀ ĐIỀU KHOẢN THI HÀNH');
+    expect(html).not.toContain('ĐIỀU 10');
+    expect(html).not.toContain('ĐIỀU 11');
   });
 
-  it('Điều 10.1 bổ sung quyền chọn Trọng tài Thương mại và Điều 11 quy định điều khoản chung', () => {
-    expect(html).toContain('<strong>10.1. Giải quyết tranh chấp:</strong>');
-    expect(html).toContain('Trọng tài Thương mại theo thủ tục rút gọn');
-    expect(html).toContain('Tòa án nhân dân có thẩm quyền');
-    expect(html).toContain('ĐIỀU 11. ĐIỀU KHOẢN CHUNG');
-    expect(html).toContain('11.1. Ngôn ngữ ưu tiên');
-    expect(html).toContain(
-      'bản tiếng Việt luôn là bản có giá trị ưu tiên cao nhất',
-    );
-    expect(html).toContain('11.2. Tính độc lập từng phần');
-    expect(html).toContain('11.3. Thông báo và liên hệ chính thức');
-    expect(html).toContain('support@famidoc.online');
-  });
-
-  it('bảng giá mở rộng nhãn và hiển thị rõ công thức phụ phí thành viên bổ sung', () => {
-    expect(html).toContain('width: 42%');
-    expect(html).toContain(
-      'Phụ phí thành viên bổ sung — Công thức: [Số suất bổ sung] x [Đơn giá mỗi suất] = [Tổng phụ phí]',
-    );
-    expect(html).toContain(
-      'TỔNG GIÁ TRỊ THANH TOÁN (Giá gốc + Phụ phí thành viên bổ sung + Phụ thu theo hạng)',
-    );
+  it('bảng giá hiển thị rõ giá gốc, phụ phí vượt mức, phụ thu cấp bậc bác sĩ và tổng bằng chữ', () => {
+    expect(html).toContain('{{base_price_vnd}} VNĐ');
+    expect(html).toContain('{{extra_member_total_vnd}} VNĐ');
     expect(html).toContain('{{tier_surcharge_summary}}');
-    expect(html).toContain('{{tier_surcharge_total_vnd}}');
-    expect(html).toContain(
-      'Giá gốc gói dịch vụ (chưa gồm phụ phí thành viên bổ sung)',
-    );
+    expect(html).toContain('{{tier_surcharge_total_vnd}} VNĐ');
+    expect(html).toContain('{{total_price_vnd}} VNĐ');
+    expect(html).toContain('{{total_price_words}}');
   });
 
-  it('phần mở đầu hiển thị tiêu đề hợp đồng, số hợp đồng và ngày lập trước phần Căn cứ pháp lý', () => {
+  it('phần mở đầu hiển thị tiêu đề hợp đồng, số hợp đồng và căn cứ pháp lý đúng thứ tự', () => {
     const titleIdx = html.indexOf(
-      'HỢP ĐỒNG CUNG CẤP DỊCH VỤ CHĂM SÓC SỨC KHỎE GIA ĐÌNH (4 BÊN)',
+      'HỢP ĐỒNG DỊCH VỤ CHĂM SÓC SỨC KHỎE GIA ĐÌNH',
     );
-    const contractNoIdx = html.indexOf('<strong>Số hợp đồng:</strong>');
-    const createdDateIdx = html.indexOf('<strong>Ngày lập:</strong>');
-    const legalBasisIdx = html.indexOf('CĂN CỨ PHÁP LÝ');
+    const contractNoIdx = html.indexOf('Số: {{contract_number}}/HĐDV-FAMIDOC');
+    const legalBasisIdx = html.indexOf('class="legal-basis"');
     expect(titleIdx).toBeGreaterThan(-1);
     expect(contractNoIdx).toBeGreaterThan(titleIdx);
-    expect(createdDateIdx).toBeGreaterThan(contractNoIdx);
-    expect(legalBasisIdx).toBeGreaterThan(createdDateIdx);
+    expect(legalBasisIdx).toBeGreaterThan(contractNoIdx);
   });
 
-  it('tham chiếu điều 9 & 10 dùng tên "Documenso" thay "DocuSeal"', () => {
-    expect(html).toContain(
-      'ĐIỀU 9. CÔNG NHẬN CHỮ KÝ ĐIỆN TỬ VÀ TRÌNH TỰ KÝ KẾT TRÊN DOCUMENSO',
-    );
-    expect(html).toContain('hệ thống ký kết Documenso');
-    expect(html).toContain('ký đầu tiên trên Documenso');
-    expect(html).toContain('PDF hoàn chỉnh xuất từ Documenso');
+  it('tham chiếu điều 9 dùng tên "Documenso" thay "DocuSeal"', () => {
+    expect(html).toContain('Documenso');
+    expect(html.toLowerCase()).not.toContain('docuseal');
   });
 
   it('không còn tham chiếu "docuseal" (case-insensitive) trong template', () => {
@@ -537,5 +544,120 @@ describe('Documenso Four-Party Master Contract Template (VN Legal Standard)', ()
     expect(htmlOutput).toContain('45 Nguyễn Đình Chiểu, Quận 3, TP.HCM');
     expect(htmlOutput).toContain('Nguyễn Văn Bố (Bố) — SĐT: 0912345678');
     expect(htmlOutput).toContain('1. Nguyễn Văn Bố (Bố); 2. Trần Thị Mẹ (Mẹ)');
+  });
+
+  it('formatVndInWords chuyển đổi chính xác số tiền VNĐ sang chữ tiếng Việt', () => {
+    expect(formatVndInWords(0)).toBe('Không đồng');
+    expect(formatVndInWords(500000)).toBe('Năm trăm nghìn đồng');
+    expect(formatVndInWords(2500000)).toBe('Hai triệu năm trăm nghìn đồng');
+    expect(formatVndInWords(15000000)).toBe('Mười lăm triệu đồng');
+    expect(formatVndInWords(1005000)).toBe('Một triệu không trăm linh năm nghìn đồng');
+    expect(formatVndInWords(1000000000)).toBe('Một tỷ đồng');
+  });
+
+  it('điền đầy đủ 12 trường mới khi dữ liệu Prisma đầy đủ và không còn {{...}} hay ........', () => {
+    const htmlOutput = buildDocumensoContractHtml(
+      buildMinimalContractInput({
+        pkg: {
+          packageName: 'Gói Gia Đình Cao Cấp',
+          lineageCode: 'FAM-VIP',
+          includedMembers: 4,
+          maxMembers: 6,
+          periodicVisitsQuota: 12,
+          telehealthQuota: 0,
+          videoQuotaPolicy: 'CONTRACT',
+          homeVisitUnitPrice: 450000,
+        },
+        family: {
+          familyCode: 'FAM-99',
+          address: '10 Lê Duẩn, Q.1, TP.HCM',
+          representativeUser: {
+            fullName: 'Nguyễn Văn An',
+            email: 'an.nguyen@example.com',
+            phone: '0901234567',
+            citizenId: '079090001234',
+          },
+        },
+        facility: {
+          facilityName: 'Phòng khám Đa khoa Tâm An',
+          licenseNumber: '1234/HCM-GPHĐ',
+          licenseIssuer: 'Sở Y tế TP.HCM',
+          licenseDate: new Date('2023-05-10'),
+          taxCode: '0309988776',
+          address: '88 Hai Bà Trưng, Q.1, TP.HCM',
+          representativeName: 'BS. Nguyễn Minh Tâm',
+        },
+        doctor: {
+          doctorName: 'PGS. TS. Trần Quốc Tuấn',
+          academicTitle: 'Phó Giáo sư',
+          doctorDegree: 'TS',
+          clinicalTier: 'SENIOR',
+          licenseNumber: '009876/BYT-CCHN',
+          specialty: 'Y học gia đình',
+        },
+      }),
+    );
+
+    expect(htmlOutput).toContain('079090001234');
+    expect(htmlOutput).toContain('Sở Y tế TP.HCM');
+    expect(htmlOutput).toContain('10/05/2023');
+    expect(htmlOutput).toContain('0309988776');
+    expect(htmlOutput).toContain('Phó Giáo sư / Tiến sĩ Y khoa');
+    expect(htmlOutput).toContain('Bác sĩ cao cấp (Senior)');
+    expect(htmlOutput).toContain('Không giới hạn lượt tư vấn từ xa (Video)');
+    expect(htmlOutput).toContain('Tối đa cho phép: 6 suất');
+    expect(htmlOutput).toContain('450.000 VNĐ / lượt');
+    expect(htmlOutput).toContain('Mười lăm triệu đồng');
+    expect(htmlOutput).not.toMatch(/\{\{[^}]+\}\}/);
+    expect(htmlOutput).not.toMatch(/\.\.\.\.\.\./);
+  });
+
+  it('fallback an toàn khi các trường mới bị null và validateRealPartyContractData không chặn bản ghi cũ', () => {
+    const input = buildMinimalContractInput({
+      pkg: {
+        packageName: 'Gói Tiêu Chuẩn',
+        lineageCode: 'FAM-STD',
+        includedMembers: 3,
+        maxMembers: null,
+        periodicVisitsQuota: 4,
+        telehealthQuota: 6,
+        videoQuotaPolicy: null,
+        homeVisitUnitPrice: null,
+      },
+      family: {
+        familyCode: 'FAM-LEGACY',
+        address: 'Hà Nội',
+        representativeUser: {
+          fullName: 'Trần Văn Bình',
+          email: 'binh@example.com',
+          phone: '0911223344',
+          citizenId: null,
+        },
+      },
+      facility: {
+        facilityName: 'Phòng khám Bình An',
+        licenseNumber: '999/BYT',
+        licenseIssuer: null,
+        licenseDate: null,
+        taxCode: null,
+        address: 'Hà Nội',
+        representativeName: 'BS. Lê Văn C',
+      },
+      doctor: null,
+    });
+
+    const values = buildDocumensoContractFieldValues(input);
+    expect(values.party_a_citizen_id).toBe('Chưa cập nhật');
+    expect(values.party_b_license_issuer).toBe('Bộ Y tế / Sở Y tế có thẩm quyền');
+    expect(values.party_b_license_date).toBe('Chưa cập nhật');
+    expect(values.party_b_tax_code).toBe('Chưa cập nhật');
+    expect(values.extra_home_visit_unit_price_vnd).toBe('Theo bảng giá niêm yết');
+
+    const validation = validateRealPartyContractData(values);
+    expect(validation.valid).toBe(true);
+
+    const htmlOutput = buildDocumensoContractHtml(input);
+    expect(htmlOutput).not.toMatch(/\{\{[^}]+\}\}/);
+    expect(htmlOutput).not.toMatch(/\.\.\.\.\.\./);
   });
 });

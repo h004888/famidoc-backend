@@ -465,8 +465,11 @@ export class ContractsServiceImpl
           packageName: pkg.packageName,
           lineageCode: pkg.packageCode ?? 'FAMIDOC',
           includedMembers: pkg.includedMembers,
+          maxMembers: pkg.maxMembers ?? null,
           periodicVisitsQuota: pkg.periodicVisitsQuota,
           telehealthQuota: pkg.telehealthQuota,
+          videoQuotaPolicy: pkg.videoQuotaPolicy ?? null,
+          homeVisitUnitPrice: pkg.homeVisitUnitPrice ?? null,
           description: pkg.description,
         },
         pricing: {
