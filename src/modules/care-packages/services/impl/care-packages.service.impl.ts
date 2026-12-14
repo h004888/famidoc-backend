@@ -270,7 +270,10 @@ export class CarePackagesServiceImpl {
           CarePackageStatus.ACTIVE,
         );
       } catch (err) {
-        if (attempt === 4) throw err;
+        const isCodeConflict =
+          err instanceof BusinessConflictException &&
+          err.errorCode === CarePackageErrorCode.CARE_PACKAGE_CODE_EXISTS;
+        if (!isCodeConflict || attempt === 4) throw err;
       }
     }
     throw new BusinessConflictException(
@@ -309,20 +312,36 @@ export class CarePackagesServiceImpl {
       current.status === CarePackageStatus.ACTIVE,
     );
 
-    // BE-P09: gói đang bán mà đổi giá/hạn mức → tạo phiên bản mới (DRAFT),
-    // giữ nguyên dòng cũ để hợp đồng đã ký vẫn tham chiếu giá cũ.
+    // BE-P09: gói đang bán mà đổi giá/hạn mức/kỳ hạn/quy mô → tạo phiên bản mới
+    // và xuất bản ngay (đưa bản cũ sang DEPRECATED) để hợp đồng đã ký giữ nguyên giá cũ
+    // mà danh mục Admin vẫn cập nhật tức thì.
+    const quotasChanged =
+      changes.quotas !== undefined &&
+      (changes.quotas.homeVisits !== current.quotas.homeVisits ||
+        changes.quotas.videoConsultations !== current.quotas.videoConsultations);
     const affectsPrice =
-      changes.priceVnd !== undefined ||
-      changes.additionalMemberMonthlyPriceVnd !== undefined ||
-      changes.quotas !== undefined;
+      (changes.priceVnd !== undefined && changes.priceVnd !== current.priceVnd) ||
+      (changes.additionalMemberMonthlyPriceVnd !== undefined &&
+        changes.additionalMemberMonthlyPriceVnd !==
+          current.additionalMemberMonthlyPriceVnd) ||
+      (changes.homeVisitUnitPriceVnd !== undefined &&
+        changes.homeVisitUnitPriceVnd !== current.homeVisitUnitPriceVnd) ||
+      (changes.durationMonths !== undefined &&
+        changes.durationMonths !== current.durationMonths) ||
+      (changes.includedMembers !== undefined &&
+        changes.includedMembers !== current.includedMembers) ||
+      (changes.maxMembers !== undefined &&
+        changes.maxMembers !== current.maxMembers) ||
+      quotasChanged;
     if (current.status === CarePackageStatus.ACTIVE && affectsPrice) {
       const latest = await this.repository.findLatestByCode(current.code);
-      return this.insertPackage(
+      const draft = await this.insertPackage(
         current.code,
         (latest?.version ?? current.version) + 1,
         merged,
         CarePackageStatus.DRAFT,
       );
+      return this.repository.publish(draft.id);
     }
 
     return this.repository.updateDraft(id, {
