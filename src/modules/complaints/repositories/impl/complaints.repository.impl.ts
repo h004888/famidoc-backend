@@ -282,6 +282,7 @@ export class PrismaComplaintsSession implements ComplaintsSession {
         makeupGraceUntil: true,
         familyUnit: { select: { representativeUserId: true } },
         doctor: { select: { userId: true, doctorName: true } },
+        facility: { select: { userId: true, facilityName: true } },
       },
     });
     if (!contract) return null;
@@ -343,6 +344,20 @@ export class PrismaComplaintsSession implements ComplaintsSession {
         referenceId: refId,
       });
     }
+    const facilityUserId = contract.facility?.userId;
+    if (
+      facilityUserId &&
+      facilityUserId !== repId &&
+      facilityUserId !== doctorUserId
+    ) {
+      notifications.push({
+        userId: facilityUserId,
+        title: 'Được gia hạn thời gian khám bù',
+        content: `${content} Gia đình: ${contract.careGroupName?.trim() || 'Hộ gia đình'}${contract.doctor?.doctorName ? `, bác sĩ phụ trách: ${contract.doctor.doctorName}` : ''}. Vui lòng phối hợp để bác sĩ và gia đình thống nhất lịch khám bù.`,
+        type: 'COMPLAINT',
+        referenceId: refId,
+      });
+    }
     if (notifications.length > 0) {
       await this.tx.notification.createMany({ data: notifications });
     }
@@ -379,6 +394,7 @@ export class PrismaComplaintsSession implements ComplaintsSession {
             servicePackage: { select: { videoQuotaPolicy: true } },
             familyUnit: { select: { representativeUserId: true } },
             doctor: { select: { userId: true, doctorName: true } },
+            facility: { select: { userId: true, facilityName: true } },
             members: {
               select: { patientId: true },
             },
@@ -640,6 +656,20 @@ export class PrismaComplaintsSession implements ComplaintsSession {
         referenceId: makeupEncounterId,
       });
     }
+    const facilityUserId = contract.facility?.userId;
+    if (
+      facilityUserId &&
+      facilityUserId !== repId &&
+      facilityUserId !== doctorUserId
+    ) {
+      notifications.push({
+        userId: facilityUserId,
+        title: 'Lịch khám bù đã được tự động xếp',
+        content: `Hợp đồng #${code} (${familyName})${refText}: Hệ thống đã xếp lịch ${typeLabel} bù với ${doctorName} vào ${slotLabel} ngày ${dateLabel}.`,
+        type: 'ENCOUNTER_CONFIRMED',
+        referenceId: makeupEncounterId,
+      });
+    }
     if (notifications.length > 0) {
       await this.tx.notification.createMany({ data: notifications });
     }
@@ -673,6 +703,20 @@ export class PrismaComplaintsSession implements ComplaintsSession {
         userId: doctorUserId,
         title: 'Chưa xếp được lịch khám bù tự động — đã hoàn lượt',
         content: `Hợp đồng #${code} (${familyName})${refText}: Chưa có khung giờ trống phù hợp để hệ thống xếp lịch ${typeLabel} bù tự động. Lượt khám đã được hoàn lại vào hợp đồng.`,
+        type: 'COMPLAINT',
+        referenceId: refId,
+      });
+    }
+    const facilityUserId = contract.facility?.userId;
+    if (
+      facilityUserId &&
+      facilityUserId !== repId &&
+      facilityUserId !== doctorUserId
+    ) {
+      notifications.push({
+        userId: facilityUserId,
+        title: 'Chưa xếp được lịch khám bù tự động — đã hoàn lượt',
+        content: `Hợp đồng #${code} (${familyName})${refText}: Chưa có khung giờ trống để hệ thống xếp lịch ${typeLabel} bù tự động. Lượt khám đã được hoàn lại vào hợp đồng; vui lòng phối hợp bác sĩ và gia đình chọn lịch mới.`,
         type: 'COMPLAINT',
         referenceId: refId,
       });
@@ -839,6 +883,7 @@ type MakeupContractNotifyTarget = {
   careGroupName: string | null;
   familyUnit: { representativeUserId: string } | null;
   doctor: { userId: string; doctorName: string } | null;
+  facility?: { userId: string; facilityName: string | null } | null;
 };
 
 function resolveMakeupParticipantIds(

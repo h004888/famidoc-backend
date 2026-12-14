@@ -902,7 +902,7 @@ export class PublicServiceImpl implements IPublicService {
   }
 
   async getPublicDoctorDetail(id: string): Promise<PublicDoctorDetailDto> {
-    const [doctor, packages, careItems, reviewRows] =
+    const [doctor, packages, careItems] =
       await this.fetchPublicDoctorDetailSources(id);
 
     if (!doctor || doctor.onboardingStatus !== 'ACTIVE') {
@@ -915,9 +915,6 @@ export class PublicServiceImpl implements IPublicService {
     const totalReviews = doctor.totalReviews ?? doctor._count?.reviews ?? 0;
     const ratingAvg = totalReviews > 0 ? Number(doctor.ratingAvg) : null;
     const formattedCarePackages = this.formatDoctorCarePackages(packages);
-    const reviewItems = reviewRows
-      .filter((row) => (row.reviewComment || '').trim().length > 0)
-      .map((row) => this.mapReviewRow(row));
 
     const heldMap =
       typeof this.prisma.medicalContract?.findMany === 'function'
@@ -1004,7 +1001,8 @@ export class PublicServiceImpl implements IPublicService {
       reviews: {
         ratingAvg,
         totalReviews,
-        items: reviewItems,
+        // Nội dung từng đánh giá không còn công khai; chỉ Admin và CSYT xem qua endpoint có phân quyền.
+        items: [],
       },
     };
   }
@@ -1082,33 +1080,6 @@ export class PublicServiceImpl implements IPublicService {
           description: true,
           icon: true,
           sortOrder: true,
-        },
-      }),
-      this.prisma.doctorReview.findMany({
-        where: { doctorId: id, reviewComment: { not: null } },
-        orderBy: { createdAt: 'desc' },
-        take: 5,
-        select: {
-          id: true,
-          ratingStars: true,
-          reviewComment: true,
-          createdAt: true,
-          encounter: {
-            select: {
-              contract: {
-                select: {
-                  homeVisitAddress: true,
-                  servicePackage: { select: { packageName: true } },
-                },
-              },
-            },
-          },
-          familyUnit: {
-            select: {
-              homeAddress: true,
-              representativeUser: { select: { fullName: true } },
-            },
-          },
         },
       }),
     ]);
@@ -1322,25 +1293,6 @@ export class PublicServiceImpl implements IPublicService {
     }
   }
 
-  private maskPatientName(fullName?: string | null): string {
-    const trimmed = (fullName || '').trim();
-    if (!trimmed) {
-      return 'Hội viên gia đình';
-    }
-
-    const tokens = trimmed.split(/\s+/).filter(Boolean);
-    if (tokens.length === 1) {
-      return `${tokens[0].charAt(0).toUpperCase()}.`;
-    }
-
-    const [first, ...rest] = tokens;
-    const initials = rest
-      .map((token) => `${token.charAt(0).toUpperCase()}.`)
-      .join(' ');
-
-    return `${first} ${initials}`.trim();
-  }
-
   private extractDistrict(homeAddress?: string | null): string | null {
     if (!homeAddress) {
       return null;
@@ -1356,38 +1308,6 @@ export class PublicServiceImpl implements IPublicService {
     }
 
     return parts.length >= 2 ? parts[parts.length - 2] : parts[0];
-  }
-
-  private mapReviewRow(row: {
-    id: string;
-    ratingStars: number;
-    reviewComment: string | null;
-    createdAt: Date;
-    encounter?: {
-      contract?: {
-        homeVisitAddress?: string | null;
-        servicePackage?: { packageName: string } | null;
-      } | null;
-    } | null;
-    familyUnit?: {
-      homeAddress?: string | null;
-      representativeUser?: { fullName?: string | null } | null;
-    } | null;
-  }): PublicDoctorReviewPreviewItemDto {
-    return {
-      id: row.id,
-      patientDisplayName: this.maskPatientName(
-        row.familyUnit?.representativeUser?.fullName,
-      ),
-      ratingStars: row.ratingStars,
-      comment: row.reviewComment,
-      packageName: row.encounter?.contract?.servicePackage?.packageName ?? null,
-      district: this.extractDistrict(
-        row.encounter?.contract?.homeVisitAddress ||
-        row.familyUnit?.homeAddress,
-      ),
-      reviewedAt: row.createdAt,
-    };
   }
 
   async submitConsultationRequest(
@@ -1428,94 +1348,6 @@ export class PublicServiceImpl implements IPublicService {
       message:
         'Yêu cầu tư vấn của bạn đã được tiếp nhận thành công. Đội ngũ bác sĩ và nhân viên y tế FamiDoc sẽ liên hệ tư vấn trong thời gian sớm nhất.',
       submittedAt,
-    };
-  }
-
-  async getDoctorReviews(
-    id: string,
-    query: LookupDoctorReviewsQueryDto,
-  ): Promise<PublicDoctorReviewsResponseDto> {
-    const doctor = await this.prisma.doctor.findUnique({
-      where: { id },
-      select: {
-        id: true,
-        onboardingStatus: true,
-      },
-    });
-
-    if (!doctor || doctor.onboardingStatus !== 'ACTIVE') {
-      throw new NotFoundException(
-        'Không tìm thấy bác sĩ hoặc bác sĩ chưa được kích hoạt',
-      );
-    }
-
-    const page = Math.max(1, query.page || 1);
-    const limit = Math.min(50, Math.max(1, query.limit || 5));
-    const skip = (page - 1) * limit;
-
-    const where: any = {
-      doctorId: id,
-    };
-
-    if (query.rating) {
-      where.ratingStars = query.rating;
-    }
-
-    const [total, reviews] = await Promise.all([
-      this.prisma.doctorReview.count({ where }),
-      this.prisma.doctorReview.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: { createdAt: 'desc' },
-        select: {
-          id: true,
-          ratingStars: true,
-          reviewComment: true,
-          createdAt: true,
-          encounter: {
-            select: {
-              contract: {
-                select: {
-                  homeVisitAddress: true,
-                  servicePackage: { select: { packageName: true } },
-                },
-              },
-            },
-          },
-          familyUnit: {
-            select: {
-              homeAddress: true,
-              representativeUser: { select: { fullName: true } },
-            },
-          },
-        },
-      }),
-    ]);
-
-    const items: PublicDoctorReviewItemDto[] = reviews.map((r) => ({
-      id: r.id,
-      patientDisplayName: this.maskPatientName(
-        r.familyUnit?.representativeUser?.fullName,
-      ),
-      ratingStars: r.ratingStars,
-      comment: r.reviewComment,
-      packageName: r.encounter?.contract?.servicePackage?.packageName ?? null,
-      district: this.extractDistrict(
-        (r.encounter?.contract as { homeVisitAddress?: string | null } | null)
-          ?.homeVisitAddress || r.familyUnit?.homeAddress,
-      ),
-      createdAt: r.createdAt,
-    }));
-
-    return {
-      items,
-      meta: {
-        total,
-        page,
-        limit,
-        totalPages: Math.ceil(total / limit) || 1,
-      },
     };
   }
 

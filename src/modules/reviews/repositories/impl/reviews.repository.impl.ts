@@ -55,6 +55,60 @@ class PrismaReviewsSession implements ReviewsSession {
       },
     });
   }
+  async findDoctorFacilityId(doctorId: string) {
+    const doctor = await this.tx.doctor.findUnique({
+      where: { id: doctorId },
+      select: { facilityId: true },
+    });
+    return doctor ? (doctor.facilityId ?? null) : undefined;
+  }
+  async findFacilityIdByUserId(userId: string) {
+    const facility = await this.tx.healthcareFacility.findUnique({
+      where: { userId },
+      select: { id: true },
+    });
+    return facility?.id ?? null;
+  }
+  async listDoctorReviewsDetailed(
+    doctorId: string,
+    options: { skip: number; take: number; rating?: number },
+  ) {
+    const where: Prisma.DoctorReviewWhereInput = {
+      doctorId,
+      ...(options.rating ? { ratingStars: options.rating } : {}),
+    };
+    const [total, rows] = await Promise.all([
+      this.tx.doctorReview.count({ where }),
+      this.tx.doctorReview.findMany({
+        where,
+        skip: options.skip,
+        take: options.take,
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          encounterId: true,
+          ratingStars: true,
+          reviewComment: true,
+          createdAt: true,
+          familyUnit: {
+            select: { representativeUser: { select: { fullName: true } } },
+          },
+          encounter: {
+            select: {
+              contract: {
+                select: {
+                  contractNumber: true,
+                  careGroupName: true,
+                  servicePackage: { select: { packageName: true } },
+                },
+              },
+            },
+          },
+        },
+      }),
+    ]);
+    return { total, rows };
+  }
   async recordReviewAudit(
     actorId: string,
     reviewId: string,

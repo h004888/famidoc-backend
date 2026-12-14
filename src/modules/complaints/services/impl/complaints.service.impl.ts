@@ -1408,6 +1408,7 @@ export class ComplaintsServiceImpl implements IComplaintsService {
   ) {
     const repId = item.contract?.familyUnit?.representativeUserId;
     const doctorUserId = item.contract?.doctor?.userId;
+    const facilityUserId = item.contract?.facility?.userId;
     const typeLabel =
       encounterType === 'TELEHEALTH' ? 'Tư vấn Video' : 'Khám tại nhà';
     if (makeup) {
@@ -1444,6 +1445,16 @@ export class ComplaintsServiceImpl implements IComplaintsService {
               : '/doctor/timetable',
         });
       }
+      if (facilityUserId && facilityUserId !== repId && facilityUserId !== doctorUserId) {
+        emailQueue.push({
+          userId: facilityUserId,
+          title: `Lịch ${typeLabel} bù mới đã được xếp`,
+          content: `Khiếu nại ${item.complaintCode}: Hệ thống đã xếp lịch ${typeLabel} bù mới cho hợp đồng của cơ sở vào ${slotText} ngày ${dateStr}.`,
+          type: 'ENCOUNTER_CONFIRMED',
+          referenceId: makeup.makeupEncounterId,
+          actionPath: '/facility/coordination',
+        });
+      }
     } else if (repId) {
       emailQueue.push({
         userId: repId,
@@ -1453,6 +1464,16 @@ export class ComplaintsServiceImpl implements IComplaintsService {
         referenceId: item.id,
         actionPath: '/family/appointments',
       });
+      if (facilityUserId && facilityUserId !== repId && facilityUserId !== doctorUserId) {
+        emailQueue.push({
+          userId: facilityUserId,
+          title: `Đã hoàn +1 lượt ${typeLabel} vào hợp đồng`,
+          content: `Khiếu nại ${item.complaintCode}: Hệ thống đã hoàn +1 lượt ${typeLabel} vào hợp đồng; vui lòng phối hợp bác sĩ và gia đình đặt lịch mới.`,
+          type: 'COMPLAINT',
+          referenceId: item.id,
+          actionPath: '/facility/coordination',
+        });
+      }
     }
   }
 
