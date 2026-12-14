@@ -337,6 +337,42 @@ describe('Video Consultation Booking & Approval Lifecycle', () => {
     );
   });
 
+  it('Admin remindWrapUp: gửi thông báo cho bác sĩ khi ca còn chờ hồ sơ, từ chối ca đã hoàn tất hoặc người không phải Admin', async () => {
+    const encounter = {
+      id: 'enc-w-1',
+      encounterStatus: EncounterStatus.PENDING_RECORD,
+      doctor: { user: { id: 'user-doc' } },
+    };
+    const { service, session } = buildService({
+      findEncounter: jest.fn().mockResolvedValue(encounter),
+    });
+    const res = await service.remindWrapUp(
+      { id: 'admin-1', role: 'ADMIN' } as any,
+      'enc-w-1',
+    );
+    expect(res).toEqual({ ok: true });
+    expect(session.createNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'user-doc',
+        type: 'ENCOUNTER_WRAP_UP_REMINDER',
+        referenceId: 'enc-w-1',
+      }),
+    );
+
+    const { service: doneSvc } = buildService({
+      findEncounter: jest.fn().mockResolvedValue({
+        ...encounter,
+        encounterStatus: EncounterStatus.COMPLETED,
+      }),
+    });
+    await expect(
+      doneSvc.remindWrapUp({ id: 'admin-1', role: 'ADMIN' } as any, 'enc-w-1'),
+    ).rejects.toThrow('Chỉ nhắc được các ca khám đang chờ hoàn tất hồ sơ.');
+    await expect(
+      service.remindWrapUp({ id: 'u', role: 'DOCTOR' } as any, 'enc-w-1'),
+    ).rejects.toThrow('Chỉ Quản trị viên');
+  });
+
   it('Admin recoverVideoEncounter: REFUND_ONLY hoàn +1 lượt và RESCHEDULE_MAKEUP tạo buổi Video bù + gửi email cả 2 bên', async () => {
     const baseRecoverEncounter = {
       id: 'enc-err-1',
