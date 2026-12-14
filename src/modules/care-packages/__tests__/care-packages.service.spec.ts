@@ -172,7 +172,7 @@ describe('CarePackagesServiceImpl', () => {
     });
     expect(updated.additionalMemberMonthlyPriceVnd).toBe(0);
     expect(updated.priceVnd).toBe(item.priceVnd);
-    await expect(service.update(item.id, {})).rejects.toBeInstanceOf(
+    await expect(service.update(updated.id, {})).rejects.toBeInstanceOf(
       BaseApiException,
     );
   });
@@ -196,28 +196,31 @@ describe('CarePackagesServiceImpl', () => {
     expect((await service.getAdmin(item.id)).quotas.homeVisits).toBe(1);
   });
 
-  it('sửa giá gói ACTIVE → tạo phiên bản mới DRAFT, gói cũ giữ nguyên giá (BE-P09)', async () => {
+  it('sửa giá gói ACTIVE → tạo phiên bản mới ACTIVE và chuyển bản cũ sang DEPRECATED để giữ giá hợp đồng (BE-P09)', async () => {
     const item = await service.create(makeInput());
     const updated = await service.update(item.id, { priceVnd: 1_100_000 });
 
     expect(updated.id).not.toBe(item.id);
     expect(updated.version).toBe(item.version + 1);
-    expect(updated.status).toBe('DRAFT');
+    expect(updated.status).toBe('ACTIVE');
     expect(updated.priceVnd).toBe(1_100_000);
 
-    // Gói ACTIVE cũ không bị ghi đè và vẫn là bản đang bán.
+    // Gói cũ giữ nguyên giá và chuyển sang DEPRECATED để hợp đồng đã ký không bị đổi giá.
     const old = await service.getAdmin(item.id);
     expect(old.priceVnd).toBe(1_000_000);
-    expect(old.status).toBe('ACTIVE');
+    expect(old.status).toBe('DEPRECATED');
     const publicList = await service.listPublic({ page: 1, limit: 20 });
     expect(publicList.total).toBe(1);
-    expect(publicList.items[0].id).toBe(item.id);
+    expect(publicList.items[0].id).toBe(updated.id);
   });
 
-  it('sửa mô tả gói ACTIVE không đổi giá → vẫn cập nhật tại chỗ', async () => {
+  it('sửa mô tả gói ACTIVE dù gửi kèm giá/hạn mức không đổi → vẫn cập nhật tại chỗ', async () => {
     const item = await service.create(makeInput());
     const updated = await service.update(item.id, {
       description: 'Mô tả mới cho gói đang bán.',
+      priceVnd: item.priceVnd,
+      additionalMemberMonthlyPriceVnd: item.additionalMemberMonthlyPriceVnd,
+      quotas: { ...item.quotas },
     });
     expect(updated.id).toBe(item.id);
     expect(updated.version).toBe(item.version);

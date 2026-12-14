@@ -465,9 +465,9 @@ export class PublicServiceImpl implements IPublicService {
       },
       sampleTerms: {
         rescheduleNoticeHours:
-          'Chính sách đổi lịch hẹn: Thông báo trước tối thiểu 4 giờ (CFG-07) trước giờ khám dự kiến.',
+          'Chính sách đổi lịch hẹn: Thông báo trước tối thiểu 4 giờ trước giờ khám dự kiến.',
         cancellationPolicy:
-          'Chính sách chấm dứt hợp đồng: Được quyền yêu cầu hủy gói và hoàn tiền theo chính sách trọng tài và điều khoản hợp đồng dịch vụ y tế (UC-19, UC-38).',
+          'Chính sách chấm dứt hợp đồng: Được quyền yêu cầu hủy gói và hoàn tiền theo chính sách trọng tài và điều khoản hợp đồng dịch vụ y tế.',
         dataPrivacyPolicy:
           'Bảo mật y tế: Toàn bộ hồ sơ bệnh án điện tử và dữ liệu lâm sàng được bảo mật theo tiêu chuẩn ISO 27799:2016 và Nghị định 13/2023/NĐ-CP.',
       },
