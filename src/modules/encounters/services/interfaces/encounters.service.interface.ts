@@ -134,4 +134,8 @@ export interface IEncountersService {
     encounterId: string,
     dto: RecoverVideoEncounterDto,
   ): Promise<unknown>;
+  remindWrapUp(
+    actor: AuthenticatedUser,
+    encounterId: string,
+  ): Promise<{ ok: boolean }>;
 }

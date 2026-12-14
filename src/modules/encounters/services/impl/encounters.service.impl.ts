@@ -4340,6 +4340,53 @@ export class EncountersServiceImpl implements IEncountersService {
     });
   }
 
+  async remindWrapUp(
+    actor: AuthenticatedUser,
+    encounterId: string,
+  ): Promise<{ ok: boolean }> {
+    if (actor.role !== 'ADMIN') {
+      throw new ForbiddenException(
+        'Chỉ Quản trị viên mới có quyền nhắc bác sĩ hoàn tất hồ sơ.',
+      );
+    }
+
+    return this.runNotifiedTransaction(async (session) => {
+      const encounter = await session.findEncounter(encounterId);
+      if (!encounter) {
+        throw new NotFoundException('Không tìm thấy ca khám.');
+      }
+      const openStatuses: EncounterStatus[] = [
+        EncounterStatus.IN_PROGRESS,
+        EncounterStatus.PENDING_RECORD,
+        EncounterStatus.WRAP_UP,
+      ];
+      if (!openStatuses.includes(encounter.encounterStatus)) {
+        throw new ConflictException(
+          'Chỉ nhắc được các ca khám đang chờ hoàn tất hồ sơ.',
+        );
+      }
+      const doctorUserId = encounter.doctor?.user?.id;
+      if (!doctorUserId) {
+        throw new NotFoundException('Không tìm thấy bác sĩ phụ trách ca khám.');
+      }
+
+      await session.createNotification({
+        userId: doctorUserId,
+        title: 'Nhắc hoàn tất hồ sơ ca khám',
+        content:
+          'Quản trị viên nhắc bạn hoàn tất hồ sơ bệnh án của ca khám còn tồn đọng.',
+        type: 'ENCOUNTER_WRAP_UP_REMINDER',
+        referenceId: encounter.id,
+      });
+      await session.createAuditLog(
+        actor.id,
+        'REMIND_ENCOUNTER_WRAP_UP',
+        encounterId,
+      );
+      return { ok: true };
+    });
+  }
+
   async recoverVideoEncounter(
     actor: AuthenticatedUser,
     encounterId: string,

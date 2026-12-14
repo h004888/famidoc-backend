@@ -252,31 +252,16 @@ describe('PublicDoctorDetail (real data contract)', () => {
     expect(prisma.platformCareItem.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { isActive: true } }),
     );
-    expect(prisma.doctorReview.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ take: 5 }),
-    );
+    // Nội dung từng đánh giá không còn công khai.
+    expect(prisma.doctorReview.findMany).not.toHaveBeenCalled();
   });
 
-  it('masks patient names, keeps only reviews with content and uses the encounter package', async () => {
+  it('chỉ công khai điểm trung bình và tổng số đánh giá, không trả nội dung từng đánh giá', async () => {
     const result = await service.getPublicDoctorDetail(doctorId);
 
-    expect(result.reviews.items).toHaveLength(1);
-    expect(result.reviews.items[0]).toMatchObject({
-      id: 'review-1',
-      patientDisplayName: 'Nguyễn V. A.',
-      ratingStars: 5,
-      comment: 'Bác sĩ rất tận tâm.',
-      packageName: 'Gói Đồng Hành',
-      district: 'Quận 7',
-    });
+    expect(result.reviews.items).toEqual([]);
     expect(result.reviews.ratingAvg).toBe(4.96);
     expect(result.reviews.totalReviews).toBe(384);
-  });
-
-  it('masks single-token and empty names safely', () => {
-    expect((service as any).maskPatientName('Lan')).toBe('L.');
-    expect((service as any).maskPatientName('')).toBe('Hội viên gia đình');
-    expect((service as any).maskPatientName(null)).toBe('Hội viên gia đình');
   });
 
   it('returns a null rating when the doctor has no reviews', async () => {
@@ -324,7 +309,6 @@ describe('PublicDoctorDetail (real data contract)', () => {
         submitConsultationRequest: jest.fn(),
         getPublicFacilityDetail: jest.fn(),
         getPublicDoctorDetail: jest.fn(),
-        getDoctorReviews: jest.fn(),
         getPublicCareModel: jest.fn(),
       } as any;
 

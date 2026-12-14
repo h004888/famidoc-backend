@@ -108,7 +108,7 @@ export function allocateEqualMonthlyInstallment(
 /**
  * Tính số tiền quyết toán cho một hóa đơn trong kỳ tháng `period`:
  * - Chốt 15% / 85% ngay khi hóa đơn đã thanh toán (PAID).
- * - Gói mua bất kỳ ngày nào trong Tháng M -> Kỳ 1 thuộc báo cáo Tháng M (chốt & chi trả ngày 15 Tháng M+1),
+ * - Gói mua bất kỳ ngày nào trong Tháng M -> Kỳ 1 thuộc báo cáo Tháng M (chốt ngày 22 và chi trả ngày 25 Tháng M+1),
  *   rồi chia đều N kỳ liên tiếp theo số tháng của gói.
  * - Nếu hợp đồng bị chấm dứt (terminatedAt), dừng ngay các kỳ từ tháng chấm dứt trở đi để tránh thâm hụt.
  */

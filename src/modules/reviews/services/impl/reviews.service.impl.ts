@@ -10,6 +10,8 @@ import {
   type IReviewsRepository,
 } from '../../repositories/interfaces/reviews.repository.interface';
 import type { IReviewsService } from '../interfaces/reviews.service.interface';
+import type { LookupDoctorReviewsQueryDto } from '../../../public/dtos/public-doctor-reviews.dto';
+import type { DoctorReviewOversightResponseDto } from '../../dtos/doctor-review-oversight.dto';
 import type { AuthenticatedUser } from '../../../../core/auth/authenticated-request';
 import type {
   SubmitDoctorReviewDto,
@@ -85,6 +87,51 @@ export class ReviewsServiceImpl implements IReviewsService {
         'UPDATE_DOCTOR_REVIEW',
       );
       return updated;
+    });
+  }
+
+  // Admin và CSYT xem chi tiết từng đánh giá kèm họ tên đầy đủ của gia đình để nhắc nhở, hỗ trợ bác sĩ.
+  async listDoctorReviewsForOversight(
+    actor: AuthenticatedUser,
+    doctorId: string,
+    query: LookupDoctorReviewsQueryDto,
+  ): Promise<DoctorReviewOversightResponseDto> {
+    if (actor.role !== 'ADMIN' && actor.role !== 'HEALTHCARE_FACILITY')
+      throw new ForbiddenException(
+        'Chỉ Admin hoặc cơ sở y tế mới được xem chi tiết đánh giá của bác sĩ.',
+      );
+    const page = Math.max(1, query.page || 1);
+    const limit = Math.min(50, Math.max(1, query.limit || 5));
+    return this.repository.transaction(async (session) => {
+      const doctorFacilityId = await session.findDoctorFacilityId(doctorId);
+      if (doctorFacilityId === undefined)
+        throw new NotFoundException('Không tìm thấy bác sĩ.');
+      if (actor.role === 'HEALTHCARE_FACILITY') {
+        const facilityId = await session.findFacilityIdByUserId(actor.id);
+        if (!facilityId || facilityId !== doctorFacilityId)
+          throw new NotFoundException('Không tìm thấy bác sĩ.');
+      }
+      const { total, rows } = await session.listDoctorReviewsDetailed(
+        doctorId,
+        { skip: (page - 1) * limit, take: limit, rating: query.rating },
+      );
+      return {
+        items: rows.map((row) => ({
+          id: row.id,
+          encounterId: row.encounterId,
+          familyRepresentativeName:
+            row.familyUnit?.representativeUser?.fullName?.trim() ||
+            'Hộ gia đình',
+          careGroupName: row.encounter?.contract?.careGroupName ?? null,
+          contractNumber: row.encounter?.contract?.contractNumber ?? null,
+          packageName:
+            row.encounter?.contract?.servicePackage?.packageName ?? null,
+          ratingStars: row.ratingStars,
+          comment: row.reviewComment,
+          createdAt: row.createdAt,
+        })),
+        meta: { total, page, limit, totalPages: Math.ceil(total / limit) || 1 },
+      };
     });
   }
 }

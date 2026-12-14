@@ -528,4 +528,19 @@ export class EncountersController {
   ) {
     return this.service.recoverVideoEncounter(req.user, id, dto);
   }
+
+  @Post(':id/remind-wrap-up')
+  @Roles('ADMIN')
+  @ApiOperation({
+    summary: 'Admin nhắc bác sĩ hoàn tất hồ sơ của một ca khám chưa đóng',
+  })
+  @ApiParam({ name: 'id', description: 'ID ca khám cần nhắc hoàn tất hồ sơ' })
+  @ApiResponse({ status: 201, description: 'Đã gửi nhắc đến bác sĩ' })
+  @ResponseMessage('Đã gửi nhắc hoàn tất hồ sơ đến bác sĩ')
+  remindWrapUp(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.service.remindWrapUp(req.user, id);
+  }
 }

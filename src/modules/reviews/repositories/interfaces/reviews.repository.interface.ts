@@ -18,12 +18,35 @@ export interface ReviewsSession {
     data: { ratingStars: number; reviewComment?: string | null },
   ): Promise<DoctorReview>;
   updateDoctorRating(doctorId: string): Promise<void>;
+  findDoctorFacilityId(doctorId: string): Promise<string | null | undefined>;
+  findFacilityIdByUserId(userId: string): Promise<string | null>;
+  listDoctorReviewsDetailed(
+    doctorId: string,
+    options: { skip: number; take: number; rating?: number },
+  ): Promise<{ total: number; rows: DoctorReviewOversightRow[] }>;
   recordReviewAudit(
     actorId: string,
     reviewId: string,
     doctorUserId: string,
     action?: 'SUBMIT_DOCTOR_REVIEW' | 'UPDATE_DOCTOR_REVIEW',
   ): Promise<void>;
+}
+export interface DoctorReviewOversightRow {
+  id: string;
+  encounterId: string;
+  ratingStars: number;
+  reviewComment: string | null;
+  createdAt: Date;
+  familyUnit: {
+    representativeUser: { fullName: string | null } | null;
+  } | null;
+  encounter: {
+    contract: {
+      contractNumber: string | null;
+      careGroupName: string | null;
+      servicePackage: { packageName: string | null } | null;
+    } | null;
+  } | null;
 }
 export interface IReviewsRepository {
   transaction<T>(work: (session: ReviewsSession) => Promise<T>): Promise<T>;
