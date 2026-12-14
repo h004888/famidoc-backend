@@ -1,4 +1,5 @@
 import {
+  B2B_SETTLEMENT_SCHEDULE_DAYS,
   buildB2bStaffingContractHtml,
   normalizeB2bSupplementaryTerms,
 } from '../templates/build-b2b-staffing-contract-html';
@@ -74,7 +75,7 @@ describe('B2B Staffing Contract Template & Shared Platform Identity', () => {
     expect(b2bHtml).toContain('legal@famidoc.vn');
   });
 
-  it('renders complete 10-article B2B structure, Party B details, and default supplementary text', () => {
+  it('renders complete 8-article B2B structure, settlement constants, dynamic revenue rates, and signature markers', () => {
     const html = buildB2bStaffingContractHtml({
       contractNumber: 'STF-2026-FULL01',
       facilityName: 'Phòng khám Đa khoa FamiCare',
@@ -96,20 +97,39 @@ describe('B2B Staffing Contract Template & Shared Platform Identity', () => {
       endDate: '2027-01-31',
     });
 
-    for (let i = 1; i <= 10; i++) {
-      expect(html).toContain(`Điều ${i}.`);
+    for (let i = 1; i <= 8; i++) {
+      expect(html).toContain(`ĐIỀU ${i}:`);
     }
-    expect(html).toContain('CĂN CỨ PHÁP LÝ');
+    expect(html).not.toContain('ĐIỀU 9:');
+    expect(html).not.toContain('ĐIỀU 10:');
     expect(html).toContain('Luật Giao dịch điện tử số 20/2023/QH15');
-    expect(html).toContain(
-      'Bảo hiểm trách nhiệm nghề nghiệp khám bệnh, chữa bệnh',
-    );
     expect(html).toContain('Sở Y tế TP.HCM');
     expect(html).toContain('20/08/2023');
     expect(html).toContain('19006688');
     expect(html).toContain('Không có thỏa thuận bổ sung nào khác.');
-    expect(html).toContain('[[SIG_HEALTHCARE_FACILITY]]');
-    expect(html).toContain('[[SIG_ADMIN]]');
+
+    // Settlement schedule constants (05 / 05 / 03 / 05) and zero blanks
+    expect(B2B_SETTLEMENT_SCHEDULE_DAYS).toEqual({
+      prepareDays: '05',
+      reviewDays: '05',
+      disputeDays: '03',
+      payoutDays: '05',
+    });
+    expect(html).toContain('trong vòng 05 ngày làm việc. Bên B kiểm tra');
+    expect(html).toContain('trong vòng 05 ngày làm việc kể từ ngày nhận bảng');
+    expect(html).toContain('trong vòng 03 ngày làm việc.');
+    expect(html).toContain('trong vòng 05 ngày làm việc kể từ khi bảng được xác nhận');
+    expect(html).not.toContain('<!-- NEW_FIELD:');
+    expect(html).not.toMatch(/\.\.\.\.\.\./);
+
+    // Dynamic revenue share rates across Clauses 3, 6, and 8
+    expect(html).toContain('15%');
+    expect(html).toContain('85%');
+    expect(html).toContain('15%&ndash;85%');
+
+    // Exact signature markers
+    expect(html.split('[[SIG_HEALTHCARE_FACILITY]]').length - 1).toBe(1);
+    expect(html.split('[[SIG_ADMIN]]').length - 1).toBe(1);
   });
 
   it('escapes XSS payloads in supplementary terms and strips legacy boilerplate', () => {

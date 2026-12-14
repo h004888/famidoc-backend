@@ -23,8 +23,11 @@ export interface BuildDocumensoContractHtmlInput {
     packageName: string;
     lineageCode: string;
     includedMembers: number;
+    maxMembers?: number | null;
     periodicVisitsQuota: number;
     telehealthQuota: number;
+    videoQuotaPolicy?: string | null;
+    homeVisitUnitPrice?: number | string | { toString(): string } | null;
     description?: string | null;
   };
   pricing: {
@@ -57,6 +60,9 @@ export interface BuildDocumensoContractHtmlInput {
   facility: {
     facilityName: string;
     licenseNumber?: string | null;
+    licenseIssuer?: string | null;
+    licenseDate?: Date | string | null;
+    taxCode?: string | null;
     address?: string | null;
     hotline?: string | null;
     phone?: string | null;
@@ -70,6 +76,9 @@ export interface BuildDocumensoContractHtmlInput {
   };
   doctor?: {
     doctorName?: string | null;
+    academicTitle?: string | null;
+    doctorDegree?: string | null;
+    clinicalTier?: string | null;
     licenseNumber?: string | null;
     specialty?: string | null;
     credentials?: Array<{
@@ -115,6 +124,111 @@ function formatDateVi(date: Date): string {
     year: 'numeric',
   }).format(date);
 }
+
+function formatOptionalDateVi(
+  value: Date | string | null | undefined,
+  fallback = 'Chưa cập nhật',
+): string {
+  if (!value) return fallback;
+  const parsed = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(parsed.getTime())) return fallback;
+  return formatDateVi(parsed);
+}
+
+const VND_DIGITS = [
+  'không',
+  'một',
+  'hai',
+  'ba',
+  'bốn',
+  'năm',
+  'sáu',
+  'bảy',
+  'tám',
+  'chín',
+] as const;
+
+const VND_SCALES = ['', 'nghìn', 'triệu', 'tỷ', 'nghìn tỷ', 'triệu tỷ'] as const;
+
+function readThreeDigitGroup(group: number, isHighestGroup: boolean): string {
+  const hundreds = Math.floor(group / 100);
+  const tens = Math.floor((group % 100) / 10);
+  const ones = group % 10;
+  const parts: string[] = [];
+
+  if (!isHighestGroup || hundreds > 0) {
+    parts.push(`${VND_DIGITS[hundreds]} trăm`);
+  }
+
+  if (tens === 0) {
+    if (ones > 0 && (hundreds > 0 || !isHighestGroup)) {
+      parts.push('linh');
+    }
+  } else if (tens === 1) {
+    parts.push('mười');
+  } else {
+    parts.push(`${VND_DIGITS[tens]} mươi`);
+  }
+
+  if (ones > 0) {
+    if (ones === 1 && tens > 1) {
+      parts.push('mốt');
+    } else if (ones === 5 && tens >= 1) {
+      parts.push('lăm');
+    } else {
+      parts.push(VND_DIGITS[ones]);
+    }
+  }
+
+  return parts.join(' ');
+}
+
+/** Chuyển số tiền VNĐ (số nguyên không âm) thành chữ tiếng Việt chuẩn hợp đồng. */
+export function formatVndInWords(
+  value: number | string | null | undefined,
+): string {
+  const numeric = Math.round(Number(value ?? 0));
+  if (!Number.isFinite(numeric) || numeric <= 0) {
+    return 'Không đồng';
+  }
+
+  const groups: number[] = [];
+  let remaining = numeric;
+  while (remaining > 0) {
+    groups.push(remaining % 1000);
+    remaining = Math.floor(remaining / 1000);
+  }
+
+  const parts: string[] = [];
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const group = groups[i];
+    if (group === 0) continue;
+    const isHighest = i === groups.length - 1;
+    const groupText = readThreeDigitGroup(group, isHighest);
+    const scale = VND_SCALES[i] ?? '';
+    parts.push(scale ? `${groupText} ${scale}` : groupText);
+  }
+
+  const sentence = `${parts.join(' ').trim()} đồng`;
+  return sentence.charAt(0).toUpperCase() + sentence.slice(1);
+}
+
+const DOCTOR_DEGREE_LABELS: Record<string, string> = {
+  BS: 'Bác sĩ',
+  BSNT: 'Bác sĩ nội trú',
+  THS: 'Thạc sĩ Y khoa',
+  CKI: 'Bác sĩ CK I',
+  CKII: 'Bác sĩ CK II',
+  TS: 'Tiến sĩ Y khoa',
+  PGS: 'Phó Giáo sư',
+  GS: 'Giáo sư',
+};
+
+const DOCTOR_CLINICAL_TIER_LABELS: Record<string, string> = {
+  JUNIOR: 'Bác sĩ trẻ (Junior)',
+  STANDARD: 'Bác sĩ tiêu chuẩn (Standard)',
+  SENIOR: 'Bác sĩ cao cấp (Senior)',
+};
 
 const RELATIONSHIP_LABELS_VI: Record<string, string> = {
   SELF: 'Bản thân người đại diện',
@@ -177,10 +291,46 @@ export function buildDocumensoContractFieldValues(
     ? `${input.onSiteContactName!.trim()}${input.onSiteContactRelation?.trim() ? ` (${input.onSiteContactRelation.trim()})` : ''} — SĐT: ${input.onSiteContactPhone!.trim()}`
     : `Chính Bên A (${repName} — SĐT: ${repPhone})`;
 
+  const extraHomeVisitUnitPriceNum = Number(
+    input.pkg.homeVisitUnitPrice ?? 0,
+  );
+  const extraHomeVisitUnitPriceLabel =
+    Number.isFinite(extraHomeVisitUnitPriceNum) && extraHomeVisitUnitPriceNum > 0
+      ? `${formatVnd(extraHomeVisitUnitPriceNum)} VNĐ / lượt`
+      : 'Theo bảng giá niêm yết';
+  const durationMonths = Math.max(1, input.durationMonths);
+  const maxMembers = Math.max(
+    input.pkg.maxMembers ?? input.pkg.includedMembers,
+    input.memberCount,
+  );
+  const telehealthQuotaLabel =
+    input.pkg.videoQuotaPolicy === 'CONTRACT'
+      ? 'Không giới hạn lượt tư vấn từ xa (Video)'
+      : `${input.pkg.telehealthQuota} lượt tư vấn từ xa (Video)`;
+  const doctorAcademicTitleDegree = (() => {
+    const academic = input.doctor?.academicTitle?.trim();
+    const degreeKey = input.doctor?.doctorDegree?.trim();
+    const degreeLabel = degreeKey
+      ? DOCTOR_DEGREE_LABELS[degreeKey] || degreeKey
+      : '';
+    if (academic && degreeLabel && academic !== degreeLabel) {
+      return `${academic} / ${degreeLabel}`;
+    }
+    return academic || degreeLabel || 'Bác sĩ';
+  })();
+  const doctorClinicalTier = (() => {
+    const tierKey = input.doctor?.clinicalTier?.trim();
+    if (tierKey && DOCTOR_CLINICAL_TIER_LABELS[tierKey]) {
+      return DOCTOR_CLINICAL_TIER_LABELS[tierKey];
+    }
+    return tierKey || 'Theo phân cấp chuyên môn FamiDoc';
+  })();
+
   return {
     contract_number: input.contractNumber,
     created_date_vi: formatDateVi(now),
     party_a_name: repName,
+    party_a_citizen_id: rep?.citizenId?.trim() || 'Chưa cập nhật',
     party_a_registration_role: input.isProxyRegistration
       ? 'Đăng ký hộ cho người thân & chịu trách nhiệm pháp lý, thanh toán và xác nhận dịch vụ (Bên A không nằm trong danh sách thụ hưởng của gói này)'
       : 'Trực tiếp tham gia thụ hưởng dịch vụ và đại diện pháp lý cho các thành viên trong gói',
@@ -196,6 +346,10 @@ export function buildDocumensoContractFieldValues(
     party_b_facility_name: input.facility.facilityName,
     party_b_license_number:
       input.facility.licenseNumber || 'Theo hồ sơ GPHĐ Bộ/Sở Y tế',
+    party_b_license_issuer:
+      input.facility.licenseIssuer?.trim() || 'Bộ Y tế / Sở Y tế có thẩm quyền',
+    party_b_license_date: formatOptionalDateVi(input.facility.licenseDate),
+    party_b_tax_code: input.facility.taxCode?.trim() || 'Chưa cập nhật',
     party_b_address: input.facility.address || 'Theo hồ sơ cơ sở y tế',
     party_b_representative:
       input.facility.representativeName ||
@@ -212,6 +366,8 @@ export function buildDocumensoContractFieldValues(
       input.doctor?.doctorName ||
       docUser?.fullName ||
       'Chờ cơ sở y tế phân công',
+    party_c_academic_title_degree: doctorAcademicTitleDegree,
+    party_c_clinical_tier: doctorClinicalTier,
     party_c_license_number:
       input.doctor?.licenseNumber ||
       input.doctor?.credentials?.[0]?.certificateNumber ||
@@ -227,15 +383,20 @@ export function buildDocumensoContractFieldValues(
     party_d_contact: platformLegal.supportContact,
     package_name: input.pkg.packageName,
     package_code: input.pkg.lineageCode,
-    billing_cycle_label: `Chu kỳ ${input.durationMonths} tháng`,
-    duration_days: String(Math.max(1, input.durationMonths * 30)),
+    billing_cycle_label: `Chu kỳ ${durationMonths} tháng`,
+    duration_months: String(durationMonths),
+    duration_days: String(Math.max(1, durationMonths * 30)),
+    home_visits_quota: String(input.pkg.periodicVisitsQuota),
+    telehealth_quota_label: telehealthQuotaLabel,
     package_entitlements_summary: `${input.pkg.periodicVisitsQuota} lượt khám, theo dõi tại nhà và ${input.pkg.telehealthQuota} lượt tư vấn khám chữa bệnh từ xa (telemedicine)`,
     member_count: String(input.memberCount),
     included_members: String(input.pkg.includedMembers),
+    max_members: String(maxMembers),
     base_price_vnd: formatVnd(input.pricing.basePriceVnd),
     extra_members: String(extraMembers),
     extra_member_unit_price_vnd: formatVnd(extraUnitPrice),
     extra_member_total_vnd: formatVnd(input.pricing.additionalMemberTotalVnd),
+    extra_home_visit_unit_price_vnd: extraHomeVisitUnitPriceLabel,
     tier_surcharge_summary: input.pricing.tierSurcharge
       ? `${input.pricing.tierSurcharge.facilityTierLabel} · ${input.pricing.tierSurcharge.doctorGroupLabel}: ${input.pricing.tierSurcharge.homeVisits} lượt tại nhà x ${formatVnd(input.pricing.tierSurcharge.homeVisitPerVisitVnd)} VNĐ + ${input.pricing.tierSurcharge.videoConsultations} lượt video x ${formatVnd(input.pricing.tierSurcharge.videoPerVisitVnd)} VNĐ`
       : 'Mức cơ bản (không phụ thu)',
@@ -243,6 +404,7 @@ export function buildDocumensoContractFieldValues(
       input.pricing.tierSurcharge?.totalVnd ?? 0,
     ),
     total_price_vnd: formatVnd(input.pricing.totalPriceVnd),
+    total_price_words: formatVndInWords(input.pricing.totalPriceVnd),
     payment_window_hours: '24',
     service_area:
       input.homeVisitAddress?.trim() ||

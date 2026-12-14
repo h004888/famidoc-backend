@@ -524,7 +524,8 @@ describe('Care Needs Summary & Document API (Task 6)', () => {
         mockContractDetail.signatures,
       );
 
-      expect(html).toContain('HỢP ĐỒNG DỊCH VỤ CHĂM SÓC SỨC KHỎE');
+      expect(html).toContain('HỢP ĐỒNG DỊCH VỤ CHĂM SÓC SỨC KHỎE GIA ĐÌNH');
+      expect(html).not.toContain('HỢP ĐỒNG DỊCH VỤ CHĂM SÓC SỨC KHỎE GIA ĐÌNH 4 BÊN');
       expect(html).toContain('CTR-2026-000001');
       expect(html).toContain('BẢNG CHỮ KÝ ĐIỆN TỬ 4 BÊN');
       // Format verification: GMT+7 or Vietnamese timezone representation

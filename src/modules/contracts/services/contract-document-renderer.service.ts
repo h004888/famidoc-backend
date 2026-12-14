@@ -168,7 +168,7 @@ export class ContractDocumentRendererService {
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
-  <title>Hợp đồng Dịch vụ Y tế - ${contract.contractNumber}</title>
+  <title>Hợp đồng Dịch vụ Chăm sóc Sức khỏe Gia đình - ${contract.contractNumber}</title>
   <style>
     body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; line-height: 1.6; color: #333; margin: 40px; }
     h1 { text-align: center; color: #1a365d; text-transform: uppercase; margin-bottom: 5px; }
@@ -182,7 +182,7 @@ export class ContractDocumentRendererService {
   </style>
 </head>
 <body>
-  <h1>HỢP ĐỒNG DỊCH VỤ CHĂM SÓC SỨC KHỎE GIA ĐÌNH 4 BÊN</h1>
+  <h1>HỢP ĐỒNG DỊCH VỤ CHĂM SÓC SỨC KHỎE GIA ĐÌNH</h1>
   <div class="subtitle">Mã hợp đồng: <strong>${contract.contractNumber}</strong> | Nhóm chăm sóc: <strong>${careGroupName}</strong> | Trạng thái: <span class="badge">${contract.contractStatus}</span></div>
 
   <div class="section-title">1. CÁC BÊN THAM GIA HỢP ĐỒNG</div>
