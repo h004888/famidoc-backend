@@ -143,29 +143,36 @@ export class CarePackagesRepositoryImpl implements CarePackagesRepository {
 
   async insert(item: CarePackage): Promise<CarePackage> {
     return serializable(this.prisma, async (tx) => {
-      const latest = await tx.servicePackage.findFirst({
-        where: { lineageCode: item.code },
+      const latestVisible = await tx.servicePackage.findFirst({
+        where: { lineageCode: item.code, deletedAt: null },
         orderBy: { version: 'desc' },
       });
       // Kiểm tra lại trong transaction vì request khác có thể vừa tạo phiên bản trước đó.
       if (
-        item.version !== (latest?.version ?? 0) + 1 ||
-        latest?.status === 'DRAFT'
+        item.version !== (latestVisible?.version ?? 0) + 1 ||
+        latestVisible?.status === 'DRAFT'
       ) {
         throw new BusinessConflictException(
           CarePackageErrorCode.CARE_PACKAGE_CODE_EXISTS,
           'Phiên bản gói đã thay đổi hoặc đã tồn tại bản nháp. Vui lòng tải lại danh mục.',
         );
       }
+      // Nếu từng có bản ghi soft-delete mang số version này, tăng version để không đụng @@unique(lineage_code, version).
+      const latestAny = await tx.servicePackage.findFirst({
+        where: { lineageCode: item.code },
+        orderBy: { version: 'desc' },
+        select: { version: true },
+      });
+      const version = Math.max(item.version, (latestAny?.version ?? 0) + 1);
       return toEntity(
         await tx.servicePackage.create({
           data: {
             ...termsData(item),
             id: item.id,
             packageCode:
-              item.version === 1 ? item.code : `${item.code}_V${item.version}`,
+              version === 1 ? item.code : `${item.code}_V${version}`,
             lineageCode: item.code,
-            version: item.version,
+            version,
             status: item.status,
             publishedAt: item.publishedAt,
             createdAt: item.createdAt,

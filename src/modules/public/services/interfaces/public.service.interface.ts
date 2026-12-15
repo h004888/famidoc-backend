@@ -35,10 +35,6 @@ export interface IPublicService {
   getPublicFacilityDetail(id: string): Promise<any>;
   getPublicDoctorDetail(id: string): Promise<PublicDoctorDetailDto>;
   getPublicCareModel(): Promise<DoctorCareModelDto>;
-  getDoctorReviews(
-    id: string,
-    query: LookupDoctorReviewsQueryDto,
-  ): Promise<PublicDoctorReviewsResponseDto>;
   submitConsultationRequest(
     dto: SubmitConsultationRequestDto,
     clientIp?: string,

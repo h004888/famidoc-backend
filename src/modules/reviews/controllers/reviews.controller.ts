@@ -1,11 +1,13 @@
 import {
   Body,
   Controller,
+  Get,
   Inject,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Req,
   UseGuards,
   UsePipes,
@@ -22,6 +24,8 @@ import {
 import { JwtAuthGuard } from '../../../core/auth/jwt-auth.guard';
 import { Roles, RolesGuard } from '../../../core/auth/roles.guard';
 import type { AuthenticatedRequest } from '../../../core/auth/authenticated-request';
+import { LookupDoctorReviewsQueryDto } from '../../public/dtos/public-doctor-reviews.dto';
+import { DoctorReviewOversightResponseDto } from '../dtos/doctor-review-oversight.dto';
 import {
   SubmitDoctorReviewDto,
   UpdateDoctorReviewDto,
@@ -79,5 +83,21 @@ export class ReviewsController {
     @Body() dto: UpdateDoctorReviewDto,
   ) {
     return this.service.updateDoctorReview(req.user, encounterId, dto);
+  }
+
+  @Get('doctors/:doctorId/detail')
+  @Roles('ADMIN', 'HEALTHCARE_FACILITY')
+  @ApiOperation({
+    summary:
+      'Admin hoặc CSYT xem chi tiết từng đánh giá của bác sĩ kèm họ tên đầy đủ gia đình',
+  })
+  @ApiParam({ name: 'doctorId', description: 'UUID của bác sĩ' })
+  @ApiResponse({ status: 200, type: DoctorReviewOversightResponseDto })
+  listDoctorReviewsDetail(
+    @Req() req: AuthenticatedRequest,
+    @Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string,
+    @Query() query: LookupDoctorReviewsQueryDto,
+  ) {
+    return this.service.listDoctorReviewsForOversight(req.user, doctorId, query);
   }
 }

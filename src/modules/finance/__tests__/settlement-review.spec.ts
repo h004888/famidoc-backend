@@ -524,11 +524,11 @@ describe('Facility settlement review and transfer evidence', () => {
     ).rejects.toMatchObject({ errorCode: 'AUTH_FORBIDDEN', status: 403 });
   });
 
-  it('blocks preparing monthly settlement before the 15th of the next month and allows from the 15th onward', async () => {
+  it('blocks preparing monthly settlement before the 22nd of the next month and allows from the 22nd onward', async () => {
     jest.useFakeTimers();
     try {
-      // 14/12/2026 23:59 giờ Việt Nam (16:59 UTC) -> chưa tới ngày 15/12/2026
-      jest.setSystemTime(new Date('2026-12-14T16:59:00.000Z'));
+      // 21/12/2026 23:59 giờ Việt Nam (16:59 UTC) -> chưa tới ngày 22/12/2026
+      jest.setSystemTime(new Date('2026-12-21T16:59:00.000Z'));
 
       expect(() =>
         service.executeMonthlySettlement(admin, {
@@ -537,10 +537,10 @@ describe('Facility settlement review and transfer evidence', () => {
           month: 11,
           environment: 'LIVE',
         }),
-      ).toThrow(/15\/12\/2026/);
+      ).toThrow(/22\/12\/2026/);
 
-      // Chuyển sang năm mới: kỳ 12/2026 bị chặn vào ngày 14/01/2027
-      jest.setSystemTime(new Date('2027-01-14T16:59:00.000Z'));
+      // Chuyển sang năm mới: kỳ 12/2026 bị chặn vào ngày 21/01/2027
+      jest.setSystemTime(new Date('2027-01-21T16:59:00.000Z'));
       expect(() =>
         service.executeMonthlySettlement(admin, {
           action: 'PREPARE',
@@ -548,10 +548,10 @@ describe('Facility settlement review and transfer evidence', () => {
           month: 12,
           environment: 'LIVE',
         }),
-      ).toThrow(/15\/01\/2027/);
+      ).toThrow(/22\/01\/2027/);
 
-      // 15/12/2026 00:00 giờ Việt Nam (14/12 17:00 UTC) -> đủ điều kiện lập bảng tháng 11/2026
-      jest.setSystemTime(new Date('2026-12-14T17:00:00.000Z'));
+      // 22/12/2026 00:00 giờ Việt Nam (21/12 17:00 UTC) -> đủ điều kiện lập bảng tháng 11/2026
+      jest.setSystemTime(new Date('2026-12-21T17:00:00.000Z'));
       findEligibleInvoices.mockResolvedValueOnce([]);
       getSatisfactionSummary.mockResolvedValueOnce({
         reviewCount: 0,
@@ -571,10 +571,10 @@ describe('Facility settlement review and transfer evidence', () => {
       ).resolves.toMatchObject({
         year: 2026,
         month: 11,
-        settlementDayOfMonth: 15,
+        settlementDayOfMonth: 22,
       });
 
-      // getRevenueAnalytics trả về metadata lịch quyết toán ngày 15
+      // getRevenueAnalytics trả về metadata lịch quyết toán ngày 22
       findEligibleInvoices.mockResolvedValueOnce([]);
       getSatisfactionSummary.mockResolvedValueOnce({
         reviewCount: 0,
@@ -590,8 +590,8 @@ describe('Facility settlement review and transfer evidence', () => {
           environment: 'LIVE',
         }),
       ).resolves.toMatchObject({
-        settlementDayOfMonth: 15,
-        settlementEligibleFrom: '2026-12-14T17:00:00.000Z',
+        settlementDayOfMonth: 22,
+        settlementEligibleFrom: '2026-12-21T17:00:00.000Z',
         isSettlementEligible: true,
       });
     } finally {
