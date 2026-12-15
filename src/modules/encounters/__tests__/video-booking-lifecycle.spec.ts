@@ -305,6 +305,72 @@ describe('Video Consultation Booking & Approval Lifecycle', () => {
     expect(res.encounterStatus).toBe(EncounterStatus.CANCELLED);
   });
 
+  it('KHÔNG hoàn lượt khi Gia đình hủy lịch CONFIRMED dưới 2 giờ theo giờ Việt Nam (tránh lệch +7h UTC)', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-15T01:00:00.000Z')); // 08:00 VN
+    try {
+      const { service, session } = buildService({
+        findEncounter: jest.fn().mockResolvedValue({
+          id: 'enc-1',
+          contractId: 'ctr-1',
+          doctorId: 'doc-1',
+          encounterType: EncounterType.TELEHEALTH,
+          category: 'AD_HOC_ON_DEMAND',
+          encounterStatus: EncounterStatus.CONFIRMED,
+          scheduledDate: new Date('2026-12-15T00:00:00.000Z'),
+          scheduledTime: new Date('1970-01-01T09:00:00.000Z'), // 09:00 VN (còn 1 giờ)
+          contract: {
+            familyUnit: { representativeUserId: 'user-fam' },
+          },
+        }),
+      });
+
+      const res = await service.cancelEncounter(
+        { id: 'user-fam', role: 'FAMILY_REP' } as any,
+        'enc-1',
+        'Gia đình bận sát giờ',
+      );
+
+      expect(session.refundTelehealthQuota).not.toHaveBeenCalled();
+      expect(res.refunded).toBe(false);
+      expect(res.encounterStatus).toBe(EncounterStatus.CANCELLED);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('hoàn trả 1 lượt khi Gia đình hủy lịch CONFIRMED trước >= 2 giờ theo giờ Việt Nam', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-15T01:00:00.000Z')); // 08:00 VN
+    try {
+      const { service, session } = buildService({
+        findEncounter: jest.fn().mockResolvedValue({
+          id: 'enc-1',
+          contractId: 'ctr-1',
+          doctorId: 'doc-1',
+          encounterType: EncounterType.TELEHEALTH,
+          category: 'AD_HOC_ON_DEMAND',
+          encounterStatus: EncounterStatus.CONFIRMED,
+          scheduledDate: new Date('2026-12-15T00:00:00.000Z'),
+          scheduledTime: new Date('1970-01-01T10:30:00.000Z'), // 10:30 VN (còn 2.5 giờ)
+          contract: {
+            familyUnit: { representativeUserId: 'user-fam' },
+          },
+        }),
+      });
+
+      const res = await service.cancelEncounter(
+        { id: 'user-fam', role: 'FAMILY_REP' } as any,
+        'enc-1',
+        'Gia đình đổi lịch sớm',
+      );
+
+      expect(session.refundTelehealthQuota).toHaveBeenCalledWith('ctr-1');
+      expect(res.refunded).toBe(true);
+      expect(res.encounterStatus).toBe(EncounterStatus.CANCELLED);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('gửi email thông báo khi xác nhận và khi hủy lịch Tư vấn Video', async () => {
     const { service, mailer } = buildService({
       findEncounter: jest.fn().mockResolvedValue({

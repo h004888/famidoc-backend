@@ -10,12 +10,17 @@ import { CreateFacilityDto } from '../dtos/create-facility.dto';
 import { SubmitFacilityLegalProfileDto } from '../dtos/submit-facility-legal-profile.dto';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 import { FacilityVerificationStatus, UserStatus } from '@prisma/client';
+import {
+  VietnamAddressService,
+  loadFallbackAreas,
+} from '../../../core/services/vietnam-address.service';
 
 describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verification)', () => {
   let service: DoctorsServiceImpl;
   let prismaService: any;
   let mailerService: any;
   let storageService: any;
+  let vietnamAddressService: VietnamAddressService;
 
   const adminUser: AuthenticatedUser = {
     id: 'admin-uuid-1',
@@ -158,11 +163,17 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
       }),
     };
 
+    vietnamAddressService = new VietnamAddressService();
+    jest
+      .spyOn(vietnamAddressService, 'getAreas')
+      .mockResolvedValue(loadFallbackAreas());
+
     service = new DoctorsServiceImpl(
       prismaService,
       mailerService,
       storageService,
       contractsServiceMock as any,
+      vietnamAddressService,
     );
   });
 
@@ -1220,6 +1231,7 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
         mailerService,
         storageService,
         contractsSvc as any,
+        vietnamAddressService,
       );
       prismaService.healthcareFacility.findUnique.mockResolvedValue(readyFacility);
       prismaService.systemConfiguration.findMany.mockResolvedValueOnce([

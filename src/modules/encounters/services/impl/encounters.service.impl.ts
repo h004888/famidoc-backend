@@ -1246,6 +1246,12 @@ export class EncountersServiceImpl implements IEncountersService {
         );
       }
 
+      if (encounter.encounterType === EncounterType.HOME_VISIT) {
+        throw new ConflictException(
+          'Lịch khám tại nhà cố định không thể hủy, vui lòng sử dụng chức năng đề xuất đổi lịch.',
+        );
+      }
+
       const isTelehealth = encounter.encounterType === EncounterType.TELEHEALTH;
       let refunded = false;
 
@@ -1254,10 +1260,13 @@ export class EncountersServiceImpl implements IEncountersService {
           await session.releaseTelehealthQuota(encounter.contractId);
           refunded = true;
         } else if (encounter.encounterStatus === EncounterStatus.CONFIRMED) {
-          const scheduledMs = combineDateAndTime(
-            encounter.scheduledDate,
-            encounter.scheduledTime,
-          ).getTime();
+          // combineDateAndTime coi giờ VN như UTC → trừ 7h để ra mốc UTC thật.
+          const scheduledMs =
+            combineDateAndTime(
+              encounter.scheduledDate,
+              encounter.scheduledTime,
+            ).getTime() -
+            7 * 60 * 60 * 1000;
           const hoursUntil = (scheduledMs - Date.now()) / (60 * 60 * 1000);
           if (actor.role !== 'FAMILY_REP' || hoursUntil >= 2) {
             await session.refundTelehealthQuota(encounter.contractId);

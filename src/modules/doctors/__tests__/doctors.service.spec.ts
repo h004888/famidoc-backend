@@ -13,6 +13,10 @@ import type { AuthenticatedUser } from '../../../core/auth/authenticated-request
 import { DoctorCredentialType, DoctorOnboardingStatus } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import { ValidationException } from '../../../core/exceptions/api.exception';
+import {
+  VietnamAddressService,
+  loadFallbackAreas,
+} from '../../../core/services/vietnam-address.service';
 
 describe('DoctorsServiceImpl', () => {
   let service: DoctorsServiceImpl;
@@ -137,6 +141,14 @@ describe('DoctorsServiceImpl', () => {
           useValue: {
             uploadFile: jest.fn(),
             downloadFile: jest.fn(),
+          },
+        },
+        {
+          provide: VietnamAddressService,
+          useFactory: () => {
+            const addr = new VietnamAddressService();
+            jest.spyOn(addr, 'getAreas').mockResolvedValue(loadFallbackAreas());
+            return addr;
           },
         },
       ],

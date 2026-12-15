@@ -2071,6 +2071,22 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       ).rejects.toThrow(ConflictException);
     });
 
+    it('chặn cancelEncounter khi encounterType === HOME_VISIT', async () => {
+      (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
+        ...sampleEncounter,
+        encounterType: EncounterType.HOME_VISIT,
+        encounterStatus: EncounterStatus.CONFIRMED,
+        contract: {
+          ...sampleEncounter.contract,
+          contractStatus: 'ACTIVE',
+        },
+      });
+
+      await expect(
+        service.cancelEncounter(familyActor, 'encounter-1', 'Hủy buổi khám'),
+      ).rejects.toThrow(ConflictException);
+    });
+
     it('chặn confirmArrival khi contractStatus !== ACTIVE', async () => {
       (mockSession.findEncounter as jest.Mock).mockResolvedValueOnce({
         ...pendingActivationEncounter,
