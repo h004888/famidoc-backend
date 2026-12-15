@@ -179,6 +179,7 @@ interface ResolvedDoctorClassification {
 @Injectable()
 export class DoctorsServiceImpl implements IDoctorsService {
   private readonly logger = new Logger(DoctorsServiceImpl.name);
+  private readonly defaultVietnamAddressService = new VietnamAddressService();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -2605,7 +2606,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
     const streetAddress = dto.address.trim();
 
     const addressHelper =
-      this.vietnamAddressService ?? new VietnamAddressService();
+      this.vietnamAddressService ?? this.defaultVietnamAddressService;
     const isValidArea = await addressHelper.validateProvinceWard(
       provinceName,
       wardName,
@@ -3313,7 +3314,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
 
     const parsedLicenseDate = assertFacilityLicenseDate(dto.licenseDate);
     const location = await resolveFacilityAddress(
-      this.vietnamAddressService ?? new VietnamAddressService(),
+      this.vietnamAddressService ?? this.defaultVietnamAddressService,
       dto,
       facility,
     );

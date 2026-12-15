@@ -78,7 +78,7 @@ export function buildCitySearchVariants(rawCity: string): string[] {
 
 let cachedFallbackAreas: VietnamAdminArea[] | null = null;
 
-function loadFallbackAreas(): VietnamAdminArea[] {
+export function loadFallbackAreas(): VietnamAdminArea[] {
   if (cachedFallbackAreas) return cachedFallbackAreas;
 
   const candidates = [
@@ -132,6 +132,7 @@ export class VietnamAddressService {
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5000);
+    timeout.unref?.();
     try {
       const response = await fetch(PROVINCES_V2_URL, {
         signal: controller.signal,
