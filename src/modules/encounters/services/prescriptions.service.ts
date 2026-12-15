@@ -419,13 +419,27 @@ export class PrescriptionsService {
       assertHomeVisitArrivalConfirmed(visit);
     }
     // Chọn đúng người bệnh khi một buổi khám có nhiều thành viên.
-    const patientIds = new Set([
+    const participantAndEmrIds = new Set([
       ...visit.participants.map(({ patient }) => patient.id),
       ...visit.clinicalEmrs.map(({ patientId }) => patientId),
     ]);
+    const contractMemberIds = isTelehealthVisit
+      ? (
+          (visit.contract as { members?: Array<{ patientId: string }> })
+            ?.members ?? []
+        ).map((m) => m.patientId)
+      : [];
+    const patientIds = new Set([
+      ...participantAndEmrIds,
+      ...contractMemberIds,
+    ]);
     const targetPatientId =
       dto.patientId ??
-      (patientIds.size === 1 ? [...patientIds][0] : undefined);
+      (participantAndEmrIds.size === 1
+        ? [...participantAndEmrIds][0]
+        : patientIds.size === 1
+          ? [...patientIds][0]
+          : undefined);
     if (!targetPatientId || !patientIds.has(targetPatientId)) {
       throw visitFieldError(
         'patientId',
