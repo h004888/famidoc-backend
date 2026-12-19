@@ -67,12 +67,12 @@ export class CarePackagesServiceImpl {
    * - Chỉ có CSYT hoặc chỉ có hạng → chưa có bác sĩ nên chưa cộng phụ thu.
    */
   private async resolveTierSurcharge(dto: QuoteCarePackageDto) {
-    if (dto.doctorId && (dto.matchingSessionId || dto.queueRequestId)) {
+    if (dto.doctorId && dto.queueRequestId) {
       throw new BaseApiException({
         errorCode: CarePackageErrorCode.QUOTE_CONTEXT_CONFLICT,
         status: HttpStatus.BAD_REQUEST,
         message:
-          'Không thể báo giá khi vừa chọn bác sĩ vừa dùng phiên ghép bác sĩ. Vui lòng chọn một cách duy nhất.',
+          'Không thể báo giá khi vừa chọn bác sĩ vừa dùng hàng chờ ghép bác sĩ. Vui lòng chọn một cách duy nhất.',
       });
     }
     if (!this.pricingPolicy) return undefined;
@@ -81,6 +81,20 @@ export class CarePackagesServiceImpl {
       matchingSessionId: dto.matchingSessionId,
       queueRequestId: dto.queueRequestId,
     });
+
+    if (dto.matchingSessionId && dto.doctorId) {
+      const candidates =
+        requested.candidateDoctorIds ??
+        (requested.doctorId ? [requested.doctorId] : []);
+      if (!candidates.includes(dto.doctorId)) {
+        throw new BaseApiException({
+          errorCode: CarePackageErrorCode.QUOTE_CONTEXT_CONFLICT,
+          status: HttpStatus.BAD_REQUEST,
+          message: 'Bác sĩ không thuộc danh sách gợi ý của phiên ghép này.',
+        });
+      }
+    }
+
     const doctorId = dto.doctorId ?? requested.doctorId;
 
     if (dto.matchingSessionId || dto.queueRequestId) {
@@ -91,6 +105,13 @@ export class CarePackagesServiceImpl {
         throw new ResourceNotFoundException(
           CarePackageErrorCode.CARE_PACKAGE_NOT_FOUND,
           'Không tìm thấy bác sĩ để tính giá.',
+        );
+      }
+      if (dto.doctorId && dto.matchingSessionId) {
+        return this.pricingPolicy.resolve(
+          policy,
+          profile.facilityTier,
+          profile.doctorGroup,
         );
       }
       if (requested.facilityTier || requested.doctorGroup) {

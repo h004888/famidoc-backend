@@ -49,6 +49,7 @@ import {
   createTermsHash,
   getContractSignerRole,
   isValidHomeVisitAddress,
+  notifyAdmins,
   todayInVietnam,
 } from '../../../../core/business/business-helpers';
 import { moneyToNumber } from '../../../../core/database/prisma-transaction';
@@ -1499,7 +1500,9 @@ export class ContractsServiceImpl
       ) {
         throw new ConflictException('Phiên gợi ý bác sĩ đã hết hạn');
       }
-      if (!matchingSession.matchedDoctorId) {
+      const candidateDoctorIds =
+        PricingPolicyService.extractMatchingCandidateDoctorIds(matchingSession);
+      if (!matchingSession.matchedDoctorId && candidateDoctorIds.length === 0) {
         throw new ConflictException(
           'Phiên gợi ý chưa có bác sĩ phù hợp để xác nhận',
         );
@@ -1509,13 +1512,16 @@ export class ContractsServiceImpl
           'Gói dịch vụ không khớp với phiên gợi ý bác sĩ',
         );
       }
-      if (dto.doctorId && dto.doctorId !== matchingSession.matchedDoctorId) {
+      if (dto.doctorId && !candidateDoctorIds.includes(dto.doctorId)) {
         throw new BadRequestException(
           'Bác sĩ không khớp với kết quả phiên gợi ý bác sĩ',
         );
       }
       effectivePackageId = matchingSession.packageId;
-      effectiveDoctorId = matchingSession.matchedDoctorId;
+      effectiveDoctorId =
+        dto.doctorId ??
+        matchingSession.matchedDoctorId ??
+        candidateDoctorIds[0];
       requestedTiers = {
         facilityTier: matchingSession.requestedFacilityTier ?? null,
         doctorGroup: matchingSession.requestedDoctorGroup ?? null,
@@ -1916,7 +1922,7 @@ export class ContractsServiceImpl
     );
     if (!activeStaffing) {
       throw new BadRequestException(
-        'Cơ sở y tế chưa có hợp đồng cung ứng nhân lực B2B còn hiệu lực. Vui lòng chọn cơ sở y tế khác hoặc liên hệ Ban quản trị FamiDoc để hoàn tất hợp đồng hợp tác.',
+        'Cơ sở y tế chưa có hợp đồng cung ứng nhân lực B2B còn hiệu lực. Vui lòng chọn cơ sở y tế khác hoặc liên hệ Admin FamiDoc để hoàn tất hợp đồng hợp tác.',
       );
     }
 
@@ -2410,6 +2416,7 @@ export class ContractsServiceImpl
         ? await session.saveSignature(signatureData, contract.signingDeadlineAt)
         : await session.saveUpgradeSignature(signatureData);
 
+      const tx = session.getTx?.();
       const isFourthSignature = signatures.length === 3;
       if (isFourthSignature) {
         if (contract.signingDeadlineAt) {
@@ -2420,7 +2427,6 @@ export class ContractsServiceImpl
             undefined,
             nextHoldExpiresAt,
           );
-          const tx = session.getTx?.();
           if (tx && this.slotLedger?.extendContractHolds) {
             await this.slotLedger.extendContractHolds(
               tx,
@@ -2431,6 +2437,35 @@ export class ContractsServiceImpl
         } else {
           await session.updateContractStatus(id, 'PENDING_PAYMENT');
         }
+        if (tx) {
+          await notifyAdmins(
+            tx,
+            'Hợp đồng 4 bên đã đủ chữ ký',
+            'Hợp đồng 4 bên đã hoàn tất cả 4 chữ ký và chuyển sang trạng thái chờ thanh toán.',
+            'CONTRACT_FOUR_PARTY_SIGNED',
+            {
+              referenceId: id,
+              contractNumber: contract.contractNumber,
+              careGroupName: contract.careGroupName,
+            },
+          );
+        }
+      } else if (
+        tx &&
+        role === 'FAMILY_REP' &&
+        !signatures.some((s) => s.signerRole === 'ADMIN')
+      ) {
+        await notifyAdmins(
+          tx,
+          'Hợp đồng 4 bên chờ Admin ký duyệt',
+          'Đại diện hộ gia đình đã ký hợp đồng dịch vụ y tế. Hợp đồng đang chờ quản trị viên ký duyệt.',
+          'CONTRACT_PENDING_ADMIN_SIGN',
+          {
+            referenceId: id,
+            contractNumber: contract.contractNumber,
+            careGroupName: contract.careGroupName,
+          },
+        );
       }
 
       await session.recordChange(
@@ -3700,7 +3735,7 @@ export class ContractsServiceImpl
       };
       const impact = this.buildStaffingImpactDto(contract, counts);
 
-      if (impact.hasBlockingDependencies && !dto.force) {
+      if (!dto.forReplacement && impact.hasBlockingDependencies && !dto.force) {
         throw new ConflictException({
           message:
             'Cơ sở y tế vẫn còn hợp đồng chăm sóc gia đình đang hoạt động hoặc lịch khám đang mở. Hãy bàn giao/hoàn tất trước hoặc bật xác nhận cưỡng chế kèm ghi chú bàn giao.',
@@ -3710,6 +3745,7 @@ export class ContractsServiceImpl
       }
 
       if (
+        !dto.forReplacement &&
         impact.hasBlockingDependencies &&
         dto.force &&
         !dto.handoverNotes?.trim()
@@ -3721,7 +3757,9 @@ export class ContractsServiceImpl
 
       const fullReason = dto.handoverNotes?.trim()
         ? `${reason} | Phương án bàn giao: ${dto.handoverNotes.trim()}`
-        : reason;
+        : dto.forReplacement
+          ? `[Thay thế hợp đồng] ${reason}`
+          : reason;
 
       const updated = session.updateStaffingContract
         ? await session.updateStaffingContract(id, {
@@ -6201,7 +6239,7 @@ export class ContractsServiceImpl
       {
         role: 'ADMIN',
         email: admin?.email || 'admin@famidoc.online',
-        name: admin?.fullName || 'Ban Quản trị FamiDoc',
+        name: admin?.fullName || 'Admin FamiDoc',
         externalId: admin?.id,
       },
     ];

@@ -1246,6 +1246,11 @@ describe('DoctorsServiceImpl', () => {
       expect(prismaService.doctor.findUnique).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { userId: doctorUser.id },
+          include: expect.objectContaining({
+            doctorSpecialties: expect.objectContaining({
+              include: { specialty: true },
+            }),
+          }),
         }),
       );
     });
@@ -1689,6 +1694,232 @@ describe('DoctorsServiceImpl', () => {
       expect(createArg.facilityTier).toBe('PROVINCIAL');
       expect(createArg.facilityTierVerifiedAt).toBeInstanceOf(Date);
       expect(createArg.facilityTierVerifiedBy).toBe(adminUser.id);
+    });
+  });
+
+  describe('deleteFacilityDoctor & suspendFacilityDoctor', () => {
+    const facilityActor = {
+      id: 'fac-user-1',
+      role: 'HEALTHCARE_FACILITY',
+    } as any;
+
+    it('deletes PENDING_SUBMISSION doctor with zero linked records', async () => {
+      prismaService.healthcareFacility.findUnique.mockResolvedValueOnce({
+        id: 'fac-1',
+      });
+      prismaService.doctor.findUnique.mockResolvedValueOnce({
+        id: 'doc-1',
+        userId: 'user-doc-1',
+        facilityId: 'fac-1',
+        doctorName: 'BS Test',
+        onboardingStatus: 'PENDING_SUBMISSION',
+        credentials: [],
+        user: { id: 'user-doc-1', avatarUrl: null },
+        _count: {
+          medicalContracts: 0,
+          encounters: 0,
+          slotBookings: 0,
+          reviews: 0,
+          treatedCases: 0,
+          quotaProposals: 0,
+          profileRevisions: 0,
+          originalIncidents: 0,
+          proposedIncidents: 0,
+          replacementIncidents: 0,
+          matchingSessions: 0,
+          assignedQueueItems: 0,
+        },
+      });
+      prismaService.doctor.delete = jest.fn().mockResolvedValue({});
+      prismaService.user.delete = jest.fn().mockResolvedValue({});
+
+      const res = await service.deleteFacilityDoctor(
+        facilityActor,
+        'doc-1',
+        { reason: 'Tạo nhầm email bác sĩ' },
+        '127.0.0.1',
+      );
+
+      expect(res).toEqual({ id: 'doc-1', deleted: true });
+      expect(prismaService.doctor.delete).toHaveBeenCalledWith({
+        where: { id: 'doc-1' },
+      });
+      expect(prismaService.user.delete).toHaveBeenCalledWith({
+        where: { id: 'user-doc-1' },
+      });
+    });
+
+    it('deletes REJECTED doctor with zero linked records', async () => {
+      prismaService.healthcareFacility.findUnique.mockResolvedValueOnce({
+        id: 'fac-1',
+      });
+      prismaService.doctor.findUnique.mockResolvedValueOnce({
+        id: 'doc-rej-1',
+        userId: 'user-doc-rej-1',
+        facilityId: 'fac-1',
+        doctorName: 'BS Rejected',
+        onboardingStatus: 'REJECTED',
+        credentials: [],
+        user: { id: 'user-doc-rej-1', avatarUrl: null },
+        _count: {
+          medicalContracts: 0,
+          encounters: 0,
+          slotBookings: 0,
+          reviews: 0,
+          treatedCases: 0,
+          quotaProposals: 0,
+          profileRevisions: 0,
+          originalIncidents: 0,
+          proposedIncidents: 0,
+          replacementIncidents: 0,
+          matchingSessions: 0,
+          assignedQueueItems: 0,
+        },
+      });
+      prismaService.doctor.delete = jest.fn().mockResolvedValue({});
+      prismaService.user.delete = jest.fn().mockResolvedValue({});
+
+      const res = await service.deleteFacilityDoctor(
+        facilityActor,
+        'doc-rej-1',
+        { reason: 'Hồ sơ bị từ chối, tạo lại tài khoản mới' },
+        '127.0.0.1',
+      );
+
+      expect(res).toEqual({ id: 'doc-rej-1', deleted: true });
+      expect(prismaService.doctor.delete).toHaveBeenCalledWith({
+        where: { id: 'doc-rej-1' },
+      });
+      expect(prismaService.user.delete).toHaveBeenCalledWith({
+        where: { id: 'user-doc-rej-1' },
+      });
+    });
+
+    it('throws ForbiddenException (403) when deleting doctor from another facility', async () => {
+      prismaService.healthcareFacility.findUnique.mockResolvedValueOnce({
+        id: 'fac-1',
+      });
+      prismaService.doctor.findUnique.mockResolvedValueOnce({
+        id: 'doc-other',
+        userId: 'user-doc-other',
+        facilityId: 'fac-2',
+        onboardingStatus: 'PENDING_SUBMISSION',
+        credentials: [],
+        _count: {},
+      });
+
+      await expect(
+        service.deleteFacilityDoctor(
+          facilityActor,
+          'doc-other',
+          { reason: 'Tạo nhầm email' },
+          '127.0.0.1',
+        ),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('throws Conflict (409) when deleting ACTIVE doctor or doctor with linked records', async () => {
+      prismaService.healthcareFacility.findUnique.mockResolvedValue({
+        id: 'fac-1',
+      });
+      prismaService.doctor.findUnique.mockResolvedValueOnce({
+        id: 'doc-active',
+        userId: 'u1',
+        facilityId: 'fac-1',
+        onboardingStatus: 'ACTIVE',
+        credentials: [],
+        _count: {},
+      });
+
+      await expect(
+        service.deleteFacilityDoctor(
+          facilityActor,
+          'doc-active',
+          { reason: 'Xóa nhầm' },
+          '127.0.0.1',
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+
+      prismaService.doctor.findUnique.mockResolvedValueOnce({
+        id: 'doc-rejected-used',
+        userId: 'u2',
+        facilityId: 'fac-1',
+        onboardingStatus: 'REJECTED',
+        credentials: [],
+        _count: { medicalContracts: 1 },
+      });
+
+      await expect(
+        service.deleteFacilityDoctor(
+          facilityActor,
+          'doc-rejected-used',
+          { reason: 'Xóa nhầm' },
+          '127.0.0.1',
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+    });
+
+    it('suspends ACTIVE doctor with zero active contracts', async () => {
+      prismaService.healthcareFacility.findUnique.mockResolvedValueOnce({
+        id: 'fac-1',
+      });
+      prismaService.doctor.findUnique.mockResolvedValueOnce({
+        id: 'doc-1',
+        userId: 'user-doc-1',
+        facilityId: 'fac-1',
+        doctorName: 'BS Test',
+        onboardingStatus: 'ACTIVE',
+        activePanelCount: 0,
+      });
+      prismaService.medicalContract = { count: jest.fn().mockResolvedValue(0) };
+      prismaService.doctor.update = jest.fn().mockResolvedValue({});
+      prismaService.user.update = jest.fn().mockResolvedValue({});
+
+      const res = await service.suspendFacilityDoctor(
+        facilityActor,
+        'doc-1',
+        { reason: 'Bác sĩ chuyển công tác' },
+        '127.0.0.1',
+      );
+
+      expect(res).toEqual({ id: 'doc-1', onboardingStatus: 'SUSPENDED' });
+      expect(prismaService.doctor.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'doc-1' },
+          data: expect.objectContaining({
+            onboardingStatus: 'SUSPENDED',
+            acceptingNewContracts: false,
+          }),
+        }),
+      );
+      expect(prismaService.user.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'user-doc-1' },
+          data: expect.objectContaining({ status: 'SUSPENDED' }),
+        }),
+      );
+    });
+
+    it('throws Conflict (409) when suspending doctor with active contracts or non-ACTIVE status', async () => {
+      prismaService.healthcareFacility.findUnique.mockResolvedValue({
+        id: 'fac-1',
+      });
+      prismaService.doctor.findUnique.mockResolvedValueOnce({
+        id: 'doc-busy',
+        userId: 'u1',
+        facilityId: 'fac-1',
+        onboardingStatus: 'ACTIVE',
+        activePanelCount: 2,
+      });
+
+      await expect(
+        service.suspendFacilityDoctor(
+          facilityActor,
+          'doc-busy',
+          { reason: 'Nghỉ việc' },
+          '127.0.0.1',
+        ),
+      ).rejects.toMatchObject({ status: 409 });
     });
   });
 });

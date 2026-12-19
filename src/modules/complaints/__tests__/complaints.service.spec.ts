@@ -165,7 +165,7 @@ describe('ComplaintsServiceImpl', () => {
       status: 'RESOLVED',
       facilityResponse: 'CSYT đã xác minh và nhắc nhở điều dưỡng.',
       resolutionOutcome: 'WARNING',
-      resolutionNotes: 'Ban quản trị đã nhắc nhở và chấn chỉnh quy trình.',
+      resolutionNotes: 'Admin đã nhắc nhở và chấn chỉnh quy trình.',
       contract: baseContract,
     } as unknown as ComplaintDetail;
     session.findComplaint.mockResolvedValue(complaint);
@@ -174,7 +174,7 @@ describe('ComplaintsServiceImpl', () => {
     expect(detail).toMatchObject({
       complaintCode: 'CPTEST01',
       resolutionOutcome: 'WARNING',
-      resolutionNotes: 'Ban quản trị đã nhắc nhở và chấn chỉnh quy trình.',
+      resolutionNotes: 'Admin đã nhắc nhở và chấn chỉnh quy trình.',
       contract: {
         contractNumber: 'HD-4P-2026-0001',
         facility: { facilityName: 'Phòng khám FamiDoc' },

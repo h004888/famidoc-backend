@@ -230,8 +230,8 @@ export class SubmitFacilityLegalProfileDto {
   @Transform(({ value }) => cleanLegalText(value))
   @IsNotEmpty({ message: 'Cơ quan cấp giấy phép không được để trống' })
   @IsString()
-  @MinLength(2, { message: 'Cơ quan cấp giấy phép tối thiểu 2 ký tự' })
-  @MaxLength(255, { message: 'Cơ quan cấp giấy phép tối đa 255 ký tự' })
+  @MinLength(5, { message: 'Cơ quan cấp giấy phép tối thiểu 5 ký tự' })
+  @MaxLength(100, { message: 'Cơ quan cấp giấy phép tối đa 100 ký tự' })
   @Matches(/^[\p{L}\p{M}\p{N}\s.,()/&-]+$/u, {
     message: 'Cơ quan cấp giấy phép chứa ký tự không được phép',
   })

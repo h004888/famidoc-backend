@@ -85,6 +85,8 @@ export interface FacilityBusinessInputs {
     platformCommissionRate: unknown;
     startDate: Date;
     endDate: Date;
+    status?: string;
+    createdAt?: Date;
   }[];
 }
 export const FINANCE_REPOSITORY_TOKEN = Symbol('IFinanceRepository');

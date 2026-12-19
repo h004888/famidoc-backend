@@ -41,7 +41,6 @@ const DOCTOR_DOCUMENT_READ_CONTRACT_STATUSES: MedicalContractStatus[] = [
   'PENDING_PAYMENT',
   'PENDING_ACTIVATION',
   'ACTIVE',
-  'EXPIRED',
 ];
 
 const DUPLICATE_CONFLICT_MESSAGES: Record<DuplicatePatientConflict, string> = {

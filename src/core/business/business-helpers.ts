@@ -131,9 +131,36 @@ export async function writeBusinessAudit(
     },
   });
 }
+function formatContractTagContent(
+  content: string,
+  careGroupName?: string | null,
+  contractNumber?: string | null,
+): string {
+  const groupLabel = careGroupName?.trim();
+  const codeLabel = contractNumber?.trim();
+  const contractTag =
+    groupLabel && codeLabel
+      ? `[${groupLabel} / ${codeLabel}]`
+      : groupLabel
+        ? `[${groupLabel}]`
+        : codeLabel
+          ? `[${codeLabel}]`
+          : '';
+  return contractTag && !content.includes(contractTag)
+    ? `${contractTag} ${content}`
+    : content;
+}
+
 export interface NotifyContractPartiesOptions {
   excludeUserIds?: Array<string | null | undefined>;
   referenceId?: string;
+}
+
+export interface NotifyAdminsOptions {
+  excludeUserIds?: Array<string | null | undefined>;
+  referenceId?: string;
+  contractNumber?: string | null;
+  careGroupName?: string | null;
 }
 
 export async function notifyContractParties(
@@ -157,20 +184,11 @@ export async function notifyContractParties(
   );
   const users = new Set(userIds);
   if (users.size === 0) return;
-  const groupLabel = contract.careGroupName?.trim();
-  const codeLabel = contract.contractNumber?.trim();
-  const contractTag =
-    groupLabel && codeLabel
-      ? `[${groupLabel} / ${codeLabel}]`
-      : groupLabel
-        ? `[${groupLabel}]`
-        : codeLabel
-          ? `[${codeLabel}]`
-          : '';
-  const finalContent =
-    contractTag && !content.includes(contractTag)
-      ? `${contractTag} ${content}`
-      : content;
+  const finalContent = formatContractTagContent(
+    content,
+    contract.careGroupName,
+    contract.contractNumber,
+  );
   // Chỉ thông báo trạng thái nghiệp vụ; không đưa chẩn đoán/bệnh án vào thông báo chung.
   await tx.notification.createMany({
     data: [...users].map((userId) => ({
@@ -179,6 +197,42 @@ export async function notifyContractParties(
       content: finalContent,
       type,
       referenceId: options?.referenceId ?? contract.id,
+    })),
+  });
+}
+
+/** Gửi thông báo in-app tới toàn bộ tài khoản ADMIN đang hoạt động. */
+export async function notifyAdmins(
+  tx: Prisma.TransactionClient,
+  title: string,
+  content: string,
+  type: string,
+  options?: NotifyAdminsOptions,
+) {
+  if (!tx.user?.findMany || !tx.notification?.createMany) return;
+  const excluded = new Set(
+    (options?.excludeUserIds ?? []).filter((id): id is string => Boolean(id)),
+  );
+  const admins = await tx.user.findMany({
+    where: { role: 'ADMIN', status: 'ACTIVE' },
+    select: { id: true },
+  });
+  const adminIds = admins
+    .map((admin) => admin.id)
+    .filter((id) => !excluded.has(id));
+  if (adminIds.length === 0) return;
+  const finalContent = formatContractTagContent(
+    content,
+    options?.careGroupName,
+    options?.contractNumber,
+  );
+  await tx.notification.createMany({
+    data: adminIds.map((userId) => ({
+      userId,
+      title,
+      content: finalContent,
+      type,
+      referenceId: options?.referenceId,
     })),
   });
 }

@@ -31,6 +31,7 @@ import {
   DOCTOR_TITLE_HINT,
   matchSpecialtyInCatalog,
   parseDoctorTitle,
+  validateDoctorName,
   validateSpecialtyText,
   type ParsedDoctorTitle,
   type SpecialtyCatalogRow,
@@ -252,6 +253,7 @@ export async function resolveSubmittedDoctorProfile(
 ): Promise<{
   errors: CredentialInvalidParam[];
   profile: {
+    doctorName?: string;
     specialty: string;
     specialtyIds: string[];
     academicTitle?: string;
@@ -266,6 +268,22 @@ export async function resolveSubmittedDoctorProfile(
   const catalogs = await loadDoctorProvisionCatalogs(prisma);
   const errors: CredentialInvalidParam[] = [];
   const isAdmin = actor.role === 'ADMIN';
+
+  // ---- Họ và tên bác sĩ (tùy chọn khi gửi, hợp lệ nếu có) ----
+  let doctorName: string | undefined;
+  if (dto.doctorName !== undefined) {
+    const cleanedName = cleanSingleLine(dto.doctorName);
+    const nameError = validateDoctorName(cleanedName);
+    if (nameError) {
+      errors.push({
+        field: 'doctorName',
+        issue: cleanedName ? 'invalid_format' : 'required',
+        message: nameError,
+      });
+    } else {
+      doctorName = cleanedName;
+    }
+  }
 
   // ---- Chuyên khoa (bắt buộc, theo danh mục) ----
   let specialty = '';
@@ -424,6 +442,7 @@ export async function resolveSubmittedDoctorProfile(
   return {
     errors,
     profile: {
+      ...(doctorName ? { doctorName } : {}),
       specialty,
       specialtyIds,
       ...(parsed ? { academicTitle: parsed.label } : {}),

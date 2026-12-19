@@ -129,6 +129,8 @@ describe('Doctors & Facilities Controllers', () => {
       createFacilityByAdmin: jest.fn(),
       resendFacilityCredentials: jest.fn(),
       deleteFacilityByAdmin: jest.fn(),
+      deleteFacilityDoctor: jest.fn(),
+      suspendFacilityDoctor: jest.fn(),
       submitFacilityLegalProfile: jest.fn(),
       verifyFacilityLegal: jest.fn(),
       getFacilityLegalDocument: jest.fn().mockResolvedValue({
@@ -690,6 +692,33 @@ describe('Doctors & Facilities Controllers', () => {
             detail: 'Dung lượng file Excel vượt quá giới hạn tối đa 2MB',
           }),
         }),
+      );
+    });
+
+    it('delegates deleteFacilityDoctor and suspendFacilityDoctor to service', async () => {
+      const doctorId = '3fa85f64-5717-4562-b3fc-2c963f66afa6';
+      await facilitiesDoctorsController.deleteFacilityDoctor(
+        mockFacilityReq,
+        doctorId,
+        { reason: 'Tạo nhầm email' },
+      );
+      expect(service.deleteFacilityDoctor).toHaveBeenCalledWith(
+        mockFacilityReq.user,
+        doctorId,
+        { reason: 'Tạo nhầm email' },
+        '127.0.0.1',
+      );
+
+      await facilitiesDoctorsController.suspendFacilityDoctor(
+        mockFacilityReq,
+        doctorId,
+        { reason: 'Chuyển công tác' },
+      );
+      expect(service.suspendFacilityDoctor).toHaveBeenCalledWith(
+        mockFacilityReq.user,
+        doctorId,
+        { reason: 'Chuyển công tác' },
+        '127.0.0.1',
       );
     });
   });

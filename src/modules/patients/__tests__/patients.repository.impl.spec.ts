@@ -286,6 +286,15 @@ describe('PatientsRepositoryImpl - atomic memberCount lock & metadata', () => {
         'pat-unenrolled-or-inactive',
       );
       expect(denied).toBe(false);
+      expect(prisma.medicalContract.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            contractStatus: {
+              in: expect.not.arrayContaining(['EXPIRED', 'CANCELLED', 'TERMINATED']),
+            },
+          }),
+        }),
+      );
     });
 
     it('update() chuyển bloodType rỗng về null trong DB để xóa nhóm máu đã lưu', async () => {

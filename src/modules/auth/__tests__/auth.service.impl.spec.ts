@@ -827,6 +827,21 @@ describe('AuthServiceImpl', () => {
     );
   });
 
+  it('[UT-S-19a] Quên mật khẩu: Từ chối tài khoản ADMIN và không sinh OTP / gửi mail', async () => {
+    repository.findOtpChallenge.mockResolvedValue(null);
+    repository.findByEmail.mockResolvedValue({
+      id: 'u-admin',
+      email: 'admin@famidoc.vn',
+      role: 'ADMIN',
+    } as any);
+
+    await expect(
+      service.requestForgotPassword({ email: 'admin@famidoc.vn' }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(repository.upsertOtpChallenge).not.toHaveBeenCalled();
+    expect(mailerService.sendMail).not.toHaveBeenCalled();
+  });
+
   it('[UT-S-19b] verifyResetOtp xác nhận OTP hợp lệ trước khi qua bước nhập mật khẩu mới', async () => {
     const otpHash = (service as any).hashOtp(
       'RESET_PASSWORD',
@@ -915,6 +930,38 @@ describe('AuthServiceImpl', () => {
       'EX',
       expect.any(Number),
     );
+  });
+
+  it('[UT-S-20f] Đặt lại mật khẩu bị từ chối khi tài khoản thuộc vai trò ADMIN', async () => {
+    const otpHash = (service as any).hashOtp(
+      'RESET_PASSWORD',
+      'admin@famidoc.vn',
+      '654321',
+    );
+    repository.findOtpChallenge.mockResolvedValue({
+      id: 'ch-admin',
+      purpose: 'RESET_PASSWORD',
+      email: 'admin@famidoc.vn',
+      otpHash,
+      expiresAt: new Date(Date.now() + 500_000),
+      cooldownUntil: new Date(Date.now() + 30_000),
+      attempts: 0,
+      maxAttempts: 5,
+    });
+    repository.findByEmail.mockResolvedValue({
+      id: 'u-admin',
+      email: 'admin@famidoc.vn',
+      role: 'ADMIN',
+    } as any);
+
+    await expect(
+      service.resetPassword({
+        email: 'admin@famidoc.vn',
+        otp: '654321',
+        newPassword: 'NewPassword@123',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(repository.updatePassword).not.toHaveBeenCalled();
   });
 
   it('[UT-S-20b] Đặt lại mật khẩu thất bại do mã OTP không khớp', async () => {

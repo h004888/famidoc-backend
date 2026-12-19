@@ -254,6 +254,7 @@ describe('FacilityOversightService', () => {
             contract: {
               id: 'c-9',
               contractNumber: 'HD-9',
+              contractStatus: 'ACTIVE',
               facilityId: 'fac-9',
               familyUnit: { representativeUser: { fullName: 'X' } },
             },
@@ -406,7 +407,7 @@ describe('FacilityOversightService', () => {
                 referralOrder: null,
                 prescriptions: [],
               },
-            ] as EncounterDetailRecord['clinicalEmrs'],
+            ] as unknown as EncounterDetailRecord['clinicalEmrs'],
           }),
         ),
         listClinicalAccessLog: jest.fn().mockResolvedValue([
@@ -463,6 +464,7 @@ describe('FacilityOversightService', () => {
           contract: {
             id: 'c-9',
             contractNumber: 'HD-9',
+            contractStatus: 'ACTIVE',
             facilityId: 'fac-9',
             familyUnit: { representativeUser: { fullName: 'X' } },
           },
@@ -472,5 +474,48 @@ describe('FacilityOversightService', () => {
         ForbiddenException,
       );
     });
+
+    it.each(['EXPIRED', 'CANCELLED', 'TERMINATED'] as const)(
+      'chặn getEncounter và openClinicalRecord khi hợp đồng ở trạng thái %s',
+      async (endedStatus) => {
+        const repo = buildRepository({
+          findEncounterDetail: jest.fn().mockResolvedValue(
+            buildEncounterDetail({
+              contract: {
+                id: 'contract-1',
+                contractNumber: 'HD-001',
+                contractStatus: endedStatus,
+                facilityId: 'fac-1',
+                familyUnit: { representativeUser: { fullName: 'Nguyễn Văn Đại diện' } },
+              } as any,
+            }),
+          ),
+          findOperationalEncounter: jest.fn().mockResolvedValue(
+            buildEncounter({
+              contract: {
+                id: 'contract-1',
+                contractNumber: 'HD-001',
+                contractStatus: endedStatus,
+                facilityId: 'fac-1',
+                familyUnit: { representativeUser: { fullName: 'Nguyễn Văn Đại diện' } },
+              } as any,
+            }),
+          ),
+        });
+        const service = new FacilityOversightService(repo);
+
+        await expect(service.getEncounter(facilityActor, 'enc-1', meta)).rejects.toBeInstanceOf(
+          ForbiddenException,
+        );
+        await expect(
+          service.openClinicalRecord(
+            facilityActor,
+            'enc-1',
+            { reason: 'Kiểm tra chất lượng hồ sơ ca khám định kỳ' },
+            meta,
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+      },
+    );
   });
 });

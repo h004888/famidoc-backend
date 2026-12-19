@@ -27,7 +27,7 @@ export function readFrozenContractTerms(
       errorCode: ContractErrorCode.CONTRACT_SNAPSHOT_INVALID,
       status: HttpStatus.CONFLICT,
       message:
-        'Hợp đồng này thiếu dữ liệu giá/hạn mức đã chốt nên chưa thể tính tiếp. Vui lòng liên hệ Ban quản trị FamiDoc để kiểm tra.',
+        'Hợp đồng này thiếu dữ liệu giá/hạn mức đã chốt nên chưa thể tính tiếp. Vui lòng liên hệ Admin FamiDoc để kiểm tra.',
     });
   const cloned = structuredClone(terms);
   if (!hasTotal) {

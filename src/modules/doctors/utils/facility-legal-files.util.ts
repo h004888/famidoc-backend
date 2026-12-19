@@ -11,6 +11,7 @@ import {
 import {
   validateUploadedDocumentFile,
 } from '../../../core/validation/document-file.validator';
+import { normalizeUploadedFilename } from '../../../core/utils/filename-encoding.util';
 import type {
   FacilityLegalDocumentEntry,
   FacilityLegalDocumentType,
@@ -102,9 +103,10 @@ export async function uploadFacilityLegalFiles(
       maxBytes: 10 * 1024 * 1024,
       label,
     });
+    const normalizedName = normalizeUploadedFilename(file.originalname);
     const originalName =
-      typeof file.originalname === 'string' && file.originalname.trim()
-        ? file.originalname.trim().slice(0, 240)
+      normalizedName
+        ? normalizedName.slice(0, 240)
         : `${type}-license.${validated.extension}`;
     try {
       const fileKey = await storage.uploadFile(

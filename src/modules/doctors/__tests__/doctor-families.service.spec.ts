@@ -262,6 +262,7 @@ describe('DoctorFamiliesService (Contract-Centric Multi-Contract & Member Verifi
     expect(DOCTOR_ACCESSIBLE_CONTRACT_STATUSES).not.toContain(
       'APPROVAL_EXPIRED',
     );
+    expect(DOCTOR_ACCESSIBLE_CONTRACT_STATUSES).not.toContain('EXPIRED');
     expect(DOCTOR_ACCESSIBLE_CONTRACT_STATUSES).not.toContain('TERMINATED');
     expect(DOCTOR_ACCESSIBLE_CONTRACT_STATUSES).not.toContain('CANCELLED');
     expect(DOCTOR_ACCESSIBLE_CONTRACT_STATUSES).toContain('ACTIVE');

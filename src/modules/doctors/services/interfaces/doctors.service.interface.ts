@@ -8,6 +8,10 @@ import type {
 import type { DoctorResponseDto } from '../../dtos/doctor-response.dto';
 import type { CreateFacilityDto } from '../../dtos/create-facility.dto';
 import type { DeleteFacilityDto } from '../../dtos/delete-facility.dto';
+import type {
+  DeleteFacilityDoctorDto,
+  SuspendFacilityDoctorDto,
+} from '../../dtos/facility-doctor-lifecycle.dto';
 import type { SubmitFacilityLegalProfileDto } from '../../dtos/submit-facility-legal-profile.dto';
 import type { VerifyFacilityLegalDto } from '../../dtos/verify-facility-legal.dto';
 import type { FacilityResponseDto } from '../../dtos/facility-response.dto';
@@ -101,6 +105,20 @@ export interface IDoctorsService {
     dto: DeleteFacilityDto,
     ip: string,
   ): Promise<{ id: string; deleted: boolean }>;
+
+  deleteFacilityDoctor(
+    actor: AuthenticatedUser,
+    doctorId: string,
+    dto: DeleteFacilityDoctorDto,
+    ip: string,
+  ): Promise<{ id: string; deleted: boolean }>;
+
+  suspendFacilityDoctor(
+    actor: AuthenticatedUser,
+    doctorId: string,
+    dto: SuspendFacilityDoctorDto,
+    ip: string,
+  ): Promise<{ id: string; onboardingStatus: 'SUSPENDED' }>;
 
   submitFacilityLegalProfile(
     actor: AuthenticatedUser,

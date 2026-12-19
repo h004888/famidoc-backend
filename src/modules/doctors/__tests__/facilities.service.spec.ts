@@ -9,7 +9,8 @@ import { DoctorsServiceImpl } from '../services/impl/doctors.service.impl';
 import { CreateFacilityDto } from '../dtos/create-facility.dto';
 import { SubmitFacilityLegalProfileDto } from '../dtos/submit-facility-legal-profile.dto';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
-import { FacilityVerificationStatus, UserStatus } from '@prisma/client';
+import { FacilityVerificationStatus, Prisma, UserStatus } from '@prisma/client';
+import { buildFacilityLegalSnapshot } from '../utils/facility-legal-snapshot.util';
 import {
   VietnamAddressService,
   loadFallbackAreas,
@@ -712,13 +713,15 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
         ),
       ).rejects.toMatchObject({ status: 400 });
 
-      // Rejects licenseIssuer shorter than 2 characters
-      await expect(
-        pipe.transform(
-          { ...validFullPayload, licenseIssuer: 'A' },
-          { type: 'body', metatype: SubmitFacilityLegalProfileDto },
-        ),
-      ).rejects.toMatchObject({ status: 400 });
+      // Rejects licenseIssuer shorter than 5 characters or longer than 100 characters
+      for (const licenseIssuer of ['A', 'abcd', 'B'.repeat(101)]) {
+        await expect(
+          pipe.transform(
+            { ...validFullPayload, licenseIssuer },
+            { type: 'body', metatype: SubmitFacilityLegalProfileDto },
+          ),
+        ).rejects.toMatchObject({ status: 400 });
+      }
 
       // Rejects all-zero bankAccountNumber
       await expect(
@@ -819,6 +822,45 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
         errorCode: 'FACILITY_LICENSE_NUMBER_ALREADY_EXISTS',
         invalidParams: [expect.objectContaining({ field: 'licenseNumber' })],
       });
+    });
+
+    it('decodes Latin-1 mojibake Vietnamese originalname to UTF-8 when uploading facility legal documents', async () => {
+      storageService.uploadFile
+        .mockResolvedValueOnce(
+          'facility-legal/fac-uuid-1/operating-license.pdf',
+        )
+        .mockResolvedValueOnce(
+          'facility-legal/fac-uuid-1/business-license.pdf',
+        );
+
+      const mojibakeOperatingName = Buffer.from(
+        '2022 - Giấy phép hoạt động.pdf',
+        'utf8',
+      ).toString('latin1');
+
+      await service.submitFacilityLegalProfile(
+        facilityUser,
+        legalDto,
+        '127.0.0.1',
+        {
+          operatingLicenseFile: [
+            { ...validPdfFile, originalname: mojibakeOperatingName },
+          ],
+          businessLicenseFile: [validBusinessPdfFile],
+        },
+      );
+
+      expect(prismaService.healthcareFacility.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            legalDocumentFiles: [
+              expect.objectContaining({
+                fileName: '2022 - Giấy phép hoạt động.pdf',
+              }),
+            ],
+          }),
+        }),
+      );
     });
 
     it('uploads both GPHĐ and ĐKKD scan files to S3, clears legalRejectionReason, and keeps verificationStatus PENDING', async () => {
@@ -1966,6 +2008,226 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
       await expect(service.getMyFacilityOverview(adminUser)).rejects.toThrow(
         ForbiddenException,
       );
+    });
+  });
+
+  describe('Resubmission Guard & Rejection Snapshot', () => {
+    const submittedFacility = {
+      ...mockFacility,
+      representativeName: 'Nguyễn Văn Tuấn',
+      licenseNumber: '08921/BYT-GPHĐ',
+      licenseIssuer: 'Sở Y tế Hà Nội',
+      licenseDate: new Date('2024-05-10T00:00:00.000Z'),
+      taxCode: '0102030405',
+      hotline: '02438229999',
+      address: '123 Giải Phóng, Phường Đồng Tâm, Hà Nội',
+      provinceName: 'Hà Nội',
+      wardName: 'Phường Đồng Tâm',
+      bankName: 'Vietcombank',
+      bankBin: '970436',
+      bankCode: 'VCB',
+      bankAccountNumber: '0011002233445',
+      bankAccountHolder: 'BENH VIEN AN SINH',
+      legalDocumentKey: 'facility-legal/fac-uuid-1/op-1.pdf',
+      businessLicenseKey: 'facility-legal/fac-uuid-1/biz-1.pdf',
+      legalDocumentFiles: [
+        {
+          id: 'op-1',
+          fileKey: 'facility-legal/fac-uuid-1/op-1.pdf',
+          fileName: 'gphd.pdf',
+          mimeType: 'application/pdf',
+          size: 100,
+          uploadedAt: '2026-12-01T00:00:00.000Z',
+        },
+      ],
+      businessLicenseFiles: [
+        {
+          id: 'biz-1',
+          fileKey: 'facility-legal/fac-uuid-1/biz-1.pdf',
+          fileName: 'gpkd.pdf',
+          mimeType: 'application/pdf',
+          size: 100,
+          uploadedAt: '2026-12-01T00:00:00.000Z',
+        },
+      ],
+    };
+
+    const baseDto: SubmitFacilityLegalProfileDto = {
+      facilityName: submittedFacility.facilityName,
+      representativeName: submittedFacility.representativeName,
+      licenseNumber: submittedFacility.licenseNumber,
+      licenseIssuer: submittedFacility.licenseIssuer,
+      licenseDate: '2024-05-10',
+      taxCode: submittedFacility.taxCode,
+      hotline: submittedFacility.hotline,
+      address: submittedFacility.address,
+      bankName: submittedFacility.bankName,
+      bankBin: submittedFacility.bankBin,
+      bankCode: submittedFacility.bankCode,
+      bankAccountNumber: submittedFacility.bankAccountNumber,
+      bankAccountHolder: submittedFacility.bankAccountHolder,
+    };
+
+    it('persists legalRejectedSnapshot when Admin rejects legal profile', async () => {
+      prismaService.healthcareFacility.findUnique.mockResolvedValue(
+        submittedFacility,
+      );
+      prismaService.healthcareFacility.update.mockResolvedValue({
+        ...submittedFacility,
+        legalRejectionReason: 'Ảnh GPHĐ bị mờ',
+      });
+
+      await service.verifyFacilityLegal(
+        adminUser,
+        submittedFacility.id,
+        { approved: false, rejectionReason: 'Ảnh GPHĐ bị mờ' },
+        '127.0.0.1',
+      );
+
+      expect(prismaService.healthcareFacility.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            legalRejectionReason: 'Ảnh GPHĐ bị mờ',
+            legalRejectedSnapshot: expect.objectContaining({
+              licenseNumber: '08921/BYT-GPHĐ',
+              taxCode: '0102030405',
+              operatingDocs: [
+                { id: 'op-1', fileKey: 'facility-legal/fac-uuid-1/op-1.pdf' },
+              ],
+              businessDocs: [
+                { id: 'biz-1', fileKey: 'facility-legal/fac-uuid-1/biz-1.pdf' },
+              ],
+            }),
+          }),
+        }),
+      );
+    });
+
+    it('blocks resubmission when REJECTED facility submits identical data and files', async () => {
+      const snapshot = buildFacilityLegalSnapshot({
+        facilityName: submittedFacility.facilityName,
+        representativeName: submittedFacility.representativeName,
+        licenseNumber: submittedFacility.licenseNumber,
+        licenseIssuer: submittedFacility.licenseIssuer,
+        licenseDate: submittedFacility.licenseDate,
+        taxCode: submittedFacility.taxCode,
+        hotline: submittedFacility.hotline,
+        address: submittedFacility.address,
+        provinceName: submittedFacility.provinceName,
+        wardName: submittedFacility.wardName,
+        bankName: submittedFacility.bankName,
+        bankBin: submittedFacility.bankBin,
+        bankCode: submittedFacility.bankCode,
+        bankAccountNumber: submittedFacility.bankAccountNumber,
+        bankAccountHolder: submittedFacility.bankAccountHolder,
+        avatarKey: submittedFacility.user.avatarUrl,
+        operatingEntries: submittedFacility.legalDocumentFiles,
+        businessEntries: submittedFacility.businessLicenseFiles,
+      });
+
+      prismaService.healthcareFacility.findUnique.mockResolvedValue({
+        ...submittedFacility,
+        legalRejectionReason: 'Ảnh GPHĐ bị mờ',
+        legalRejectedSnapshot: snapshot,
+      });
+
+      await expect(
+        service.submitFacilityLegalProfile(facilityUser, baseDto, '127.0.0.1'),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('allows resubmission when a field changes and clears legalRejectedSnapshot', async () => {
+      const snapshot = buildFacilityLegalSnapshot({
+        facilityName: submittedFacility.facilityName,
+        representativeName: submittedFacility.representativeName,
+        licenseNumber: submittedFacility.licenseNumber,
+        licenseIssuer: submittedFacility.licenseIssuer,
+        licenseDate: submittedFacility.licenseDate,
+        taxCode: submittedFacility.taxCode,
+        hotline: submittedFacility.hotline,
+        address: submittedFacility.address,
+        provinceName: submittedFacility.provinceName,
+        wardName: submittedFacility.wardName,
+        bankName: submittedFacility.bankName,
+        bankBin: submittedFacility.bankBin,
+        bankCode: submittedFacility.bankCode,
+        bankAccountNumber: submittedFacility.bankAccountNumber,
+        bankAccountHolder: submittedFacility.bankAccountHolder,
+        avatarKey: submittedFacility.user.avatarUrl,
+        operatingEntries: submittedFacility.legalDocumentFiles,
+        businessEntries: submittedFacility.businessLicenseFiles,
+      });
+
+      prismaService.healthcareFacility.findUnique.mockResolvedValue({
+        ...submittedFacility,
+        legalRejectionReason: 'Sai hotline',
+        legalRejectedSnapshot: snapshot,
+      });
+      prismaService.healthcareFacility.update.mockResolvedValue({
+        ...submittedFacility,
+        hotline: '02438228888',
+        legalRejectionReason: null,
+        legalRejectedSnapshot: null,
+      });
+
+      await service.submitFacilityLegalProfile(
+        facilityUser,
+        { ...baseDto, hotline: '02438228888' },
+        '127.0.0.1',
+      );
+
+      expect(prismaService.healthcareFacility.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            hotline: '02438228888',
+            legalRejectionReason: null,
+            legalRejectedSnapshot: Prisma.DbNull,
+          }),
+        }),
+      );
+    });
+
+    it('allows resubmission when a new operating license file is uploaded even if text fields are unchanged', async () => {
+      const snapshot = buildFacilityLegalSnapshot({
+        facilityName: submittedFacility.facilityName,
+        representativeName: submittedFacility.representativeName,
+        licenseNumber: submittedFacility.licenseNumber,
+        licenseIssuer: submittedFacility.licenseIssuer,
+        licenseDate: submittedFacility.licenseDate,
+        taxCode: submittedFacility.taxCode,
+        hotline: submittedFacility.hotline,
+        address: submittedFacility.address,
+        provinceName: submittedFacility.provinceName,
+        wardName: submittedFacility.wardName,
+        bankName: submittedFacility.bankName,
+        bankBin: submittedFacility.bankBin,
+        bankCode: submittedFacility.bankCode,
+        bankAccountNumber: submittedFacility.bankAccountNumber,
+        bankAccountHolder: submittedFacility.bankAccountHolder,
+        avatarKey: submittedFacility.user.avatarUrl,
+        operatingEntries: submittedFacility.legalDocumentFiles,
+        businessEntries: submittedFacility.businessLicenseFiles,
+      });
+
+      prismaService.healthcareFacility.findUnique.mockResolvedValue({
+        ...submittedFacility,
+        legalRejectionReason: 'Ảnh GPHĐ bị mờ',
+        legalRejectedSnapshot: snapshot,
+      });
+      prismaService.healthcareFacility.update.mockResolvedValue({
+        ...submittedFacility,
+        legalRejectionReason: null,
+        legalRejectedSnapshot: null,
+      });
+
+      await service.submitFacilityLegalProfile(
+        facilityUser,
+        baseDto,
+        '127.0.0.1',
+        { operatingLicenseFiles: [validPdfFile] },
+      );
+
+      expect(prismaService.healthcareFacility.update).toHaveBeenCalled();
     });
   });
 });

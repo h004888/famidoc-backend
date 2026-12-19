@@ -19,11 +19,13 @@ import { SubmitFacilityLegalProfileDto } from './submit-facility-legal-profile.d
  */
 export class SubmitDoctorRevisionDto extends PartialType(
   PickType(SubmitDoctorCredentialsDto, [
+    'doctorName',
     'academicTitle',
     'specialty',
     'specialtyIds',
     'degreeId',
     'academicTitleId',
+    'experienceYears',
     'credentials',
   ] as const),
 ) {}

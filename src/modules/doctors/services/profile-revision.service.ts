@@ -41,7 +41,10 @@ import {
   resolveSubmittedDoctorProfile,
   syncDoctorSpecialtiesInTx,
 } from '../utils/doctor-profile-submission.util';
-import { cleanSingleLine } from '../utils/doctor-provision-validation.util';
+import {
+  cleanSingleLine,
+  validateDoctorName,
+} from '../utils/doctor-provision-validation.util';
 import {
   readFacilityLegalEntries,
   uploadFacilityLegalFiles,
@@ -89,12 +92,14 @@ const dateOnly = (value: Date | null | undefined) =>
 /** Giá trị hiện hành của bác sĩ, cùng hình dạng với `previousValues`. */
 function doctorSnapshot(doctor: any) {
   return {
+    doctorName: doctor?.doctorName ?? null,
     specialty: doctor?.specialty ?? null,
     specialtyNames: [...(doctor?.doctorSpecialties ?? [])]
       .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary))
       .map((row) => row.specialty?.nameVi)
       .filter(Boolean) as string[],
     academicTitle: doctor?.academicTitle ?? null,
+    experienceYears: doctor?.experienceYears ?? null,
     credentials: (doctor?.credentials ?? []).map(
       (c: any): RevisionCredential => ({
         credentialType: c.credentialType,
@@ -160,6 +165,22 @@ export class ProfileRevisionService {
     const changes: DoctorRevisionChanges = {};
     const errors: Array<{ field: string; issue: string; message: string }> = [];
 
+    if (dto.doctorName !== undefined) {
+      const cleanedName = cleanSingleLine(dto.doctorName);
+      const nameError = validateDoctorName(cleanedName);
+      if (nameError) {
+        errors.push({
+          field: 'doctorName',
+          issue: cleanedName
+            ? ValidationIssue.INVALID_FORMAT
+            : ValidationIssue.REQUIRED,
+          message: nameError,
+        });
+      } else if (cleanedName !== cleanSingleLine(doctor.doctorName ?? '')) {
+        changes.doctorName = cleanedName;
+      }
+    }
+
     if (specialtySent || titleSent) {
       const resolved = await resolveSubmittedDoctorProfile(
         this.prisma,
@@ -190,6 +211,13 @@ export class ProfileRevisionService {
         changes.academicTitleId = profile.academicTitleId ?? null;
         changes.doctorDegree = profile.doctorDegree;
       }
+    }
+
+    if (
+      dto.experienceYears !== undefined &&
+      dto.experienceYears !== doctor.experienceYears
+    ) {
+      changes.experienceYears = dto.experienceYears;
     }
 
     const changedItems: NonNullable<SubmitDoctorRevisionDto['credentials']> = [];
@@ -617,7 +645,9 @@ export class ProfileRevisionService {
       .flatMap((c: any) => readDoctorCredentialFiles(c).map((f) => f.fileKey))
       .filter((key: string) => !nextKeys.has(key));
     const identityChanged =
-      changes.specialty !== undefined || changes.academicTitle !== undefined;
+      changes.doctorName !== undefined ||
+      changes.specialty !== undefined ||
+      changes.academicTitle !== undefined;
 
     await this.prisma.$transaction(async (tx) => {
       const now = new Date();
@@ -640,6 +670,9 @@ export class ProfileRevisionService {
       await tx.doctor.update({
         where: { id: doctor.id },
         data: {
+          ...(changes.doctorName !== undefined
+            ? { doctorName: changes.doctorName }
+            : {}),
           ...(changes.specialty !== undefined
             ? { specialty: changes.specialty }
             : {}),
@@ -653,9 +686,18 @@ export class ProfileRevisionService {
                   : {}),
               }
             : {}),
+          ...(changes.experienceYears !== undefined
+            ? { experienceYears: changes.experienceYears }
+            : {}),
           updatedAt: now,
         },
       });
+      if (changes.doctorName !== undefined) {
+        await tx.user.update({
+          where: { id: doctor.userId },
+          data: { fullName: changes.doctorName },
+        });
+      }
       if (changes.specialtyIds?.length) {
         await syncDoctorSpecialtiesInTx(
           tx,

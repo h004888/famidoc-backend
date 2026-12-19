@@ -689,6 +689,18 @@ describe('ContractsServiceImpl - Staffing Contracts', () => {
         '127.0.0.1',
       );
       expect(forced.status).toBe('TERMINATED');
+
+      const replaced = await service.terminateStaffingContract(
+        adminUser,
+        'stf-uuid-1',
+        {
+          reason: 'Điều chỉnh tỷ lệ ăn chia 90/10 theo phản ánh CSYT',
+          forReplacement: true,
+        },
+        '127.0.0.1',
+      );
+      expect(replaced.status).toBe('TERMINATED');
+      expect(replaced.terminatedReason).toContain('[Thay thế hợp đồng]');
     });
 
     it('returns non-blocking settlements/doctors/complaints warnings on impact check', async () => {

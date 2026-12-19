@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { StorageService } from '../../core/services/storage.service';
+import { normalizeUploadedFilename } from '../../core/utils/filename-encoding.util';
 import {
   CareChatRepository,
   CareContractContext,
@@ -394,7 +395,9 @@ export class CareChatService {
     const senderName =
       actor.fullName?.trim() ||
       (senderRole === 'DOCTOR' ? contract.doctorFullName || 'Bác sĩ' : 'Gia đình');
-    const previewText = trimmedCaption || `[Tệp đính kèm] ${file.originalname}`;
+    const attachmentName =
+      normalizeUploadedFilename(file.originalname) || 'attachment';
+    const previewText = trimmedCaption || `[Tệp đính kèm] ${attachmentName}`;
 
     const message = await this.repository.createMessageAndTouchConversation({
       conversationId: conversation.id,
@@ -404,7 +407,7 @@ export class CareChatService {
       content: trimmedCaption,
       previewText,
       attachmentKey,
-      attachmentName: file.originalname,
+      attachmentName,
       attachmentMimeType: file.mimetype,
       attachmentSizeBytes: file.size,
     });

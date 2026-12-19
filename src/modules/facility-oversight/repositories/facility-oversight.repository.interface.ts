@@ -23,6 +23,7 @@ export const OPERATIONAL_ENCOUNTER_SELECT = {
     select: {
       id: true,
       contractNumber: true,
+      contractStatus: true,
       facilityId: true,
       familyUnit: { select: { representativeUser: { select: { fullName: true } } } },
     },
@@ -147,6 +148,7 @@ export const ENCOUNTER_DETAIL_SELECT = {
     select: {
       id: true,
       contractNumber: true,
+      contractStatus: true,
       facilityId: true,
       familyUnit: { select: { representativeUser: { select: { fullName: true } } } },
     },

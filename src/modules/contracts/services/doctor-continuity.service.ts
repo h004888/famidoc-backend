@@ -1749,7 +1749,7 @@ export class DoctorContinuityService {
         {
           userId: incident.contract.familyUnit.representativeUserId,
           title: 'Thông báo chưa thể bố trí bác sĩ thay thế ngay',
-          content: `Cơ sở y tế ${incident.facility.facilityName} hiện chưa bố trí được bác sĩ thay thế phù hợp cho hợp đồng ${incident.contract.contractNumber} (${dto.reason}). Ban Quản trị FamiDoc đã tiếp nhận hồ sơ: nếu không bố trí được bác sĩ thay thế, Quản trị viên sẽ chấm dứt hợp đồng và thông báo tới gia đình.`,
+          content: `Cơ sở y tế ${incident.facility.facilityName} hiện chưa bố trí được bác sĩ thay thế phù hợp cho hợp đồng ${incident.contract.contractNumber} (${dto.reason}). Admin FamiDoc đã tiếp nhận hồ sơ: nếu không bố trí được bác sĩ thay thế, Quản trị viên sẽ chấm dứt hợp đồng và thông báo tới gia đình.`,
           type: 'DOCTOR_INCIDENT_ESCALATED',
           referenceId: incident.id,
         },

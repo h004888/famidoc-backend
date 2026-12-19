@@ -58,9 +58,6 @@ export class ProfileBasicService {
         where: { id: doctor.id },
         data: {
           ...(dto.bio !== undefined ? { bio: dto.bio || null } : {}),
-          ...(dto.experienceYears !== undefined
-            ? { experienceYears: dto.experienceYears }
-            : {}),
         },
       }),
       this.prisma.auditLog.create({

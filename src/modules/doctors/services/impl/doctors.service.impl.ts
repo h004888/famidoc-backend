@@ -42,8 +42,13 @@ import type { AuthenticatedUser } from '../../../../core/auth/authenticated-requ
 import {
   DoctorCredentialType,
   DoctorDegree,
-  type Prisma,
+  Prisma,
 } from '@prisma/client';
+import {
+  buildFacilityLegalSnapshot,
+  isFacilityLegalSnapshotEqual,
+  type FacilityLegalSnapshot,
+} from '../../utils/facility-legal-snapshot.util';
 import {
   assertFacilityLegalIdentityAvailable,
   assertFacilityLicenseDate,
@@ -67,6 +72,10 @@ import type {
 import type { DoctorResponseDto } from '../../dtos/doctor-response.dto';
 import type { CreateFacilityDto } from '../../dtos/create-facility.dto';
 import type { DeleteFacilityDto } from '../../dtos/delete-facility.dto';
+import type {
+  DeleteFacilityDoctorDto,
+  SuspendFacilityDoctorDto,
+} from '../../dtos/facility-doctor-lifecycle.dto';
 import type { SubmitFacilityLegalProfileDto } from '../../dtos/submit-facility-legal-profile.dto';
 import type { VerifyFacilityLegalDto } from '../../dtos/verify-facility-legal.dto';
 import type { FacilityResponseDto } from '../../dtos/facility-response.dto';
@@ -165,6 +174,16 @@ import {
   readFacilityLegalEntries,
   uploadFacilityLegalFiles,
 } from '../../utils/facility-legal-files.util';
+
+const DOCTOR_DETAIL_INCLUDE = {
+  facility: true,
+  credentials: true,
+  user: { select: { email: true, phone: true, avatarUrl: true } },
+  doctorSpecialties: {
+    include: { specialty: true },
+    orderBy: [{ isPrimary: 'desc' as const }, { createdAt: 'asc' as const }],
+  },
+};
 
 interface ResolvedDoctorClassification {
   errors: Array<{ field: 'specialty' | 'academicTitle'; message: string }>;
@@ -1314,10 +1333,13 @@ export class DoctorsServiceImpl implements IDoctorsService {
       : null;
 
     const submission = this.prisma.$transaction(async (tx) => {
-      if (avatarKey) {
+      if (avatarKey || profile.doctorName) {
         await tx.user.update({
           where: { id: doctor.userId },
-          data: { avatarUrl: avatarKey },
+          data: {
+            ...(avatarKey ? { avatarUrl: avatarKey } : {}),
+            ...(profile.doctorName ? { fullName: profile.doctorName } : {}),
+          },
         });
       }
 
@@ -1345,6 +1367,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
           onboardingStatus: 'PENDING_FACILITY_REVIEW',
           rejectionReason: null,
           credentialsSubmittedAt: new Date(),
+          ...(profile.doctorName ? { doctorName: profile.doctorName } : {}),
           ...(catalogSnapshot.doctorDegree !== undefined
             ? { doctorDegree: catalogSnapshot.doctorDegree }
             : {}),
@@ -1386,6 +1409,12 @@ export class DoctorsServiceImpl implements IDoctorsService {
         true,
       );
 
+      const syncedSpecialties = await tx.doctorSpecialty?.findMany?.({
+        where: { doctorId: actualDoctorId },
+        include: { specialty: true },
+        orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+      });
+
       await tx.auditLog.create({
         data: {
           actorUserId: actor.id,
@@ -1402,14 +1431,16 @@ export class DoctorsServiceImpl implements IDoctorsService {
           data: {
             userId: doctor.facility.userId,
             title: 'Hồ sơ chứng chỉ bác sĩ mới cần thẩm định',
-            content: `Bác sĩ ${doctor.doctorName} đã nộp đủ 3 tài liệu chứng chỉ hành nghề, đang chờ cơ sở y tế thẩm định Cấp 1.`,
+            content: `Bác sĩ ${profile.doctorName || doctor.doctorName} đã nộp đủ 3 tài liệu chứng chỉ hành nghề, đang chờ cơ sở y tế thẩm định Cấp 1.`,
             type: 'DOCTOR_CREDENTIALS_SUBMITTED',
             referenceId: actualDoctorId,
           },
         });
       }
 
-      return updated;
+      return syncedSpecialties
+        ? { ...updated, doctorSpecialties: syncedSpecialties }
+        : updated;
     });
     const updatedDoctor = await this.commitWithAvatar(
       submission,
@@ -2101,11 +2132,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
     if (doctorId === 'me') {
       const doc = await this.prisma.doctor.findUnique({
         where: { userId: actor.id },
-        include: {
-          facility: true,
-          credentials: true,
-          user: { select: { email: true, phone: true, avatarUrl: true } },
-        },
+        include: DOCTOR_DETAIL_INCLUDE,
       });
       if (!doc) {
         throw new NotFoundException(
@@ -2117,11 +2144,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
 
     const doctor = await this.prisma.doctor.findUnique({
       where: { id: doctorId },
-      include: {
-        facility: true,
-        credentials: true,
-        user: { select: { email: true, phone: true, avatarUrl: true } },
-      },
+      include: DOCTOR_DETAIL_INCLUDE,
     });
 
     if (!doctor) {
@@ -3014,6 +3037,270 @@ export class DoctorsServiceImpl implements IDoctorsService {
     return { id: facility.id, deleted: true };
   }
 
+  async deleteFacilityDoctor(
+    actor: AuthenticatedUser,
+    doctorId: string,
+    dto: DeleteFacilityDoctorDto,
+    ip: string,
+  ): Promise<{ id: string; deleted: boolean }> {
+    const facility = await this.prisma.healthcareFacility.findUnique({
+      where: { userId: actor.id },
+      select: { id: true },
+    });
+    if (!facility) {
+      throw new NotFoundException(
+        'Không tìm thấy thông tin cơ sở y tế liên kết với tài khoản này',
+      );
+    }
+
+    const doctor = await this.prisma.doctor.findUnique({
+      where: { id: doctorId },
+      include: {
+        credentials: true,
+        user: { select: { id: true, avatarUrl: true } },
+        _count: {
+          select: {
+            medicalContracts: true,
+            encounters: true,
+            slotBookings: true,
+            reviews: true,
+            treatedCases: true,
+            quotaProposals: true,
+            profileRevisions: true,
+            originalIncidents: true,
+            proposedIncidents: true,
+            replacementIncidents: true,
+            matchingSessions: true,
+            assignedQueueItems: true,
+          },
+        },
+      },
+    });
+
+    if (!doctor) {
+      throw new NotFoundException('Không tìm thấy thông tin bác sĩ');
+    }
+    if (doctor.facilityId !== facility.id) {
+      throw new ForbiddenException(
+        'Bạn không có quyền xóa bác sĩ thuộc cơ sở y tế khác',
+      );
+    }
+    if (!['PENDING_SUBMISSION', 'REJECTED'].includes(doctor.onboardingStatus)) {
+      throw new BusinessConflictException(
+        DoctorErrorCode.DOCTOR_DELETE_BLOCKED,
+        'Chỉ được xóa bác sĩ ở trạng thái Chờ nộp hồ sơ hoặc Hồ sơ bị từ chối',
+        'Chỉ được xóa bác sĩ ở trạng thái Chờ nộp hồ sơ hoặc Hồ sơ bị từ chối',
+      );
+    }
+
+    const c = (doctor as any)._count ?? {};
+    const totalLinked =
+      (c.medicalContracts ?? 0) +
+      (c.encounters ?? 0) +
+      (c.slotBookings ?? 0) +
+      (c.reviews ?? 0) +
+      (c.treatedCases ?? 0) +
+      (c.quotaProposals ?? 0) +
+      (c.profileRevisions ?? 0) +
+      (c.originalIncidents ?? 0) +
+      (c.proposedIncidents ?? 0) +
+      (c.replacementIncidents ?? 0) +
+      (c.matchingSessions ?? 0) +
+      (c.assignedQueueItems ?? 0);
+
+    if (totalLinked > 0) {
+      throw new BusinessConflictException(
+        DoctorErrorCode.DOCTOR_DELETE_BLOCKED,
+        'Không thể xóa bác sĩ đã phát sinh hợp đồng, lịch khám hoặc dữ liệu vận hành',
+        'Không thể xóa bác sĩ đã phát sinh hợp đồng, lịch khám hoặc dữ liệu vận hành',
+      );
+    }
+
+    const fileKeys = new Set<string>();
+    for (const cred of doctor.credentials ?? []) {
+      for (const entry of readDoctorCredentialFiles(cred)) {
+        if (entry.fileKey) fileKeys.add(entry.fileKey);
+      }
+    }
+    if (
+      doctor.user?.avatarUrl &&
+      !doctor.user.avatarUrl.startsWith('http://') &&
+      !doctor.user.avatarUrl.startsWith('https://')
+    ) {
+      fileKeys.add(doctor.user.avatarUrl);
+    }
+
+    const reason = dto.reason.trim();
+    await this.prisma.$transaction(async (tx) => {
+      if ((tx as any).notification?.deleteMany) {
+        await (tx as any).notification.deleteMany({
+          where: { userId: doctor.userId },
+        });
+      }
+      if ((tx as any).authSession?.deleteMany) {
+        await (tx as any).authSession.deleteMany({
+          where: { userId: doctor.userId },
+        });
+      }
+      if ((tx as any).doctorCredential?.deleteMany) {
+        await (tx as any).doctorCredential.deleteMany({
+          where: { doctorId: doctor.id },
+        });
+      }
+      if ((tx as any).doctorSpecialty?.deleteMany) {
+        await (tx as any).doctorSpecialty.deleteMany({
+          where: { doctorId: doctor.id },
+        });
+      }
+      await tx.doctor.delete({ where: { id: doctor.id } });
+      await tx.user.delete({ where: { id: doctor.userId } });
+      await tx.auditLog.create({
+        data: {
+          actorUserId: actor.id,
+          action: 'DOCTOR_DELETED_BY_FACILITY',
+          resourceName: 'Doctor',
+          resourceId: doctor.id,
+          clientIp: ip || '127.0.0.1',
+          details: {
+            doctorName: doctor.doctorName,
+            reason,
+          },
+          timestamp: new Date(),
+        },
+      });
+    });
+
+    const storage = this.storage;
+    if (fileKeys.size > 0 && typeof storage?.deleteFile === 'function') {
+      await Promise.allSettled(
+        Array.from(fileKeys).map(async (key) => {
+          try {
+            await storage.deleteFile(key);
+          } catch (err) {
+            this.logger.warn(
+              `Không thể xóa tệp lưu trữ ${key} sau khi xóa bác sĩ ${doctor.id}: ${(err as Error)?.message ?? err}`,
+            );
+          }
+        }),
+      );
+    }
+
+    return { id: doctor.id, deleted: true };
+  }
+
+  async suspendFacilityDoctor(
+    actor: AuthenticatedUser,
+    doctorId: string,
+    dto: SuspendFacilityDoctorDto,
+    ip: string,
+  ): Promise<{ id: string; onboardingStatus: 'SUSPENDED' }> {
+    const facility = await this.prisma.healthcareFacility.findUnique({
+      where: { userId: actor.id },
+      select: { id: true },
+    });
+    if (!facility) {
+      throw new NotFoundException(
+        'Không tìm thấy thông tin cơ sở y tế liên kết với tài khoản này',
+      );
+    }
+
+    const doctor = await this.prisma.doctor.findUnique({
+      where: { id: doctorId },
+      select: {
+        id: true,
+        userId: true,
+        facilityId: true,
+        doctorName: true,
+        onboardingStatus: true,
+        activePanelCount: true,
+      },
+    });
+    if (!doctor) {
+      throw new NotFoundException('Không tìm thấy thông tin bác sĩ');
+    }
+    if (doctor.facilityId !== facility.id) {
+      throw new ForbiddenException(
+        'Bạn không có quyền ngừng công tác bác sĩ thuộc cơ sở y tế khác',
+      );
+    }
+    if (doctor.onboardingStatus !== 'ACTIVE') {
+      throw new BusinessConflictException(
+        DoctorErrorCode.DOCTOR_SUSPEND_BLOCKED,
+        'Chỉ có thể ngừng công tác bác sĩ đang ở trạng thái hoạt động (ACTIVE)',
+        'Chỉ có thể ngừng công tác bác sĩ đang ở trạng thái hoạt động (ACTIVE)',
+      );
+    }
+
+    const nonTerminalContracts =
+      typeof this.prisma.medicalContract?.count === 'function'
+        ? await this.prisma.medicalContract.count({
+            where: {
+              doctorId: doctor.id,
+              status: {
+                notIn: [
+                  'APPROVAL_REJECTED',
+                  'APPROVAL_EXPIRED',
+                  'EXPIRED',
+                  'TERMINATED',
+                  'CANCELLED',
+                ],
+              },
+            },
+          })
+        : 0;
+
+    if (doctor.activePanelCount > 0 || nonTerminalContracts > 0) {
+      throw new BusinessConflictException(
+        DoctorErrorCode.DOCTOR_SUSPEND_BLOCKED,
+        'Bác sĩ vẫn còn hợp đồng đang phụ trách hoặc đang xử lý. Vui lòng điều phối thay thế bác sĩ trước khi ngừng công tác.',
+        'Bác sĩ vẫn còn hợp đồng đang phụ trách hoặc đang xử lý. Vui lòng điều phối thay thế bác sĩ trước khi ngừng công tác.',
+      );
+    }
+
+    const reason = dto.reason.trim();
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.doctor.update({
+        where: { id: doctor.id },
+        data: {
+          onboardingStatus: 'SUSPENDED',
+          acceptingNewContracts: false,
+          unavailableReason: reason,
+          unavailableSince: now,
+          updatedAt: now,
+        },
+      });
+      await tx.user.update({
+        where: { id: doctor.userId },
+        data: {
+          status: 'SUSPENDED',
+          updatedAt: now,
+        },
+      });
+      if ((tx as any).authSession?.deleteMany) {
+        await (tx as any).authSession.deleteMany({
+          where: { userId: doctor.userId },
+        });
+      }
+      await tx.auditLog.create({
+        data: {
+          actorUserId: actor.id,
+          action: 'DOCTOR_SUSPENDED_BY_FACILITY',
+          resourceName: 'Doctor',
+          resourceId: doctor.id,
+          clientIp: ip || '127.0.0.1',
+          details: {
+            doctorName: doctor.doctorName,
+            reason,
+          },
+          timestamp: now,
+        },
+      });
+    });
+
+    return { id: doctor.id, onboardingStatus: 'SUSPENDED' };
+  }
+
   private readonly facilityIdempotencyCache = new Map<
     string,
     { createdAt: Date; response: FacilityResponseDto }
@@ -3233,6 +3520,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
         licenseIssuer: dto.licenseIssuer.trim(),
         licenseDate: parsedLicenseDate,
         legalRejectionReason: null,
+        legalRejectedSnapshot: Prisma.DbNull,
         verificationStatus: 'PENDING',
         legalSubmittedAt: new Date(),
         updatedAt: new Date(),
@@ -3377,6 +3665,49 @@ export class DoctorsServiceImpl implements IDoctorsService {
       throw new ValidationException(avatarErrors, avatarErrors[0].message);
     }
 
+    if (
+      facility.legalRejectionReason &&
+      facility.legalRejectedSnapshot &&
+      operatingLicenseFiles.length === 0 &&
+      businessLicenseFiles.length === 0 &&
+      !avatarFile
+    ) {
+      const candidateSnapshot = buildFacilityLegalSnapshot({
+        facilityName: dto.facilityName,
+        representativeName:
+          dto.representativeName?.trim() ||
+          facility.representativeName ||
+          facility.user?.fullName ||
+          '',
+        licenseNumber: dto.licenseNumber,
+        licenseIssuer: dto.licenseIssuer,
+        licenseDate: parsedLicenseDate,
+        taxCode: dto.taxCode,
+        hotline: dto.hotline,
+        address: location?.address ?? dto.address,
+        provinceName: location?.provinceName ?? facility.provinceName ?? null,
+        wardName: location?.wardName ?? facility.wardName ?? null,
+        bankName: dto.bankName,
+        bankBin: dto.bankBin ?? null,
+        bankCode: dto.bankCode ?? null,
+        bankAccountNumber: dto.bankAccountNumber,
+        bankAccountHolder: dto.bankAccountHolder,
+        avatarKey: facility.user?.avatarUrl ?? null,
+        operatingEntries: existingOperating,
+        businessEntries: existingBusiness,
+      });
+      if (
+        isFacilityLegalSnapshotEqual(
+          facility.legalRejectedSnapshot,
+          candidateSnapshot,
+        )
+      ) {
+        throw new BadRequestException(
+          'Hồ sơ pháp lý chưa có thay đổi nào so với lần bị từ chối trước. Vui lòng cập nhật ít nhất một thông tin, tệp đính kèm hoặc ảnh đại diện trước khi nộp lại.',
+        );
+      }
+    }
+
     const [newOperatingEntries, newBusinessEntries] = await Promise.all([
       uploadFacilityLegalFiles(this.storage, this.logger, 
         facility.id,
@@ -3465,16 +3796,43 @@ export class DoctorsServiceImpl implements IDoctorsService {
       return this.updateFacilityWithLegalLock(tx, facilityId, facility, {
         verificationStatus: 'ACTIVE',
         legalRejectionReason: null,
+        legalRejectedSnapshot: Prisma.DbNull,
         updatedAt: new Date(),
       });
     }
 
     const reason = dto.rejectionReason!.trim();
+    const rejectedSnapshot = buildFacilityLegalSnapshot({
+      facilityName: facility.facilityName,
+      representativeName:
+        facility.representativeName ?? facility.user?.fullName ?? '',
+      licenseNumber: facility.licenseNumber,
+      licenseIssuer: facility.licenseIssuer,
+      licenseDate: facility.licenseDate,
+      taxCode: facility.taxCode,
+      hotline: facility.hotline,
+      address: facility.address,
+      provinceName: facility.provinceName,
+      wardName: facility.wardName,
+      bankName: facility.bankName,
+      bankBin: facility.bankBin,
+      bankCode: facility.bankCode,
+      bankAccountNumber: facility.bankAccountNumber,
+      bankAccountHolder: facility.bankAccountHolder,
+      avatarKey: facility.user?.avatarUrl ?? null,
+      operatingEntries: readFacilityLegalEntries(facility, 'operating'),
+      businessEntries: readFacilityLegalEntries(facility, 'business'),
+    });
     const fac = await this.updateFacilityWithLegalLock(
       tx,
       facilityId,
       facility,
-      { legalRejectionReason: reason, updatedAt: new Date() },
+      {
+        legalRejectionReason: reason,
+        legalRejectedSnapshot:
+          rejectedSnapshot as unknown as Prisma.InputJsonValue,
+        updatedAt: new Date(),
+      },
     );
     await tx.auditLog.create({
       data: {
@@ -4709,6 +5067,9 @@ export class DoctorsServiceImpl implements IDoctorsService {
       licenseIssuer: facility.licenseIssuer ?? null,
       licenseDate: facility.licenseDate ?? null,
       legalRejectionReason: facility.legalRejectionReason ?? null,
+      legalRejectedSnapshot:
+        (facility.legalRejectedSnapshot as FacilityLegalSnapshot | null) ??
+        null,
       suspensionReason: suspensionInfo?.reason ?? null,
       suspendedAt: suspensionInfo?.suspendedAt ?? null,
       onboardingStatus: this.resolveFacilityOnboardingStatus(facility),

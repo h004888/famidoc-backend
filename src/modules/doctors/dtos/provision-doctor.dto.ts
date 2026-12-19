@@ -2,7 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { DoctorDegree } from '@prisma/client';
 import {
-  ArrayMaxSize,
+  ArrayUnique,
   IsArray,
   IsEmail,
   IsEnum,
@@ -168,7 +168,7 @@ export class ProvisionDoctorDto {
   })
   @IsOptional()
   @IsArray({ message: 'Danh sách chuyên khoa không hợp lệ' })
-  @ArrayMaxSize(5, { message: 'Chỉ được chọn tối đa 5 chuyên khoa' })
+  @ArrayUnique({ message: 'Danh sách chuyên khoa bị trùng lặp' })
   @IsUUID('4', { each: true, message: 'Mỗi specialtyId phải là UUID hợp lệ' })
   specialtyIds?: string[];
 }

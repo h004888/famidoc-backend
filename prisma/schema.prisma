@@ -558,8 +558,9 @@ model HealthcareFacility {
   representativeName   String?                    @map("representative_name") @db.VarChar(100)
   licenseIssuer        String?                    @map("license_issuer") @db.VarChar(255)
   licenseDate          DateTime?                  @map("license_date") @db.Date
-  legalRejectionReason String?                    @map("legal_rejection_reason") @db.Text
-  legalSubmittedAt     DateTime?                  @map("legal_submitted_at") @db.Timestamptz()
+  legalRejectionReason  String?                    @map("legal_rejection_reason") @db.Text
+  legalRejectedSnapshot Json?                      @map("legal_rejected_snapshot") @db.JsonB
+  legalSubmittedAt      DateTime?                  @map("legal_submitted_at") @db.Timestamptz()
   verificationStatus   FacilityVerificationStatus @default(PENDING) @map("verification_status")
   facilityTier           FacilityTier            @default(STANDARD_CLINIC) @map("facility_tier")
   facilityTierId         String                  @map("facility_tier_id") @db.Uuid

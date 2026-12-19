@@ -12,9 +12,11 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
+  MinLength,
   ValidateNested,
 } from 'class-validator';
 import { DoctorCredentialType, DoctorDegree } from '@prisma/client';
@@ -24,13 +26,15 @@ import {
   DOCTOR_ACADEMIC_TITLE_MAX,
   DOCTOR_BIO_MAX,
   DOCTOR_EXPERIENCE_MAX,
+  DOCTOR_NAME_MAX,
+  DOCTOR_NAME_MIN,
+  DOCTOR_NAME_REGEX,
   DOCTOR_SPECIALTY_MAX,
 } from '../utils/doctor-provision-validation.util';
 import {
   CREDENTIAL_ISSUER_MAX,
   CREDENTIAL_NUMBER_MAX,
   DOCTOR_CREDENTIAL_MAX_FILES,
-  DOCTOR_MAX_SPECIALTIES,
 } from '../utils/doctor-credential-validation.util';
 
 const toCleanString = ({ value }: { value: unknown }) =>
@@ -109,6 +113,25 @@ export class CredentialItemDto {
 
 export class SubmitDoctorCredentialsDto {
   @ApiPropertyOptional({
+    description: 'Họ và tên đầy đủ của bác sĩ (bỏ trống thì giữ nguyên giá trị hiện tại)',
+    example: 'Phan Văn Minh',
+  })
+  @IsOptional()
+  @Transform(toCleanString)
+  @IsString({ message: 'Tên bác sĩ phải là chuỗi ký tự' })
+  @MinLength(DOCTOR_NAME_MIN, {
+    message: `Họ và tên bác sĩ phải từ ${DOCTOR_NAME_MIN} đến ${DOCTOR_NAME_MAX} ký tự`,
+  })
+  @MaxLength(DOCTOR_NAME_MAX, {
+    message: `Họ và tên bác sĩ phải từ ${DOCTOR_NAME_MIN} đến ${DOCTOR_NAME_MAX} ký tự`,
+  })
+  @Matches(DOCTOR_NAME_REGEX, {
+    message:
+      "Họ và tên bác sĩ chỉ gồm chữ cái, khoảng trắng và dấu . ' - (không chứa chữ số hoặc ký tự đặc biệt)",
+  })
+  doctorName?: string;
+
+  @ApiPropertyOptional({
     description:
       'Học hàm / học vị chuẩn: BS, BSNT, ThS.BS, BS.CKI, BS.CKII, TS.BS, PGS.TS.BS, GS.TS.BS. Bỏ trống thì giữ giá trị hiện tại.',
     example: 'BS.CKI',
@@ -161,7 +184,7 @@ export class SubmitDoctorCredentialsDto {
   academicTitleId?: string;
 
   @ApiPropertyOptional({
-    description: `Danh sách UUID chuyên khoa từ danh mục (phần tử đầu là chuyên khoa chính, tối đa ${DOCTOR_MAX_SPECIALTIES})`,
+    description: 'Danh sách UUID chuyên khoa từ danh mục (phần tử đầu là chuyên khoa chính)',
     type: [String],
   })
   @IsOptional()
@@ -184,9 +207,6 @@ export class SubmitDoctorCredentialsDto {
     return parsed;
   })
   @IsArray({ message: 'Danh sách chuyên khoa không hợp lệ' })
-  @ArrayMaxSize(DOCTOR_MAX_SPECIALTIES, {
-    message: `Chỉ được chọn tối đa ${DOCTOR_MAX_SPECIALTIES} chuyên khoa`,
-  })
   @ArrayUnique({ message: 'Danh sách chuyên khoa bị trùng lặp' })
   @IsUUID('4', { each: true, message: 'Chuyên khoa đã chọn không hợp lệ' })
   specialtyIds?: string[];

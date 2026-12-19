@@ -28,6 +28,7 @@ import {
 export const MIN_AUDIT_REASON_LENGTH = 20;
 
 const OPEN_COMPLAINT = new Set(['SUBMITTED', 'INVESTIGATING']);
+const ENDED_CONTRACT_STATUSES = new Set<string>(['EXPIRED', 'CANCELLED', 'TERMINATED']);
 const UPCOMING_STATUSES = new Set<string>([
   EncounterStatus.REQUESTED,
   EncounterStatus.CONFIRMED,
@@ -238,6 +239,14 @@ export class FacilityOversightService {
     if (encounter.doctor.facilityId !== facilityId && encounter.contract.facilityId !== facilityId) {
       throw new ForbiddenException('Ca khám không thuộc Cơ sở y tế của bạn.');
     }
+    if (
+      encounter.contract?.contractStatus &&
+      ENDED_CONTRACT_STATUSES.has(encounter.contract.contractStatus)
+    ) {
+      throw new ForbiddenException(
+        'Hợp đồng y tế đã kết thúc, Cơ sở y tế không còn quyền truy cập hồ sơ bệnh án của ca khám này.',
+      );
+    }
     return encounter;
   }
 
@@ -316,6 +325,14 @@ export class FacilityOversightService {
     if (!encounter) throw new NotFoundException('Không tìm thấy ca khám.');
     if (encounter.doctor.facilityId !== facilityId && encounter.contract.facilityId !== facilityId) {
       throw new ForbiddenException('Ca khám không thuộc Cơ sở y tế của bạn.');
+    }
+    if (
+      encounter.contract?.contractStatus &&
+      ENDED_CONTRACT_STATUSES.has(encounter.contract.contractStatus)
+    ) {
+      throw new ForbiddenException(
+        'Hợp đồng y tế đã kết thúc, Cơ sở y tế không còn quyền truy cập hồ sơ bệnh án của ca khám này.',
+      );
     }
 
     const complaints = encounter.complaints.map((c) => ({

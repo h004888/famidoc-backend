@@ -30,7 +30,7 @@ export function resolvePlatformLegalIdentity(
     representative:
       process.env.FAMIDOC_LEGAL_REPRESENTATIVE?.trim() ||
       admin?.fullName?.trim() ||
-      'Ban Quản trị Nền tảng FamiDoc',
+      'Admin Nền tảng FamiDoc',
     supportContact:
       process.env.FAMIDOC_LEGAL_SUPPORT_CONTACT?.trim() ||
       admin?.email?.trim() ||

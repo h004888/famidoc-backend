@@ -17,6 +17,7 @@ export interface RevisionCredential {
 }
 
 export interface DoctorRevisionChanges {
+  doctorName?: string;
   specialty?: string;
   specialtyIds?: string[];
   /** Tên mọi chuyên khoa đề xuất, chuyên khoa chính đứng đầu (để người duyệt so sánh). */
@@ -25,6 +26,7 @@ export interface DoctorRevisionChanges {
   degreeId?: string | null;
   academicTitleId?: string | null;
   doctorDegree?: DoctorDegree;
+  experienceYears?: number;
   credentials?: RevisionCredential[];
 }
 
