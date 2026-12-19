@@ -111,10 +111,10 @@ export class AdminComplaintsQuery extends ComplaintsQuery {
 }
 
 class AdminEnvironmentQuery {
-  @ApiPropertyOptional({ enum: ['LIVE', 'TEST'] })
+  @ApiPropertyOptional({ enum: ['LIVE'], default: 'LIVE' })
   @IsOptional()
-  @IsIn(['LIVE', 'TEST'])
-  environment: 'LIVE' | 'TEST' = 'LIVE';
+  @IsIn(['LIVE'], { message: 'Hệ thống chỉ hỗ trợ dữ liệu thực (LIVE).' })
+  environment: 'LIVE' = 'LIVE';
 }
 
 export class AdminOverviewQuery extends AdminEnvironmentQuery {

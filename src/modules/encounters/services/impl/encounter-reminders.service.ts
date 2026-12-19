@@ -319,8 +319,158 @@ export class EncounterRemindersService
     }
 
     const reconciledCount = await this.reconcilePostVisitEncounters(now);
+    const referralReminderCount =
+      await this.processReferralOrderReminders(now);
 
-    return { processed: notificationsToCreate.length + reconciledCount };
+    return {
+      processed:
+        notificationsToCreate.length + reconciledCount + referralReminderCount,
+    };
+  }
+
+  private async processReferralOrderReminders(now: Date): Promise<number> {
+    if (
+      typeof this.prisma.referralOrder?.findMany !== 'function' ||
+      typeof this.prisma.referralOrder?.updateMany !== 'function'
+    ) {
+      return 0;
+    }
+
+    const fiveDaysAgo = new Date(now.getTime() - 5 * 86_400_000);
+    const candidates =
+      (await this.prisma.referralOrder.findMany({
+        where: {
+          status: 'ISSUED',
+          patientProgress: 'PENDING',
+          reminderSentAt: null,
+          issuedAt: { lte: fiveDaysAgo },
+          clinicalEmr: {
+            encounter: {
+              contract: {
+                contractStatus: { notIn: ['CANCELLED', 'TERMINATED'] },
+              },
+            },
+          },
+        },
+        include: {
+          clinicalEmr: {
+            select: {
+              encounterId: true,
+              patient: { select: { fullName: true } },
+              encounter: {
+                select: {
+                  contract: {
+                    select: {
+                      contractStatus: true,
+                      familyUnit: {
+                        select: {
+                          representativeUserId: true,
+                          representativeUser: {
+                            select: { id: true, email: true, fullName: true },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      })) ?? [];
+
+    if (candidates.length === 0) {
+      return 0;
+    }
+
+    const notificationsToCreate: Array<{
+      userId: string;
+      title: string;
+      content: string;
+      type: string;
+      referenceId: string;
+    }> = [];
+    const emailItems: NotificationEmailItem[] = [];
+
+    for (const ref of candidates) {
+      const claimed = await this.prisma.referralOrder.updateMany({
+        where: {
+          id: ref.id,
+          reminderSentAt: null,
+          status: 'ISSUED',
+          patientProgress: 'PENDING',
+        },
+        data: { reminderSentAt: now },
+      });
+      if (!claimed || claimed.count !== 1) {
+        continue;
+      }
+
+      const encounterId: string = ref.clinicalEmr?.encounterId ?? ref.emrId;
+      const patientName: string =
+        ref.clinicalEmr?.patient?.fullName?.trim() || 'thành viên gia đình';
+      const familyUnit = ref.clinicalEmr?.encounter?.contract?.familyUnit;
+      const repUserId: string | undefined = familyUnit?.representativeUserId;
+      if (!repUserId) {
+        continue;
+      }
+      const repUser = familyUnit?.representativeUser as
+        | { email?: string | null; fullName?: string | null }
+        | undefined;
+
+      const issuedDateVi = new Intl.DateTimeFormat('vi-VN', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      }).format(new Date(ref.issuedAt));
+
+      const title = 'Nhắc cập nhật kết quả phiếu chỉ định khám thêm';
+      const content =
+        `Phiếu chỉ định khám thêm ${ref.referralCode} cho ${patientName} ` +
+        `(ngày phát hành ${issuedDateVi}) tại ${ref.targetFacilityName} ` +
+        `với lý do "${ref.reasonForReferral}" hiện chưa có kết quả cập nhật trên Sổ y bạ.\n\n` +
+        `Nếu gia đình đã cho thành viên đi khám hoặc làm xét nghiệm, vui lòng tải kết quả lên Sổ y bạ ` +
+        `để bác sĩ tiện theo dõi trong các lần thăm khám tiếp theo (hoặc cập nhật trạng thái nếu gia đình chưa đi khám được).`;
+
+      notificationsToCreate.push({
+        userId: repUserId,
+        title,
+        content,
+        type: 'REFERRAL_ORDER_REMINDER_5D',
+        referenceId: encounterId,
+      });
+
+      emailItems.push({
+        userId: repUserId,
+        email: repUser?.email ?? null,
+        fullName: repUser?.fullName ?? null,
+        title,
+        content,
+        type: 'REFERRAL_ORDER_REMINDER_5D',
+        referenceId: encounterId,
+        actionPath: '/family/medical-book',
+        actionLabel: 'Mở Sổ y bạ gia đình',
+      });
+    }
+
+    if (notificationsToCreate.length > 0) {
+      await this.prisma.notification.createMany({
+        data: notificationsToCreate,
+        skipDuplicates: true,
+      });
+      await dispatchNotificationEmailsSafely({
+        mailer: this.mailer,
+        prisma: this.prisma,
+        logger: this.logger,
+        items: emailItems,
+      });
+      this.logger.log(
+        `Sent ${notificationsToCreate.length} 5-day referral order reminders.`,
+      );
+    }
+
+    return notificationsToCreate.length;
   }
 
   private async reconcilePostVisitEncounters(now: Date): Promise<number> {

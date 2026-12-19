@@ -278,10 +278,10 @@ describe('ProfileRevisionService', () => {
       ).toMatchObject(expected);
     });
 
-    it('409 khi mã số thuế đã thuộc cơ sở khác', async () => {
+    it('409 khi số giấy phép hoạt động đã thuộc cơ sở khác', async () => {
       prisma.healthcareFacility.findFirst.mockResolvedValue({ id: 'fac-2' });
       await expect(
-        service.submitFacility(facilityActor, { taxCode: '0109999999' }),
+        service.submitFacility(facilityActor, { licenseNumber: '99999/BYT' }),
       ).rejects.toMatchObject({ status: 409 });
     });
   });

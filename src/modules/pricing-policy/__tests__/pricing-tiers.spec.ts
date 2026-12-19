@@ -182,36 +182,6 @@ describe('PricingPolicyService', () => {
     ).not.toThrow();
   });
 
-  it('CSYT đổi hạng thì mất xác nhận, chờ Admin xác nhận lại', async () => {
-    const prisma = makePrisma();
-    prisma.healthcareFacility.findUnique
-      .mockResolvedValueOnce({
-        id: 'f1',
-        facilityName: 'PK A',
-        facilityTier: 'PROVINCIAL',
-        facilityTierVerifiedAt: new Date(),
-        facilityTierVerifiedBy: 'admin',
-      })
-      .mockResolvedValueOnce({
-        id: 'f1',
-        facilityName: 'PK A',
-        facilityTier: 'CENTRAL',
-        facilityTierVerifiedAt: null,
-        facilityTierVerifiedBy: null,
-      });
-    const service = new PricingPolicyService(prisma as never);
-    const view = await service.declareFacilityTier('user-1', { facilityTier: 'CENTRAL' });
-    expect(prisma.healthcareFacility.update).toHaveBeenCalledWith({
-      where: { id: 'f1' },
-      data: { facilityTier: 'CENTRAL', facilityTierVerifiedAt: null, facilityTierVerifiedBy: null },
-    });
-    expect(view).toMatchObject({
-      declaredTier: 'CENTRAL',
-      effectiveTier: 'STANDARD_CLINIC',
-      pendingVerification: true,
-    });
-  });
-
   it('Admin xác nhận hạng → có hiệu lực tính giá', async () => {
     const prisma = makePrisma();
     const verifiedAt = new Date();

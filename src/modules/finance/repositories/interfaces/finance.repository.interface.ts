@@ -31,7 +31,7 @@ export type RevenueInvoice = Prisma.InvoiceGetPayload<{
 export interface RevenueFilter {
   start: Date;
   end: Date;
-  environment: 'TEST' | 'LIVE';
+  environment: 'LIVE';
   facilityId?: string;
   onlyUnsettled?: boolean;
 }
@@ -128,7 +128,7 @@ export interface FinanceSession {
     facilityId: string,
     year: number,
     month: number,
-    environment: string,
+    environment?: 'LIVE',
   ): Promise<FacilitySettlement | null>;
   createSettlement(
     data: Prisma.FacilitySettlementUncheckedCreateInput,

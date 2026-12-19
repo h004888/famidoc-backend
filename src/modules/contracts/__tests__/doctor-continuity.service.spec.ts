@@ -248,6 +248,86 @@ describe('DoctorContinuityService', () => {
       ).rejects.toThrow(ForbiddenException);
     });
 
+    it('chặn 409 Conflict khi báo sự cố lặp lại cho bác sĩ 0 HĐ ACTIVE đã tạm ngưng', async () => {
+      const tx = buildMockTx();
+      tx.doctor.findUnique.mockResolvedValue({
+        id: DOCTOR_ID,
+        userId: DOCTOR_USER_ID,
+        doctorName: 'BS A',
+        onboardingStatus: 'ACTIVE',
+        acceptingNewContracts: false,
+        facility: {
+          id: FACILITY_ID,
+          userId: FACILITY_USER_ID,
+          facilityName: 'PK Tâm An',
+        },
+      });
+      tx.medicalContract.findMany.mockResolvedValue([]);
+      const prisma = { $transaction: jest.fn((fn: any) => fn(tx)) } as any;
+      const service = new DoctorContinuityService(prisma, {} as any);
+
+      await expect(
+        service.reportIncident(
+          { id: FACILITY_USER_ID, role: 'HEALTHCARE_FACILITY' } as any,
+          {
+            doctorId: DOCTOR_ID,
+            reasonCategory: 'ILLNESS',
+            reasonDetail: 'Bác sĩ vẫn đang nằm viện điều trị',
+          },
+        ),
+      ).rejects.toThrow(ConflictException);
+      expect(tx.doctor.update).not.toHaveBeenCalled();
+      expect(tx.notification.createMany).not.toHaveBeenCalled();
+    });
+
+    it('trả về pendingContractCount khi tạm ngưng bác sĩ có 0 HĐ ACTIVE nhưng còn HĐ PENDING_*', async () => {
+      const tx = buildMockTx();
+      tx.doctor.findUnique.mockResolvedValue({
+        id: DOCTOR_ID,
+        userId: DOCTOR_USER_ID,
+        doctorName: 'BS A',
+        onboardingStatus: 'ACTIVE',
+        acceptingNewContracts: true,
+        facility: {
+          id: FACILITY_ID,
+          userId: FACILITY_USER_ID,
+          facilityName: 'PK Tâm An',
+        },
+      });
+      tx.medicalContract.findMany.mockResolvedValue([]);
+      tx.medicalContract.count = jest.fn().mockResolvedValue(2);
+      tx.encounter.findMany.mockResolvedValue([]);
+      tx.user.findMany.mockResolvedValue([{ id: 'admin-1' }]);
+      const prisma = { $transaction: jest.fn((fn: any) => fn(tx)) } as any;
+      const service = new DoctorContinuityService(prisma, {} as any);
+
+      const res = await service.reportIncident(
+        { id: FACILITY_USER_ID, role: 'HEALTHCARE_FACILITY' } as any,
+        {
+          doctorId: DOCTOR_ID,
+          reasonCategory: 'ILLNESS',
+          reasonDetail: 'Bác sĩ bị ốm đột xuất cần tạm ngưng nhận gia đình',
+        },
+      );
+
+      expect(res.createdCount).toBe(0);
+      expect(res.pendingContractCount).toBe(2);
+      expect(tx.medicalContract.count).toHaveBeenCalledWith({
+        where: {
+          doctorId: DOCTOR_ID,
+          contractStatus: {
+            in: [
+              'PENDING_DOCTOR_REVIEW',
+              'PENDING_APPROVAL',
+              'PENDING_PAYMENT',
+              'PAID_PENDING_APPROVAL',
+              'PENDING_ACTIVATION',
+            ],
+          },
+        },
+      });
+    });
+
     it('cho phép CSYT chủ quản khôi phục acceptingNewContracts = true cho bác sĩ ACTIVE', async () => {
       const tx = buildMockTx();
       tx.doctor.findUnique.mockResolvedValue({

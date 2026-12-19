@@ -28,6 +28,7 @@ export interface CarePackagesListOptions {
   excludeDemo?: boolean;
   excludeDrafts?: boolean;
   ascendingPrice?: boolean;
+  priceDirection?: 'asc' | 'desc';
 }
 
 // Giao diện lưu trữ chung: service dùng lớp này, không biết dữ liệu nằm ở RAM hay DB.

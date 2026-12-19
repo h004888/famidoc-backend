@@ -27,13 +27,20 @@ describe('AdminOverviewQuery & AdminFinanceReportQuery Validation', () => {
       expect(res.environment).toBe('LIVE');
     });
 
-    it('accepts weekly and yearly periods and TEST environment', async () => {
-      const res = await pipe.transform(
-        { period: 'weekly', environment: 'TEST' },
+    it('accepts weekly and yearly periods and rejects TEST environment', async () => {
+      const weekly = await pipe.transform(
+        { period: 'weekly' },
         { type: 'query', metatype: AdminOverviewQuery },
       );
-      expect(res.period).toBe('weekly');
-      expect(res.environment).toBe('TEST');
+      expect(weekly.period).toBe('weekly');
+      expect(weekly.environment).toBe('LIVE');
+
+      await expect(
+        pipe.transform(
+          { period: 'weekly', environment: 'TEST' },
+          { type: 'query', metatype: AdminOverviewQuery },
+        ),
+      ).rejects.toThrow();
     });
 
     it('rejects unknown query properties because forbidNonWhitelisted is true', async () => {

@@ -2218,6 +2218,9 @@ export class DoctorsServiceImpl implements IDoctorsService {
     if (query.onboardingStatus) {
       where.onboardingStatus = query.onboardingStatus;
     }
+    if (typeof query.acceptingNewContracts === 'boolean') {
+      where.acceptingNewContracts = query.acceptingNewContracts;
+    }
     if (query.clinicalTierId) {
       where.clinicalTierId = query.clinicalTierId;
     }
@@ -2301,13 +2304,45 @@ export class DoctorsServiceImpl implements IDoctorsService {
         ? await countActiveAndHeldMap(this.prisma, doctorIds)
         : new Map<string, number>();
 
+    const pendingContractMap = new Map<string, number>();
+    if (
+      doctorIds.length > 0 &&
+      typeof this.prisma.medicalContract?.groupBy === 'function'
+    ) {
+      const pendingGroups = await this.prisma.medicalContract.groupBy({
+        by: ['doctorId'],
+        where: {
+          doctorId: { in: doctorIds },
+          contractStatus: {
+            in: [
+              'PENDING_DOCTOR_REVIEW',
+              'PENDING_APPROVAL',
+              'PENDING_PAYMENT',
+              'PAID_PENDING_APPROVAL',
+              'PENDING_ACTIVATION',
+            ],
+          },
+        },
+        _count: { _all: true },
+      });
+      for (const row of pendingGroups as Array<{
+        doctorId: string | null;
+        _count: { _all: number };
+      }>) {
+        if (row.doctorId) {
+          pendingContractMap.set(row.doctorId, row._count?._all ?? 0);
+        }
+      }
+    }
+
     return {
-      items: items.map((doc) =>
-        this.formatDoctor(
+      items: items.map((doc) => ({
+        ...this.formatDoctor(
           doc,
           activeHeldMap.get(doc.id) ?? doc.activePanelCount ?? 0,
         ),
-      ),
+        pendingContractCount: pendingContractMap.get(doc.id) ?? 0,
+      })),
       total,
       page,
       limit,

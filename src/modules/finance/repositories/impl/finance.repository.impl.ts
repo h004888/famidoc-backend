@@ -35,7 +35,7 @@ class PrismaFinanceSession implements FinanceSession {
         encounter: {
           contract: {
             facilityId: filter.facilityId,
-            isDemo: filter.environment === 'TEST',
+            isDemo: false,
           },
         },
       },
@@ -82,7 +82,7 @@ class PrismaFinanceSession implements FinanceSession {
     const today = todayInVietnam(now);
     const contractScope = {
       facilityId: filter.facilityId,
-      isDemo: filter.environment === 'TEST',
+      isDemo: false as const,
     };
     const [doctors, activeContracts, packageInvoices] = await Promise.all([
       this.tx.doctor.findMany({
@@ -136,14 +136,14 @@ class PrismaFinanceSession implements FinanceSession {
 
   private fetchFacilityPackageInvoices(
     filter: RevenueFilter & { facilityId: string },
-    contractScope: { facilityId: string; isDemo: boolean },
+    contractScope: { facilityId: string; isDemo: false },
     now: Date,
   ) {
     return this.tx.invoice.findMany({
       // Mỗi hợp đồng chỉ có một hóa đơn gốc PAID. Phụ lục và ca khám không tính là mua gói.
       // Lấy cả gói mua trong kỳ và gói đã thanh toán trước đó nhưng còn phục vụ trong kỳ báo cáo.
       where: {
-        environment: filter.environment,
+        environment: 'LIVE',
         paymentStatus: 'PAID',
         addendumId: null,
         encounterId: null,
@@ -227,10 +227,10 @@ class PrismaFinanceSession implements FinanceSession {
       where: {
         paymentStatus: 'PAID',
         paidAt: { lt: filter.end },
-        environment: filter.environment,
+        environment: 'LIVE',
         contract: {
           facilityId: filter.facilityId,
-          isDemo: filter.environment === 'TEST',
+          isDemo: false,
           contractStatus: { in: ['ACTIVE', 'EXPIRED', 'TERMINATED'] },
           startDate: { lt: filter.end },
           endDate: { gt: filter.start },
@@ -239,7 +239,7 @@ class PrismaFinanceSession implements FinanceSession {
           outcome: 'MATCHED',
           signatureVerified: true,
           transferType: 'in',
-          environment: filter.environment,
+          environment: 'LIVE',
         },
         // Hóa đơn đã quyết toán trọn theo cách cũ không được chia thêm lần nữa.
         ...(filter.onlyUnsettled
@@ -282,7 +282,7 @@ class PrismaFinanceSession implements FinanceSession {
     return this.tx.paymentTransaction.count({
       where: {
         createdAt: { gte: filter.start, lt: filter.end },
-        environment: filter.environment,
+        environment: 'LIVE',
         outcome: 'REVIEW_REQUIRED',
       },
     });
@@ -291,7 +291,7 @@ class PrismaFinanceSession implements FinanceSession {
     return this.tx.facilitySettlement.findMany({
       where: {
         facilityId: filter.facilityId,
-        environment: filter.environment,
+        environment: 'LIVE',
         year,
         month,
       },
@@ -308,7 +308,7 @@ class PrismaFinanceSession implements FinanceSession {
     facilityId: string,
     year: number,
     month: number,
-    environment: string,
+    environment: 'LIVE' = 'LIVE',
   ) {
     return this.tx.facilitySettlement.findUnique({
       where: {

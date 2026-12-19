@@ -20,6 +20,10 @@ describe('EncounterRemindersService', () => {
       notification: {
         createMany: jest.fn().mockResolvedValue({ count: 2 }),
       },
+      referralOrder: {
+        findMany: jest.fn().mockResolvedValue([]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
     };
     mockMailer = {
       sendMail: jest.fn().mockResolvedValue({ messageId: 'm1' }),
@@ -669,6 +673,198 @@ describe('EncounterRemindersService', () => {
         }),
       );
       expect(escalation).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('5-day referral order reminder', () => {
+    const makeReferral = (overrides: Record<string, any> = {}) => ({
+      id: 'ref-1',
+      emrId: 'emr-1',
+      referralCode: 'REF-20261120',
+      targetFacilityName: 'Bệnh viện Chợ Rẫy - Khoa Tim mạch',
+      reasonForReferral: 'Siêu âm tim và đo điện tâm đồ gắng sức',
+      status: 'ISSUED',
+      patientProgress: 'PENDING',
+      issuedAt: new Date('2026-11-20T02:00:00.000Z'), // 09:00 20/11/2026 giờ VN
+      reminderSentAt: null,
+      clinicalEmr: {
+        encounterId: 'enc-ref-1',
+        patient: { fullName: 'Nguyễn Văn An' },
+        encounter: {
+          contract: {
+            contractStatus: 'ACTIVE',
+            familyUnit: {
+              representativeUserId: 'fam-user-1',
+              representativeUser: {
+                id: 'fam-user-1',
+                email: 'daidien@example.com',
+                fullName: 'Nguyễn Thị Bình',
+              },
+            },
+          },
+        },
+      },
+      ...overrides,
+    });
+
+    it('gửi 1 email + 1 thông báo in-app và cập nhật reminderSentAt khi phiếu ISSUED + PENDING >= 5 ngày (kể cả hợp đồng EXPIRED)', async () => {
+      const now = new Date('2026-11-25T02:00:00.000Z'); // đúng 5 ngày sau
+      mockPrisma.encounter.findMany.mockResolvedValue([]);
+      mockPrisma.referralOrder.findMany.mockResolvedValue([
+        makeReferral(),
+        makeReferral({
+          id: 'ref-expired-contract',
+          referralCode: 'REF-EXPIRED1',
+          clinicalEmr: {
+            encounterId: 'enc-ref-2',
+            patient: { fullName: 'Trần Minh Châu' },
+            encounter: {
+              contract: {
+                contractStatus: 'EXPIRED',
+                familyUnit: {
+                  representativeUserId: 'fam-user-2',
+                  representativeUser: {
+                    id: 'fam-user-2',
+                    email: 'fam2@example.com',
+                    fullName: 'Trần Văn Dũng',
+                  },
+                },
+              },
+            },
+          },
+        }),
+      ]);
+
+      await service.runReminders(now);
+
+      const expectedCutoff = new Date(now.getTime() - 5 * 86_400_000);
+      expect(mockPrisma.referralOrder.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            status: 'ISSUED',
+            patientProgress: 'PENDING',
+            reminderSentAt: null,
+            issuedAt: { lte: expectedCutoff },
+            clinicalEmr: {
+              encounter: {
+                contract: {
+                  contractStatus: { notIn: ['CANCELLED', 'TERMINATED'] },
+                },
+              },
+            },
+          },
+        }),
+      );
+
+      expect(mockPrisma.referralOrder.updateMany).toHaveBeenCalledTimes(2);
+      expect(mockPrisma.referralOrder.updateMany).toHaveBeenNthCalledWith(1, {
+        where: {
+          id: 'ref-1',
+          reminderSentAt: null,
+          status: 'ISSUED',
+          patientProgress: 'PENDING',
+        },
+        data: { reminderSentAt: now },
+      });
+
+      expect(mockPrisma.notification.createMany).toHaveBeenCalledWith({
+        skipDuplicates: true,
+        data: expect.arrayContaining([
+          expect.objectContaining({
+            userId: 'fam-user-1',
+            type: 'REFERRAL_ORDER_REMINDER_5D',
+            referenceId: 'enc-ref-1',
+          }),
+          expect.objectContaining({
+            userId: 'fam-user-2',
+            type: 'REFERRAL_ORDER_REMINDER_5D',
+            referenceId: 'enc-ref-2',
+          }),
+        ]),
+      });
+
+      expect(mockMailer.sendMail).toHaveBeenCalledTimes(2);
+      const firstMail = mockMailer.sendMail.mock.calls[0][0];
+      expect(firstMail.to).toBe('daidien@example.com');
+      expect(firstMail.text).toContain('Nguyễn Văn An');
+      expect(firstMail.text).toContain('REF-20261120');
+      expect(firstMail.text).toContain('Bệnh viện Chợ Rẫy - Khoa Tim mạch');
+      expect(firstMail.text).toContain('Siêu âm tim và đo điện tâm đồ gắng sức');
+      expect(firstMail.text).toContain('20/11/2026');
+      expect(firstMail.text).toContain('/family/medical-book');
+    });
+
+    it('không gửi lại email hoặc thông báo nếu claim updateMany trả về count = 0 (đã gửi hoặc race condition)', async () => {
+      const now = new Date('2026-11-26T02:00:00.000Z');
+      mockPrisma.encounter.findMany.mockResolvedValue([]);
+      mockPrisma.referralOrder.findMany.mockResolvedValue([makeReferral()]);
+      mockPrisma.referralOrder.updateMany.mockResolvedValue({ count: 0 });
+
+      await service.runReminders(now);
+
+      expect(mockPrisma.notification.createMany).not.toHaveBeenCalled();
+      expect(mockMailer.sendMail).not.toHaveBeenCalled();
+    });
+
+    it('không gửi khi truy vấn không trả về phiếu (< 5 ngày, RESULT_SUBMITTED, REVIEWED, UNABLE_TO_ATTEND, hoặc hợp đồng CANCELLED/TERMINATED)', async () => {
+      const now = new Date('2026-11-24T02:00:00.000Z');
+      mockPrisma.encounter.findMany.mockResolvedValue([]);
+      mockPrisma.referralOrder.findMany.mockResolvedValue([]);
+
+      await service.runReminders(now);
+
+      expect(mockPrisma.referralOrder.updateMany).not.toHaveBeenCalled();
+      expect(mockPrisma.notification.createMany).not.toHaveBeenCalled();
+      expect(mockMailer.sendMail).not.toHaveBeenCalled();
+    });
+
+    it('vẫn đánh dấu reminderSentAt, tạo thông báo in-app và không crash khi người đại diện thiếu email', async () => {
+      const now = new Date('2026-11-26T02:00:00.000Z');
+      mockPrisma.encounter.findMany.mockResolvedValue([]);
+      mockPrisma.referralOrder.findMany.mockResolvedValue([
+        makeReferral({
+          clinicalEmr: {
+            encounterId: 'enc-no-email',
+            patient: { fullName: 'Nguyễn Văn An' },
+            encounter: {
+              contract: {
+                contractStatus: 'ACTIVE',
+                familyUnit: {
+                  representativeUserId: 'fam-no-email',
+                  representativeUser: {
+                    id: 'fam-no-email',
+                    email: null,
+                    fullName: 'Người đại diện',
+                  },
+                },
+              },
+            },
+          },
+        }),
+      ]);
+
+      await expect(service.runReminders(now)).resolves.toEqual({ processed: 1 });
+      expect(mockPrisma.referralOrder.updateMany).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.notification.createMany).toHaveBeenCalledTimes(1);
+      expect(mockMailer.sendMail).not.toHaveBeenCalled();
+    });
+
+    it('vẫn đánh dấu reminderSentAt, tạo thông báo in-app và không crash khi MAILER_SERVICE chưa cấu hình', async () => {
+      const noMailerService = new EncounterRemindersService(
+        mockPrisma as unknown as PrismaService,
+        undefined,
+        undefined,
+      );
+      const now = new Date('2026-11-26T02:00:00.000Z');
+      mockPrisma.encounter.findMany.mockResolvedValue([]);
+      mockPrisma.referralOrder.findMany.mockResolvedValue([makeReferral()]);
+
+      await expect(noMailerService.runReminders(now)).resolves.toEqual({
+        processed: 1,
+      });
+      expect(mockPrisma.referralOrder.updateMany).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.notification.createMany).toHaveBeenCalledTimes(1);
+      noMailerService.onModuleDestroy();
     });
   });
 });

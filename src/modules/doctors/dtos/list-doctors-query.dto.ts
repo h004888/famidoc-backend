@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsEnum,
   IsInt,
   IsOptional,
@@ -31,6 +32,20 @@ export class ListDoctorsQueryDto {
       'onboardingStatus phải là giá trị hợp lệ trong enum DoctorOnboardingStatus',
   })
   onboardingStatus?: DoctorOnboardingStatus;
+
+  @ApiPropertyOptional({
+    description: 'Lọc theo trạng thái tiếp nhận hợp đồng mới của bác sĩ',
+    example: false,
+  })
+  @IsOptional()
+  @Transform(({ value }) => {
+    if (value === undefined || value === null || value === '') return undefined;
+    if (value === true || value === 'true') return true;
+    if (value === false || value === 'false') return false;
+    return value;
+  })
+  @IsBoolean({ message: 'acceptingNewContracts phải là giá trị boolean (true/false)' })
+  acceptingNewContracts?: boolean;
 
   @ApiPropertyOptional({
     description:

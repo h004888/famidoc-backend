@@ -322,7 +322,7 @@ export class FinanceServiceImpl implements IFinanceService {
       }
       const filter: RevenueFilter = {
         ...getVietnamMonthWindow(period.year, period.month),
-        environment: query.environment,
+        environment: 'LIVE',
         facilityId,
       };
       const invoices = await session.findEligibleInvoices(filter);
@@ -350,7 +350,7 @@ export class FinanceServiceImpl implements IFinanceService {
       }
       return {
         ...period,
-        environment: query.environment,
+        environment: 'LIVE' as const,
         facilityId: facilityId ?? null,
         currency: 'VND' as const,
         invoiceCount: invoices.length,
@@ -402,7 +402,6 @@ export class FinanceServiceImpl implements IFinanceService {
       throw new ForbiddenException(
         'Chỉ cơ sở y tế được xác nhận bảng đối soát của mình.',
       );
-    this.assertReportingEnvironment(dto.environment);
     return this.repository.transaction(async (session) => {
       const facility = await session.findFacilityForUser(actor.id);
       if (!facility)
@@ -421,7 +420,7 @@ export class FinanceServiceImpl implements IFinanceService {
       if (
         !item ||
         item.facilityId !== facility.id ||
-        item.environment !== dto.environment
+        item.environment !== 'LIVE'
       )
         throw new NotFoundException('Không tìm thấy bảng quyết toán.');
       if (item.reviewVersion !== dto.reviewVersion)
@@ -465,12 +464,11 @@ export class FinanceServiceImpl implements IFinanceService {
   async uploadSettlementEvidence(
     actor: AuthenticatedUser,
     id: string,
-    environment: MonthlySettlementDto['environment'],
+    _environment: MonthlySettlementDto['environment'],
     file?: Express.Multer.File,
   ) {
     if (actor.role !== 'ADMIN')
       throw new ForbiddenException('Chỉ Admin được tải chứng từ chi trả.');
-    this.assertReportingEnvironment(environment);
     if (!file?.buffer?.length || file.buffer.length > 5 * 1024 * 1024)
       throw new BadRequestException(
         'Chứng từ phải có dung lượng từ 1 byte đến 5 MB.',
@@ -479,7 +477,7 @@ export class FinanceServiceImpl implements IFinanceService {
     const item = await this.repository.transaction((session) =>
       session.findSettlement(id),
     );
-    if (!item || item.environment !== environment)
+    if (!item || item.environment !== 'LIVE')
       throw new NotFoundException('Không tìm thấy bảng quyết toán.');
     if (
       item.disbursementStatus === 'SETTLED' ||
@@ -528,7 +526,7 @@ export class FinanceServiceImpl implements IFinanceService {
     return this.repository.transaction(async (session) => {
       const filter: RevenueFilter = {
         ...getVietnamMonthWindow(period.year, period.month),
-        environment: dto.environment,
+        environment: 'LIVE',
         facilityId: dto.facilityId,
         onlyUnsettled: true,
       };
@@ -553,13 +551,13 @@ export class FinanceServiceImpl implements IFinanceService {
           facilityId,
           items,
           period,
-          dto.environment,
+          'LIVE',
           filter,
         );
       }
       return {
         ...period,
-        environment: dto.environment,
+        environment: 'LIVE' as const,
         transferExecuted: false as const,
         settlementFrequency: 'MONTHLY' as const,
         settlementDayOfMonth: SETTLEMENT_RELEASE_DAY,
@@ -663,7 +661,7 @@ export class FinanceServiceImpl implements IFinanceService {
   ) {
     return this.repository.transaction(async (session) => {
       const item = await session.findSettlement(dto.settlementId!);
-      if (!item || item.environment !== dto.environment)
+      if (!item || item.environment !== 'LIVE')
         throw new NotFoundException('Không tìm thấy bảng quyết toán.');
       if (
         (dto.year !== undefined && dto.year !== item.year) ||
@@ -814,7 +812,6 @@ export class FinanceServiceImpl implements IFinanceService {
     return shares;
   }
   private resolveReportingPeriod(query: RevenueAnalyticsQueryDto) {
-    this.assertReportingEnvironment(query.environment);
     if ((query.year === undefined) !== (query.month === undefined))
       throw new BadRequestException(
         'Vui lòng cung cấp đầy đủ cả năm và tháng đối soát.',
@@ -826,14 +823,5 @@ export class FinanceServiceImpl implements IFinanceService {
       year: query.year ?? prev.getUTCFullYear(),
       month: query.month ?? prev.getUTCMonth() + 1,
     };
-  }
-
-  private assertReportingEnvironment(
-    environment: MonthlySettlementDto['environment'],
-  ) {
-    if (environment === 'TEST' && process.env.NODE_ENV === 'production')
-      throw new ForbiddenException(
-        'Dữ liệu tài chính TEST bị khóa trong môi trường production.',
-      );
   }
 }

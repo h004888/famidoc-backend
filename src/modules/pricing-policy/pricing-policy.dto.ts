@@ -95,15 +95,6 @@ export class PublishPricingPolicyDto {
   note?: string;
 }
 
-export class DeclareFacilityTierDto {
-  @ApiProperty({
-    enum: FacilityTier,
-    description: 'Hạng CSYT tự khai (cần Admin xác nhận nếu cao hơn phòng khám thường)',
-  })
-  @IsEnum(FacilityTier)
-  facilityTier!: FacilityTier;
-}
-
 export class AdminSetFacilityTierDto {
   @ApiPropertyOptional({ enum: FacilityTier })
   @IsOptional()

@@ -37,10 +37,23 @@ export class NotificationsRepositoryImpl implements INotificationsRepository {
     const contractRefIds = query.contractId
       ? await this.resolveContractReferenceIds(userId, query.contractId)
       : null;
+    const normalizedType = query.type?.trim() || undefined;
+    const createdAtFilter: Prisma.DateTimeFilter = {};
+    if (query.from) {
+      createdAtFilter.gte = new Date(query.from);
+    }
+    if (query.to) {
+      createdAtFilter.lte = /^\d{4}-\d{2}-\d{2}$/.test(query.to)
+        ? new Date(`${query.to}T23:59:59.999Z`)
+        : new Date(query.to);
+    }
     const where: Prisma.NotificationWhereInput = {
       userId,
       ...(query.unreadOnly === 'true' ? { isRead: false } : {}),
-      ...(query.type ? { type: query.type } : {}),
+      ...(normalizedType ? { type: { startsWith: normalizedType } } : {}),
+      ...(Object.keys(createdAtFilter).length > 0
+        ? { createdAt: createdAtFilter }
+        : {}),
       ...(contractRefIds ? { referenceId: { in: contractRefIds } } : {}),
     };
     // Một snapshot DB cho danh sách và số lượng, tránh lệch trang khi có thông báo mới.

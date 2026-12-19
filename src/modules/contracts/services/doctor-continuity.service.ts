@@ -253,6 +253,35 @@ export class DoctorContinuityService {
         );
       }
 
+      if (
+        activeContracts.length === 0 &&
+        (doctor as { acceptingNewContracts?: boolean }).acceptingNewContracts ===
+          false
+      ) {
+        throw new ConflictException(
+          'Bác sĩ đã ở trạng thái tạm ngưng nhận hợp đồng mới',
+        );
+      }
+
+      const pendingContractCount =
+        activeContracts.length === 0 &&
+        typeof tx.medicalContract.count === 'function'
+          ? await tx.medicalContract.count({
+              where: {
+                doctorId: doctor.id,
+                contractStatus: {
+                  in: [
+                    'PENDING_DOCTOR_REVIEW',
+                    'PENDING_APPROVAL',
+                    'PENDING_PAYMENT',
+                    'PAID_PENDING_APPROVAL',
+                    'PENDING_ACTIVATION',
+                  ],
+                },
+              },
+            })
+          : 0;
+
       await tx.doctor.update({
         where: { id: doctor.id },
         data: {
@@ -462,6 +491,7 @@ export class DoctorContinuityService {
         doctorName: doctor.doctorName,
         acceptingNewContracts: false,
         createdCount: createdIncidents.length,
+        pendingContractCount,
         createdIncidents,
         skippedContractIds,
         ongoingEncounterWarnings: ongoingEncounters,

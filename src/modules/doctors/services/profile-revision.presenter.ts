@@ -40,7 +40,6 @@ const FACILITY_LABELS: Record<FacilityRevisionTextField, string> = {
   licenseNumber: 'Số giấy phép hoạt động',
   licenseIssuer: 'Nơi cấp giấy phép',
   licenseDate: 'Ngày cấp giấy phép',
-  taxCode: 'Mã số thuế',
   bankName: 'Ngân hàng',
   bankBin: 'Mã BIN ngân hàng',
   bankCode: 'Mã ngân hàng',

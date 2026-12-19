@@ -1305,6 +1305,7 @@ describe('DoctorsServiceImpl', () => {
       const result = await service.listDoctors(adminUser, {
         search: '004821/BYT',
         facilityId: 'fac-uuid-1',
+        acceptingNewContracts: false,
         page: 1,
         limit: 10,
       });
@@ -1321,6 +1322,7 @@ describe('DoctorsServiceImpl', () => {
         expect.objectContaining({
           where: expect.objectContaining({
             facilityId: 'fac-uuid-1',
+            acceptingNewContracts: false,
             OR: expect.arrayContaining([
               expect.objectContaining({
                 credentials: {

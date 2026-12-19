@@ -239,6 +239,13 @@ export class DoctorResponseDto {
   })
   unavailableSince?: Date | null;
 
+  @ApiPropertyOptional({
+    example: 0,
+    description:
+      'Số hợp đồng đang chờ ký/thanh toán/kích hoạt (PENDING_SIGNATURES, PENDING_PAYMENT, PENDING_ACTIVATION)',
+  })
+  pendingContractCount?: number;
+
   @ApiPropertyOptional({ nullable: true })
   rejectionReason?: string | null;
 

@@ -10,7 +10,6 @@ import { PricingErrorCode } from '../../core/constants/error-codes.constant';
 import { BaseApiException } from '../../core/exceptions/api.exception';
 import type {
   AdminSetFacilityTierDto,
-  DeclareFacilityTierDto,
   PublishPricingPolicyDto,
 } from './pricing-policy.dto';
 import {
@@ -403,29 +402,6 @@ export class PricingPolicyService {
     };
   }
 
-  getFacilityTierForUser(userId: string) {
-    return this.facilityTierView({ userId });
-  }
-
-  getFacilityTierById(facilityId: string) {
-    return this.facilityTierView({ id: facilityId });
-  }
-
-  /** CSYT khai/đổi hạng: xóa xác nhận cũ, chờ Admin xác nhận lại. */
-  async declareFacilityTier(userId: string, dto: DeclareFacilityTierDto) {
-    const current = await this.facilityTierView({ userId });
-    if (current.declaredTier === dto.facilityTier) return current;
-    await this.prisma.healthcareFacility.update({
-      where: { id: current.facilityId },
-      data: {
-        facilityTier: dto.facilityTier,
-        facilityTierVerifiedAt: null,
-        facilityTierVerifiedBy: null,
-      },
-    });
-    return this.facilityTierView({ userId });
-  }
-
   /** Admin đặt hạng và xác nhận (hoặc bỏ xác nhận), đồng bộ luôn facilityTierId & technicalLevel. */
   async adminSetFacilityTier(
     facilityId: string,
@@ -654,18 +630,5 @@ export class PricingPolicyService {
     }
 
     return { facilityTiers: this.groupFacilityTierOptions(rows), doctorGroups };
-  }
-
-  /** CSYT khai hạng cao hơn phòng khám thường đang chờ Admin xác nhận. */
-  async listPendingFacilityTiers() {
-    const rows = await this.prisma.healthcareFacility.findMany({
-      where: {
-        facilityTier: { not: FacilityTier.STANDARD_CLINIC },
-        facilityTierVerifiedAt: null,
-      },
-      select: { id: true },
-      take: 100,
-    });
-    return Promise.all(rows.map((r) => this.facilityTierView({ id: r.id })));
   }
 }

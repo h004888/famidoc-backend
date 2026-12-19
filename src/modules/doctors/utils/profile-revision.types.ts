@@ -39,7 +39,6 @@ export const FACILITY_REVISION_TEXT_FIELDS = [
   'licenseNumber',
   'licenseIssuer',
   'licenseDate',
-  'taxCode',
   'bankName',
   'bankBin',
   'bankCode',

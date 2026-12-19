@@ -50,15 +50,16 @@ class ReportingPeriodDto {
   month?: number;
 
   @ApiPropertyOptional({
-    enum: ['TEST', 'LIVE'],
-    description: 'Môi trường dữ liệu (TEST: thử nghiệm, LIVE: thực tế)',
+    enum: ['LIVE'],
+    description: 'Môi trường dữ liệu thực (LIVE)',
     default: 'LIVE',
     example: 'LIVE',
   })
-  @IsIn(['TEST', 'LIVE'], {
-    message: 'Môi trường dữ liệu chỉ chấp nhận LIVE hoặc TEST.',
+  @ValidateIf((_dto, value) => value !== undefined)
+  @IsIn(['LIVE'], {
+    message: 'Hệ thống chỉ hỗ trợ dữ liệu thực (LIVE).',
   })
-  environment: 'TEST' | 'LIVE' = 'LIVE';
+  environment = 'LIVE' as const;
 }
 
 export class RevenueAnalyticsQueryDto extends ReportingPeriodDto {
@@ -73,14 +74,15 @@ export class RevenueAnalyticsQueryDto extends ReportingPeriodDto {
 
 export class RunSePayReconciliationDto {
   @ApiPropertyOptional({
-    enum: ['TEST', 'LIVE'],
-    description: 'Môi trường SePay cần đối soát',
+    enum: ['LIVE'],
+    description: 'Môi trường SePay đối soát thực (LIVE)',
     default: 'LIVE',
   })
-  @IsIn(['TEST', 'LIVE'], {
-    message: 'Môi trường đối soát chỉ chấp nhận LIVE hoặc TEST.',
+  @ValidateIf((_dto, value) => value !== undefined)
+  @IsIn(['LIVE'], {
+    message: 'Hệ thống chỉ hỗ trợ đối soát dữ liệu thực (LIVE).',
   })
-  environment: 'TEST' | 'LIVE' = 'LIVE';
+  environment = 'LIVE' as const;
 
   @ApiPropertyOptional({
     description:
@@ -114,11 +116,12 @@ export class RunSePayReconciliationDto {
 }
 
 export class SePayReconciliationQueryDto {
-  @ApiPropertyOptional({ enum: ['TEST', 'LIVE'], default: 'LIVE' })
-  @IsIn(['TEST', 'LIVE'], {
-    message: 'Môi trường dữ liệu chỉ chấp nhận LIVE hoặc TEST.',
+  @ApiPropertyOptional({ enum: ['LIVE'], default: 'LIVE' })
+  @ValidateIf((_dto, value) => value !== undefined)
+  @IsIn(['LIVE'], {
+    message: 'Hệ thống chỉ hỗ trợ dữ liệu thực (LIVE).',
   })
-  environment: 'TEST' | 'LIVE' = 'LIVE';
+  environment = 'LIVE' as const;
 
   @ApiPropertyOptional({ minimum: 1, maximum: 100, default: 20 })
   @Transform(parsePeriodNumber)
@@ -129,11 +132,12 @@ export class SePayReconciliationQueryDto {
 }
 
 export class SettlementEnvironmentDto {
-  @ApiPropertyOptional({ enum: ['TEST', 'LIVE'], default: 'LIVE' })
-  @IsIn(['TEST', 'LIVE'], {
-    message: 'Môi trường dữ liệu chỉ chấp nhận LIVE hoặc TEST.',
+  @ApiPropertyOptional({ enum: ['LIVE'], default: 'LIVE' })
+  @ValidateIf((_dto, value) => value !== undefined)
+  @IsIn(['LIVE'], {
+    message: 'Hệ thống chỉ hỗ trợ dữ liệu thực (LIVE).',
   })
-  environment: 'TEST' | 'LIVE' = 'LIVE';
+  environment = 'LIVE' as const;
 }
 
 export class ReviewSettlementDto extends SettlementEnvironmentDto {
