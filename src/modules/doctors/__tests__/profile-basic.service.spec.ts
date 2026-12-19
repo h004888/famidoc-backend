@@ -43,12 +43,12 @@ describe('ProfileBasicService', () => {
     service = new ProfileBasicService(prisma, doctors);
   });
 
-  it('lưu ngay giới thiệu và kinh nghiệm, không đổi trạng thái', async () => {
-    await service.updateDoctor(actor, { bio: 'Giới thiệu mới', experienceYears: 12 });
+  it('lưu ngay giới thiệu, không đổi trạng thái', async () => {
+    await service.updateDoctor(actor, { bio: 'Giới thiệu mới' });
 
     expect(prisma.doctor.update).toHaveBeenCalledWith({
       where: { id: 'doc-1' },
-      data: { bio: 'Giới thiệu mới', experienceYears: 12 },
+      data: { bio: 'Giới thiệu mới' },
     });
   });
 
@@ -86,9 +86,12 @@ describe('ProfileBasicService', () => {
     ).rejects.toThrow('form hồ sơ onboarding');
   });
 
-  it('DTO từ chối trường ngoài nhóm cơ bản', async () => {
+  it('DTO từ chối trường ngoài nhóm cơ bản (bao gồm experienceYears)', async () => {
     await expect(
       validate(UpdateDoctorBasicProfileDto, { specialty: 'Nhi' }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      validate(UpdateDoctorBasicProfileDto, { experienceYears: 12 }),
     ).rejects.toMatchObject({ status: 400 });
     await expect(
       validate(UpdateFacilityBasicProfileDto, { bankAccountNumber: '123456' }),
@@ -96,9 +99,6 @@ describe('ProfileBasicService', () => {
   });
 
   it('DTO kiểm tra giới hạn và định dạng', async () => {
-    await expect(
-      validate(UpdateDoctorBasicProfileDto, { experienceYears: -1 }),
-    ).rejects.toMatchObject({ status: 400 });
     await expect(
       validate(UpdateFacilityBasicProfileDto, { contactEmail: 'khong-phai-email' }),
     ).rejects.toMatchObject({ status: 400 });

@@ -260,7 +260,7 @@ describe('Documenso Four-Party Master Contract Template (VN Legal Standard)', ()
         },
       },
       admin: {
-        fullName: 'Ban Quản trị FamiDoc',
+        fullName: 'Admin FamiDoc',
         email: 'admin@famidoc.online',
       },
       additionalTerms: 'Bên B ưu tiên lịch hẹn vào buổi sáng.',
@@ -502,7 +502,7 @@ describe('Documenso Four-Party Master Contract Template (VN Legal Standard)', ()
     const result = validateRealPartyContractData(values, [
       {
         role: 'ADMIN',
-        name: 'Ban Quản trị FamiDoc',
+        name: 'Admin FamiDoc',
         email: 'admin@demo.famidoc.invalid',
       },
     ]);

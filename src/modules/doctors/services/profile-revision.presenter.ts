@@ -88,6 +88,14 @@ export function buildRevisionChanges(
 
   if (revision.subjectType === 'DOCTOR') {
     const changes = revision.proposedChanges as DoctorRevisionChanges;
+    if (changes.doctorName !== undefined) {
+      views.push({
+        field: 'doctorName',
+        label: 'Họ và tên bác sĩ',
+        currentValue: text(current.doctorName),
+        proposedValue: text(changes.doctorName),
+      });
+    }
     if (changes.specialty !== undefined) {
       views.push({
         field: 'specialty',
@@ -105,6 +113,17 @@ export function buildRevisionChanges(
         label: 'Học hàm / học vị',
         currentValue: text(current.academicTitle),
         proposedValue: text(changes.academicTitle),
+      });
+    }
+    if (changes.experienceYears !== undefined) {
+      views.push({
+        field: 'experienceYears',
+        label: 'Số năm kinh nghiệm',
+        currentValue:
+          typeof current.experienceYears === 'number'
+            ? `${current.experienceYears} năm`
+            : 'Chưa có',
+        proposedValue: `${changes.experienceYears} năm`,
       });
     }
     const currentCredentials = (current.credentials ?? []) as RevisionCredential[];

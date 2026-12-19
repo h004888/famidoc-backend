@@ -12,6 +12,7 @@ import {
 import {
   validateUploadedDocumentFile,
 } from '../../../core/validation/document-file.validator';
+import { normalizeUploadedFilename } from '../../../core/utils/filename-encoding.util';
 import {
   toVietnamCalendarDate,
 } from '../../../core/business/business-helpers';
@@ -233,9 +234,10 @@ export async function uploadAndPrepareDoctorCredentials(
           },
           folder,
         );
+        const normalizedName = normalizeUploadedFilename(upload.file.originalname);
         const originalName =
-          typeof upload.file.originalname === 'string' && upload.file.originalname.trim()
-            ? upload.file.originalname.trim().slice(0, 240)
+          normalizedName
+            ? normalizedName.slice(0, 240)
             : `${item.credentialType.toLowerCase()}.${upload.extension}`;
         files.push({
           id: randomUUID(),

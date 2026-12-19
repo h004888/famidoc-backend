@@ -4,6 +4,7 @@ import { verifyContractMembersOnActivation } from '../../../contracts/activation
 import { OPEN_CONTRACT_STATUSES } from '../../../contracts/pricing/doctor-quota.helper';
 import { PaymentsConfig } from '../../payments.config';
 import {
+  notifyAdmins,
   notifyContractParties,
   todayInVietnam,
 } from '../../../../core/business/business-helpers';
@@ -588,6 +589,24 @@ export class PrismaPaymentsSession implements PaymentsSession {
           ? `Hợp đồng gia hạn đã thanh toán thành công và sẽ tự động có hiệu lực từ ngày ${old.startDate.toISOString().slice(0, 10)}.`
           : 'Hợp đồng gia hạn đã thanh toán thành công và đã có hiệu lực.',
         'CONTRACT_RENEWED',
+      );
+    }
+
+    if (justPendingActivation || justActivated) {
+      await notifyAdmins(
+        this.tx,
+        old.upgradedFromId
+          ? 'Hợp đồng gia hạn đã thanh toán'
+          : 'Hợp đồng 4 bên đã thanh toán và kích hoạt',
+        old.upgradedFromId
+          ? 'Hợp đồng gia hạn đã thanh toán thành công.'
+          : 'Gia đình đã thanh toán thành công gói dịch vụ và hợp đồng đã được kích hoạt.',
+        old.upgradedFromId ? 'CONTRACT_RENEWED' : 'CONTRACT_ACTIVATED',
+        {
+          referenceId: contract.id,
+          contractNumber: old.contractNumber,
+          careGroupName: old.careGroupName,
+        },
       );
     }
 

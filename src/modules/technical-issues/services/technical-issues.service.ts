@@ -71,7 +71,7 @@ export class TechnicalIssuesService {
       v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const subject = `[FamiDoc] Lỗi gọi video cần xử lý gấp (${issue.reportCode})`;
     const text = [
-      'Kính gửi Ban quản trị FamiDoc,',
+      'Kính gửi Admin FamiDoc,',
       '',
       `${reporter.fullName} (${role}) vừa báo lỗi gọi video:`,
       `- Mã báo lỗi: ${issue.reportCode}`,
@@ -307,7 +307,7 @@ export class TechnicalIssuesService {
               : `Nền tảng đã xử lý lỗi bạn báo (${existing.reportCode})`,
           content:
             dto.status === 'IN_REVIEW'
-              ? 'Ban quản trị FamiDoc đã tiếp nhận và đang khắc phục lỗi kỹ thuật bạn báo. Chúng tôi sẽ thông báo khi xong.'
+              ? 'Admin FamiDoc đã tiếp nhận và đang khắc phục lỗi kỹ thuật bạn báo. Chúng tôi sẽ thông báo khi xong.'
               : dto.note!.slice(0, 300),
           type: 'TECHNICAL_ISSUE',
           referenceId: id,

@@ -108,6 +108,54 @@ describe('MedicalBooksService contractId isolation', () => {
     expect(res.items[0].members.map((m: any) => m.id)).toEqual(['pat-b1']);
   });
 
+  it('families() sorts SELF representative first ahead of other members', async () => {
+    const { service, prisma } = buildService();
+    prisma.familyUnit.findMany.mockResolvedValue([
+      {
+        id: 'fam-1',
+        homeAddress: '10 Nguyễn Thị Thập, Q.7',
+        representativeUser: { fullName: 'Nguyễn Minh' },
+        patients: [
+          {
+            id: 'pat-child',
+            fullName: 'An Nhiên',
+            dateOfBirth: new Date('2015-01-01'),
+            relationshipToHead: 'CHILD',
+          },
+          {
+            id: 'pat-self',
+            fullName: 'Trần Văn Minh',
+            dateOfBirth: new Date('1985-01-01'),
+            relationshipToHead: 'SELF',
+          },
+        ],
+        medicalContracts: [
+          {
+            id: 'contract-a',
+            contractNumber: 'MC-A',
+            contractStatus: 'ACTIVE',
+            startDate: new Date('2026-01-01'),
+            endDate: new Date('2027-01-01'),
+            homeVisitAddress: null,
+            remainingHomeVisits: 2,
+            remainingTelehealth: 4,
+            servicePackage: {
+              packageName: 'Gói Cơ Bản',
+              periodicVisitsQuota: 2,
+              telehealthQuota: 4,
+            },
+          },
+        ],
+      },
+    ]);
+
+    const res = await service.families(familyRep, 1);
+    expect(res.items[0].members.map((m: any) => m.id)).toEqual([
+      'pat-self',
+      'pat-child',
+    ]);
+  });
+
   it('families() without contractId returns one entry per active contract for FAMILY_REP', async () => {
     const { service, prisma } = buildService();
     const makeContract = (id: string, status: string) => ({

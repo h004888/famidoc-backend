@@ -688,6 +688,15 @@ export class AuthServiceImpl implements IAuthService {
       };
     }
 
+    if (String(user.role).toUpperCase() === 'ADMIN') {
+      this.logger.warn(
+        `[forgot_password] event=admin_reset_blocked email=${email}`,
+      );
+      throw new ForbiddenException(
+        'Tài khoản quản trị không hỗ trợ tự đặt lại mật khẩu.',
+      );
+    }
+
     const otp = randomInt(100000, 1000000).toString();
     const now = Date.now();
     await this.authRepository.upsertOtpChallenge({
@@ -778,6 +787,13 @@ export class AuthServiceImpl implements IAuthService {
     if (!user) {
       this.logger.warn(`[reset_password] event=user_not_found email=${email}`);
       throw new BadRequestException('Không tìm thấy người dùng');
+    }
+
+    if (String(user.role).toUpperCase() === 'ADMIN') {
+      this.logger.warn(`[reset_password] event=admin_reset_blocked email=${email}`);
+      throw new ForbiddenException(
+        'Tài khoản quản trị không hỗ trợ tự đặt lại mật khẩu.',
+      );
     }
 
     const newHash = await this.hashPassword(dto.newPassword);

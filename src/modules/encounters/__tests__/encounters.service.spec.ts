@@ -1570,6 +1570,7 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         {},
       );
       expect(res.encounterStatus).toBe(EncounterStatus.COMPLETED);
+      expect(mockSession.decrementContractQuota).not.toHaveBeenCalled();
     });
 
     it('trong hạn + familyConfirmedArrivalAt != null -> đặt doctorCompletedAt, chuyển COMPLETED và gửi ENCOUNTER_COMPLETED', async () => {
@@ -1597,6 +1598,7 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
         }),
       );
       expect(res.encounterStatus).toBe(EncounterStatus.COMPLETED);
+      expect(mockSession.decrementContractQuota).not.toHaveBeenCalled();
     });
 
     it('familyConfirmedArrivalAt == null -> chặn hoàn tất với ARRIVAL_CONFIRMATION_REQUIRED', async () => {

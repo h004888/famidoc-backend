@@ -17,7 +17,6 @@ export const DOCTOR_ACCESSIBLE_CONTRACT_STATUSES: MedicalContractStatus[] = [
   'PENDING_PAYMENT',
   'PENDING_ACTIVATION',
   'ACTIVE',
-  'EXPIRED',
 ];
 
 const DOCTOR_VERIFY_CONTRACT_STATUSES: MedicalContractStatus[] = [

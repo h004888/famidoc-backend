@@ -216,6 +216,18 @@ export class AutoScheduleFirstVisitService {
     return { bookings, manualRequired };
   }
 
+  private async decrementContractQuota(
+    tx: Prisma.TransactionClient,
+    contractId: string,
+    count: number,
+  ) {
+    if (count <= 0) return;
+    await tx.medicalContract.update({
+      where: { id: contractId, remainingHomeVisits: { gte: count } },
+      data: { remainingHomeVisits: { decrement: count } },
+    });
+  }
+
   private async createAutoScheduledEncounters(
     tx: Prisma.TransactionClient,
     contract: any,
@@ -396,6 +408,14 @@ export class AutoScheduleFirstVisitService {
       existingActive,
       needed,
     );
+
+    if (createdEncounters.length > 0) {
+      await this.decrementContractQuota(
+        tx,
+        contract.id,
+        createdEncounters.length,
+      );
+    }
 
     // Chỉ gửi MỘT loại thông báo: đủ → đã xếp; thiếu → cần bác sĩ xếp tay.
     if (manualRequired) {

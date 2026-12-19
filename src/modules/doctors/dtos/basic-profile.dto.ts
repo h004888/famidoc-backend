@@ -2,18 +2,14 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
   IsEmail,
-  IsInt,
   IsString,
   Matches,
-  Max,
   MaxLength,
-  Min,
   ValidateIf,
 } from 'class-validator';
 import {
   cleanMultiline,
   DOCTOR_BIO_MAX,
-  DOCTOR_EXPERIENCE_MAX,
 } from '../utils/doctor-provision-validation.util';
 import { FACILITY_HOTLINE_REGEX } from './submit-facility-legal-profile.dto';
 
@@ -31,18 +27,6 @@ export class UpdateDoctorBasicProfileDto {
     message: `Giới thiệu tối đa ${DOCTOR_BIO_MAX} ký tự`,
   })
   bio?: string;
-
-  @ApiPropertyOptional({
-    description: `Số năm kinh nghiệm (0 - ${DOCTOR_EXPERIENCE_MAX})`,
-    example: 8,
-  })
-  @ValidateIf((_o, v) => v !== undefined)
-  @IsInt({ message: 'Số năm kinh nghiệm phải là số nguyên' })
-  @Min(0, { message: 'Số năm kinh nghiệm không thể âm' })
-  @Max(DOCTOR_EXPERIENCE_MAX, {
-    message: `Số năm kinh nghiệm tối đa ${DOCTOR_EXPERIENCE_MAX} năm`,
-  })
-  experienceYears?: number;
 }
 
 export class UpdateFacilityBasicProfileDto {

@@ -4,10 +4,13 @@ import {
   Body,
   Catch,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
   Inject,
+  Param,
+  ParseUUIDPipe,
   PayloadTooLargeException,
   Post,
   Query,
@@ -41,6 +44,10 @@ import {
 } from '../dtos/bulk-import-doctors.dto';
 import { DoctorResponseDto } from '../dtos/doctor-response.dto';
 import { ListDoctorsQueryDto } from '../dtos/list-doctors-query.dto';
+import {
+  DeleteFacilityDoctorDto,
+  SuspendFacilityDoctorDto,
+} from '../dtos/facility-doctor-lifecycle.dto';
 import {
   DOCTORS_SERVICE_TOKEN,
   type IDoctorsService,
@@ -189,6 +196,48 @@ export class FacilitiesDoctorsController {
   ) {
     return this.service.confirmDoctorsBulkImport(
       req.user,
+      dto,
+      req.ip ?? 'unknown',
+    );
+  }
+
+  @Delete([':doctorId', ':id/doctors/:doctorId'])
+  @Roles('HEALTHCARE_FACILITY')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Cơ sở y tế xóa tài khoản bác sĩ tạo nhầm (chỉ PENDING_SUBMISSION/REJECTED, chưa phát sinh dữ liệu)',
+  })
+  @ApiBody({ type: DeleteFacilityDoctorDto })
+  deleteFacilityDoctor(
+    @Req() req: AuthenticatedRequest,
+    @Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string,
+    @Body() dto: DeleteFacilityDoctorDto,
+  ): Promise<{ id: string; deleted: boolean }> {
+    return this.service.deleteFacilityDoctor(
+      req.user,
+      doctorId,
+      dto,
+      req.ip ?? 'unknown',
+    );
+  }
+
+  @Post([':doctorId/suspend', ':id/doctors/:doctorId/suspend'])
+  @Roles('HEALTHCARE_FACILITY')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Cơ sở y tế ngừng công tác bác sĩ ACTIVE không còn hợp đồng đang phụ trách',
+  })
+  @ApiBody({ type: SuspendFacilityDoctorDto })
+  suspendFacilityDoctor(
+    @Req() req: AuthenticatedRequest,
+    @Param('doctorId', new ParseUUIDPipe({ version: '4' })) doctorId: string,
+    @Body() dto: SuspendFacilityDoctorDto,
+  ): Promise<{ id: string; onboardingStatus: 'SUSPENDED' }> {
+    return this.service.suspendFacilityDoctor(
+      req.user,
+      doctorId,
       dto,
       req.ip ?? 'unknown',
     );

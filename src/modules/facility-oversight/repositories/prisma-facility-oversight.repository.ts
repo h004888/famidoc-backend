@@ -24,8 +24,11 @@ const DOCTOR_SUMMARY_SELECT = { id: true, doctorName: true, academicTitle: true 
 
 function toWhere(filter: EncounterFilter): Prisma.EncounterWhereInput {
   return {
-    // Chỉ bác sĩ thuộc CSYT đang đăng nhập.
+    // Chỉ bác sĩ thuộc CSYT đang đăng nhập và hợp đồng chưa kết thúc.
     doctor: { facilityId: filter.facilityId },
+    contract: {
+      contractStatus: { notIn: ['EXPIRED', 'CANCELLED', 'TERMINATED'] },
+    },
     ...(filter.doctorId ? { doctorId: filter.doctorId } : {}),
     ...(filter.type ? { encounterType: filter.type } : {}),
     ...(filter.status ? { encounterStatus: filter.status } : {}),

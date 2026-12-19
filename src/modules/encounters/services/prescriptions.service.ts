@@ -281,6 +281,9 @@ export function doctorVisitScope(
   const today = new Date(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`);
   return {
     doctor: activePrescribingDoctor(userId),
+    contract: {
+      contractStatus: { notIn: ['EXPIRED', 'CANCELLED', 'TERMINATED'] },
+    },
     OR: [
       {
         encounterStatus: {
@@ -619,11 +622,15 @@ export class PrescriptionsService {
     return prescriptionTransaction(this.prisma, async (tx) => {
       const items = [];
       for (const entry of dto.prescriptions) {
+        const visitScope = doctorVisitScope(actor.id, now);
         const visit = await tx.encounter.findFirst({
           where: {
             id: entry.encounterId,
-            contract: { familyId },
-            ...doctorVisitScope(actor.id, now),
+            ...visitScope,
+            contract: {
+              ...(visitScope.contract as Prisma.MedicalContractWhereInput),
+              familyId,
+            },
           },
           select: visitSelect,
         });

@@ -327,6 +327,28 @@ describe('Hợp đồng ban đầu – phụ thu theo hạng CSYT + trình độ
     });
   });
 
+  it('chọn bác sĩ ứng viên #2 trong candidateSnapshots của matchingSession → tạo hợp đồng với doctorId đó', async () => {
+    const { service, createMedicalContract } = buildService({
+      doctor: { degree: 'TS', degreeApproved: true, facilityTier: 'PROVINCIAL', facilityVerified: true },
+      matchingSession: {
+        ...matchedSession({ facilityTier: null, doctorGroup: null }),
+        matchedDoctorId: 'doc-1',
+        candidateSnapshots: [{ doctorId: 'doc-1' }, { doctorId: 'doc-2' }],
+      },
+    });
+    await service.createInitialMedicalContract(familyRep as any, {
+      matchingSessionId: 'sess-1',
+      doctorId: 'doc-2',
+      ...intakeFor(3),
+    } as any);
+
+    expect(createMedicalContract).toHaveBeenCalledWith(
+      expect.objectContaining({
+        doctorId: 'doc-2',
+      }),
+    );
+  });
+
   it('chưa có chính sách giá → không phụ thu', async () => {
     const { service, createMedicalContract } = buildService({
       policy: null,

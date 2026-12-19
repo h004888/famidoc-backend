@@ -528,6 +528,7 @@ export class MedicalBooksService {
       actor.role === 'DOCTOR'
         ? {
             doctor: { userId: actor.id },
+            contractStatus: { notIn: ['EXPIRED', 'CANCELLED', 'TERMINATED'] },
             ...(contractId ? { id: contractId } : {}),
           }
         : contractId
@@ -602,7 +603,11 @@ export class MedicalBooksService {
           id: row.id,
           representativeName: row.representativeUser.fullName,
           homeAddress: picked?.homeVisitAddress || row.homeAddress || null,
-          members: row.patients,
+          members: [...row.patients].sort((a, b) => {
+            const aSelf = a.relationshipToHead === 'SELF' ? 0 : 1;
+            const bSelf = b.relationshipToHead === 'SELF' ? 0 : 1;
+            return aSelf - bSelf;
+          }),
           contract: picked
             ? {
                 id: picked.id,

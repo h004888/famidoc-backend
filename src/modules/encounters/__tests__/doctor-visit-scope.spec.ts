@@ -20,6 +20,9 @@ describe('doctorVisitScope & same-day doctor recording (VĐ4)', () => {
     const vietnamNow = new Date('2026-11-29T06:00:00.000Z');
     const where = doctorVisitScope('doc-user-1', vietnamNow) as any;
 
+    expect(where.contract).toEqual({
+      contractStatus: { notIn: ['EXPIRED', 'CANCELLED', 'TERMINATED'] },
+    });
     expect(where.OR).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

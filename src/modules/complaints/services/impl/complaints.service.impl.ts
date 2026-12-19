@@ -811,7 +811,7 @@ export class ComplaintsServiceImpl implements IComplaintsService {
           );
         if (item.status !== 'INVESTIGATING')
           throw new ConflictException(
-            'Chỉ có thể gửi giải trình khi hồ sơ đang trong giai đoạn Ban quản trị xem xét.',
+            'Chỉ có thể gửi giải trình khi hồ sơ đang trong giai đoạn Admin xem xét.',
           );
         if (item.familyRespondedAt)
           throw new ConflictException(
@@ -1141,9 +1141,9 @@ export class ComplaintsServiceImpl implements IComplaintsService {
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;');
     const slaNoticeText =
-      'Lưu ý về thời hạn phản hồi (24 giờ): Vui lòng đăng nhập cổng FamiDoc để kiểm tra thông tin và gửi giải trình trong vòng 24 giờ kể từ khi nhận được email này. Nếu quá thời hạn 24 giờ mà hệ thống chưa ghi nhận phản hồi, Ban quản trị FamiDoc sẽ căn cứ vào hồ sơ và bằng chứng hiện có để đưa ra phương án xử lý cuối cùng, và các bên liên quan có trách nhiệm tuân thủ quyết định của nền tảng.';
+      'Lưu ý về thời hạn phản hồi (24 giờ): Vui lòng đăng nhập cổng FamiDoc để kiểm tra thông tin và gửi giải trình trong vòng 24 giờ kể từ khi nhận được email này. Nếu quá thời hạn 24 giờ mà hệ thống chưa ghi nhận phản hồi, Admin FamiDoc sẽ căn cứ vào hồ sơ và bằng chứng hiện có để đưa ra phương án xử lý cuối cùng, và các bên liên quan có trách nhiệm tuân thủ quyết định của nền tảng.';
     const slaNoticeHtml =
-      '<p style="margin-top:12px;padding:12px;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;color:#92400e;"><strong>Lưu ý về thời hạn phản hồi (24 giờ):</strong> Vui lòng đăng nhập cổng FamiDoc để kiểm tra thông tin và gửi giải trình trong vòng <strong>24 giờ</strong> kể từ khi nhận được email này. Nếu quá thời hạn 24 giờ mà hệ thống chưa ghi nhận phản hồi, Ban quản trị FamiDoc sẽ căn cứ vào hồ sơ và bằng chứng hiện có để đưa ra phương án xử lý cuối cùng, và các bên liên quan có trách nhiệm tuân thủ quyết định của nền tảng.</p>';
+      '<p style="margin-top:12px;padding:12px;background:#fffbeb;border:1px solid #fcd34d;border-radius:8px;color:#92400e;"><strong>Lưu ý về thời hạn phản hồi (24 giờ):</strong> Vui lòng đăng nhập cổng FamiDoc để kiểm tra thông tin và gửi giải trình trong vòng <strong>24 giờ</strong> kể từ khi nhận được email này. Nếu quá thời hạn 24 giờ mà hệ thống chưa ghi nhận phản hồi, Admin FamiDoc sẽ căn cứ vào hồ sơ và bằng chứng hiện có để đưa ra phương án xử lý cuối cùng, và các bên liên quan có trách nhiệm tuân thủ quyết định của nền tảng.</p>';
 
     const isDoctorToFamily = ctx.direction === 'DOCTOR_TO_FAMILY';
     const subject = isDoctorToFamily
@@ -1155,8 +1155,8 @@ export class ComplaintsServiceImpl implements IComplaintsService {
       : `Kính gửi ${ctx.facilityName} và ${ctx.doctorName},`;
 
     const intro = isDoctorToFamily
-      ? `Ban quản trị FamiDoc đã tiếp nhận phản ánh từ bác sĩ ${ctx.doctorName} (${ctx.facilityName}) liên quan đến quá trình phối hợp khám chữa bệnh và mời Quý gia đình kiểm tra, gửi giải trình (nếu có):`
-      : `Ban quản trị FamiDoc đã xác nhận phản ánh từ gia đình ${ctx.familyName} và chuyển tiếp để Quý Cơ sở Y tế và Bác sĩ kiểm tra, gửi giải trình và biên bản xác minh:`;
+      ? `Admin FamiDoc đã tiếp nhận phản ánh từ bác sĩ ${ctx.doctorName} (${ctx.facilityName}) liên quan đến quá trình phối hợp khám chữa bệnh và mời Quý gia đình kiểm tra, gửi giải trình (nếu có):`
+      : `Admin FamiDoc đã xác nhận phản ánh từ gia đình ${ctx.familyName} và chuyển tiếp để Quý Cơ sở Y tế và Bác sĩ kiểm tra, gửi giải trình và biên bản xác minh:`;
 
     const text = [
       greeting,
@@ -1209,7 +1209,7 @@ export class ComplaintsServiceImpl implements IComplaintsService {
       .replace(/>/g, '&gt;');
     const subject = `[FamiDoc] CSYT ${ctx.facilityName} gửi phản ánh mới (${ctx.complaintCode})`;
     const text = [
-      'Kính gửi Ban quản trị FamiDoc,',
+      'Kính gửi Admin FamiDoc,',
       '',
       `Cơ sở y tế ${ctx.facilityName} vừa gửi phản ánh mới tới hệ thống:`,
       `- Mã hồ sơ: ${ctx.complaintCode}`,
@@ -1259,7 +1259,7 @@ export class ComplaintsServiceImpl implements IComplaintsService {
     const text = [
       `Kính gửi ${ctx.facilityName},`,
       '',
-      `Ban quản trị FamiDoc đã cập nhật kết quả giải quyết cho phản ánh ${ctx.complaintCode} (HĐ #${ctx.contractCode}):`,
+      `Admin FamiDoc đã cập nhật kết quả giải quyết cho phản ánh ${ctx.complaintCode} (HĐ #${ctx.contractCode}):`,
       `- Nội dung giải quyết: ${ctx.resolutionNotes}`,
       '',
       'Vui lòng đăng nhập cổng Cơ sở y tế FamiDoc để xem chi tiết và xác nhận đóng hồ sơ trong vòng 24 giờ.',
@@ -1268,7 +1268,7 @@ export class ComplaintsServiceImpl implements IComplaintsService {
       <div style="font-family:Arial,sans-serif;line-height:1.6;color:#1e293b;">
         <h3 style="color:#0037c1;margin-bottom:8px;">Kết quả giải quyết phản ánh ${ctx.complaintCode}</h3>
         <p>Kính gửi <strong>${ctx.facilityName}</strong>,</p>
-        <p>Ban quản trị FamiDoc đã cập nhật kết quả giải quyết cho phản ánh của Quý cơ sở (HĐ #${ctx.contractCode}):</p>
+        <p>Admin FamiDoc đã cập nhật kết quả giải quyết cho phản ánh của Quý cơ sở (HĐ #${ctx.contractCode}):</p>
         <p style="padding:12px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;color:#065f46;">${escapedNotes}</p>
         <p>Vui lòng đăng nhập cổng Cơ sở y tế FamiDoc để xem chi tiết và xác nhận đóng hồ sơ trong vòng <strong>24 giờ</strong>.</p>
       </div>

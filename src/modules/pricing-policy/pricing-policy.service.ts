@@ -99,6 +99,32 @@ export interface DoctorPricingProfile {
   doctorGroup: DoctorPriceGroup;
 }
 
+export function extractMatchingCandidateDoctorIds(session: {
+  matchedDoctorId?: string | null;
+  candidateSnapshots?: unknown;
+}): string[] {
+  const ids = new Set<string>();
+  if (
+    typeof session.matchedDoctorId === 'string' &&
+    session.matchedDoctorId.trim()
+  ) {
+    ids.add(session.matchedDoctorId.trim());
+  }
+  if (Array.isArray(session.candidateSnapshots)) {
+    for (const item of session.candidateSnapshots) {
+      if (
+        item &&
+        typeof item === 'object' &&
+        typeof (item as { doctorId?: unknown }).doctorId === 'string' &&
+        (item as { doctorId: string }).doctorId.trim()
+      ) {
+        ids.add((item as { doctorId: string }).doctorId.trim());
+      }
+    }
+  }
+  return Array.from(ids);
+}
+
 @Injectable()
 export class PricingPolicyService {
   constructor(private readonly prisma: PrismaService) {}
@@ -218,6 +244,14 @@ export class PricingPolicyService {
     };
   }
 
+  /** Trích xuất toàn bộ doctorId ứng viên (ứng viên #1-#4) từ phiên gợi ý. */
+  static extractMatchingCandidateDoctorIds(session: {
+    matchedDoctorId?: string | null;
+    candidateSnapshots?: unknown;
+  }): string[] {
+    return extractMatchingCandidateDoctorIds(session);
+  }
+
   /** Hạng gia đình đã chọn khi ghép (phiên ghép hoặc hàng chờ), kèm bác sĩ đã ghép nếu có. */
   async requestedTiersFor(ctx: {
     matchingSessionId?: string;
@@ -226,6 +260,7 @@ export class PricingPolicyService {
     facilityTier: FacilityTier | null;
     doctorGroup: DoctorPriceGroup | null;
     doctorId: string | null;
+    candidateDoctorIds?: string[];
   }> {
     if (ctx.matchingSessionId) {
       const row = await this.prisma.matchingSession.findUnique({
@@ -234,6 +269,7 @@ export class PricingPolicyService {
           requestedFacilityTier: true,
           requestedDoctorGroup: true,
           matchedDoctorId: true,
+          candidateSnapshots: true,
         },
       });
       if (row) {
@@ -241,6 +277,7 @@ export class PricingPolicyService {
           facilityTier: row.requestedFacilityTier,
           doctorGroup: row.requestedDoctorGroup,
           doctorId: row.matchedDoctorId,
+          candidateDoctorIds: extractMatchingCandidateDoctorIds(row),
         };
       }
     }

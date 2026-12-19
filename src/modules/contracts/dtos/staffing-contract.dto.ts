@@ -247,6 +247,15 @@ export class TerminateStaffingContractDto {
   @MinLength(5, { message: 'Ghi chú bàn giao phải có từ 5 đến 200 ký tự' })
   @MaxLength(200, { message: 'Ghi chú bàn giao phải có từ 5 đến 200 ký tự' })
   handoverNotes?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Chấm dứt để lập hợp đồng thay thế (không yêu cầu bàn giao hộ gia đình vì CSYT tiếp tục vận hành)',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  forReplacement?: boolean;
 }
 
 export class StaffingTerminationImpactDto {
@@ -374,7 +383,7 @@ export class StaffingPlatformLegalDto {
   })
   address!: string;
 
-  @ApiProperty({ example: 'Ban Quản trị Nền tảng FamiDoc' })
+  @ApiProperty({ example: 'Admin Nền tảng FamiDoc' })
   representative!: string;
 
   @ApiProperty({ example: 'support@famidoc.online' })

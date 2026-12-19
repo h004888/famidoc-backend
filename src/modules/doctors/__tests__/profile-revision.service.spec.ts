@@ -528,5 +528,36 @@ describe('ProfileRevisionService', () => {
         }),
       });
     });
+
+    it('cho phép gửi, hiển thị và duyệt thay đổi experienceYears qua bản chỉnh sửa', async () => {
+      const submitted = await service.submitDoctor(
+        doctorActor,
+        { experienceYears: 14 },
+        {},
+      );
+      expect(submitted.changes).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            field: 'experienceYears',
+            currentValue: '8 năm',
+            proposedValue: '14 năm',
+          }),
+        ]),
+      );
+
+      await service.reviewByFacility(facilityActor, submitted.id, {
+        approved: true,
+      });
+      await service.reviewByAdmin(adminActor, submitted.id, {
+        approved: true,
+      });
+
+      expect(prisma.doctor.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'doc-1' },
+          data: expect.objectContaining({ experienceYears: 14 }),
+        }),
+      );
+    });
   });
 });

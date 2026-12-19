@@ -166,7 +166,6 @@ describe('Bác sĩ nộp hồ sơ chuyên môn — validate đầy đủ (trang 
       ['specialty', 'x'.repeat(101)],
       ['bio', 'x'.repeat(2001)],
       ['specialtyIds', JSON.stringify(['khong-phai-uuid'])],
-      ['specialtyIds', JSON.stringify(Array.from({ length: 6 }, (_, i) => `1111111${i}-1111-4111-8111-111111111111`))],
       ['specialtyIds', JSON.stringify([SPECIALTIES[0].id, SPECIALTIES[0].id])],
       ['degreeId', 'deg-bs'],
     ])('từ chối %s = %s', async (field, value) => {

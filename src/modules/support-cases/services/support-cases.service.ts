@@ -803,7 +803,7 @@ export class SupportCasesService {
             to: adminEmails,
             subject: `[FamiDoc] Yêu cầu mới từ ${facility.facilityName} (${createdCase.caseCode})`,
             text: [
-              'Kính gửi Ban quản trị FamiDoc,',
+              'Kính gửi Admin FamiDoc,',
               '',
               `${facility.facilityName} vừa gửi yêu cầu mới tới Nền tảng:`,
               `- Mã yêu cầu: ${createdCase.caseCode}`,
@@ -1007,7 +1007,7 @@ export class SupportCasesService {
             content:
               existing.caseType === 'FACILITY_REQUEST'
                 ? dto.body.slice(0, 140)
-                : 'Ban quản trị FamiDoc đã gửi phản hồi mới trong hồ sơ hỗ trợ của bạn. Vui lòng mở để theo dõi.',
+                : 'Admin FamiDoc đã gửi phản hồi mới trong hồ sơ hỗ trợ của bạn. Vui lòng mở để theo dõi.',
             type: notificationTypeForCase(existing.caseType),
             referenceId: existing.id,
           },
@@ -1116,9 +1116,9 @@ export class SupportCasesService {
           title: `${statusTitleForFamily(dto.status)} (${existing.caseCode})`,
           content:
             dto.status === 'NEED_MORE_INFO'
-              ? 'Ban quản trị FamiDoc cần gia đình cung cấp thêm thông tin hoặc chứng từ trong hồ sơ hỗ trợ.'
+              ? 'Admin FamiDoc cần gia đình cung cấp thêm thông tin hoặc chứng từ trong hồ sơ hỗ trợ.'
               : dto.status === 'RESOLVED'
-                ? 'Ban quản trị FamiDoc đã cập nhật kết quả xử lý cho hồ sơ hỗ trợ của bạn.'
+                ? 'Admin FamiDoc đã cập nhật kết quả xử lý cho hồ sơ hỗ trợ của bạn.'
                 : `Hồ sơ hỗ trợ ${existing.caseCode} đã được cập nhật trạng thái mới.`,
           type: notificationTypeForCase(existing.caseType),
           referenceId: existing.id,

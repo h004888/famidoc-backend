@@ -15,6 +15,7 @@ import {
 import { extname } from 'path';
 import { Readable } from 'stream';
 import type { ReadableStream as NodeWebReadableStream } from 'stream/web';
+import { normalizeUploadedFilename } from '../utils/filename-encoding.util';
 
 export interface DownloadedFileStream {
   stream: Readable;
@@ -208,7 +209,7 @@ export class StorageService {
     file: Express.Multer.File,
     folder = 'avatars',
   ): Promise<string> {
-    const fileExt = extname(file.originalname);
+    const fileExt = extname(normalizeUploadedFilename(file.originalname));
     const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
     const s3Key = `${folder}/${uniqueSuffix}${fileExt}`;
 

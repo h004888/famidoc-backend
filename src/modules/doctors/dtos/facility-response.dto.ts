@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { FacilityVerificationStatus } from '@prisma/client';
+import type { FacilityLegalSnapshot } from '../utils/facility-legal-snapshot.util';
 
 export class FacilityUserSummaryDto {
   @ApiProperty({ example: 'u1b2c3d4-5678-90ab-cdef-1234567890ab' })
@@ -103,6 +104,12 @@ export class FacilityResponseDto {
 
   @ApiPropertyOptional()
   legalRejectionReason?: string | null;
+
+  @ApiPropertyOptional({
+    description: 'Snapshot hồ sơ pháp lý tại thời điểm bị từ chối gần nhất',
+    nullable: true,
+  })
+  legalRejectedSnapshot?: FacilityLegalSnapshot | null;
 
   @ApiPropertyOptional({
     description: 'Lý do tạm ngưng hoạt động (từ nhật ký kiểm toán gần nhất khi user bị SUSPENDED)',

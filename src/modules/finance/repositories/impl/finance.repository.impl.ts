@@ -117,7 +117,13 @@ class PrismaFinanceSession implements FinanceSession {
         facilityId: filter.facilityId,
         status: { in: ['ACTIVE', 'EXPIRED', 'TERMINATED'] },
       },
-      select: { platformCommissionRate: true, startDate: true, endDate: true },
+      select: {
+        platformCommissionRate: true,
+        startDate: true,
+        endDate: true,
+        status: true,
+        createdAt: true,
+      },
     });
     return {
       doctors,

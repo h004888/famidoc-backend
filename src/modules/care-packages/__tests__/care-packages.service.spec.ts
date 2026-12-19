@@ -491,12 +491,35 @@ describe('CarePackagesServiceImpl – quy tắc phụ thu khi báo giá (BE-P04,
     expect(quote.pricing.totalPriceVnd).toBe(1_000_000 + 2 * 50_000 * 3);
   });
 
-  it('gửi đồng thời doctorId + matchingSessionId → 400 QUOTE_CONTEXT_CONFLICT', async () => {
+  it('gửi đồng thời doctorId (nằm trong candidateSnapshots) + matchingSessionId → tính giá theo hạng bác sĩ được chọn', async () => {
+    const { service } = buildQuoteService({
+      matchingSession: {
+        requestedFacilityTier: 'STANDARD_CLINIC',
+        requestedDoctorGroup: 'BASIC',
+        matchedDoctorId: 'doc-1',
+        candidateSnapshots: [{ doctorId: 'doc-1' }, { doctorId: 'doc-2' }],
+      },
+      doctor: { doctorDegree: 'TS', approved: true, facilityTier: 'CENTRAL' },
+    });
+    const pkg = await createQuotePackage(service);
+
+    const quote = await service.quote(pkg.id, {
+      memberCount: 3,
+      doctorId: 'doc-2',
+      matchingSessionId: 'sess-1',
+    } as any);
+
+    expect(quote.pricing.facilityTier).toBe('CENTRAL');
+    expect(quote.pricing.doctorGroup).toBe('GROUP_2');
+  });
+
+  it('gửi đồng thời doctorId (ngoài candidateSnapshots) + matchingSessionId → 400 QUOTE_CONTEXT_CONFLICT', async () => {
     const { service } = buildQuoteService({
       matchingSession: {
         requestedFacilityTier: 'CENTRAL',
         requestedDoctorGroup: 'GROUP_2',
         matchedDoctorId: 'doc-1',
+        candidateSnapshots: [{ doctorId: 'doc-1' }, { doctorId: 'doc-2' }],
       },
       doctor: { doctorDegree: 'TS', approved: true, facilityTier: 'CENTRAL' },
     });
@@ -505,7 +528,7 @@ describe('CarePackagesServiceImpl – quy tắc phụ thu khi báo giá (BE-P04,
     await expect(
       service.quote(pkg.id, {
         memberCount: 3,
-        doctorId: 'doc-1',
+        doctorId: 'doc-outside',
         matchingSessionId: 'sess-1',
       } as any),
     ).rejects.toMatchObject({ errorCode: 'QUOTE_CONTEXT_CONFLICT' });

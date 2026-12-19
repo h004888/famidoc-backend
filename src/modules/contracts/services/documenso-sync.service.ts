@@ -7,7 +7,10 @@ import {
 } from '@nestjs/common';
 import type { Prisma, SignerRole } from '@prisma/client';
 import { PrismaService } from '../../../core/database/prisma.service';
-import { createTermsHash } from '../../../core/business/business-helpers';
+import {
+  createTermsHash,
+  notifyAdmins,
+} from '../../../core/business/business-helpers';
 import { calculateContractTermsHash } from '../pricing/contract-terms-hash';
 import { ContractPaymentNoticeService } from './contract-payment-notice.service';
 import { DocumensoClientService } from './documenso-client.service';
@@ -429,13 +432,23 @@ export class DocumensoSyncService {
     }
 
     const allFourSigned = hasAllFourSignatures(signedRoles);
-    if (
-      contract.signingDeadlineAt &&
-      !familyAlreadySigned &&
-      signedRoles.has('FAMILY_REP') &&
-      !allFourSigned
-    ) {
-      await queueSigningNotices(tx, contract.id, contract.signingDeadlineAt);
+    if (!familyAlreadySigned && signedRoles.has('FAMILY_REP') && !allFourSigned) {
+      if (contract.signingDeadlineAt) {
+        await queueSigningNotices(tx, contract.id, contract.signingDeadlineAt);
+      }
+      if (!signedRoles.has('ADMIN')) {
+        await notifyAdmins(
+          tx,
+          'Hợp đồng 4 bên chờ Admin ký duyệt',
+          'Đại diện hộ gia đình đã ký hợp đồng dịch vụ y tế qua Documenso. Hợp đồng đang chờ quản trị viên ký duyệt.',
+          'CONTRACT_PENDING_ADMIN_SIGN',
+          {
+            referenceId: contract.id,
+            contractNumber: contract.contractNumber,
+            careGroupName: contract.careGroupName,
+          },
+        );
+      }
     }
 
     return { signedRoles, allFourSigned, signingEvidenceIncomplete };
@@ -493,6 +506,34 @@ export class DocumensoSyncService {
         where: { id: contract.id },
         data: updateData,
       });
+      if (
+        finalStatus === 'PENDING_PAYMENT' ||
+        finalStatus === 'PAID_PENDING_APPROVAL'
+      ) {
+        await notifyAdmins(
+          tx,
+          'Hợp đồng 4 bên đã đủ chữ ký',
+          'Hợp đồng 4 bên đã hoàn tất cả 4 chữ ký.',
+          'CONTRACT_FOUR_PARTY_SIGNED',
+          {
+            referenceId: contract.id,
+            contractNumber: contract.contractNumber,
+            careGroupName: contract.careGroupName,
+          },
+        );
+      } else if (finalStatus === 'ACTIVE') {
+        await notifyAdmins(
+          tx,
+          'Hợp đồng 4 bên đã kích hoạt',
+          'Hợp đồng 4 bên đã được kích hoạt hiệu lực.',
+          'CONTRACT_ACTIVATED',
+          {
+            referenceId: contract.id,
+            contractNumber: contract.contractNumber,
+            careGroupName: contract.careGroupName,
+          },
+        );
+      }
     }
 
     return { finalStatus, shouldSendPaymentNotice };

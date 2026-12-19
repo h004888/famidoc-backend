@@ -237,7 +237,7 @@ describe('Prescription form fields', () => {
     expect(findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          contract: { familyId: 'family-1' },
+          contract: expect.objectContaining({ familyId: 'family-1' }),
           doctor: expect.objectContaining({ userId: 'doctor-1' }),
         }),
       }),

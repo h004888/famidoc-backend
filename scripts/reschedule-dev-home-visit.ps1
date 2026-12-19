@@ -1,13 +1,27 @@
 ﻿<#
 .SYNOPSIS
-  Menu PowerShell kiểm thử DEV: tìm kiếm buổi khám tại nhà (HOME_VISIT)
+  Công cụ PowerShell kiểm thử DEV: tìm kiếm buổi khám tại nhà (HOME_VISIT)
   theo Email gia đình / Số hợp đồng / Encounter ID, đổi ngày + khoảng giờ
   bắt đầu–kết thúc thay thế, và mở lại trạng thái để gia đình xác nhận bác sĩ đến.
+  Hỗ trợ cả menu tương tác và chạy nhanh 1 lệnh qua tham số CLI.
+.EXAMPLE
+  .\scripts\reschedule-dev-home-visit.ps1 -Email "family@example.com" -Today -StartTime 14:00 -EndTime 16:00 -Yes
 #>
 
 [CmdletBinding()]
 param(
-  [string]$EnvPath = ""
+  [string]$EnvPath = "",
+  [string]$Email = "",
+  [string]$ContractNumber = "",
+  [string]$EncounterId = "",
+  [switch]$List,
+  [int]$Index = 0,
+  [string]$Date = "",
+  [switch]$Today,
+  [string]$Slot = "",
+  [string]$StartTime = "",
+  [string]$EndTime = "",
+  [switch]$Yes
 )
 
 $ErrorActionPreference = "Stop"
@@ -19,12 +33,13 @@ if (-not $EnvPath) {
 
 function Parse-DatabaseUrl {
   param([string]$Url)
-  if ($Url -match '^postgresql://([^:]+):([^@]+)@([^:/]+):(\d+)/([^?]+)') {
+  if ($Url -match '^postgres(?:ql)?://([^:]+):([^@]+)@([^:/]+)(?::(\d+))?/([^?\s]+)') {
+    $port = if ($Matches[4]) { [int]$Matches[4] } else { 5432 }
     return @{
       Host     = $Matches[3]
-      Port     = [int]$Matches[4]
-      User     = $Matches[1]
-      Password = $Matches[2]
+      Port     = $port
+      User     = [System.Uri]::UnescapeDataString($Matches[1])
+      Password = [System.Uri]::UnescapeDataString($Matches[2])
       Database = $Matches[5]
     }
   }
@@ -255,24 +270,43 @@ try:
                        mc.contract_status::text AS contract_status
                 FROM encounters e
                 JOIN medical_contracts mc ON mc.id = e.contract_id
-                WHERE e.id = %s AND e.encounter_type = 'HOME_VISIT'
+                WHERE e.id = %s::uuid AND e.encounter_type = 'HOME_VISIT'
             """, (encounter_id,))
             enc = cur.fetchone()
             if not enc:
                 raise RuntimeError(f"Không tìm thấy buổi HOME_VISIT với id={encounter_id}")
+            if not enc["doctor_id"]:
+                raise RuntimeError(f"Buổi HOME_VISIT id={encounter_id} chưa có bác sĩ phụ trách.")
+
+            # Dọn HELD hết hạn trước khi kiểm tra xung đột (khớp SlotLedgerService)
+            cur.execute("""
+                DELETE FROM doctor_slot_bookings
+                WHERE status = 'HELD'
+                  AND hold_expires_at <= NOW()
+                  AND (
+                    (contract_id = %s::uuid AND slot_date = %s::date)
+                    OR (doctor_id = %s::uuid AND slot_date = %s::date AND slot_window = %s)
+                  )
+            """, (enc["contract_id"], target_date, enc["doctor_id"], target_date, target_slot))
 
             cur.execute("""
-                SELECT encounter_id::text FROM doctor_slot_bookings
-                WHERE contract_id = %s AND slot_date = %s::date AND encounter_id <> %s
+                SELECT encounter_id::text, status FROM doctor_slot_bookings
+                WHERE contract_id = %s::uuid
+                  AND slot_date = %s::date
+                  AND encounter_id IS DISTINCT FROM %s::uuid
                 LIMIT 1
             """, (enc["contract_id"], target_date, encounter_id))
             c_conflict = cur.fetchone()
             if c_conflict:
-                raise RuntimeError(f"Xung đột (contract_id, slot_date): hợp đồng đã có buổi khác ({c_conflict['encounter_id']}) vào ngày {target_date}.")
+                ref = c_conflict["encounter_id"] or f"status={c_conflict['status']}"
+                raise RuntimeError(f"Xung đột (contract_id, slot_date): hợp đồng đã có lịch ({ref}) vào ngày {target_date}.")
 
             cur.execute("""
-                SELECT contract_id::text FROM doctor_slot_bookings
-                WHERE doctor_id = %s AND slot_date = %s::date AND slot_window = %s AND encounter_id <> %s
+                SELECT contract_id::text, status FROM doctor_slot_bookings
+                WHERE doctor_id = %s::uuid
+                  AND slot_date = %s::date
+                  AND slot_window = %s
+                  AND encounter_id IS DISTINCT FROM %s::uuid
                 LIMIT 1
             """, (enc["doctor_id"], target_date, target_slot, encounter_id))
             d_conflict = cur.fetchone()
@@ -289,29 +323,36 @@ try:
                     slot_window = %s,
                     cancel_reason = %s,
                     encounter_status = 'CONFIRMED',
+                    confirmed_at = COALESCE(confirmed_at, NOW()),
                     family_confirmed_arrival_at = NULL,
                     doctor_completed_at = NULL,
+                    late_completion_reason = NULL,
                     record_overdue_at = NULL,
                     reminder_21h_sent_at = NULL,
+                    reminder_24h_sent_at = NULL,
+                    reminder_2h_sent_at = NULL,
+                    reminder_30m_overdue_sent_at = NULL,
                     overdue_escalated_at = NULL,
                     on_the_way_at = NULL,
                     arrived_at = NULL,
+                    needs_reschedule = false,
+                    reschedule_notice = NULL,
                     updated_at = NOW()
-                WHERE id = %s
+                WHERE id = %s::uuid
             """, (target_date, target_time, target_slot, next_cancel_reason, encounter_id))
 
-            cur.execute("SELECT id::text FROM doctor_slot_bookings WHERE encounter_id = %s", (encounter_id,))
+            cur.execute("SELECT id::text FROM doctor_slot_bookings WHERE encounter_id = %s::uuid", (encounter_id,))
             booking = cur.fetchone()
             if booking:
                 cur.execute("""
                     UPDATE doctor_slot_bookings
                     SET slot_date = %s::date, slot_window = %s
-                    WHERE id = %s
+                    WHERE id = %s::uuid
                 """, (target_date, target_slot, booking["id"]))
             else:
                 cur.execute("""
                     INSERT INTO doctor_slot_bookings (doctor_id, contract_id, encounter_id, slot_date, slot_window, visit_type, status)
-                    VALUES (%s, %s, %s, %s::date, %s, 'HOME_VISIT', 'BOOKED')
+                    VALUES (%s::uuid, %s::uuid, %s::uuid, %s::date, %s, 'HOME_VISIT', 'BOOKED')
                 """, (enc["doctor_id"], enc["contract_id"], encounter_id, target_date, target_slot))
     print("OK")
 finally:
@@ -324,7 +365,9 @@ finally:
 function Format-WindowLabel {
   param($Visit)
   if ($Visit.dev_session_start -and $Visit.dev_session_end) {
-    return "DEV $($Visit.dev_session_start.Substring(0,5))-$($Visit.dev_session_end.Substring(0,5)) ($($Visit.slot_window))"
+    $ds = if ($Visit.dev_session_start.Length -ge 5) { $Visit.dev_session_start.Substring(0, 5) } else { $Visit.dev_session_start }
+    $de = if ($Visit.dev_session_end.Length -ge 5) { $Visit.dev_session_end.Substring(0, 5) } else { $Visit.dev_session_end }
+    return "DEV $ds-$de ($($Visit.slot_window))"
   }
   if ($Visit.slot_window -eq "AFTERNOON") {
     return "AFTERNOON (13:30-17:30)"
@@ -348,6 +391,111 @@ function Show-VisitsTable {
     Write-Host ("    Email: {0} ({1}) | HĐ: {2} [{3}] | Gói: {4}" -f $v.family_email, $v.family_name, $v.contract_number, $v.contract_status, $v.package_name)
     Write-Host ("    Bác sĩ: {0} | Encounter ID: {1}" -f $v.doctor_name, $v.encounter_id) -ForegroundColor DarkGray
   }
+}
+
+function Resolve-TargetDate {
+  param(
+    [string]$RawDate,
+    [string]$FallbackDate
+  )
+  $todayVn = (Get-Date).ToUniversalTime().AddHours(7).ToString("yyyy-MM-dd")
+  $trimmed = if ($null -eq $RawDate) { "" } else { $RawDate.Trim() }
+  if ([string]::IsNullOrWhiteSpace($trimmed)) {
+    $nextDate = $FallbackDate
+  } elseif ($trimmed.ToUpper() -in @("T", "TODAY")) {
+    $nextDate = $todayVn
+  } else {
+    $nextDate = $trimmed
+  }
+  $parsedDate = [datetime]::MinValue
+  if (-not [datetime]::TryParseExact($nextDate, "yyyy-MM-dd", [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$parsedDate)) {
+    throw "Ngày không hợp lệ (cần YYYY-MM-DD hợp lệ): '$nextDate'"
+  }
+  return $nextDate
+}
+
+function Resolve-TargetWindow {
+  param(
+    $Target,
+    [string]$SlotArg = "",
+    [string]$StartRaw = "",
+    [string]$EndRaw = ""
+  )
+  $hasCustomRange = (-not [string]::IsNullOrWhiteSpace($StartRaw)) -or (-not [string]::IsNullOrWhiteSpace($EndRaw))
+  if ($hasCustomRange) {
+    $startHms = Parse-TimeHms -Raw $StartRaw
+    if (-not $startHms) {
+      throw "Giờ bắt đầu không hợp lệ (cần HH:mm từ 00:00 đến 23:59): '$StartRaw'"
+    }
+    $endHms = Parse-TimeHms -Raw $EndRaw
+    if (-not $endHms) {
+      throw "Giờ kết thúc không hợp lệ (cần HH:mm từ 00:00 đến 23:59): '$EndRaw'"
+    }
+    if ($startHms -ge $endHms) {
+      throw "Giờ bắt đầu ($startHms) phải nhỏ hơn giờ kết thúc ($endHms)."
+    }
+    $startHour = [int]($startHms.Split(':')[0])
+    $nextSlot = if ($startHour -lt 12) { "MORNING" } else { "AFTERNOON" }
+    return @{
+      Slot     = $nextSlot
+      Time     = $startHms
+      DevStart = $startHms
+      DevEnd   = $endHms
+    }
+  }
+
+  $normSlot = if ($null -eq $SlotArg) { "" } else { $SlotArg.Trim().ToUpper() }
+  if ([string]::IsNullOrWhiteSpace($normSlot)) {
+    return @{
+      Slot     = $Target.slot_window
+      Time     = $Target.scheduled_time
+      DevStart = if ($Target.dev_session_start -and $Target.dev_session_end) { [string]$Target.dev_session_start } else { "" }
+      DevEnd   = if ($Target.dev_session_start -and $Target.dev_session_end) { [string]$Target.dev_session_end } else { "" }
+    }
+  }
+  if ($normSlot -in @("1", "MORNING")) {
+    return @{ Slot = "MORNING"; Time = "08:00:00"; DevStart = ""; DevEnd = "" }
+  }
+  if ($normSlot -in @("2", "AFTERNOON")) {
+    return @{ Slot = "AFTERNOON"; Time = "13:30:00"; DevStart = ""; DevEnd = "" }
+  }
+  throw "Khung giờ không hợp lệ (chỉ nhận MORNING/AFTERNOON hoặc 1/2): '$SlotArg'"
+}
+
+function Confirm-And-ApplyReschedule {
+  param(
+    [hashtable]$Db,
+    $Target,
+    [string]$NextDate,
+    [hashtable]$WindowSpec,
+    [switch]$AutoConfirm
+  )
+  $currentWindow = Format-WindowLabel -Visit $Target
+  $newWindowText = if ($WindowSpec.DevStart -and $WindowSpec.DevEnd) {
+    "$($WindowSpec.DevStart) - $($WindowSpec.DevEnd) (slot: $($WindowSpec.Slot))"
+  } else {
+    if ($WindowSpec.Slot -eq "AFTERNOON") { "13:30:00 - 17:30:00 (AFTERNOON)" } else { "08:00:00 - 11:30:00 (MORNING)" }
+  }
+
+  Write-Host "`n--- XÁC NHẬN THAY ĐỔI ---" -ForegroundColor Yellow
+  Write-Host "Email gia đình   : $($Target.family_email)"
+  Write-Host "Hợp đồng         : $($Target.contract_number) [$($Target.contract_status)]"
+  Write-Host "Encounter ID     : $($Target.encounter_id)"
+  Write-Host "Lịch cũ          : $($Target.scheduled_date) $($Target.scheduled_time) | $currentWindow"
+  Write-Host "Lịch mới         : $NextDate | $newWindowText" -ForegroundColor Green
+  Write-Host "Mở xác nhận đến  : CONFIRMED (xóa check-in & hoàn tất cũ để gia đình xác nhận bác sĩ đến)" -ForegroundColor Green
+
+  if (-not $AutoConfirm) {
+    $confirm = Read-Prompt "Xác nhận ghi vào DB? [y/N]"
+    if ($confirm.Trim().ToLower() -notin @("y", "yes")) {
+      Write-Host "Đã hủy thao tác." -ForegroundColor Yellow
+      return $false
+    }
+  }
+
+  $null = Apply-Reschedule -Db $Db -EncounterId $Target.encounter_id -TargetDate $NextDate -TargetTime $WindowSpec.Time -TargetSlot $WindowSpec.Slot -DevStartTime $WindowSpec.DevStart -DevEndTime $WindowSpec.DevEnd
+  Write-Host "[OK] Đã cập nhật lịch + khoảng giờ mới và mở lại xác nhận bác sĩ đến cho gia đình!" -ForegroundColor Green
+  return $true
 }
 
 function Prompt-RescheduleFlow {
@@ -375,16 +523,11 @@ function Prompt-RescheduleFlow {
 
   $todayVn = (Get-Date).ToUniversalTime().AddHours(7).ToString("yyyy-MM-dd")
   $dateInput = Read-Prompt "Nhập ngày mới (YYYY-MM-DD), gõ 'T' cho hôm nay ($todayVn), Enter để giữ ($($target.scheduled_date))"
-  if ([string]::IsNullOrWhiteSpace($dateInput)) {
-    $nextDate = $target.scheduled_date
-  } elseif ($dateInput.Trim().ToUpper() -eq "T") {
-    $nextDate = $todayVn
-  } else {
-    $nextDate = $dateInput.Trim()
+  try {
+    $nextDate = Resolve-TargetDate -RawDate $dateInput -FallbackDate $target.scheduled_date
   }
-  $parsedDate = [datetime]::MinValue
-  if (-not [datetime]::TryParseExact($nextDate, "yyyy-MM-dd", [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$parsedDate)) {
-    Write-Host "[!] Ngày không hợp lệ (cần YYYY-MM-DD hợp lệ)." -ForegroundColor Red
+  catch {
+    Write-Host "[!] $($_.Exception.Message)" -ForegroundColor Red
     return
   }
 
@@ -394,85 +537,90 @@ function Prompt-RescheduleFlow {
   Write-Host "  [2] Khung Chiều mặc định (13:30 - 17:30)"
   Write-Host "  [3] Nhập khoảng giờ bắt đầu & kết thúc thay thế (VD: 00:00 -> 02:00)"
   Write-Host "  [Enter] Giữ nguyên ($currentWindow)"
-  $slotInput = Read-Prompt "Lựa chọn khung giờ"
+  $slotInput = (Read-Prompt "Lựa chọn khung giờ").Trim()
 
-  $nextDevStart = ""
-  $nextDevEnd = ""
-  if ([string]::IsNullOrWhiteSpace($slotInput)) {
-    $nextSlot = $target.slot_window
-    $nextTime = $target.scheduled_time
-    if ($target.dev_session_start -and $target.dev_session_end) {
-      $nextDevStart = [string]$target.dev_session_start
-      $nextDevEnd = [string]$target.dev_session_end
-    }
-  } elseif ($slotInput.Trim() -eq "1") {
-    $nextSlot = "MORNING"
-    $nextTime = "08:00:00"
-  } elseif ($slotInput.Trim() -eq "2") {
-    $nextSlot = "AFTERNOON"
-    $nextTime = "13:30:00"
-  } elseif ($slotInput.Trim() -eq "3") {
+  $startRaw = ""
+  $endRaw = ""
+  $slotArg = $slotInput
+  if ($slotInput -eq "3") {
+    $slotArg = ""
     $startRaw = Read-Prompt "Nhập giờ BẮT ĐẦU mới (HH:mm hoặc HH:mm:ss, VD: 00:00)"
-    $startHms = Parse-TimeHms -Raw $startRaw
-    if (-not $startHms) {
-      Write-Host "[!] Giờ bắt đầu không hợp lệ (cần HH:mm từ 00:00 đến 23:59)." -ForegroundColor Red
-      return
-    }
     $endRaw = Read-Prompt "Nhập giờ KẾT THÚC mới (HH:mm hoặc HH:mm:ss, VD: 02:00)"
-    $endHms = Parse-TimeHms -Raw $endRaw
-    if (-not $endHms) {
-      Write-Host "[!] Giờ kết thúc không hợp lệ (cần HH:mm từ 00:00 đến 23:59)." -ForegroundColor Red
-      return
-    }
-    if ($startHms -ge $endHms) {
-      Write-Host "[!] Giờ bắt đầu ($startHms) phải nhỏ hơn giờ kết thúc ($endHms)." -ForegroundColor Red
-      return
-    }
-    $nextTime = $startHms
-    $startHour = [int]($startHms.Split(':')[0])
-    $nextSlot = if ($startHour -lt 12) { "MORNING" } else { "AFTERNOON" }
-    $nextDevStart = $startHms
-    $nextDevEnd = $endHms
-  } else {
+  } elseif ($slotInput -notin @("", "1", "2")) {
     Write-Host "[!] Lựa chọn khung giờ không hợp lệ." -ForegroundColor Red
     return
   }
 
-  $newWindowText = if ($nextDevStart -and $nextDevEnd) {
-    "$nextDevStart - $nextDevEnd (slot: $nextSlot)"
-  } else {
-    if ($nextSlot -eq "AFTERNOON") { "13:30:00 - 17:30:00 (AFTERNOON)" } else { "08:00:00 - 11:30:00 (MORNING)" }
-  }
-
-  Write-Host "`n--- XÁC NHẬN THAY ĐỔI ---" -ForegroundColor Yellow
-  Write-Host "Email gia đình   : $($target.family_email)"
-  Write-Host "Hợp đồng         : $($target.contract_number) [$($target.contract_status)]"
-  Write-Host "Encounter ID     : $($target.encounter_id)"
-  Write-Host "Lịch cũ          : $($target.scheduled_date) $($target.scheduled_time) | $currentWindow"
-  Write-Host "Lịch mới         : $nextDate | $newWindowText" -ForegroundColor Green
-  Write-Host "Mở xác nhận đến  : CONFIRMED (xóa check-in & hoàn tất cũ để gia đình xác nhận bác sĩ đến)" -ForegroundColor Green
-  $confirm = Read-Prompt "Xác nhận ghi vào DB? [y/N]"
-  if ($confirm.Trim().ToLower() -notin @("y", "yes")) {
-    Write-Host "Đã hủy thao tác." -ForegroundColor Yellow
-    return
-  }
-
   try {
-    $null = Apply-Reschedule -Db $Db -EncounterId $target.encounter_id -TargetDate $nextDate -TargetTime $nextTime -TargetSlot $nextSlot -DevStartTime $nextDevStart -DevEndTime $nextDevEnd
-    Write-Host "[OK] Đã cập nhật lịch + khoảng giờ mới và mở lại xác nhận bác sĩ đến cho gia đình!" -ForegroundColor Green
+    $windowSpec = Resolve-TargetWindow -Target $target -SlotArg $slotArg -StartRaw $startRaw -EndRaw $endRaw
+    $null = Confirm-And-ApplyReschedule -Db $Db -Target $target -NextDate $nextDate -WindowSpec $windowSpec
   }
   catch {
     Write-Host "[LỖI] $($_.Exception.Message)" -ForegroundColor Red
   }
 }
 
-# === MAIN MENU ===
+# === ENTRY POINT ===
 try {
   $db = Load-DbConfigFromEnv -Path $EnvPath
 }
 catch {
   Write-Host "[LỖI] $($_.Exception.Message)" -ForegroundColor Red
   exit 1
+}
+
+$isCliMode = ($Email -or $ContractNumber -or $EncounterId -or $List -or $Today -or $Date -or $Slot -or $StartTime -or $EndTime -or $Index -gt 0 -or $Yes)
+if ($isCliMode) {
+  $mode = $null
+  $keyword = ""
+  if ($EncounterId) {
+    $mode = "encounter"; $keyword = $EncounterId.Trim()
+  } elseif ($ContractNumber) {
+    $mode = "contract"; $keyword = $ContractNumber.Trim()
+  } elseif ($Email) {
+    $mode = "email"; $keyword = $Email.Trim()
+  } elseif ($List) {
+    $mode = "recent"; $keyword = ""
+  } else {
+    Write-Host "[LỖI] Cần truyền -Email, -ContractNumber, -EncounterId hoặc -List khi chạy 1 lệnh." -ForegroundColor Red
+    exit 1
+  }
+
+  $results = Find-HomeVisits -Db $db -Mode $mode -Keyword $keyword
+  Show-VisitsTable -Visits $results
+  if (-not $results -or $results.Count -eq 0) { exit 1 }
+  if ($List -and -not ($Today -or $Date -or $Slot -or $StartTime -or $EndTime -or $Index -gt 0 -or $Yes)) { exit 0 }
+
+  $target = $null
+  if ($Index -gt 0) {
+    if ($Index -gt $results.Count) {
+      Write-Host "[LỖI] -Index $Index vượt quá số lượng kết quả ($($results.Count))." -ForegroundColor Red
+      exit 1
+    }
+    $target = $results[$Index - 1]
+  } elseif ($results.Count -eq 1) {
+    $target = $results[0]
+  } else {
+    Write-Host "`n[LỖI] Tìm thấy $($results.Count) buổi khám. Hãy chỉ định thêm -Index <stt> hoặc -EncounterId <uuid>." -ForegroundColor Red
+    exit 1
+  }
+
+  if ($target.contract_status -ne "ACTIVE") {
+    Write-Host "[CẢNH BÁO] Hợp đồng đang ở trạng thái '$($target.contract_status)' (không phải ACTIVE)." -ForegroundColor Yellow
+  }
+
+  try {
+    $rawDate = if ($Today) { "T" } else { $Date }
+    $nextDate = Resolve-TargetDate -RawDate $rawDate -FallbackDate $target.scheduled_date
+    $windowSpec = Resolve-TargetWindow -Target $target -SlotArg $Slot -StartRaw $StartTime -EndRaw $EndTime
+    $applied = Confirm-And-ApplyReschedule -Db $db -Target $target -NextDate $nextDate -WindowSpec $windowSpec -AutoConfirm:$Yes
+    if (-not $applied) { exit 2 }
+    exit 0
+  }
+  catch {
+    Write-Host "[LỖI] $($_.Exception.Message)" -ForegroundColor Red
+    exit 1
+  }
 }
 
 $lastResults = @()

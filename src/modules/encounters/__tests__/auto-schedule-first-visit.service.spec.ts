@@ -68,6 +68,10 @@ describe('AutoScheduleFirstVisitService (Two-Slot Auto-Confirm & Exceptions)', (
       $executeRaw: jest.fn().mockResolvedValue(1),
       medicalContract: {
         findUnique: jest.fn().mockResolvedValue(baseContract),
+        update: jest.fn().mockResolvedValue({
+          ...baseContract,
+          remainingHomeVisits: 0,
+        }),
       },
       encounter: {
         count: jest.fn().mockResolvedValue(0),
@@ -617,5 +621,26 @@ describe('AutoScheduleFirstVisitService (Two-Slot Auto-Confirm & Exceptions)', (
     const heldSlots = ledger.hold.mock.calls[0][1].slots;
     expect(heldSlots.every((s: any) => s.date >= '2026-02-01')).toBe(true);
     expect(result).toHaveLength(2);
+    expect(mockTx.medicalContract.update).toHaveBeenCalledWith({
+      where: { id: 'contract-1', remainingHomeVisits: { gte: 2 } },
+      data: { remainingHomeVisits: { decrement: 2 } },
+    });
+  });
+
+  it('không gọi decrementContractQuota khi không tạo được buổi khám nào', async () => {
+    ledger.confirmContract.mockResolvedValueOnce([]);
+    mockTx.medicalContract.findUnique.mockResolvedValueOnce({
+      ...baseContract,
+      remainingHomeVisits: 0,
+    });
+
+    const result = await service.scheduleOnContractActivated(
+      mockTx,
+      'contract-1',
+      new Date('2026-01-05T02:00:00.000Z'),
+    );
+
+    expect(result).toEqual([]);
+    expect(mockTx.medicalContract.update).not.toHaveBeenCalled();
   });
 });
