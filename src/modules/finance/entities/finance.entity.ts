@@ -70,7 +70,7 @@ export interface RevenueAnalyticsResult {
   taxTreatment: string;
   year: number;
   month: number;
-  environment: 'TEST' | 'LIVE';
+  environment: 'LIVE';
   facilityId: string | null;
   currency: 'VND';
   invoiceCount: number;
@@ -88,7 +88,7 @@ export interface PreparedSettlementResult {
   settlementFrequency: 'MONTHLY';
   year: number;
   month: number;
-  environment: 'TEST' | 'LIVE';
+  environment: 'LIVE';
   transferExecuted: false;
   message: string;
   settlements: FacilitySettlement[];

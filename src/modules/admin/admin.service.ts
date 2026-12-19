@@ -470,7 +470,7 @@ export class AdminService {
     return { items, total, page, limit };
   }
 
-  async financeReport({ year, environment }: AdminFinanceReportQuery) {
+  async financeReport({ year }: AdminFinanceReportQuery) {
     const now = new Date();
     const reportYear = year ?? todayInVietnam(now).getUTCFullYear();
     const { start } = getVietnamMonthWindow(reportYear, 1);
@@ -491,12 +491,12 @@ export class AdminService {
         LEFT JOIN medical_contracts AS contract
           ON contract.id = invoice.contract_id
           AND invoice.addendum_id IS NULL AND invoice.encounter_id IS NULL
-        WHERE invoice.environment = ${environment} AND invoice.payment_status = 'PAID'
+        WHERE invoice.environment = 'LIVE' AND invoice.payment_status = 'PAID'
           AND invoice.paid_at >= ${start} AND invoice.paid_at < ${end} AND invoice.paid_at <= ${now}
         UNION ALL
         SELECT settled_at, facility_payout_amount, FALSE, NULL::uuid
         FROM facility_settlements
-        WHERE environment = ${environment} AND disbursement_status = 'SETTLED'
+        WHERE environment = 'LIVE' AND disbursement_status = 'SETTLED'
           AND settled_at >= ${start} AND settled_at < ${end} AND settled_at <= ${now}
       )
       SELECT month,
@@ -526,7 +526,7 @@ export class AdminService {
 
     return {
       year: reportYear,
-      environment,
+      environment: 'LIVE' as const,
       totals: {
         purchasingFamilies: yearly?.purchasingFamilies ?? 0,
         receivedVnd: yearly ? moneyToNumber(yearly.receivedVnd) : 0,
@@ -539,21 +539,17 @@ export class AdminService {
     };
   }
 
-  async overview(
-    period: AdminOverviewQuery['period'],
-    environment: AdminOverviewQuery['environment'] = 'LIVE',
-  ) {
+  async overview(period: AdminOverviewQuery['period']) {
     const { start, end, days } = windowInVietnam(period);
     const currentYear = new Date(Date.now() + 7 * 3600_000).getUTCFullYear();
-    const isDemo = environment === 'TEST';
     const demoEmail = { endsWith: '@demo.famidoc.invalid' };
     const user = {
       status: 'ACTIVE',
-      ...(isDemo ? { email: demoEmail } : { NOT: { email: demoEmail } }),
+      NOT: { email: demoEmail },
     } satisfies Prisma.UserWhereInput;
     const open = {
       status: { in: ['SUBMITTED', 'INVESTIGATING'] },
-      contract: { isDemo },
+      contract: { isDemo: false },
     } satisfies Prisma.ComplaintWhereInput;
     const [
       paid,
@@ -566,7 +562,7 @@ export class AdminService {
     ] = await Promise.all([
       this.db.invoice.aggregate({
         where: {
-          environment,
+          environment: 'LIVE',
           paymentStatus: 'PAID',
           paidAt: {
             gte: new Date(Date.UTC(currentYear, 0, 1) - 7 * 3600_000),
@@ -576,7 +572,7 @@ export class AdminService {
         _sum: { totalPayable: true },
       }),
       this.db.medicalContract.count({
-        where: { contractStatus: 'ACTIVE', isDemo },
+        where: { contractStatus: 'ACTIVE', isDemo: false },
       }),
       this.db.doctor.count({ where: { onboardingStatus: 'ACTIVE', user } }),
       this.db.healthcareFacility.count({
@@ -591,7 +587,10 @@ export class AdminService {
       }),
       this.db.encounter.groupBy({
         by: ['scheduledDate', 'encounterType', 'encounterStatus'],
-        where: { scheduledDate: { gte: start, lt: end }, contract: { isDemo } },
+        where: {
+          scheduledDate: { gte: start, lt: end },
+          contract: { isDemo: false },
+        },
         _count: { _all: true },
       }),
     ]);

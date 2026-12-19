@@ -10,6 +10,7 @@ import { EncounterStatus, EncounterType } from '@prisma/client';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 import { BaseApiException } from '../../../core/exceptions/api.exception';
 import { AuthErrorCode } from '../../../core/constants/error-codes.constant';
+import { stripScheduleMetaPrefix } from '../../encounters/utils/encounter-schedule-meta.util';
 import type {
   ClinicalAccessDto,
   DoctorActivityQuery,
@@ -96,7 +97,7 @@ export function toOperationalItem(enc: OperationalEncounterRecord) {
     doctorCompletedAt: enc.doctorCompletedAt?.toISOString() ?? null,
     recordState: getRecordState(enc),
     lateCompletionReason: enc.lateCompletionReason,
-    cancelReason: enc.cancelReason,
+    cancelReason: stripScheduleMetaPrefix(enc.cancelReason),
     prescriptionCount: enc.clinicalEmrs.reduce((sum, emr) => sum + emr._count.prescriptions, 0),
     medicalRecordCount: enc.clinicalEmrs.length,
     consultNoteCount: enc._count.consultNotes,
@@ -395,7 +396,7 @@ export class FacilityOversightService {
       doctorCompletedAt: encounter.doctorCompletedAt?.toISOString() ?? null,
       recordState: getRecordState(encounter),
       lateCompletionReason: encounter.lateCompletionReason,
-      cancelReason: encounter.cancelReason,
+      cancelReason: stripScheduleMetaPrefix(encounter.cancelReason),
       telehealthSession: encounter.telehealthSession
         ? {
             startedAt: encounter.telehealthSession.startedAt?.toISOString() ?? null,

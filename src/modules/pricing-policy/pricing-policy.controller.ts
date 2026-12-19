@@ -6,7 +6,6 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
-  Put,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -16,7 +15,6 @@ import { JwtAuthGuard } from '../../core/auth/jwt-auth.guard';
 import { Roles, RolesGuard } from '../../core/auth/roles.guard';
 import {
   AdminSetFacilityTierDto,
-  DeclareFacilityTierDto,
   PublishPricingPolicyDto,
 } from './pricing-policy.dto';
 import { PricingPolicyService } from './pricing-policy.service';
@@ -66,27 +64,6 @@ export class AdminPricingPolicyController {
   }
 }
 
-@ApiTags('Facilities – Hạng CSYT')
-@ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('HEALTHCARE_FACILITY')
-@Controller('api/v1/facilities/me/pricing-tier')
-export class FacilityPricingTierController {
-  constructor(private readonly service: PricingPolicyService) {}
-
-  @Get()
-  @ApiOperation({ summary: 'Hạng CSYT đã khai và trạng thái xác nhận' })
-  get(@Req() req: AuthenticatedRequest) {
-    return this.service.getFacilityTierForUser(req.user.id);
-  }
-
-  @Put()
-  @ApiOperation({ summary: 'CSYT khai hạng (chờ Admin xác nhận)' })
-  declare(@Req() req: AuthenticatedRequest, @Body() dto: DeclareFacilityTierDto) {
-    return this.service.declareFacilityTier(req.user.id, dto);
-  }
-}
-
 @ApiTags('Admin – Hạng CSYT')
 @ApiBearerAuth()
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -101,17 +78,6 @@ export class AdminFacilityTierController {
   })
   listCatalog() {
     return this.service.listActiveFacilityTierCatalog();
-  }
-
-  @Get('pending')
-  @ApiOperation({ summary: 'CSYT khai hạng cao, đang chờ xác nhận' })
-  pending() {
-    return this.service.listPendingFacilityTiers();
-  }
-
-  @Get(':facilityId')
-  get(@Param('facilityId', ParseUUIDPipe) facilityId: string) {
-    return this.service.getFacilityTierById(facilityId);
   }
 
   @Patch(':facilityId')

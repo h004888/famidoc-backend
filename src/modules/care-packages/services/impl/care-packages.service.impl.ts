@@ -158,10 +158,12 @@ export class CarePackagesServiceImpl {
   }
 
   listAdmin(query: AdminListCarePackagesDto) {
+    const priceDirection = query.sortBy === 'price_desc' ? 'desc' : 'asc';
     return this.repository.list(query.page, query.limit, query.status, {
       excludeDemo: true,
       excludeDrafts: query.excludeDrafts,
-      ascendingPrice: true,
+      ascendingPrice: priceDirection === 'asc',
+      priceDirection,
     });
   }
 

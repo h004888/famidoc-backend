@@ -350,7 +350,7 @@ const isolated = /^payment_settings_test_[a-f0-9]{16}$/.test(
       );
       const batch = await service.runManual(
         { id: actorId, role: 'ADMIN' },
-        { environment: 'TEST' },
+        { environment: 'LIVE' },
       );
       expect(batch).toHaveProperty('resultKind', 'BATCH');
       expect(batch.status).toBe('PARTIAL');
@@ -458,7 +458,7 @@ const isolated = /^payment_settings_test_[a-f0-9]{16}$/.test(
       );
       const batch = await service.runManual(
         { id: actorId, role: 'ADMIN' },
-        { environment: 'TEST' },
+        { environment: 'LIVE' },
       );
       expect(batch.status).toBe('PARTIAL');
       const after =
@@ -513,13 +513,13 @@ const isolated = /^payment_settings_test_[a-f0-9]{16}$/.test(
         );
       const firstRun = makeService().runManual(
         { id: actorId, role: 'ADMIN' },
-        { environment: 'TEST' },
+        { environment: 'LIVE' },
       );
       await firstEntered;
       try {
         const second = await makeService().runManual(
           { id: actorId, role: 'ADMIN' },
-          { environment: 'TEST' },
+          { environment: 'LIVE' },
         );
         expect(second.status).toBe('PARTIAL');
       } finally {

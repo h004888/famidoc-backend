@@ -4,7 +4,6 @@ import { PrismaModule } from '../../core/database/prisma.module';
 import {
   AdminFacilityTierController,
   AdminPricingPolicyController,
-  FacilityPricingTierController,
   PublicPricingPolicyController,
 } from './pricing-policy.controller';
 import { PricingPolicyService } from './pricing-policy.service';
@@ -16,7 +15,6 @@ import { PricingPolicyService } from './pricing-policy.service';
   controllers: [
     PublicPricingPolicyController,
     AdminPricingPolicyController,
-    FacilityPricingTierController,
     AdminFacilityTierController,
   ],
   providers: [PricingPolicyService],

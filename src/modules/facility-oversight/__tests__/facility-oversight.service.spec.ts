@@ -517,5 +517,35 @@ describe('FacilityOversightService', () => {
         ).rejects.toBeInstanceOf(ForbiddenException);
       },
     );
+
+    it('loại bỏ tiền tố [SCHEDULE_META:{...}] khỏi cancelReason trong danh sách và chi tiết ca', async () => {
+      const itemWithText = toOperationalItem(
+        buildEncounter({
+          cancelReason:
+            '[SCHEDULE_META:{"stage":"MANUAL_SLOT_REQUIRED","slotWindow":"AFTERNOON"}] Gia đình bận đột xuất',
+        }),
+      );
+      expect(itemWithText.cancelReason).toBe('Gia đình bận đột xuất');
+
+      const itemMetaOnly = toOperationalItem(
+        buildEncounter({
+          cancelReason:
+            '[SCHEDULE_META:{"stage":"AWAITING_FAMILY_CONFIRM","milestoneIndex":1}]',
+        }),
+      );
+      expect(itemMetaOnly.cancelReason).toBeNull();
+
+      const repo = buildRepository({
+        findEncounterDetail: jest.fn().mockResolvedValue(
+          buildEncounterDetail({
+            cancelReason:
+              '[SCHEDULE_META:{"stage":"CADENCE_DRAFT","milestoneIndex":2}] Bác sĩ đổi lịch',
+          }),
+        ),
+      });
+      const service = new FacilityOversightService(repo);
+      const detail = await service.getEncounter(facilityActor, 'enc-1', meta);
+      expect(detail.cancelReason).toBe('Bác sĩ đổi lịch');
+    });
   });
 });

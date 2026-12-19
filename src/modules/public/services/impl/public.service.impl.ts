@@ -832,8 +832,6 @@ export class PublicServiceImpl implements IPublicService {
       select: {
         id: true,
         facilityName: true,
-        licenseNumber: true,
-        taxCode: true,
         address: true,
         hotline: true,
         contactEmail: true,
@@ -880,8 +878,6 @@ export class PublicServiceImpl implements IPublicService {
     return {
       id: facility.id,
       facilityName: facility.facilityName,
-      licenseNumber: facility.licenseNumber,
-      taxCode: facility.taxCode,
       address: facility.address,
       hotline: facility.hotline,
       email: facility.contactEmail ?? null,

@@ -771,7 +771,8 @@ describe('PublicServiceImpl', () => {
       const result = await service.getPublicFacilityDetail('fac-1');
       expect(result).toBeDefined();
       expect(result.id).toBe('fac-1');
-      expect(result.taxCode).toBe('0109998887');
+      expect(result).not.toHaveProperty('licenseNumber');
+      expect(result).not.toHaveProperty('taxCode');
       expect(result.email).toBe('info@bv.vn');
       expect(result.contactEmail).toBe('info@bv.vn');
       expect(result.facilityTier).toBe('CENTRAL');
@@ -785,7 +786,8 @@ describe('PublicServiceImpl', () => {
       expect(findUniqueArg.select).not.toHaveProperty('email');
       expect(findUniqueArg.select).not.toHaveProperty('operatingStatus');
       expect(findUniqueArg.select).toHaveProperty('contactEmail', true);
-      expect(findUniqueArg.select).toHaveProperty('taxCode', true);
+      expect(findUniqueArg.select).not.toHaveProperty('licenseNumber');
+      expect(findUniqueArg.select).not.toHaveProperty('taxCode');
     });
 
     it('should return empty specialties when ACTIVE facility has 0 active doctors', async () => {

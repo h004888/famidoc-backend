@@ -123,7 +123,6 @@ function facilitySnapshot(facility: any): Record<string, unknown> {
     licenseNumber: facility?.licenseNumber ?? null,
     licenseIssuer: facility?.licenseIssuer ?? null,
     licenseDate: dateOnly(facility?.licenseDate),
-    taxCode: facility?.taxCode ?? null,
     bankName: facility?.bankName ?? null,
     bankBin: facility?.bankBin ?? null,
     bankCode: facility?.bankCode ?? null,
@@ -392,7 +391,6 @@ export class ProfileRevisionService {
     assertNoFacilityLegalPlaceholder(
       [
         changes.licenseNumber,
-        changes.taxCode,
         changes.bankName,
         changes.bankAccountNumber,
         changes.bankAccountHolder,
@@ -400,7 +398,6 @@ export class ProfileRevisionService {
     );
     await assertFacilityLegalIdentityAvailable(this.prisma, facility.id, {
       licenseNumber: changes.licenseNumber ?? undefined,
-      taxCode: changes.taxCode ?? undefined,
       facilityName: changes.facilityName ?? undefined,
     });
 
@@ -759,7 +756,6 @@ export class ProfileRevisionService {
     const changes = revision.proposedChanges as FacilityRevisionChanges;
     await assertFacilityLegalIdentityAvailable(this.prisma, facility.id, {
       licenseNumber: changes.licenseNumber ?? undefined,
-      taxCode: changes.taxCode ?? undefined,
       facilityName: changes.facilityName ?? undefined,
     });
 

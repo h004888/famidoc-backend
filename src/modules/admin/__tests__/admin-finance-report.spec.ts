@@ -64,14 +64,15 @@ describe('Admin finance report', () => {
     expect(sql).toContain("disbursement_status = 'SETTLED'");
   });
 
-  it('defaults to the year in Vietnam and uses the same environment and date bounds for both amounts', async () => {
+  it('defaults to the year in Vietnam and uses LIVE environment and date bounds for both amounts', async () => {
     const now = new Date('2025-12-31T17:02:00Z');
     jest.useFakeTimers().setSystemTime(now);
     queryRaw.mockResolvedValue([]);
 
-    const report = await service.financeReport({ environment: 'TEST' });
+    const report = await service.financeReport({ environment: 'LIVE' });
 
     expect(report.year).toBe(2026);
+    expect(report.environment).toBe('LIVE');
     expect(report.totals).toEqual({
       purchasingFamilies: 0,
       receivedVnd: 0,
@@ -82,14 +83,15 @@ describe('Admin finance report', () => {
     const end = new Date('2026-12-31T17:00:00Z');
     expect(queryRaw).toHaveBeenCalledWith(
       expect.any(Array),
-      'TEST',
       start,
       end,
       now,
-      'TEST',
       start,
       end,
       now,
     );
+    const sql = queryRaw.mock.calls[0][0].join(' ');
+    expect(sql).toContain("invoice.environment = 'LIVE'");
+    expect(sql).toContain("environment = 'LIVE'");
   });
 });

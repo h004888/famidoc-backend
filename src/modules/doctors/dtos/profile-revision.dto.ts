@@ -30,9 +30,9 @@ export class SubmitDoctorRevisionDto extends PartialType(
   ] as const),
 ) {}
 
-/** Bản chỉnh sửa pháp lý của CSYT: mọi trường pháp lý trừ hotline (nhóm cơ bản). */
+/** Bản chỉnh sửa pháp lý của CSYT: trừ hotline (sửa ngay) và taxCode (bất biến theo hợp đồng). */
 export class SubmitFacilityRevisionDto extends PartialType(
-  OmitType(SubmitFacilityLegalProfileDto, ['hotline'] as const),
+  OmitType(SubmitFacilityLegalProfileDto, ['hotline', 'taxCode'] as const),
 ) {}
 
 export class ReviewProfileRevisionDto {

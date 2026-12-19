@@ -52,28 +52,23 @@ export class SePayReconciliationService {
       throw new ForbiddenException(
         'Chỉ Quản trị viên mới có quyền chạy đối soát SePay.',
       );
-    return this.run('MANUAL', dto.environment, dto, actor.id);
+    return this.run('MANUAL', 'LIVE', dto, actor.id);
   }
 
   runScheduled() {
-    return this.run(
-      'SCHEDULED',
-      this.paymentsConfig.getEnvironment(),
-      undefined,
-    );
+    return this.run('SCHEDULED', 'LIVE', undefined);
   }
 
   async listRuns(query: SePayReconciliationQueryDto) {
-    this.assertActiveEnvironment(query.environment);
     return this.prisma.sePayReconciliationRun.findMany({
-      where: { environment: query.environment },
+      where: { environment: 'LIVE' },
       orderBy: { startedAt: 'desc' },
       take: query.limit,
     });
   }
 
-  async getStatus(environment: PaymentEnvironment) {
-    this.assertActiveEnvironment(environment);
+  async getStatus(_environment?: PaymentEnvironment) {
+    const environment: PaymentEnvironment = 'LIVE';
     const snapshot = this.settings
       ? await this.settings.repository.current(environment)
       : null;
@@ -119,7 +114,6 @@ export class SePayReconciliationService {
     dto?: RunSePayReconciliationDto,
     requestedByUserId?: string,
   ) {
-    this.assertActiveEnvironment(environment);
     const { explicitRange, rangeFrom, rangeTo } =
       this.validateReconciliationRange(dto);
 
@@ -743,12 +737,5 @@ export class SePayReconciliationService {
         },
       });
     });
-  }
-
-  private assertActiveEnvironment(environment: PaymentEnvironment) {
-    if (environment !== this.paymentsConfig.getEnvironment())
-      throw new BadRequestException(
-        `Hệ thống hiện đang cấu hình ở môi trường ${this.paymentsConfig.getEnvironment()}, không hỗ trợ thao tác trên môi trường ${environment}.`,
-      );
   }
 }

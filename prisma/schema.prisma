@@ -1709,6 +1709,7 @@ enum DrugCatalogStatus {
   ACTIVE
   PENDING_REVIEW
   REJECTED
+  INACTIVE
 }
 
 model DrugCatalogItem {
@@ -1766,6 +1767,7 @@ model ReferralOrder {
   patientProgress      ReferralPatientProgress @default(PENDING) @map("patient_progress")
   patientNote          String?                 @map("patient_note") @db.Text
   issuedAt             DateTime                @default(now()) @map("issued_at") @db.Timestamptz()
+  reminderSentAt       DateTime?               @map("reminder_sent_at") @db.Timestamptz()
   submittedAt          DateTime?               @map("submitted_at") @db.Timestamptz()
   reviewedAt           DateTime?               @map("reviewed_at") @db.Timestamptz()
   reviewedByDoctorId   String?                 @map("reviewed_by_doctor_id") @db.Uuid
@@ -1774,6 +1776,7 @@ model ReferralOrder {
   clinicalEmr ClinicalEmr       @relation(fields: [emrId], references: [id], onDelete: Restrict)
   documents   PatientDocument[]
 
+  @@index([status, issuedAt, reminderSentAt], map: "referral_orders_reminder_scan_idx")
   @@map("referral_orders")
 }
 

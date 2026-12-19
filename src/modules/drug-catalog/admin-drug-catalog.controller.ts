@@ -1,11 +1,13 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
   UploadedFile,
@@ -21,6 +23,7 @@ import { BaseApiException } from '../../core/exceptions/api.exception';
 import { parseDavExcel } from './drug-catalog-import.util';
 import { DrugCatalogService } from './drug-catalog.service';
 import { SubmitManualDrugDto } from './dtos/submit-manual-drug.dto';
+import { UpdateDrugCatalogDto } from './dtos/update-drug-catalog.dto';
 
 @ApiTags('Admin Drug Catalog')
 @ApiBearerAuth('JWT-auth')
@@ -70,6 +73,24 @@ export class AdminDrugCatalogController {
   @ApiOperation({ summary: 'Danh sách thuốc chờ duyệt' })
   listPending() {
     return this.drugCatalogService.listPending();
+  }
+
+  @Patch(':id')
+  @ApiOperation({ summary: 'Cập nhật thông tin thuốc trong danh mục' })
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateDrugCatalogDto,
+  ) {
+    return this.drugCatalogService.update(id, dto);
+  }
+
+  @Delete(':id')
+  @ApiOperation({
+    summary:
+      'Xóa thuốc trong danh mục (ngừng kích hoạt nếu đã có đơn thuốc tham chiếu)',
+  })
+  remove(@Param('id', ParseUUIDPipe) id: string) {
+    return this.drugCatalogService.remove(id);
   }
 
   @Post(':id/approve')

@@ -2,6 +2,7 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsBooleanString,
+  IsDateString,
   IsInt,
   IsOptional,
   IsString,
@@ -47,13 +48,29 @@ export class ListNotificationsDto {
   unreadOnly?: string;
 
   @ApiPropertyOptional({
-    description: 'Mã loại thông báo',
+    description: 'Mã loại thông báo hoặc tiền tố nhóm (ví dụ: CONTRACT)',
     example: 'PRESCRIPTION_SHARED',
   })
   @IsOptional()
   @IsString()
   @MaxLength(50)
   type?: string;
+
+  @ApiPropertyOptional({
+    description: 'Lọc thông báo từ ngày (chuẩn ISO 8601, ví dụ: 2026-12-01)',
+    example: '2026-12-01',
+  })
+  @IsOptional()
+  @IsDateString()
+  from?: string;
+
+  @ApiPropertyOptional({
+    description: 'Lọc thông báo đến ngày (chuẩn ISO 8601, ví dụ: 2026-12-31)',
+    example: '2026-12-31',
+  })
+  @IsOptional()
+  @IsDateString()
+  to?: string;
 
   @ApiPropertyOptional({
     description:

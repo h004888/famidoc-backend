@@ -5,6 +5,7 @@ import { PrismaService } from '../../core/database/prisma.service';
 import { BaseApiException } from '../../core/exceptions/api.exception';
 import type { DavDrugRow } from './drug-catalog-import.util';
 import type { SubmitManualDrugDto } from './dtos/submit-manual-drug.dto';
+import type { UpdateDrugCatalogDto } from './dtos/update-drug-catalog.dto';
 
 @Injectable()
 export class DrugCatalogService {
@@ -220,6 +221,69 @@ export class DrugCatalogService {
         detail: 'Thuốc này đã được xử lý trước đó.',
       });
     }
+  }
+
+  async update(id: string, dto: UpdateDrugCatalogDto) {
+    await this.findOrThrow(id);
+    const data: Record<string, string | null> = {};
+
+    if (dto.registrationNumber !== undefined) {
+      const normalized = dto.registrationNumber.trim().toUpperCase();
+      data.registrationNumber = normalized || null;
+    }
+    if (dto.brandName !== undefined) {
+      data.brandName = dto.brandName.trim();
+    }
+    if (dto.activeIngredient !== undefined) {
+      data.activeIngredient = dto.activeIngredient.trim();
+    }
+    if (dto.strength !== undefined) {
+      data.strength = dto.strength.trim();
+    }
+    if (dto.dosageForm !== undefined) {
+      data.dosageForm = dto.dosageForm.trim();
+    }
+    if (dto.unit !== undefined) {
+      data.unit = dto.unit.trim();
+    }
+
+    return this.prisma.drugCatalogItem.update({
+      where: { id },
+      data,
+    });
+  }
+
+  async remove(id: string) {
+    const item = await this.findOrThrow(id);
+    const prescriptionReferenceCount =
+      await this.prisma.prescriptionDetail.count({
+        where: { drugCatalogItemId: id },
+      });
+
+    if (prescriptionReferenceCount > 0) {
+      const updated = await this.prisma.drugCatalogItem.update({
+        where: { id },
+        data: { status: 'INACTIVE' },
+      });
+      return {
+        id: updated.id,
+        deleted: true,
+        mode: 'SOFT_DELETED' as const,
+        status: updated.status,
+        prescriptionReferenceCount,
+      };
+    }
+
+    await this.prisma.drugCatalogItem.delete({
+      where: { id },
+    });
+    return {
+      id: item.id,
+      deleted: true,
+      mode: 'HARD_DELETED' as const,
+      status: null,
+      prescriptionReferenceCount: 0,
+    };
   }
 
   async approve(id: string) {

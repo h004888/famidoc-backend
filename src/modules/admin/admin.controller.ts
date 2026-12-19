@@ -49,7 +49,7 @@ export class AdminController {
     summary: 'Tổng quan doanh thu, lượt khám và khiếu nại của nền tảng',
   })
   overview(@Query() query: AdminOverviewQuery) {
-    return this.service.overview(query.period, query.environment);
+    return this.service.overview(query.period);
   }
 
   @Get('finance-report')

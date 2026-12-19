@@ -99,7 +99,10 @@ export class CarePackagesRepositoryImpl implements CarePackagesRepository {
         { lineageCode: 'asc' },
         { version: 'desc' },
       ];
-      if (options?.ascendingPrice) orderBy.unshift({ basePrice: 'asc' });
+      const priceDirection =
+        options?.priceDirection ??
+        (options?.ascendingPrice ? 'asc' : undefined);
+      if (priceDirection) orderBy.unshift({ basePrice: priceDirection });
       // Danh mục không có bản nháp nên thứ tự enum đưa ACTIVE lên trước DEPRECATED.
       if (!status && options?.excludeDrafts) orderBy.unshift({ status: 'asc' });
       const total = await tx.servicePackage.count({ where });

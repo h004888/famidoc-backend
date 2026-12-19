@@ -3,7 +3,9 @@ import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
+  IsOptional,
   Max,
   Min,
   ValidateIf,
@@ -51,4 +53,12 @@ export class AdminListCarePackagesDto extends ListCarePackagesDto {
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsBoolean()
   excludeDrafts?: boolean;
+
+  @ApiPropertyOptional({
+    enum: ['price_asc', 'price_desc'],
+    description: 'Sắp xếp danh sách gói theo giá (tăng dần / giảm dần)',
+  })
+  @IsOptional()
+  @IsIn(['price_asc', 'price_desc'])
+  sortBy?: 'price_asc' | 'price_desc';
 }

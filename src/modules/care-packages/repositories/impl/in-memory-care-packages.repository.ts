@@ -41,6 +41,8 @@ export class InMemoryCarePackagesRepository implements CarePackagesRepository {
   ): Promise<CarePackagesPage> {
     // Lọc trước khi phân trang để total phản ánh đúng số bản ghi thỏa điều kiện.
     const putRetiredLast = !status && options?.excludeDrafts;
+    const priceDirection =
+      options?.priceDirection ?? (options?.ascendingPrice ? 'asc' : undefined);
     const items = [...this.packages.values()]
       .filter((item) => !this.deletedIds.has(item.id))
       .filter((item) =>
@@ -60,7 +62,11 @@ export class InMemoryCarePackagesRepository implements CarePackagesRepository {
             ? Number(a.status === CarePackageStatus.DEPRECATED) -
               Number(b.status === CarePackageStatus.DEPRECATED)
             : 0) ||
-          (options?.ascendingPrice ? a.priceVnd - b.priceVnd : 0) ||
+          (priceDirection === 'asc'
+            ? a.priceVnd - b.priceVnd
+            : priceDirection === 'desc'
+              ? b.priceVnd - a.priceVnd
+              : 0) ||
           a.code.localeCompare(b.code) ||
           b.version - a.version,
       );

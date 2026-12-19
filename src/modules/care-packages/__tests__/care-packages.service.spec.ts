@@ -367,6 +367,33 @@ describe('CarePackagesServiceImpl', () => {
       errorCode: 'CARE_PACKAGE_IN_USE',
     });
   });
+
+  it('sorts admin packages by price_asc and price_desc', async () => {
+    await service.create(makeInput({ name: 'Gói Cao Nhất', priceVnd: 3_000_000 }));
+    await service.create(makeInput({ name: 'Gói Thấp Nhất', priceVnd: 1_000_000 }));
+    await service.create(makeInput({ name: 'Gói Trung Bình', priceVnd: 2_000_000 }));
+
+    const asc = await service.listAdmin({ page: 1, limit: 20, sortBy: 'price_asc' });
+    expect(asc.items.map((p) => p.priceVnd)).toEqual([
+      1_000_000,
+      2_000_000,
+      3_000_000,
+    ]);
+
+    const desc = await service.listAdmin({ page: 1, limit: 20, sortBy: 'price_desc' });
+    expect(desc.items.map((p) => p.priceVnd)).toEqual([
+      3_000_000,
+      2_000_000,
+      1_000_000,
+    ]);
+
+    const defaultSort = await service.listAdmin({ page: 1, limit: 20 });
+    expect(defaultSort.items.map((p) => p.priceVnd)).toEqual([
+      1_000_000,
+      2_000_000,
+      3_000_000,
+    ]);
+  });
 });
 
 /**

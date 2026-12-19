@@ -1,6 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
 import 'reflect-metadata';
 import { DrugCatalogErrorCode } from '../../../core/constants/error-codes.constant';
+import { AdminDrugCatalogController } from '../admin-drug-catalog.controller';
 import { DrugCatalogController } from '../drug-catalog.controller';
 import { DrugCatalogService } from '../drug-catalog.service';
 
@@ -29,12 +30,16 @@ function makeService() {
         id: where.id,
         ...data,
       })),
+      delete: jest.fn().mockImplementation(async ({ where }: any) => ({
+        id: where.id,
+      })),
       upsert: jest.fn().mockImplementation(async ({ create }: any) => ({
         id: 'drug-upserted',
         ...create,
       })),
     },
     prescriptionDetail: {
+      count: jest.fn().mockResolvedValue(0),
       updateMany: jest.fn().mockResolvedValue({ count: 2 }),
     },
     $transaction: jest.fn(async (cb: (tx: any) => Promise<any>) => cb(prisma)),
@@ -265,5 +270,107 @@ describe('DrugCatalogService', () => {
         take: 50,
       }),
     );
+  });
+
+  it('update chỉnh sửa thông tin thuốc và trả 404 nếu không tồn tại', async () => {
+    const { service, prisma } = makeService();
+
+    prisma.drugCatalogItem.findUnique.mockResolvedValueOnce(null);
+    await expect(
+      service.update('missing-id', { brandName: 'Thuốc mới' }),
+    ).rejects.toMatchObject({
+      status: HttpStatus.NOT_FOUND,
+      errorCode: DrugCatalogErrorCode.DRUG_NOT_FOUND,
+    });
+
+    prisma.drugCatalogItem.findUnique.mockResolvedValueOnce({
+      id: 'd-1',
+      status: 'ACTIVE',
+      brandName: 'Cũ',
+    });
+    const updated = await service.update('d-1', {
+      registrationNumber: ' vd-999 ',
+      brandName: ' Paracetamol Extra ',
+      activeIngredient: ' Paracetamol ',
+      strength: ' 500mg ',
+      dosageForm: ' Viên nén ',
+      unit: ' Viên ',
+    });
+    expect(prisma.drugCatalogItem.update).toHaveBeenCalledWith({
+      where: { id: 'd-1' },
+      data: {
+        registrationNumber: 'VD-999',
+        brandName: 'Paracetamol Extra',
+        activeIngredient: 'Paracetamol',
+        strength: '500mg',
+        dosageForm: 'Viên nén',
+        unit: 'Viên',
+      },
+    });
+    expect(updated).toMatchObject({
+      id: 'd-1',
+      registrationNumber: 'VD-999',
+      brandName: 'Paracetamol Extra',
+    });
+  });
+
+  it('remove xóa mềm sang INACTIVE khi đã có PrescriptionDetail tham chiếu', async () => {
+    const { service, prisma } = makeService();
+    prisma.drugCatalogItem.findUnique.mockResolvedValueOnce({
+      id: 'd-ref',
+      status: 'ACTIVE',
+    });
+    prisma.prescriptionDetail.count.mockResolvedValueOnce(3);
+
+    const res = await service.remove('d-ref');
+    expect(prisma.drugCatalogItem.update).toHaveBeenCalledWith({
+      where: { id: 'd-ref' },
+      data: { status: 'INACTIVE' },
+    });
+    expect(prisma.drugCatalogItem.delete).not.toHaveBeenCalled();
+    expect(res).toEqual({
+      id: 'd-ref',
+      deleted: true,
+      mode: 'SOFT_DELETED',
+      status: 'INACTIVE',
+      prescriptionReferenceCount: 3,
+    });
+  });
+
+  it('remove xóa cứng khi không có PrescriptionDetail tham chiếu và trả 404 khi không tìm thấy', async () => {
+    const { service, prisma } = makeService();
+    prisma.drugCatalogItem.findUnique.mockResolvedValueOnce(null);
+    await expect(service.remove('missing')).rejects.toMatchObject({
+      status: HttpStatus.NOT_FOUND,
+      errorCode: DrugCatalogErrorCode.DRUG_NOT_FOUND,
+    });
+
+    prisma.drugCatalogItem.findUnique.mockResolvedValueOnce({
+      id: 'd-unused',
+      status: 'ACTIVE',
+    });
+    prisma.prescriptionDetail.count.mockResolvedValueOnce(0);
+
+    const res = await service.remove('d-unused');
+    expect(prisma.drugCatalogItem.delete).toHaveBeenCalledWith({
+      where: { id: 'd-unused' },
+    });
+    expect(prisma.drugCatalogItem.update).not.toHaveBeenCalled();
+    expect(res).toEqual({
+      id: 'd-unused',
+      deleted: true,
+      mode: 'HARD_DELETED',
+      status: null,
+      prescriptionReferenceCount: 0,
+    });
+  });
+
+  it('AdminDrugCatalogController có route PATCH :id và DELETE :id', () => {
+    expect(
+      Reflect.getMetadata('path', AdminDrugCatalogController.prototype.update),
+    ).toBe(':id');
+    expect(
+      Reflect.getMetadata('path', AdminDrugCatalogController.prototype.remove),
+    ).toBe(':id');
   });
 });

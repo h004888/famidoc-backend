@@ -250,4 +250,54 @@ describe('NotificationsRepositoryImpl.getUserNotifications contractId', () => {
       }),
     );
   });
+
+  it('supports from/to date filters and type prefix matching', async () => {
+    const { prisma, findMany } = makePrisma(null);
+    const repo = new NotificationsRepositoryImpl(prisma);
+
+    await repo.getUserNotifications('user-1', {
+      page: 1,
+      limit: 20,
+      from: '2026-12-01',
+      to: '2026-12-10',
+      type: 'CONTRACT',
+    });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId: 'user-1',
+          type: { startsWith: 'CONTRACT' },
+          createdAt: {
+            gte: new Date('2026-12-01'),
+            lte: new Date('2026-12-10T23:59:59.999Z'),
+          },
+        },
+      }),
+    );
+  });
+
+  it('handles full ISO timestamps for from/to without altering end time', async () => {
+    const { prisma, findMany } = makePrisma(null);
+    const repo = new NotificationsRepositoryImpl(prisma);
+
+    await repo.getUserNotifications('user-1', {
+      page: 1,
+      limit: 20,
+      from: '2026-12-01T08:00:00.000Z',
+      to: '2026-12-10T15:30:00.000Z',
+    });
+
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId: 'user-1',
+          createdAt: {
+            gte: new Date('2026-12-01T08:00:00.000Z'),
+            lte: new Date('2026-12-10T15:30:00.000Z'),
+          },
+        },
+      }),
+    );
+  });
 });

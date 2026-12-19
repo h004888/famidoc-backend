@@ -14,7 +14,7 @@ function makeSnapshot(
   overrides: Partial<PaymentSettingsSnapshot> = {},
 ): PaymentSettingsSnapshot {
   return {
-    environment: 'TEST' as PaymentEnvironment,
+    environment: 'LIVE' as PaymentEnvironment,
     revision: 1,
     revisionId: 'rev-1',
     monitoredAccountId: 'acc-a',
@@ -210,7 +210,7 @@ function createHarness(
   const prevMode = process.env.PAYMENTS_MODE;
   const prevNodeEnv = process.env.NODE_ENV;
   process.env.NODE_ENV = 'development';
-  process.env.PAYMENTS_MODE = 'simulation';
+  process.env.PAYMENTS_MODE = 'live';
 
   const service = new SePayReconciliationService(
     prisma as never,
@@ -277,13 +277,13 @@ describe('Payment settings per-account reconciliation', () => {
 
       const batch = (await h.service.runManual(
         { id: 'admin-1', role: 'ADMIN' },
-        { environment: 'TEST' },
+        { environment: 'LIVE' },
       )) as any;
 
       expect(batch.status).toBe('SUCCEEDED');
       expect(h.api.listTransactions).toHaveBeenNthCalledWith(
         1,
-        'TEST',
+        'LIVE',
         expect.objectContaining({
           bankAccountId: accA.bankAccountId,
           sinceId: 'cursor-a-10',
@@ -292,7 +292,7 @@ describe('Payment settings per-account reconciliation', () => {
       );
       expect(h.api.listTransactions).toHaveBeenNthCalledWith(
         2,
-        'TEST',
+        'LIVE',
         expect.objectContaining({
           bankAccountId: accB.bankAccountId,
           sinceId: undefined,
@@ -343,7 +343,7 @@ describe('Payment settings per-account reconciliation', () => {
 
       const batch = (await h.service.runManual(
         { id: 'admin-1', role: 'ADMIN' },
-        { environment: 'TEST' },
+        { environment: 'LIVE' },
       )) as any;
 
       expect(batch.status).toBe('FAILED');
@@ -379,7 +379,7 @@ describe('Payment settings per-account reconciliation', () => {
       const to = new Date(Date.now() - 3600_000).toISOString();
       const batch = await h.service.runManual(
         { id: 'admin-1', role: 'ADMIN' },
-        { environment: 'TEST', from, to },
+        { environment: 'LIVE', from, to },
       );
 
       expect(batch.status).toBe('SUCCEEDED');
@@ -387,7 +387,7 @@ describe('Payment settings per-account reconciliation', () => {
       expect(h.localOnlyCalls).toHaveLength(1);
       expect(h.localOnlyCalls[0]).toEqual({
         where: expect.objectContaining({
-          environment: 'TEST',
+          environment: 'LIVE',
           accountNumber: accA.accountNumber,
           gateway: { equals: accA.gateway, mode: 'insensitive' },
           sepayApiTransactionId: null,
@@ -422,7 +422,7 @@ describe('Payment settings per-account reconciliation', () => {
 
       const batch = (await h.service.runManual(
         { id: 'admin-1', role: 'ADMIN' },
-        { environment: 'TEST' },
+        { environment: 'LIVE' },
       )) as any;
 
       expect(batch.status).toBe('FAILED');
@@ -458,7 +458,7 @@ describe('Payment settings per-account reconciliation', () => {
 
       const batch = (await h.service.runManual(
         { id: 'admin-1', role: 'ADMIN' },
-        { environment: 'TEST' },
+        { environment: 'LIVE' },
       )) as any;
 
       expect(batch.status).toBe('SUCCEEDED');
@@ -478,7 +478,7 @@ describe('Payment settings per-account reconciliation', () => {
       await expect(
         h.service.runManual(
           { id: 'admin-1', role: 'ADMIN' },
-          { environment: 'TEST' },
+          { environment: 'LIVE' },
         ),
       ).rejects.toThrow(ConflictException);
     } finally {
