@@ -87,18 +87,18 @@ describe('PublishPricingPolicyDto validation', () => {
     expect(messagesOf(errors)).toContain(MSG.NOT_INT);
   });
 
-  it('(f) STANDARD_CLINIC phải = 0', async () => {
+  it('(f) chấp nhận STANDARD_CLINIC có phụ thu > 0 đ (bội số 1.000)', async () => {
     const errors = await errorsFor((dto) => {
-      dto.facilityTierSurcharges.STANDARD_CLINIC.homeVisitVnd = 1000;
+      dto.facilityTierSurcharges.STANDARD_CLINIC.homeVisitVnd = 50_000;
     });
-    expect(messagesOf(errors)).toContain(MSG.BASE);
+    expect(errors).toHaveLength(0);
   });
 
-  it('(g) BASIC phải = 0', async () => {
+  it('(g) chấp nhận BASIC có phụ thu > 0 đ (bội số 1.000)', async () => {
     const errors = await errorsFor((dto) => {
-      dto.doctorGroupSurcharges.BASIC.videoVnd = 1000;
+      dto.doctorGroupSurcharges.BASIC.videoVnd = 20_000;
     });
-    expect(messagesOf(errors)).toContain(MSG.BASE);
+    expect(errors).toHaveLength(0);
   });
 
   it('(h) note: trim rồi mới kiểm tra 500 ký tự', async () => {

@@ -9,10 +9,14 @@ import {
 import {
   DoctorHandoverDecisionDto,
   EscalateIncidentDto,
+  FamilyIncidentChoiceDto,
   FamilyReplacementDecisionDto,
   ProposeReplacementDoctorDto,
 } from '../dtos/doctor-continuity-decision.dto';
-import { ListDoctorIncidentsQueryDto } from '../dtos/list-doctor-incidents-query.dto';
+import {
+  DOCTOR_INCIDENT_STATUSES,
+  ListDoctorIncidentsQueryDto,
+} from '../dtos/list-doctor-incidents-query.dto';
 import {
   CreateRefundRequestDto,
   RejectEscrowContractDto,
@@ -216,11 +220,47 @@ describe('Doctor continuity DTO validations', () => {
       fullName: '   ',
       relationshipToHead: 'CON',
       chronicDiseases: 'A'.repeat(160),
-      bloodType: 'INVALID',
+      bloodType: '123!',
     });
     const patientErrors = await validate(longChronicPatient);
     expect(patientErrors.map((e) => e.property)).toEqual(
       expect.arrayContaining(['fullName', 'chronicDiseases', 'bloodType']),
     );
+  });
+
+  it('bao gồm AWAITING_FAMILY_CHOICE trong DOCTOR_INCIDENT_STATUSES và validate FamilyIncidentChoiceDto', async () => {
+    expect(DOCTOR_INCIDENT_STATUSES).toContain('AWAITING_FAMILY_CHOICE');
+
+    const query = plainToInstance(ListDoctorIncidentsQueryDto, {
+      status: 'AWAITING_FAMILY_CHOICE',
+    });
+    expect(await validate(query)).toHaveLength(0);
+
+    const waitDto = plainToInstance(FamilyIncidentChoiceDto, {
+      choice: 'WAIT_FACILITY',
+    });
+    expect(await validate(waitDto)).toHaveLength(0);
+
+    const terminateMissingReason = plainToInstance(FamilyIncidentChoiceDto, {
+      choice: 'TERMINATE',
+    });
+    expect((await validate(terminateMissingReason)).length).toBeGreaterThan(0);
+
+    const terminateShortReason = plainToInstance(FamilyIncidentChoiceDto, {
+      choice: 'TERMINATE',
+      reason: 'ngắn',
+    });
+    expect((await validate(terminateShortReason)).length).toBeGreaterThan(0);
+
+    const terminateValid = plainToInstance(FamilyIncidentChoiceDto, {
+      choice: 'TERMINATE',
+      reason: 'Gia đình không muốn tiếp tục chờ bác sĩ thay thế nữa',
+    });
+    expect(await validate(terminateValid)).toHaveLength(0);
+
+    const invalidChoice = plainToInstance(FamilyIncidentChoiceDto, {
+      choice: 'UNKNOWN',
+    });
+    expect((await validate(invalidChoice)).length).toBeGreaterThan(0);
   });
 });

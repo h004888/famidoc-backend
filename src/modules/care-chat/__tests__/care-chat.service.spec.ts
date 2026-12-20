@@ -209,4 +209,99 @@ describe('CareChatService', () => {
       expect.objectContaining({ contractId: active.id }),
     );
   });
+
+  it('tách hội thoại sau thay thế BS: BS cũ chỉ đọc khi HĐ ACTIVE và mất quyền khi ENDED; BS mới không xem hội thoại cũ; Gia đình xem cả 2', async () => {
+    const active = makeContract({
+      doctorId: 'doc-new',
+      doctorUserId: 'user-doc-new',
+      doctorFullName: 'BS. Mới',
+    });
+    const oldConv = {
+      id: 'conv-old',
+      contractId: active.id,
+      familyId: active.familyId,
+      doctorId: 'doc-old',
+      isReadOnly: true,
+      closedAt: new Date('2026-12-20T00:00:00Z'),
+      lastMessageAt: new Date('2026-12-19T10:00:00Z'),
+      lastMessagePreview: 'Tin với BS cũ',
+      createdAt: new Date('2026-12-01T00:00:00Z'),
+      updatedAt: new Date('2026-12-19T10:00:00Z'),
+      doctor: {
+        id: 'doc-old',
+        userId: 'user-doc-old',
+        doctorName: 'BS. Cũ',
+        specialty: 'Nội',
+        user: { fullName: 'BS. Cũ' },
+      },
+    };
+    (repository as any).findConversationById = jest
+      .fn()
+      .mockResolvedValue(oldConv);
+    repository.findContractContextById.mockResolvedValue(active);
+    repository.listMessagesPaginated.mockResolvedValue({
+      items: [],
+      nextCursor: null,
+      hasMore: false,
+    });
+
+    // BS cũ đọc được khi HĐ còn ACTIVE nhưng bị chặn gửi tin
+    const oldRead = await (service as any).listMessages(
+      active.id,
+      { id: 'user-doc-old', role: 'DOCTOR' },
+      undefined,
+      30,
+      'conv-old',
+    );
+    expect(oldRead.conversation.canSend).toBe(false);
+    expect(oldRead.conversation.readOnlyReason).toBe('DOCTOR_REPLACED');
+    await expect(
+      (service as any).sendMessage(
+        active.id,
+        { id: 'user-doc-old', role: 'DOCTOR' },
+        'Nhắn lại',
+        'conv-old',
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    // BS mới KHÔNG được đọc hội thoại cũ
+    await expect(
+      (service as any).listMessages(
+        active.id,
+        { id: 'user-doc-new', role: 'DOCTOR' },
+        undefined,
+        30,
+        'conv-old',
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    // Gia đình đọc được hội thoại cũ (chỉ đọc)
+    const famOldRead = await (service as any).listMessages(
+      active.id,
+      { id: 'user-fam-1', role: 'FAMILY_REP' },
+      undefined,
+      30,
+      'conv-old',
+    );
+    expect(famOldRead.conversation.conversationId).toBe('conv-old');
+    expect(famOldRead.conversation.canSend).toBe(false);
+
+    // Khi hợp đồng EXPIRED, BS cũ mất quyền xem cả hội thoại cũ
+    repository.findContractContextById.mockResolvedValue(
+      makeContract({
+        contractStatus: 'EXPIRED',
+        doctorId: 'doc-new',
+        doctorUserId: 'user-doc-new',
+      }),
+    );
+    await expect(
+      (service as any).listMessages(
+        active.id,
+        { id: 'user-doc-old', role: 'DOCTOR' },
+        undefined,
+        30,
+        'conv-old',
+      ),
+    ).rejects.toThrow(ForbiddenException);
+  });
 });

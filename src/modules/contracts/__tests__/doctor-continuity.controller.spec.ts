@@ -162,7 +162,7 @@ describe('DoctorContinuityController & Active Contract Assign Guard', () => {
       expect.objectContaining({
         where: {
           contractId: 'contract-1',
-          status: 'PENDING_DOCTOR_ACCEPT',
+          status: { in: ['PENDING_DOCTOR_ACCEPT', 'PENDING_FAMILY_CONSENT'] },
           proposedDoctor: { userId: 'candidate-doc-user' },
         },
       }),

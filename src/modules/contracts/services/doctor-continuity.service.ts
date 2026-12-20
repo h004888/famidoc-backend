@@ -31,12 +31,17 @@ import type {
   CloseIncidentDoctorResumedDto,
   DoctorHandoverDecisionDto,
   EscalateIncidentDto,
+  FamilyIncidentChoiceDto,
   FamilyReplacementDecisionDto,
   ProposeReplacementDoctorDto,
   TerminateIncidentContractDto,
   WithdrawReplacementProposalDto,
 } from '../dtos/doctor-continuity-decision.dto';
-import type { ListDoctorIncidentsQueryDto } from '../dtos/list-doctor-incidents-query.dto';
+import {
+  OPEN_INCIDENT_STATUSES,
+  type ListDoctorIncidentsQueryDto,
+} from '../dtos/list-doctor-incidents-query.dto';
+export { OPEN_INCIDENT_STATUSES };
 import type {
   ReportDoctorIncidentDto,
   UpdateDoctorAvailabilityDto,
@@ -55,12 +60,9 @@ import { BaseApiException } from '../../../core/exceptions/api.exception';
 import { PrismaContractsSession } from '../repositories/impl/contracts.repository.impl';
 import { terminateContractInSession } from '../utils/contract-termination.util';
 
-const OPEN_INCIDENT_STATUSES = [
-  'OPEN',
-  'PENDING_DOCTOR_ACCEPT',
-  'PENDING_FAMILY_CONSENT',
-  'ESCALATED_NO_REPLACEMENT',
-] as const;
+export const FAMILY_CHOICE_WINDOW_HOURS = 24;
+export const FAMILY_CHOICE_REMINDER_HOURS = 6;
+export const FACILITY_DEFAULT_SLA_HOURS = 48;
 
 /** Trạng thái còn chờ CSYT/bác sĩ xử lý nên SLA vẫn tính. */
 export const SLA_TRACKED_STATUSES = ['OPEN', 'PENDING_DOCTOR_ACCEPT'] as const;
@@ -192,9 +194,18 @@ export class DoctorContinuityService {
     }
 
     const now = new Date();
-    // Chỉ Quản trị viên được đặt SLA khác mặc định.
-    const slaHours = actor.role === 'ADMIN' ? (dto.slaHours ?? 48) : 48;
-    const slaDeadlineAt = new Date(now.getTime() + slaHours * 3_600_000);
+    // SLA 48h của CSYT bắt đầu tính khi gia đình chọn đợi CSYT (hoặc hết 24h tự chuyển).
+    // Tại thời điểm báo sự cố, khởi tạo familyChoiceDeadlineAt = now + 24h.
+    const slaHours =
+      actor.role === 'ADMIN'
+        ? (dto.slaHours ?? FACILITY_DEFAULT_SLA_HOURS)
+        : FACILITY_DEFAULT_SLA_HOURS;
+    const familyChoiceDeadlineAt = new Date(
+      now.getTime() + FAMILY_CHOICE_WINDOW_HOURS * 3_600_000,
+    );
+    const slaDeadlineAt = new Date(
+      now.getTime() + (FAMILY_CHOICE_WINDOW_HOURS + slaHours) * 3_600_000,
+    );
 
     return this.prisma.$transaction(async (tx) => {
       const doctor = await this.resolveTargetDoctorForReport(
@@ -349,7 +360,8 @@ export class DoctorContinuityService {
                 reasonCategory: dto.reasonCategory as any,
                 reasonDetail: dto.reasonDetail,
                 evidenceNote: normalizedEvidenceNote,
-                status: 'OPEN',
+                status: 'AWAITING_FAMILY_CHOICE',
+                familyChoiceDeadlineAt,
                 slaDeadlineAt,
                 proposalHistory: [
                   {
@@ -359,6 +371,7 @@ export class DoctorContinuityService {
                     reasonCategory: dto.reasonCategory,
                     reasonDetail: dto.reasonDetail,
                     evidenceNote: normalizedEvidenceNote,
+                    familyChoiceDeadlineAt: familyChoiceDeadlineAt.toISOString(),
                     at: now.toISOString(),
                   },
                 ] as unknown as Prisma.InputJsonValue,
@@ -392,8 +405,8 @@ export class DoctorContinuityService {
         await this.createNotifications(tx, [
           {
             userId: contract.familyUnit.representativeUserId,
-            title: 'Thông báo sự cố gián đoạn bác sĩ phụ trách',
-            content: `Bác sĩ ${doctor.doctorName} phụ trách hợp đồng ${contract.contractNumber} gặp sự cố bất khả kháng. Cơ sở y tế ${contract.facility.facilityName} đang khẩn trương bố trí bác sĩ thay thế tương đương và xin sự đồng thuận của gia đình trong vòng ${slaHours} giờ. Các lịch hẹn sắp tới sẽ được sắp xếp lại khi có bác sĩ thay thế. Toàn bộ hồ sơ bệnh án của gia đình vẫn được bảo toàn nguyên vẹn.`,
+            title: 'Thông báo sự cố gián đoạn bác sĩ — Vui lòng chọn hướng xử lý',
+            content: `Bác sĩ ${doctor.doctorName} phụ trách hợp đồng ${contract.contractNumber} gặp sự cố bất khả kháng. Gia đình vui lòng chọn trong vòng ${FAMILY_CHOICE_WINDOW_HOURS} giờ: (1) Đợi Cơ sở y tế ${contract.facility.facilityName} đề xuất bác sĩ thay thế, hoặc (2) Hủy hợp đồng. Sau ${FAMILY_CHOICE_WINDOW_HOURS} giờ nếu gia đình chưa chọn, hệ thống sẽ tự động chuyển yêu cầu sang Cơ sở y tế để tìm bác sĩ thay thế. Các lịch hẹn sắp tới sẽ được sắp xếp lại khi có bác sĩ thay thế.`,
             type: 'DOCTOR_INCIDENT_REPORTED',
             referenceId: incident.id,
           },
@@ -693,41 +706,24 @@ export class DoctorContinuityService {
       },
     });
 
-    const conflictEncounterIds = new Set<string>();
-    if (
+    const conflictEncounters =
       incident.proposedDoctorId &&
       ['PENDING_DOCTOR_ACCEPT', 'PENDING_FAMILY_CONSENT'].includes(
         incident.status,
       ) &&
       upcomingEncounters.length > 0
-    ) {
-      const from = formatDateIso(upcomingEncounters[0].scheduledDate);
-      const to = formatDateIso(
-        upcomingEncounters[upcomingEncounters.length - 1].scheduledDate,
-      );
-      const occupied = await this.slotLedger.listOccupied(
-        this.prisma as unknown as Prisma.TransactionClient,
-        incident.proposedDoctorId,
-        from,
-        to,
-        { excludeContractId: incident.contractId },
-      );
-      const occupiedKeys = new Set(
-        occupied.map((slot) => `${slot.date}|${slot.slotWindow}`),
-      );
-      for (const enc of upcomingEncounters) {
-        const key = `${formatDateIso(enc.scheduledDate)}|${inferSlotWindow(
-          enc.slotWindow,
-          enc.scheduledTime,
-        )}`;
-        if (occupiedKeys.has(key)) {
-          conflictEncounterIds.add(enc.id);
-        }
-      }
-    }
+        ? await this.computeConflictEncounters(
+            this.prisma as unknown as Prisma.TransactionClient,
+            incident.proposedDoctorId,
+            incident.contractId,
+            upcomingEncounters,
+          )
+        : [];
+    const conflictEncounterIds = new Set(conflictEncounters.map((c) => c.id));
 
     return {
       ...this.serializeIncident(incident, new Date()),
+      conflictEncounters,
       upcomingEncounters: upcomingEncounters.map((enc) => ({
         id: enc.id,
         encounterType: enc.encounterType,
@@ -805,7 +801,7 @@ export class DoctorContinuityService {
       doctors.map((d) => d.id),
     );
 
-    const rawUpcomingEncounters = await this.prisma.encounter.findMany({
+    const upcomingEncounters = await this.prisma.encounter.findMany({
       where: {
         contractId: incident.contractId,
         scheduledDate: { gte: today },
@@ -814,6 +810,7 @@ export class DoctorContinuityService {
       orderBy: [{ scheduledDate: 'asc' }, { scheduledTime: 'asc' }],
       select: {
         id: true,
+        encounterType: true,
         scheduledDate: true,
         scheduledTime: true,
         slotWindow: true,
@@ -821,22 +818,6 @@ export class DoctorContinuityService {
         cancelReason: true,
       },
     });
-    const upcomingEncounters = await this.filterSlotHoldingEncounters(
-      this.prisma,
-      incident.contractId,
-      incident.originalDoctorId,
-      rawUpcomingEncounters,
-    );
-
-    const dateRange =
-      upcomingEncounters.length > 0
-        ? {
-            from: formatDateIso(upcomingEncounters[0].scheduledDate),
-            to: formatDateIso(
-              upcomingEncounters[upcomingEncounters.length - 1].scheduledDate,
-            ),
-          }
-        : null;
 
     const origTierRank =
       CLINICAL_TIER_RANK[incident.originalDoctor.clinicalTier] ?? 2;
@@ -851,29 +832,16 @@ export class DoctorContinuityService {
       );
       if (quota.isQuotaFull) continue;
 
-      let conflictDates: string[] = [];
-      if (dateRange) {
-        const occupied = await this.slotLedger.listOccupied(
-          this.prisma as unknown as Prisma.TransactionClient,
-          doc.id,
-          dateRange.from,
-          dateRange.to,
-          { excludeContractId: incident.contractId },
-        );
-        const occupiedKeys = new Set(
-          occupied.map((s) => `${s.date}|${s.slotWindow}`),
-        );
-        conflictDates = upcomingEncounters
-          .filter((enc) =>
-            occupiedKeys.has(
-              `${formatDateIso(enc.scheduledDate)}|${inferSlotWindow(
-                enc.slotWindow,
-                enc.scheduledTime,
-              )}`,
-            ),
-          )
-          .map((enc) => formatDateIso(enc.scheduledDate));
-      }
+      const conflictEncounters =
+        upcomingEncounters.length > 0
+          ? await this.computeConflictEncounters(
+              this.prisma as unknown as Prisma.TransactionClient,
+              doc.id,
+              incident.contractId,
+              upcomingEncounters,
+            )
+          : [];
+      const conflictDates = conflictEncounters.map((enc) => enc.scheduledDate);
 
       const tierRank = CLINICAL_TIER_RANK[doc.clinicalTier] ?? 2;
       eligible.push({
@@ -892,6 +860,7 @@ export class DoctorContinuityService {
         isTierEquivalentOrHigher: tierRank >= origTierRank,
         conflictCount: conflictDates.length,
         conflictDates,
+        conflictEncounters,
         totalFutureEncounters: upcomingEncounters.length,
       });
     }
@@ -952,6 +921,11 @@ export class DoctorContinuityService {
       ) {
         throw new ForbiddenException(
           'Bạn không có quyền đề xuất bác sĩ thay thế cho hợp đồng của cơ sở y tế khác',
+        );
+      }
+      if (incident.status === 'AWAITING_FAMILY_CHOICE') {
+        throw new ConflictException(
+          'Gia đình chưa chọn hướng xử lý sự cố (đợi CSYT hay hủy hợp đồng), chưa thể đề xuất bác sĩ thay thế',
         );
       }
       if (
@@ -1184,21 +1158,34 @@ export class DoctorContinuityService {
         include: this.incidentInclude(),
       });
 
+      const adminUsers = await tx.user.findMany({
+        where: { role: 'ADMIN', status: 'ACTIVE' },
+        select: { id: true },
+      });
+
+      const proposedDoctorName = incident.proposedDoctor.doctorName;
       await this.createNotifications(tx, [
         {
           userId: incident.contract.familyUnit.representativeUserId,
           title: 'Mời xác nhận đồng thuận bác sĩ thay thế',
-          content: `Cơ sở y tế ${incident.facility.facilityName} đề xuất bác sĩ ${incident.proposedDoctor.doctorName} (${incident.proposedDoctor.specialty}) tiếp nhận phụ trách hợp đồng ${incident.contract.contractNumber}. Bác sĩ đã sẵn sàng tiếp nhận; vui lòng xem hồ sơ bác sĩ và bấm Đồng ý hoặc Từ chối.`,
+          content: `Cơ sở y tế ${incident.facility.facilityName} đề xuất bác sĩ ${proposedDoctorName} (${incident.proposedDoctor.specialty}) tiếp nhận phụ trách hợp đồng ${incident.contract.contractNumber}. Bác sĩ đã sẵn sàng tiếp nhận; vui lòng xem hồ sơ bác sĩ và bấm Đồng ý hoặc Từ chối.`,
           type: 'DOCTOR_REPLACEMENT_AWAITING_FAMILY',
           referenceId: incident.id,
         },
         {
           userId: incident.facility.userId,
           title: 'Bác sĩ thay thế đã chấp nhận bàn giao — Chờ Gia đình đồng ý',
-          content: `Bác sĩ ${incident.proposedDoctor.doctorName} đã chấp nhận tiếp nhận hợp đồng ${incident.contract.contractNumber}. Hệ thống đã gửi đề xuất sang Đại diện hộ gia đình xác nhận.`,
+          content: `Bác sĩ ${proposedDoctorName} đã chấp nhận tiếp nhận hợp đồng ${incident.contract.contractNumber}. Hệ thống đã gửi đề xuất sang Đại diện hộ gia đình xác nhận.`,
           type: 'DOCTOR_REPLACEMENT_AWAITING_FAMILY',
           referenceId: incident.id,
         },
+        ...adminUsers.map((admin) => ({
+          userId: admin.id,
+          title: 'Bác sĩ thay thế đã chấp nhận bàn giao — Chờ Gia đình đồng ý',
+          content: `Hợp đồng ${incident.contract.contractNumber}: Bác sĩ ${proposedDoctorName} đã đồng ý nhận bàn giao. Đang chờ Gia đình xác nhận.`,
+          type: 'DOCTOR_REPLACEMENT_AWAITING_FAMILY',
+          referenceId: incident.id,
+        })),
       ]);
 
       await tx.auditLog.create({
@@ -1216,6 +1203,179 @@ export class DoctorContinuityService {
       });
 
       return this.serializeIncident(updated, now);
+    });
+  }
+
+  async submitFamilyIncidentChoice(
+    actor: AuthenticatedUser,
+    incidentId: string,
+    dto: FamilyIncidentChoiceDto,
+    clientIp = 'unknown',
+  ) {
+    if (actor.role !== 'FAMILY_REP') {
+      throw new ForbiddenException(
+        'Chỉ Đại diện hộ gia đình (Bên A) mới có quyền chọn hướng xử lý sự cố',
+      );
+    }
+
+    const now = new Date();
+    const normalizedReason =
+      typeof dto.reason === 'string' ? dto.reason.trim() || null : null;
+
+    return this.prisma.$transaction(async (tx) => {
+      if (typeof tx.$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM doctor_continuity_incidents WHERE id=${incidentId}::uuid FOR UPDATE`;
+      }
+      const incident = await tx.doctorContinuityIncident.findUnique({
+        where: { id: incidentId },
+        include: {
+          contract: {
+            include: {
+              familyUnit: { select: { id: true, representativeUserId: true } },
+            },
+          },
+          facility: { select: { id: true, userId: true, facilityName: true } },
+          originalDoctor: {
+            select: {
+              id: true,
+              userId: true,
+              doctorName: true,
+              specialty: true,
+            },
+          },
+          proposedDoctor: {
+            select: {
+              id: true,
+              userId: true,
+              doctorName: true,
+              specialty: true,
+            },
+          },
+        },
+      });
+      if (!incident) {
+        throw new NotFoundException(
+          'Không tìm thấy hồ sơ sự cố gián đoạn bác sĩ',
+        );
+      }
+      if (incident.contract.familyUnit.representativeUserId !== actor.id) {
+        throw new ForbiddenException(
+          'Bạn không phải đại diện hộ gia đình của hợp đồng này',
+        );
+      }
+
+      if (dto.choice === 'WAIT_FACILITY') {
+        if (incident.status !== 'AWAITING_FAMILY_CHOICE') {
+          throw new ConflictException(
+            'Hồ sơ sự cố không đang ở bước chờ gia đình chọn hướng xử lý',
+          );
+        }
+        const slaDeadlineAt = new Date(
+          now.getTime() + FACILITY_DEFAULT_SLA_HOURS * 3_600_000,
+        );
+        const updated = await tx.doctorContinuityIncident.update({
+          where: { id: incident.id },
+          data: {
+            status: 'OPEN',
+            familyChoice: 'WAIT_FACILITY',
+            familyChosenAt: now,
+            slaDeadlineAt,
+            proposalHistory: appendHistory(incident.proposalHistory, {
+              type: 'FAMILY_CHOSE_WAIT_FACILITY',
+              actorUserId: actor.id,
+              slaDeadlineAt: slaDeadlineAt.toISOString(),
+              at: now.toISOString(),
+            }),
+          },
+          include: this.incidentInclude(),
+        });
+
+        await this.notifyFacilityAndAdminsFamilyWaiting(tx, incident, now);
+
+        await tx.auditLog.create({
+          data: {
+            actorUserId: actor.id,
+            action: 'FAMILY_CHOSE_WAIT_FACILITY',
+            resourceName: 'doctor_continuity_incidents',
+            resourceId: incident.id,
+            clientIp,
+            details: {
+              contractId: incident.contractId,
+              slaDeadlineAt: slaDeadlineAt.toISOString(),
+            } as unknown as Prisma.InputJsonValue,
+          },
+        });
+
+        return this.serializeIncident(updated, now);
+      }
+
+      // choice === 'TERMINATE': cho phép hủy ở mọi trạng thái trước khi hoàn tất thay thế
+      const cancellableStatuses = [
+        'AWAITING_FAMILY_CHOICE',
+        'OPEN',
+        'PENDING_DOCTOR_ACCEPT',
+        'PENDING_FAMILY_CONSENT',
+      ];
+      if (!cancellableStatuses.includes(incident.status)) {
+        throw new ConflictException(
+          'Hồ sơ sự cố đã đóng hoặc đã hoàn tất thay thế nên không thể hủy hợp đồng tại bước này',
+        );
+      }
+      if (!normalizedReason) {
+        throw new BadRequestException('Vui lòng nêu lý do hủy hợp đồng');
+      }
+
+      const withdrawnDoctorId = incident.proposedDoctorId ?? null;
+      const withdrawnDoctorName = incident.proposedDoctor?.doctorName ?? null;
+      const terminated = await this.terminateContractForIncident(tx, {
+        actor,
+        incident,
+        reason: normalizedReason,
+        historyType: 'FAMILY_REJECTED_AND_TERMINATED',
+        historyExtra: {
+          previousStatus: incident.status,
+          autoWithdrawnDoctorId: withdrawnDoctorId,
+          autoWithdrawnDoctorName: withdrawnDoctorName,
+        },
+        incidentData: {
+          proposedDoctorId: null,
+          proposedByUserId: null,
+          proposedAt: null,
+          doctorAcceptedAt: null,
+          doctorAcceptNote: null,
+          familyTermsHash: null,
+          familyChoice: 'TERMINATE',
+          familyChosenAt: incident.familyChosenAt ?? now,
+          familyDecidedAt: now,
+          familyDecisionNote: normalizedReason,
+        },
+        now,
+      });
+
+      await this.notifyFamilyTerminatedContract(
+        tx,
+        incident,
+        normalizedReason,
+        Boolean(withdrawnDoctorId),
+      );
+
+      await tx.auditLog.create({
+        data: {
+          actorUserId: actor.id,
+          action: 'FAMILY_TERMINATED_FROM_INCIDENT',
+          resourceName: 'doctor_continuity_incidents',
+          resourceId: incident.id,
+          clientIp,
+          details: {
+            contractId: incident.contractId,
+            previousStatus: incident.status,
+            autoWithdrawnDoctorId: withdrawnDoctorId,
+            reason: normalizedReason,
+          } as unknown as Prisma.InputJsonValue,
+        },
+      });
+
+      return this.serializeIncident(terminated, now);
     });
   }
 
@@ -1307,26 +1467,11 @@ export class DoctorContinuityService {
           now,
         });
 
-        const adminUsers = await tx.user.findMany({
-          where: { role: 'ADMIN', status: 'ACTIVE' },
-          select: { id: true },
-        });
-        const content = `Gia đình đã từ chối bác sĩ thay thế và chấm dứt hợp đồng ${incident.contract.contractNumber}. Lý do: ${normalizedFamilyReason}. Các lịch hẹn sắp tới của hợp đồng đã được hủy.`;
-        const recipients = [
-          incident.facility.userId,
-          ...adminUsers.map((admin) => admin.id),
-          incident.originalDoctor.userId,
-          ...(incident.proposedDoctor ? [incident.proposedDoctor.userId] : []),
-        ];
-        await this.createNotifications(
+        await this.notifyFamilyTerminatedContract(
           tx,
-          recipients.map((userId) => ({
-            userId,
-            title: 'Gia đình đã chấm dứt hợp đồng từ hồ sơ sự cố bác sĩ',
-            content,
-            type: 'DOCTOR_INCIDENT_CONTRACT_TERMINATED',
-            referenceId: incident.id,
-          })),
+          incident,
+          normalizedFamilyReason,
+          Boolean(incident.proposedDoctor),
         );
 
         await tx.auditLog.create({
@@ -1348,6 +1493,7 @@ export class DoctorContinuityService {
       }
 
       if (dto.decision === 'REJECT') {
+        const nextRejectCount = (incident.familyRejectCount ?? 0) + 1;
         const updated = await tx.doctorContinuityIncident.update({
           where: { id: incident.id },
           data: {
@@ -1359,6 +1505,7 @@ export class DoctorContinuityService {
             familyTermsHash: null,
             familyDecidedAt: now,
             familyDecisionNote: normalizedFamilyReason,
+            familyRejectCount: nextRejectCount,
             status: 'OPEN',
             proposalHistory: appendHistory(incident.proposalHistory, {
               type: 'FAMILY_REJECTED_REPLACEMENT',
@@ -1366,6 +1513,7 @@ export class DoctorContinuityService {
               rejectedDoctorId: incident.proposedDoctorId,
               rejectedDoctorName: incident.proposedDoctor?.doctorName ?? null,
               reason: normalizedFamilyReason,
+              rejectCount: nextRejectCount,
               nextStatus: 'OPEN',
               at: now.toISOString(),
             }),
@@ -1390,8 +1538,14 @@ export class DoctorContinuityService {
           },
           ...adminUsers.map((admin) => ({
             userId: admin.id,
-            title: 'Gia đình yêu cầu đề xuất bác sĩ thay thế khác',
-            content: `Hợp đồng ${incident.contract.contractNumber}: Gia đình từ chối bác sĩ đề xuất${reasonClause}. Đang chờ CSYT đề xuất bác sĩ thay thế.`,
+            title:
+              nextRejectCount >= 3
+                ? `Cảnh báo: Gia đình từ chối bác sĩ thay thế lần ${nextRejectCount}`
+                : 'Gia đình yêu cầu đề xuất bác sĩ thay thế khác',
+            content:
+              nextRejectCount >= 3
+                ? `Hợp đồng ${incident.contract.contractNumber}: Gia đình đã từ chối bác sĩ thay thế lần thứ ${nextRejectCount}${reasonClause}. Quản trị viên cần phối hợp hỗ trợ trực tiếp.`
+                : `Hợp đồng ${incident.contract.contractNumber}: Gia đình từ chối bác sĩ đề xuất${reasonClause}. Đang chờ CSYT đề xuất bác sĩ thay thế.`,
             type: 'DOCTOR_REPLACEMENT_REJECTED_BY_FAMILY',
             referenceId: incident.id,
           })),
@@ -1460,6 +1614,42 @@ export class DoctorContinuityService {
         where: { id: incident.contractId },
         data: { doctorId: replacementDoctor.id },
       });
+
+      // Tách hội thoại chăm sóc khi thay thế bác sĩ do sự cố:
+      // khóa hội thoại cũ (chỉ đọc cho gia đình và bác sĩ cũ), mở hội thoại mới cho bác sĩ thay thế.
+      if (tx.careConversation?.updateMany) {
+        await tx.careConversation.updateMany({
+          where: {
+            contractId: incident.contractId,
+            doctorId: incident.originalDoctorId,
+            isReadOnly: false,
+          },
+          data: {
+            isReadOnly: true,
+            closedAt: now,
+          },
+        });
+      }
+      if (tx.careConversation?.upsert) {
+        await tx.careConversation.upsert({
+          where: {
+            contractId_doctorId: {
+              contractId: incident.contractId,
+              doctorId: replacementDoctor.id,
+            },
+          },
+          create: {
+            contractId: incident.contractId,
+            familyId: incident.contract.familyUnit.id,
+            doctorId: replacementDoctor.id,
+            isReadOnly: false,
+          },
+          update: {
+            isReadOnly: false,
+            closedAt: null,
+          },
+        });
+      }
 
       const [oldDoctorActiveCount, newDoctorActiveCount] = await Promise.all([
         tx.medicalContract.count({
@@ -1677,16 +1867,18 @@ export class DoctorContinuityService {
       'contractId' in result &&
       typeof (result as { contractId?: unknown }).contractId === 'string'
     ) {
+      const replacementDoctorObj = (
+        result as {
+          replacementDoctor?: { id?: string | null; doctorName?: string | null } | null;
+        }
+      ).replacementDoctor;
       const replacementName =
-        (
-          result as {
-            replacementDoctor?: { doctorName?: string | null } | null;
-          }
-        ).replacementDoctor?.doctorName?.trim() || 'bác sĩ mới';
+        replacementDoctorObj?.doctorName?.trim() || 'bác sĩ mới';
       try {
         await this.careChatService.appendSystemMessage(
           (result as { contractId: string }).contractId,
-          `Bác sĩ phụ trách đã được chuyển sang ${replacementName}. Toàn bộ lịch sử trò chuyện trước đó được giữ nguyên.`,
+          `Bác sĩ phụ trách đã được chuyển sang ${replacementName}. Cuộc trò chuyện trước đây với bác sĩ cũ được lưu riêng ở chế độ chỉ đọc.`,
+          replacementDoctorObj?.id ?? undefined,
         );
       } catch {
         // Giữ nguyên kết quả bàn giao bác sĩ ngay cả khi ghi system message chat thất bại.
@@ -2044,9 +2236,12 @@ export class DoctorContinuityService {
         );
       }
       if (
-        !['OPEN', 'PENDING_DOCTOR_ACCEPT', 'ESCALATED_NO_REPLACEMENT'].includes(
-          incident.status,
-        )
+        ![
+          'AWAITING_FAMILY_CHOICE',
+          'OPEN',
+          'PENDING_DOCTOR_ACCEPT',
+          'ESCALATED_NO_REPLACEMENT',
+        ].includes(incident.status)
       ) {
         throw this.incidentInvalidStatus(
           incident.status === 'PENDING_FAMILY_CONSENT'
@@ -2265,6 +2460,61 @@ export class DoctorContinuityService {
       now: Date;
     },
   ) {
+    const pastDueEncounters =
+      (await tx.encounter.findMany({
+        where: {
+          contractId: params.contractId,
+          scheduledDate: { lt: params.today },
+          encounterStatus: { in: [...FUTURE_TRANSFERABLE_STATUSES] },
+        },
+        select: {
+          id: true,
+          encounterType: true,
+          encounterStatus: true,
+          scheduledDate: true,
+        },
+      })) ?? [];
+    let refundedHomeVisits = 0;
+    let refundedTelehealth = 0;
+    if (pastDueEncounters.length > 0) {
+      const pastIds = pastDueEncounters.map((e) => e.id);
+      await tx.encounter.updateMany({
+        where: { id: { in: pastIds } },
+        data: {
+          encounterStatus: 'CANCELLED',
+          cancelReason:
+            'Tự động hủy do đã qua ngày hẹn trong thời gian chờ thay thế bác sĩ; đã hoàn lượt vào gói.',
+          needsReschedule: false,
+          rescheduleNotice: null,
+        },
+      });
+      if (tx.doctorSlotBooking?.deleteMany) {
+        await tx.doctorSlotBooking.deleteMany({
+          where: { encounterId: { in: pastIds } },
+        });
+      }
+      for (const enc of pastDueEncounters) {
+        if (enc.encounterType === 'HOME_VISIT') refundedHomeVisits += 1;
+        else if (enc.encounterType === 'TELEHEALTH') refundedTelehealth += 1;
+      }
+      if (
+        (refundedHomeVisits > 0 || refundedTelehealth > 0) &&
+        tx.medicalContract?.update
+      ) {
+        await tx.medicalContract.update({
+          where: { id: params.contractId },
+          data: {
+            ...(refundedHomeVisits > 0
+              ? { remainingHomeVisits: { increment: refundedHomeVisits } }
+              : {}),
+            ...(refundedTelehealth > 0
+              ? { remainingTelehealth: { increment: refundedTelehealth } }
+              : {}),
+          },
+        });
+      }
+    }
+
     const futureEncounters = await tx.encounter.findMany({
       where: {
         contractId: params.contractId,
@@ -2331,9 +2581,29 @@ export class DoctorContinuityService {
       },
     );
 
-    if (transferResult.conflictEncounterIds.length > 0) {
+    const slotHoldingIds = new Set(slotTransferEncounters.map((e) => e.id));
+    const nonHoldingFutureEncounters = futureEncounters.filter(
+      (enc) => !slotHoldingIds.has(enc.id),
+    );
+    const nonHoldingConflicts =
+      nonHoldingFutureEncounters.length > 0
+        ? await this.computeConflictEncounters(
+            tx,
+            params.toDoctorId,
+            params.contractId,
+            nonHoldingFutureEncounters,
+          )
+        : [];
+    const allConflictIds = Array.from(
+      new Set([
+        ...transferResult.conflictEncounterIds,
+        ...nonHoldingConflicts.map((enc) => enc.id),
+      ]),
+    );
+
+    if (allConflictIds.length > 0) {
       await tx.encounter.updateMany({
-        where: { id: { in: transferResult.conflictEncounterIds } },
+        where: { id: { in: allConflictIds } },
         data: {
           needsReschedule: true,
           rescheduleNotice:
@@ -2343,11 +2613,14 @@ export class DoctorContinuityService {
     }
 
     return {
-      totalFutureEncounters: slotTransferEncounters.length,
+      totalFutureEncounters: futureEncounters.length,
       transferredCount: transferResult.transferredEncounterIds.length,
-      conflictCount: transferResult.conflictEncounterIds.length,
+      conflictCount: allConflictIds.length,
       transferredEncounterIds: transferResult.transferredEncounterIds,
-      conflictEncounterIds: transferResult.conflictEncounterIds,
+      conflictEncounterIds: allConflictIds,
+      expiredCancelledCount: pastDueEncounters.length,
+      refundedHomeVisits,
+      refundedTelehealth,
     };
   }
 
@@ -2605,6 +2878,127 @@ export class DoctorContinuityService {
           }
         : null,
     };
+  }
+
+  private async computeConflictEncounters<
+    T extends {
+      id: string;
+      encounterType: string;
+      encounterStatus: string;
+      scheduledDate: Date;
+      scheduledTime: Date | null;
+      slotWindow: string | null;
+    },
+  >(
+    client: Prisma.TransactionClient,
+    candidateDoctorId: string,
+    contractId: string,
+    encounters: T[],
+  ) {
+    if (encounters.length === 0 || !this.slotLedger?.listOccupied) return [];
+    const sortedDates = encounters
+      .map((e) => formatDateIso(e.scheduledDate))
+      .sort();
+    const from = sortedDates[0];
+    const to = sortedDates[sortedDates.length - 1];
+    const occupied = await this.slotLedger.listOccupied(
+      client,
+      candidateDoctorId,
+      from,
+      to,
+      { excludeContractId: contractId },
+    );
+    const occupiedKeys = new Set(
+      occupied.map((slot) => `${slot.date}|${slot.slotWindow}`),
+    );
+    return encounters
+      .filter((enc) =>
+        occupiedKeys.has(
+          `${formatDateIso(enc.scheduledDate)}|${inferSlotWindow(
+            enc.slotWindow,
+            enc.scheduledTime,
+          )}`,
+        ),
+      )
+      .map((enc) => ({
+        id: enc.id,
+        scheduledDate: formatDateIso(enc.scheduledDate),
+        slotWindow: inferSlotWindow(enc.slotWindow, enc.scheduledTime),
+        encounterType: enc.encounterType,
+        encounterStatus: enc.encounterStatus,
+      }));
+  }
+
+  private async notifyFacilityAndAdminsFamilyWaiting(
+    tx: Prisma.TransactionClient,
+    incident: {
+      id: string;
+      contract: { contractNumber: string };
+      facility: { userId: string };
+    },
+    now: Date,
+  ) {
+    const adminUsers = await tx.user.findMany({
+      where: { role: 'ADMIN', status: 'ACTIVE' },
+      select: { id: true },
+    });
+    const deadlineText = new Date(
+      now.getTime() + FACILITY_DEFAULT_SLA_HOURS * 3_600_000,
+    ).toLocaleString('vi-VN');
+    await this.createNotifications(tx, [
+      {
+        userId: incident.facility.userId,
+        title: 'Gia đình yêu cầu đề xuất bác sĩ thay thế',
+        content: `Hợp đồng ${incident.contract.contractNumber}: Gia đình đã chọn đợi CSYT bố trí bác sĩ thay thế. Vui lòng đề xuất bác sĩ phù hợp trong vòng ${FACILITY_DEFAULT_SLA_HOURS} giờ (hạn: ${deadlineText}).`,
+        type: 'DOCTOR_INCIDENT_FAMILY_WAIT',
+        referenceId: incident.id,
+      },
+      ...adminUsers.map((admin) => ({
+        userId: admin.id,
+        title: 'Gia đình đã chọn đợi CSYT bố trí bác sĩ thay thế',
+        content: `Hợp đồng ${incident.contract.contractNumber} đã chuyển sang OPEN; SLA ${FACILITY_DEFAULT_SLA_HOURS} giờ bắt đầu tính.`,
+        type: 'DOCTOR_INCIDENT_FAMILY_WAIT',
+        referenceId: incident.id,
+      })),
+    ]);
+  }
+
+  private async notifyFamilyTerminatedContract(
+    tx: Prisma.TransactionClient,
+    incident: {
+      id: string;
+      contract: { contractNumber: string };
+      facility: { userId: string };
+      originalDoctor: { userId: string };
+      proposedDoctor?: { userId: string } | null;
+    },
+    reason: string,
+    hasWithdrawnProposal: boolean,
+  ) {
+    const adminUsers = await tx.user.findMany({
+      where: { role: 'ADMIN', status: 'ACTIVE' },
+      select: { id: true },
+    });
+    const proposalNote = hasWithdrawnProposal
+      ? ' Đề xuất bác sĩ thay thế đang chờ đã được hệ thống tự động rút lại.'
+      : '';
+    const content = `Gia đình đã chấm dứt hợp đồng ${incident.contract.contractNumber} từ hồ sơ sự cố bác sĩ. Lý do: ${reason}.${proposalNote} Các lịch hẹn sắp tới của hợp đồng đã được hủy.`;
+    const recipients = [
+      incident.facility.userId,
+      ...adminUsers.map((admin) => admin.id),
+      incident.originalDoctor.userId,
+      ...(incident.proposedDoctor ? [incident.proposedDoctor.userId] : []),
+    ];
+    await this.createNotifications(
+      tx,
+      recipients.map((userId) => ({
+        userId,
+        title: 'Gia đình đã chấm dứt hợp đồng từ hồ sơ sự cố bác sĩ',
+        content,
+        type: 'DOCTOR_INCIDENT_CONTRACT_TERMINATED',
+        referenceId: incident.id,
+      })),
+    );
   }
 
   private async createNotifications(

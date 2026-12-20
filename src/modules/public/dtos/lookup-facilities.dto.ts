@@ -1,16 +1,16 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { FacilityTier } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
-  IsEnum,
   IsInt,
+  IsNotEmpty,
   IsOptional,
   IsString,
   Max,
   MaxLength,
   Min,
 } from 'class-validator';
+import type { FacilityTier } from '../../pricing-policy/pricing-tiers';
 
 export class LookupHealthcareFacilitiesDto {
   @ApiPropertyOptional({
@@ -33,11 +33,13 @@ export class LookupHealthcareFacilitiesDto {
   city?: string;
 
   @ApiPropertyOptional({
-    enum: FacilityTier,
+    example: 'CENTRAL',
     description: 'Lọc theo hạng cơ sở y tế',
   })
   @IsOptional()
-  @IsEnum(FacilityTier)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
   facilityTier?: FacilityTier;
 
   @ApiPropertyOptional({

@@ -4,9 +4,11 @@ import {
   DoctorCredentialType,
   DoctorDegree,
   DoctorOnboardingStatus,
+} from '@prisma/client';
+import type {
   DoctorPriceGroup,
   FacilityTier,
-} from '@prisma/client';
+} from '../../pricing-policy/pricing-tiers';
 
 export class DoctorCredentialResponseDto {
   @ApiProperty({ example: '3fa85f64-5717-4562-b3fc-2c963f66afa6' })
@@ -159,13 +161,13 @@ export class DoctorResponseDto {
   } | null;
 
   @ApiPropertyOptional({
-    enum: DoctorPriceGroup,
+    example: 'BASIC',
     description: 'Nhóm trình độ có hiệu lực tính giá (văn bằng đã được nền tảng duyệt)',
   })
   doctorPriceGroup?: DoctorPriceGroup;
 
   @ApiPropertyOptional({
-    enum: FacilityTier,
+    example: 'STANDARD_CLINIC',
     description: 'Hạng CSYT có hiệu lực tính giá (đã được Admin xác nhận)',
   })
   facilityTier?: FacilityTier;

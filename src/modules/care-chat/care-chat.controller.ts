@@ -81,7 +81,7 @@ export class CareChatController {
 
   @Get('conversations/:contractId/messages')
   @ApiOperation({
-    summary: 'Lấy lịch sử tin nhắn phân trang cursor theo contractId',
+    summary: 'Lấy lịch sử tin nhắn phân trang cursor theo contractId (tùy chọn conversationId khi đã tách hội thoại)',
   })
   listMessages(
     @Param('contractId', ParseUUIDPipe) contractId: string,
@@ -93,6 +93,7 @@ export class CareChatController {
       req.user,
       query.cursor,
       query.limit ?? 30,
+      query.conversationId,
     );
   }
 
@@ -102,8 +103,14 @@ export class CareChatController {
     @Param('contractId', ParseUUIDPipe) contractId: string,
     @Req() req: { user: CareChatActor },
     @Body() dto: SendCareMessageDto,
+    @Query('conversationId') conversationId?: string,
   ) {
-    return this.careChatService.sendMessage(contractId, req.user, dto.content);
+    return this.careChatService.sendMessage(
+      contractId,
+      req.user,
+      dto.content,
+      conversationId,
+    );
   }
 
   @Post('conversations/:contractId/attachments')
@@ -119,12 +126,14 @@ export class CareChatController {
     @Req() req: { user: CareChatActor },
     @UploadedFile() file?: Express.Multer.File,
     @Body('caption') caption?: string,
+    @Query('conversationId') conversationId?: string,
   ) {
     return this.careChatService.uploadAttachment(
       contractId,
       req.user,
       file,
       caption,
+      conversationId,
     );
   }
 
@@ -135,11 +144,13 @@ export class CareChatController {
     @Param('messageId', ParseUUIDPipe) messageId: string,
     @Req() req: { user: CareChatActor },
     @Res() res: Response,
+    @Query('conversationId') conversationId?: string,
   ) {
     const result = await this.careChatService.downloadAttachment(
       contractId,
       messageId,
       req.user,
+      conversationId,
     );
     res.setHeader('Content-Type', result.mimeType);
     res.setHeader(
@@ -156,11 +167,13 @@ export class CareChatController {
     @Param('contractId', ParseUUIDPipe) contractId: string,
     @Req() req: { user: CareChatActor },
     @Body() dto: MarkCareConversationReadDto,
+    @Query('conversationId') conversationId?: string,
   ) {
     return this.careChatService.markAsRead(
       contractId,
       req.user,
       dto.lastReadMessageId,
+      conversationId,
     );
   }
 }

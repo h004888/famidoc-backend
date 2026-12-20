@@ -1,5 +1,6 @@
 import {
   computeProfileCompleteness,
+  isValidBloodType,
   isValidPatientFullName,
 } from '../utils/profile-completeness.util';
 
@@ -43,5 +44,21 @@ describe('isValidPatientFullName', () => {
 
   it('chấp nhận họ tên từ 5 đến 100 chữ cái và khoảng trắng', () => {
     expect(isValidPatientFullName('Nguyen Van A')).toBe(true);
+  });
+});
+
+describe('isValidBloodType', () => {
+  it('chấp nhận 8 nhóm máu chuẩn, rỗng và nhóm máu hiếm/tùy chỉnh 2-50 ký tự có chữ cái', () => {
+    expect(isValidBloodType('')).toBe(true);
+    expect(isValidBloodType('O+')).toBe(true);
+    expect(isValidBloodType('Rh null')).toBe(true);
+    expect(isValidBloodType('A chưa rõ Rh')).toBe(true);
+  });
+
+  it('từ chối nhóm máu rác không có chữ cái hoặc quá ngắn/quá dài', () => {
+    expect(isValidBloodType('-')).toBe(false);
+    expect(isValidBloodType('123')).toBe(false);
+    expect(isValidBloodType('X')).toBe(false);
+    expect(isValidBloodType('A'.repeat(51))).toBe(false);
   });
 });

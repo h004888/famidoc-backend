@@ -9,6 +9,8 @@ import {
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 
+import { IsValidBloodType } from '../../patients/dtos/create-patient.dto';
+
 export const ALLOWED_BLOOD_TYPES = [
   'A+',
   'A-',
@@ -70,10 +72,11 @@ export class UpdateProfileDto {
 
   @ApiPropertyOptional({
     description: 'Nhóm máu của chủ hộ',
-    enum: ALLOWED_BLOOD_TYPES,
   })
   @ValidateIf((_o, v) => v !== undefined && v !== '')
-  @IsIn(ALLOWED_BLOOD_TYPES, { message: 'Nhóm máu không hợp lệ.' })
+  @IsValidBloodType({
+    message: 'Nhóm máu không hợp lệ.',
+  })
   bloodType?: string;
 
   @ApiPropertyOptional({

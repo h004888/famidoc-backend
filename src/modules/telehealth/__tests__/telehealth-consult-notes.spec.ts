@@ -503,9 +503,14 @@ describe('TelehealthService - phòng Video, ghi chú bác sĩ & hoàn tất ca',
       expect(repo.completeTelehealthEncounter).not.toHaveBeenCalled();
     });
 
-    it('từ chối hoàn tất khi ca chưa bắt đầu', async () => {
+    it('từ chối hoàn tất khi ca chưa đến giờ mở phòng hoặc đã hủy', async () => {
+      const future = toVnDateAndTime(Date.now() + 2 * 60 * 60 * 1000);
       repo.findEncounterForTelehealth.mockResolvedValue(
-        buildEncounter({ encounterStatus: EncounterStatus.CONFIRMED }),
+        buildEncounter({
+          encounterStatus: EncounterStatus.CONFIRMED,
+          scheduledDate: future.date,
+          scheduledTime: future.time,
+        }),
       );
 
       const err = await service
@@ -516,6 +521,29 @@ describe('TelehealthService - phòng Video, ghi chú bác sĩ & hoàn tất ca',
       expect((err as BaseApiException).errorCode).toBe(
         TelehealthErrorCode.TELEHEALTH_COMPLETE_INVALID_STATUS,
       );
+    });
+
+    it('cho phép hoàn tất ca CONFIRMED khi đã đến giờ mở phòng (dù Video lỗi)', async () => {
+      const past = toVnDateAndTime(Date.now() - 10 * 60 * 1000);
+      repo.findEncounterForTelehealth.mockResolvedValue(
+        buildEncounter({
+          encounterStatus: EncounterStatus.CONFIRMED,
+          scheduledDate: past.date,
+          scheduledTime: past.time,
+          telehealthSession: null,
+        }),
+      );
+      repo.completeTelehealthEncounter.mockResolvedValue({
+        id: 'enc-1',
+        encounterStatus: 'COMPLETED',
+      });
+      repo.listConsultNotes.mockResolvedValue([]);
+
+      const res = await service.completeEncounter('enc-1', doctorActor, {
+        attendedPatientIds: ['patient-1'],
+      });
+      expect(res.encounterStatus).toBe('COMPLETED');
+      expect(repo.completeTelehealthEncounter).toHaveBeenCalled();
     });
   });
 

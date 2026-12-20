@@ -1,8 +1,10 @@
 import {
   DOCTOR_PRICE_GROUPS,
+  type DoctorPriceGroup,
   effectiveDoctorGroup,
   effectiveFacilityTier,
   FACILITY_TIERS,
+  type FacilityTier,
   groupRank,
 } from '../../pricing-policy/pricing-tiers';
 import {
@@ -29,8 +31,6 @@ import {
   DoctorClinicalTier,
   DoctorCredentialType,
   DoctorDegree,
-  DoctorPriceGroup,
-  FacilityTier,
   Prisma,
 } from '@prisma/client';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
@@ -924,10 +924,22 @@ export class DoctorMatchingService
     };
 
     // Hạng CSYT/trình độ gia đình chọn đã tính vào giá → điều kiện BẮT BUỘC, không nới lỏng.
+    let rankMap: Record<string, number> | undefined;
+    let eligibleDoctorGroups: string[] | undefined;
+    if (
+      dto.requestedDoctorGroup &&
+      typeof this.pricingPolicy?.getDoctorGroupRankMap === 'function'
+    ) {
+      rankMap = await this.pricingPolicy.getDoctorGroupRankMap();
+      const minRank = groupRank(dto.requestedDoctorGroup, rankMap);
+      eligibleDoctorGroups = Object.entries(rankMap)
+        .filter(([, r]) => r >= minRank)
+        .map(([code]) => code);
+    }
     const pricingTierWhere = buildDoctorTierWhere(
       dto.requestedFacilityTier,
       dto.requestedDoctorGroup,
-      { includeCatalog: true },
+      { includeCatalog: true, eligibleDoctorGroups, rankMap },
     );
     const specialtyWhere = buildSpecialtyWhere(dto.requestedSpecialtyId);
     const tier1Rows = await this.prisma.doctor.findMany({

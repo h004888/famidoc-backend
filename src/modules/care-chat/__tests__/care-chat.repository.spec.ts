@@ -27,8 +27,12 @@ describe('CareChatRepository', () => {
       },
       careConversation: {
         findMany: jest.fn(),
+        findFirst: jest.fn(),
+        findUnique: jest.fn(),
+        upsert: jest.fn(),
+        create: jest.fn(),
         update: jest.fn(),
-      },
+      } as any,
       $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prisma)),
     };
     repository = new CareChatRepository(prisma as unknown as PrismaService);
@@ -88,5 +92,33 @@ describe('CareChatRepository', () => {
 
     expect(map.get('contract-a')?.unreadCount).toBe(4);
     expect(prisma.careMessage.count).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses composite unique contractId_doctorId on upsertConversation and never findUnique({ where: { contractId } })', async () => {
+    const convApi = prisma.careConversation as any;
+    convApi.upsert.mockResolvedValue({
+      id: 'conv-new',
+      contractId: 'c-1',
+      doctorId: 'doc-new',
+    });
+
+    await (repository as any).upsertConversation('c-1', 'fam-1', 'doc-new');
+    expect(convApi.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { contractId_doctorId: { contractId: 'c-1', doctorId: 'doc-new' } },
+        create: expect.objectContaining({
+          contractId: 'c-1',
+          familyId: 'fam-1',
+          doctorId: 'doc-new',
+          isReadOnly: false,
+        }),
+      }),
+    );
+
+    convApi.findFirst.mockResolvedValue({ id: 'conv-new', contractId: 'c-1' });
+    await repository.findConversationByContractId('c-1');
+    expect(convApi.findUnique).not.toHaveBeenCalledWith({
+      where: { contractId: 'c-1' },
+    });
   });
 });

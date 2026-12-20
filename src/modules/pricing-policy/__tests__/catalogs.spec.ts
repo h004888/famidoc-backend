@@ -97,6 +97,7 @@ describe('PricingPolicyService.getCatalogs & DB-driven getPricingOptions', () =>
         id: 'ft-1',
         code: 'SPECIAL',
         nameVi: 'Bệnh viện Hạng Đặc biệt',
+        pricingTier: 'CENTRAL',
         sortOrder: 1,
       },
     ]);
@@ -129,6 +130,7 @@ describe('PricingPolicyService.getCatalogs & DB-driven getPricingOptions', () =>
         code: 'BS',
         nameVi: 'Bác sĩ Đa khoa',
         shortName: 'BS',
+        priceGroup: 'BASIC',
         sortOrder: 1,
       },
     ]);
@@ -138,6 +140,7 @@ describe('PricingPolicyService.getCatalogs & DB-driven getPricingOptions', () =>
         code: 'PGS',
         nameVi: 'Phó Giáo sư',
         shortName: 'PGS',
+        priceGroup: 'GROUP_3',
         sortOrder: 1,
       },
     ]);
@@ -189,10 +192,10 @@ describe('PricingPolicyService.getCatalogs & DB-driven getPricingOptions', () =>
 
     expect(prisma.$queryRaw).not.toHaveBeenCalled();
     expect(options.doctorGroups).toEqual([
-      { group: 'BASIC', label: 'Bác sĩ đa khoa (BS)' },
-      { group: 'GROUP_1', label: 'ThS / CKI / BS nội trú' },
-      { group: 'GROUP_2', label: 'CKII / Tiến sĩ' },
-      { group: 'GROUP_3', label: 'PGS / GS' },
+      { group: 'BASIC', label: 'Bác sĩ đa khoa (BS)', rankOrder: 1, isBase: true, sortOrder: 1, items: [] },
+      { group: 'GROUP_1', label: 'ThS / CKI / BS nội trú', rankOrder: 2, isBase: false, sortOrder: 2, items: [] },
+      { group: 'GROUP_2', label: 'CKII / Tiến sĩ', rankOrder: 3, isBase: false, sortOrder: 3, items: [] },
+      { group: 'GROUP_3', label: 'PGS / GS', rankOrder: 4, isBase: false, sortOrder: 4, items: [] },
     ]);
   });
 });

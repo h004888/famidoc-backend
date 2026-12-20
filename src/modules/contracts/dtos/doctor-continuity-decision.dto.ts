@@ -41,6 +41,45 @@ function isFamilyTerminate(obj: any): boolean {
   return obj.decision === 'REJECT' && obj.rejectAction === 'TERMINATE';
 }
 
+function isFamilyChoiceTerminate(obj: any): boolean {
+  return obj.choice === 'TERMINATE';
+}
+
+export class FamilyIncidentChoiceDto {
+  @ApiProperty({
+    enum: ['WAIT_FACILITY', 'TERMINATE'],
+    description:
+      'Lựa chọn của gia đình khi nhận báo cáo sự cố bác sĩ hoặc trong khi chờ thay thế: WAIT_FACILITY (đợi CSYT đề xuất bác sĩ khác) hoặc TERMINATE (hủy hợp đồng)',
+    example: 'WAIT_FACILITY',
+  })
+  @IsIn(['WAIT_FACILITY', 'TERMINATE'], {
+    message:
+      'Lựa chọn phải là WAIT_FACILITY (đợi CSYT xử lý) hoặc TERMINATE (hủy hợp đồng)',
+  })
+  choice!: 'WAIT_FACILITY' | 'TERMINATE';
+
+  @ApiPropertyOptional({
+    description:
+      'Lý do hủy hợp đồng (bắt buộc từ 10 đến 2000 ký tự khi choice = TERMINATE)',
+    example: 'Gia đình không muốn chờ đợi sắp xếp bác sĩ thay thế mới',
+  })
+  @ValidateIf(
+    (o: FamilyIncidentChoiceDto) =>
+      isFamilyChoiceTerminate(o) || o.reason !== undefined,
+  )
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString({ message: 'Lý do phải là chuỗi ký tự hợp lệ' })
+  @MaxLength(2000, {
+    message: 'Lý do không được vượt quá 2000 ký tự',
+  })
+  @MinTrimmedLengthWhen(isFamilyChoiceTerminate, 10, {
+    message: 'Khi hủy hợp đồng vui lòng nêu lý do từ 10 đến 2000 ký tự',
+  })
+  reason?: string;
+}
+
 export class ProposeReplacementDoctorDto {
   @ApiProperty({
     description: 'UUID của bác sĩ thay thế thuộc cùng cơ sở y tế',

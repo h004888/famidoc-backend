@@ -32,8 +32,6 @@ import {
   Optional,
 } from '@nestjs/common';
 import {
-  DoctorPriceGroup,
-  FacilityTier,
   Prisma,
   type ContractDocumensoSigner,
   type SignerRole,
@@ -41,6 +39,8 @@ import {
 } from '@prisma/client';
 import { PricingPolicyService } from '../../../pricing-policy/pricing-policy.service';
 import {
+  DoctorPriceGroup,
+  FacilityTier,
   type TierSurchargeSelection,
 } from '../../../pricing-policy/pricing-tiers';
 import { randomUUID } from 'node:crypto';
@@ -136,7 +136,10 @@ import {
 } from '../../pricing/contract-change-pricing';
 import { assertSigningDeadline } from '../signing-deadline';
 import { computeContractHoldExpiresAt } from '../../pricing/doctor-quota.helper';
-import { buildTierSurchargeFromSnapshot } from '../../tier-surcharge-from-snapshot';
+import {
+  buildTierSurchargeFromSnapshot,
+  type TierLabelMaps,
+} from '../../tier-surcharge-from-snapshot';
 import { buildPricingBreakdown } from '../../contract-pricing-breakdown';
 import { terminateContractInSession } from '../../utils/contract-termination.util';
 interface TerminationConsent {
@@ -593,9 +596,20 @@ export class ContractsServiceImpl
       }
 
       const parties = await this.loadContractParties(session, contract);
+      const snapshotPricing = (contract.billingSnapshot as {
+        pricing?: {
+          facilityTier?: string | null;
+          facilityTierLabel?: string | null;
+          doctorGroupLabel?: string | null;
+        };
+      } | null)?.pricing;
+      const labelMaps = snapshotPricing?.facilityTier
+        ? await this.resolveSnapshotTierLabelMaps(snapshotPricing)
+        : undefined;
       const contractInput = this.buildContractInputFromContract(
         contract,
         parties,
+        labelMaps,
       );
       this.assertRealPartyDataIfStrict(contractInput);
       const recipients = this.buildDocumensoRecipients({
@@ -3966,6 +3980,16 @@ export class ContractsServiceImpl
             u.contractStatus === 'PENDING_ACTIVATION',
         ) ??
         null;
+      const snapshotPricing = (found.billingSnapshot as {
+        pricing?: {
+          facilityTier?: string | null;
+          facilityTierLabel?: string | null;
+          doctorGroupLabel?: string | null;
+        };
+      } | null)?.pricing;
+      const labelMaps = snapshotPricing?.facilityTier
+        ? await this.resolveSnapshotTierLabelMaps(snapshotPricing)
+        : undefined;
       const withBreakdown = {
         ...found,
         activeChildRenewal,
@@ -3974,6 +3998,7 @@ export class ContractsServiceImpl
             found.billingSnapshot as Parameters<
               typeof buildPricingBreakdown
             >[0],
+            labelMaps,
           ) ?? null,
       } as DetailedMedicalContract;
 
@@ -4224,7 +4249,7 @@ export class ContractsServiceImpl
           await session.getTx()?.doctorContinuityIncident?.findFirst({
             where: {
               contractId: contract.id,
-              status: 'PENDING_DOCTOR_ACCEPT',
+              status: { in: ['PENDING_DOCTOR_ACCEPT', 'PENDING_FAMILY_CONSENT'] },
               proposedDoctor: { userId: actor.id },
             },
             select: { id: true },
@@ -6245,9 +6270,25 @@ export class ContractsServiceImpl
     ];
   }
 
+  private async resolveSnapshotTierLabelMaps(
+    pricing?: {
+      facilityTierLabel?: string | null;
+      doctorGroupLabel?: string | null;
+    } | null,
+  ): Promise<TierLabelMaps | undefined> {
+    if (pricing?.facilityTierLabel && pricing?.doctorGroupLabel) {
+      return undefined;
+    }
+    if (typeof this.pricingPolicy?.getTierLabelMaps === 'function') {
+      return this.pricingPolicy.getTierLabelMaps();
+    }
+    return undefined;
+  }
+
   private buildContractInputFromContract(
     contract: ChangeContract,
     parties: { family: any; facility: any; doctor: any; admin: any },
+    labelMaps?: TierLabelMaps,
   ): BuildDocumensoContractHtmlInput {
     const pkg = contract.servicePackage;
     const snapshot = (contract.billingSnapshot ?? {}) as {
@@ -6266,6 +6307,7 @@ export class ContractsServiceImpl
     const tierSurcharge = buildTierSurchargeFromSnapshot(
       snapshot.pricing as Parameters<typeof buildTierSurchargeFromSnapshot>[0],
       snapshot.benefits,
+      labelMaps,
     );
     const tierSurchargeTotalVnd = tierSurcharge?.totalVnd ?? 0;
     const additionalMemberTotalVnd =
@@ -6446,9 +6488,20 @@ export class ContractsServiceImpl
 
     if (needsLazyProvision) {
       const parties = await this.loadContractParties(session, contract);
+      const snapshotPricing = (contract.billingSnapshot as {
+        pricing?: {
+          facilityTier?: string | null;
+          facilityTierLabel?: string | null;
+          doctorGroupLabel?: string | null;
+        };
+      } | null)?.pricing;
+      const labelMaps = snapshotPricing?.facilityTier
+        ? await this.resolveSnapshotTierLabelMaps(snapshotPricing)
+        : undefined;
       const contractInput = this.buildContractInputFromContract(
         contract,
         parties,
+        labelMaps,
       );
       this.assertRealPartyDataIfStrict(contractInput);
       const recipients = this.buildDocumensoRecipients({

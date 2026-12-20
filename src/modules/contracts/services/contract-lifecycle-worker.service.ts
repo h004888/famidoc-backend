@@ -7,6 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../../core/database/prisma.service';
+import { OPEN_INCIDENT_STATUSES } from '../dtos/list-doctor-incidents-query.dto';
 import {
   notifyContractParties,
   todayInVietnam,
@@ -127,14 +128,7 @@ export class ContractLifecycleWorkerService
           await tx.doctorContinuityIncident?.updateMany?.({
             where: {
               contractId: source.id,
-              status: {
-                in: [
-                  'OPEN',
-                  'PENDING_DOCTOR_ACCEPT',
-                  'PENDING_FAMILY_CONSENT',
-                  'ESCALATED_NO_REPLACEMENT',
-                ],
-              },
+              status: { in: [...OPEN_INCIDENT_STATUSES] },
             },
             data: {
               status: 'CANCELLED',
@@ -262,14 +256,7 @@ export class ContractLifecycleWorkerService
       await tx.doctorContinuityIncident?.updateMany?.({
         where: {
           contractId: active.id,
-          status: {
-            in: [
-              'OPEN',
-              'PENDING_DOCTOR_ACCEPT',
-              'PENDING_FAMILY_CONSENT',
-              'ESCALATED_NO_REPLACEMENT',
-            ],
-          },
+          status: { in: [...OPEN_INCIDENT_STATUSES] },
         },
         data: {
           status: 'CANCELLED',

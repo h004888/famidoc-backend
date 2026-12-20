@@ -55,6 +55,7 @@ describe('CareChatController', () => {
       actor,
       undefined,
       20,
+      undefined,
     );
 
     await controller.sendMessage('c-1', { user: actor }, { content: 'Hi' });
@@ -62,6 +63,7 @@ describe('CareChatController', () => {
       'c-1',
       actor,
       'Hi',
+      undefined,
     );
 
     await controller.markAsRead(
@@ -73,6 +75,7 @@ describe('CareChatController', () => {
       'c-1',
       actor,
       'm-1',
+      undefined,
     );
   });
 

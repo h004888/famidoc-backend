@@ -136,4 +136,20 @@ describe('CreateCarePackageDto, UpdateCarePackageDto & validateCarePackageTerms'
       }),
     ).toThrow(BaseApiException);
   });
+
+  it('từ chối durationMonths > 36 và homeVisits / videoConsultations > 365', async () => {
+    await expect(
+      carePackagesValidationPipe.transform(
+        validPayload({ durationMonths: 37 }),
+        { type: 'body', metatype: CreateCarePackageDto },
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    await expect(
+      carePackagesValidationPipe.transform(
+        validPayload({ quotas: { homeVisits: 366, videoConsultations: 366 } }),
+        { type: 'body', metatype: CreateCarePackageDto },
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
 });

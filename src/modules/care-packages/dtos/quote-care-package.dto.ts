@@ -1,25 +1,39 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { DoctorPriceGroup, FacilityTier } from '@prisma/client';
-import { IsEnum, IsInt, IsOptional, IsUUID, Max, Min } from 'class-validator';
+import {
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+import {
+  DoctorPriceGroup,
+  FacilityTier,
+} from '../../pricing-policy/pricing-tiers';
 
 // Chỉ nhận lựa chọn của gia đình, không nhận giá hay hạn mức từ client.
 export class QuoteCarePackageDto {
   @ApiPropertyOptional({
-    enum: FacilityTier,
-    default: FacilityTier.STANDARD_CLINIC,
+    example: 'STANDARD_CLINIC',
     description: 'Hạng CSYT gia đình chọn (bỏ qua nếu có doctorId).',
   })
   @IsOptional()
-  @IsEnum(FacilityTier)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
   facilityTier?: FacilityTier;
 
   @ApiPropertyOptional({
-    enum: DoctorPriceGroup,
-    default: DoctorPriceGroup.BASIC,
+    example: 'BASIC',
     description: 'Trình độ bác sĩ tối thiểu gia đình chọn (bỏ qua nếu có doctorId).',
   })
   @IsOptional()
-  @IsEnum(DoctorPriceGroup)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
   doctorGroup?: DoctorPriceGroup;
 
   @ApiPropertyOptional({

@@ -16,8 +16,18 @@ function matches(row: any, where: any): boolean {
     const value = row[key];
     if (cond && typeof cond === 'object' && !(cond instanceof Date)) {
       if ('in' in cond) return cond.in.includes(value);
-      if ('lt' in cond) return value < cond.lt;
-      if ('gte' in cond) return value >= cond.gte;
+      if ('lt' in cond && !(value < cond.lt)) return false;
+      if ('lte' in cond && !(value <= cond.lte)) return false;
+      if ('gt' in cond && !(value > cond.gt)) return false;
+      if ('gte' in cond && !(value >= cond.gte)) return false;
+      if (
+        'lt' in cond ||
+        'lte' in cond ||
+        'gt' in cond ||
+        'gte' in cond
+      ) {
+        return true;
+      }
       return matches(value ?? {}, cond);
     }
     return value === cond;
@@ -33,6 +43,11 @@ function table<T extends Record<string, any>>(rows: T[]) {
     findFirst: jest.fn(async ({ where }: any = {}) =>
       rows.find((row) => matches(row, where)) ?? null,
     ),
+    update: jest.fn(async ({ where, data }: any) => {
+      const hit = rows.find((row) => matches(row, where));
+      if (hit) Object.assign(hit, data);
+      return hit ?? null;
+    }),
     updateMany: jest.fn(async ({ where, data }: any) => {
       const hit = rows.filter((row) => matches(row, where));
       hit.forEach((row) => Object.assign(row, data));
@@ -454,8 +469,9 @@ describe('reportIncident: cờ dời lịch trong thời gian chờ và SLA', ()
     );
 
     const deadline = create.mock.calls[0][0].data.slaDeadlineAt.getTime();
-    expect(deadline - before).toBeGreaterThanOrEqual(hours * 3_600_000);
-    expect(deadline - before).toBeLessThan(hours * 3_600_000 + 5_000);
+    const expectedHours = 24 + hours;
+    expect(deadline - before).toBeGreaterThanOrEqual(expectedHours * 3_600_000);
+    expect(deadline - before).toBeLessThan(expectedHours * 3_600_000 + 5_000);
   });
 });
 
@@ -607,5 +623,205 @@ describe('Quá hạn SLA', () => {
       ['admin-user', 'inc-open'],
     ]);
     expect(notifications.rows[0].type).toBe('DOCTOR_INCIDENT_SLA_BREACHED');
+  });
+
+  it('worker nhắc gia đình khi còn <= 6h và tự chuyển sang OPEN + SLA 48h khi hết 24h', async () => {
+    const now = new Date('2026-12-20T12:00:00.000Z');
+    const inFourHours = new Date(now.getTime() + 4 * 3_600_000);
+    const twoHoursAgo = new Date(now.getTime() - 2 * 3_600_000);
+    const incidents = table<any>([
+      {
+        id: 'inc-remind',
+        status: 'AWAITING_FAMILY_CHOICE',
+        familyChoiceDeadlineAt: inFourHours,
+        familyChoiceRemindedAt: null,
+        slaDeadlineAt: new Date(now.getTime() + 50 * 3_600_000),
+        incidentCode: 'INC-REM',
+        proposalHistory: [],
+        facility: { userId: 'fac-user' },
+        contract: {
+          contractNumber: 'HD-REM',
+          familyUnit: { representativeUserId: 'fam-user' },
+        },
+      },
+      {
+        id: 'inc-timeout',
+        status: 'AWAITING_FAMILY_CHOICE',
+        familyChoiceDeadlineAt: twoHoursAgo,
+        familyChoiceRemindedAt: new Date(now.getTime() - 8 * 3_600_000),
+        slaDeadlineAt: new Date(now.getTime() + 40 * 3_600_000),
+        incidentCode: 'INC-TO',
+        proposalHistory: [],
+        facility: { userId: 'fac-user' },
+        contract: {
+          contractNumber: 'HD-TO',
+          familyUnit: { representativeUserId: 'fam-user-2' },
+        },
+      },
+    ]);
+    const notifications = table<any>([]);
+    const prisma: any = {
+      doctorContinuityIncident: incidents,
+      notification: notifications,
+      user: table<any>([{ id: 'admin-user', role: 'ADMIN', status: 'ACTIVE' }]),
+      $executeRaw: jest.fn(),
+    };
+    prisma.$transaction = (fn: any) => fn(prisma);
+    const worker = new DoctorIncidentSlaWorkerService(prisma);
+
+    await expect(
+      (worker as any).processFamilyChoiceReminders(now),
+    ).resolves.toBe(1);
+    await expect(
+      (worker as any).processFamilyChoiceReminders(now),
+    ).resolves.toBe(0);
+
+    await expect(
+      (worker as any).processFamilyChoiceTimeouts(now),
+    ).resolves.toBe(1);
+    const timedOut = incidents.rows.find((r) => r.id === 'inc-timeout');
+    expect(timedOut.status).toBe('OPEN');
+    expect((timedOut.slaDeadlineAt.getTime() - now.getTime()) / 3_600_000).toBe(
+      48,
+    );
+    expect(notifications.rows.map((r) => r.type)).toEqual(
+      expect.arrayContaining([
+        'DOCTOR_INCIDENT_FAMILY_CHOICE_REMINDER',
+        'DOCTOR_INCIDENT_CHOICE_TIMEOUT',
+      ]),
+    );
+  });
+
+  it('Task 6: getIncidentDetail và listCandidateDoctors phát hiện trùng lịch cả REQUESTED; APPROVE tự hủy và hoàn lượt lịch quá ngày', async () => {
+    const now = new Date('2026-12-20T05:00:00.000Z');
+    const pastDate = new Date('2026-12-18T00:00:00.000Z');
+    const futureDate = new Date('2026-12-25T00:00:00.000Z');
+
+    const slotLedger = {
+      listOccupied: jest.fn().mockResolvedValue([
+        { date: '2026-12-25', slotWindow: 'MORNING' },
+      ]),
+      transferContractFutureBookings: jest.fn().mockResolvedValue({
+        transferredEncounterIds: [],
+        conflictEncounterIds: ['enc-req-conflict'],
+      }),
+    };
+
+    const encounters = [
+      {
+        id: 'enc-req-conflict',
+        contractId: 'c-1',
+        doctorId: 'doc-old',
+        encounterType: 'HOME_VISIT',
+        encounterStatus: 'REQUESTED',
+        scheduledDate: futureDate,
+        scheduledTime: new Date('1970-01-01T08:00:00.000Z'),
+        slotWindow: 'MORNING',
+        cancelReason: null,
+        needsReschedule: false,
+        rescheduleNotice: null,
+      },
+    ];
+
+    const prismaDetail: any = {
+      doctorContinuityIncident: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'inc-6',
+          contractId: 'c-1',
+          facilityId: 'fac-1',
+          originalDoctorId: 'doc-old',
+          proposedDoctorId: 'doc-new',
+          status: 'PENDING_FAMILY_CONSENT',
+          slaDeadlineAt: new Date(now.getTime() + 86_400_000),
+          facility: { id: 'fac-1', userId: 'fac-user' },
+          contract: {
+            id: 'c-1',
+            familyUnit: { representativeUserId: 'fam-user' },
+          },
+          originalDoctor: { id: 'doc-old', userId: 'doc-old-user' },
+          proposedDoctor: { id: 'doc-new', userId: 'doc-new-user' },
+        }),
+      },
+      encounter: { findMany: jest.fn().mockResolvedValue(encounters) },
+      doctorSlotBooking: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+
+    const svcDetail = new DoctorContinuityService(
+      prismaDetail,
+      slotLedger as any,
+    );
+    const detail = await svcDetail.getIncidentDetail(adminActor, 'inc-6');
+    expect(detail.upcomingEncounters[0].willConflictWithProposedDoctor).toBe(
+      true,
+    );
+    expect((detail as any).conflictEncounters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'enc-req-conflict',
+          encounterStatus: 'REQUESTED',
+        }),
+      ]),
+    );
+
+    const txMock: any = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      encounter: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([
+            {
+              id: 'enc-past-home',
+              encounterType: 'HOME_VISIT',
+              encounterStatus: 'CONFIRMED',
+              scheduledDate: pastDate,
+            },
+            {
+              id: 'enc-past-tele',
+              encounterType: 'TELEHEALTH',
+              encounterStatus: 'REQUESTED',
+              scheduledDate: pastDate,
+            },
+          ])
+          .mockResolvedValueOnce(encounters),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      doctorSlotBooking: {
+        findMany: jest.fn().mockResolvedValue([]),
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      medicalContract: {
+        update: jest.fn().mockResolvedValue({}),
+      },
+      encounterRescheduleRequest: {
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+    };
+    const svcTransfer = new DoctorContinuityService(
+      prismaDetail,
+      slotLedger as any,
+    );
+    const summary = await (svcTransfer as any).transferContractEncountersAndSlots(
+      txMock,
+      {
+        contractId: 'c-1',
+        fromDoctorId: 'doc-old',
+        toDoctorId: 'doc-new',
+        today: new Date('2026-12-20T00:00:00.000Z'),
+        todayIso: '2026-12-20',
+        now,
+      },
+    );
+    expect(summary.expiredCancelledCount).toBe(2);
+    expect(summary.refundedHomeVisits).toBe(1);
+    expect(summary.refundedTelehealth).toBe(1);
+    expect(txMock.medicalContract.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'c-1' },
+        data: expect.objectContaining({
+          remainingHomeVisits: { increment: 1 },
+          remainingTelehealth: { increment: 1 },
+        }),
+      }),
+    );
   });
 });

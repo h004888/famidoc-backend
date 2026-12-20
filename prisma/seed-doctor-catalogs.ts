@@ -1,6 +1,5 @@
 import {
   DoctorClinicalTier,
-  DoctorPriceGroup,
   PrismaClient,
 } from '@prisma/client';
 
@@ -17,7 +16,7 @@ export interface DoctorDegreeSeedItem {
   code: string;
   nameVi: string;
   shortName: string;
-  priceGroup: DoctorPriceGroup;
+  priceGroup: string;
   sortOrder: number;
   description: string;
 }
@@ -26,7 +25,7 @@ export interface DoctorAcademicTitleSeedItem {
   code: string;
   nameVi: string;
   shortName: string;
-  priceGroup: DoctorPriceGroup;
+  priceGroup: string;
   sortOrder: number;
   description: string;
 }
@@ -75,7 +74,7 @@ export const DOCTOR_DEGREES: ReadonlyArray<DoctorDegreeSeedItem> = [
     code: 'BS',
     nameVi: 'Bác sĩ Đa khoa',
     shortName: 'BS',
-    priceGroup: DoctorPriceGroup.BASIC,
+    priceGroup: 'BASIC',
     sortOrder: 1,
     description: 'Bác sĩ tốt nghiệp đại học y khoa.',
   },
@@ -83,7 +82,7 @@ export const DOCTOR_DEGREES: ReadonlyArray<DoctorDegreeSeedItem> = [
     code: 'BSNT',
     nameVi: 'Bác sĩ Nội trú',
     shortName: 'BSNT',
-    priceGroup: DoctorPriceGroup.GROUP_1,
+    priceGroup: 'GROUP_1',
     sortOrder: 2,
     description: 'Bác sĩ tốt nghiệp chương trình đào tạo bác sĩ nội trú bệnh viện.',
   },
@@ -91,7 +90,7 @@ export const DOCTOR_DEGREES: ReadonlyArray<DoctorDegreeSeedItem> = [
     code: 'THS',
     nameVi: 'Thạc sĩ Y khoa',
     shortName: 'ThS. BS',
-    priceGroup: DoctorPriceGroup.GROUP_1,
+    priceGroup: 'GROUP_1',
     sortOrder: 3,
     description: 'Bác sĩ có bằng Thạc sĩ Y học.',
   },
@@ -99,7 +98,7 @@ export const DOCTOR_DEGREES: ReadonlyArray<DoctorDegreeSeedItem> = [
     code: 'CKI',
     nameVi: 'Bác sĩ Chuyên khoa I',
     shortName: 'BS. CKI',
-    priceGroup: DoctorPriceGroup.GROUP_1,
+    priceGroup: 'GROUP_1',
     sortOrder: 4,
     description: 'Bác sĩ hoàn thành đào tạo Chuyên khoa cấp I.',
   },
@@ -107,7 +106,7 @@ export const DOCTOR_DEGREES: ReadonlyArray<DoctorDegreeSeedItem> = [
     code: 'CKII',
     nameVi: 'Bác sĩ Chuyên khoa II',
     shortName: 'BS. CKII',
-    priceGroup: DoctorPriceGroup.GROUP_2,
+    priceGroup: 'GROUP_2',
     sortOrder: 5,
     description: 'Bác sĩ hoàn thành đào tạo Chuyên khoa cấp II.',
   },
@@ -115,7 +114,7 @@ export const DOCTOR_DEGREES: ReadonlyArray<DoctorDegreeSeedItem> = [
     code: 'TS',
     nameVi: 'Tiến sĩ Y khoa',
     shortName: 'TS. BS',
-    priceGroup: DoctorPriceGroup.GROUP_2,
+    priceGroup: 'GROUP_2',
     sortOrder: 6,
     description: 'Bác sĩ có học vị Tiến sĩ Y học.',
   },
@@ -126,7 +125,7 @@ export const DOCTOR_ACADEMIC_TITLES: ReadonlyArray<DoctorAcademicTitleSeedItem> 
     code: 'PGS',
     nameVi: 'Phó Giáo sư',
     shortName: 'PGS',
-    priceGroup: DoctorPriceGroup.GROUP_3,
+    priceGroup: 'GROUP_3',
     sortOrder: 1,
     description: 'Chức danh Phó Giáo sư ngành Y.',
   },
@@ -134,7 +133,7 @@ export const DOCTOR_ACADEMIC_TITLES: ReadonlyArray<DoctorAcademicTitleSeedItem> 
     code: 'GS',
     nameVi: 'Giáo sư',
     shortName: 'GS',
-    priceGroup: DoctorPriceGroup.GROUP_3,
+    priceGroup: 'GROUP_3',
     sortOrder: 2,
     description: 'Chức danh Giáo sư ngành Y.',
   },

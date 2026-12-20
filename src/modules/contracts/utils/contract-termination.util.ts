@@ -1,6 +1,7 @@
 import { HttpStatus } from '@nestjs/common';
 import { ContractErrorCode } from '../../../core/constants/error-codes.constant';
 import { BaseApiException } from '../../../core/exceptions/api.exception';
+import { OPEN_INCIDENT_STATUSES } from '../dtos/list-doctor-incidents-query.dto';
 import type { AuthenticatedUser } from '../../../core/auth/authenticated-request';
 import type { SlotLedgerService } from '../../scheduling/slot-ledger.service';
 import type {
@@ -51,14 +52,7 @@ export async function terminateContractInSession(
     await tx.doctorContinuityIncident.updateMany({
       where: {
         contractId,
-        status: {
-          in: [
-            'OPEN',
-            'PENDING_DOCTOR_ACCEPT',
-            'PENDING_FAMILY_CONSENT',
-            'ESCALATED_NO_REPLACEMENT',
-          ],
-        },
+        status: { in: [...OPEN_INCIDENT_STATUSES] },
       },
       data: {
         status: 'CANCELLED',

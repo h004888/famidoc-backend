@@ -385,12 +385,14 @@ function readableVisitScope(
     OR: [
       doctorVisitScope(actor.id),
       {
-        contract: assignedContract(actor),
-        clinicalEmrs: {
-          some: patientId
-            ? { patientId, isFinalized: true }
-            : { isFinalized: true },
+        contract: {
+          familyUnit: {
+            medicalContracts: {
+              some: assignedContract(actor),
+            },
+          },
         },
+        ...completedEncounterHistoryFilter(patientId),
       },
     ],
   };
@@ -422,7 +424,15 @@ export function timelineVisitScope(
             {
               OR: [
                 doctorVisitScope(actor.id),
-                { clinicalEmrs: { some: { patientId, isFinalized: true } } },
+                {
+                  contract: {
+                    familyUnit: {
+                      medicalContracts: {
+                        some: assignedContract(actor),
+                      },
+                    },
+                  },
+                },
               ],
             },
             completedEncounterHistoryFilter(patientId),

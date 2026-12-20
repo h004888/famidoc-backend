@@ -235,6 +235,9 @@ describe('ContractLifecycleWorkerService (R1, R2, R3)', () => {
       expect.objectContaining({
         where: expect.objectContaining({
           contractId: 'expired-with-incident',
+          status: expect.objectContaining({
+            in: expect.arrayContaining(['AWAITING_FAMILY_CHOICE']),
+          }),
         }),
         data: expect.objectContaining({
           status: 'CANCELLED',

@@ -1,21 +1,31 @@
+import { DoctorCredentialType, type Prisma } from '@prisma/client';
 import {
-  DoctorCredentialType,
-  DoctorPriceGroup,
-  FacilityTier,
-  type Prisma,
-} from '@prisma/client';
-import { degreesAtLeast } from './pricing-tiers';
+  DEFAULT_BASE_DOCTOR_GROUP,
+  DEFAULT_BASE_FACILITY_TIER,
+  type DoctorPriceGroup,
+  type FacilityTier,
+  degreesAtLeast,
+} from './pricing-tiers';
 
 /**
  * Điều kiện Prisma: bác sĩ đúng hạng CSYT (có hiệu lực) và đạt tối thiểu nhóm trình độ (có hiệu lực).
- * Khớp với effectiveFacilityTier / effectiveDoctorGroup trong pricing-tiers.ts.
+ * Hỗ trợ lọc động theo bảng catalog (degreeCatalog / academicTitleCatalog) hoặc fallback enum doctorDegree.
  */
 export function buildDoctorTierWhere(
   facilityTier?: FacilityTier | null,
   doctorGroup?: DoctorPriceGroup | null,
-  options?: { includeCatalog?: boolean },
+  options?: {
+    includeCatalog?: boolean;
+    baseFacilityTier?: string;
+    baseDoctorGroup?: string;
+    eligibleDoctorGroups?: string[];
+    rankMap?: Record<string, number>;
+  },
 ): Prisma.DoctorWhereInput[] {
   const and: Prisma.DoctorWhereInput[] = [];
+  const baseFacility = options?.baseFacilityTier ?? DEFAULT_BASE_FACILITY_TIER;
+  const baseDoctor = options?.baseDoctorGroup ?? DEFAULT_BASE_DOCTOR_GROUP;
+
   if (facilityTier) {
     if (options?.includeCatalog) {
       const tierOr: Prisma.HealthcareFacilityWhereInput[] = [
@@ -24,7 +34,7 @@ export function buildDoctorTierWhere(
       ];
       and.push({
         facility:
-          facilityTier === FacilityTier.STANDARD_CLINIC
+          facilityTier === baseFacility
             ? {
                 OR: [...tierOr, { facilityTierVerifiedAt: null }],
               }
@@ -36,10 +46,10 @@ export function buildDoctorTierWhere(
     } else {
       and.push({
         facility:
-          facilityTier === FacilityTier.STANDARD_CLINIC
+          facilityTier === baseFacility
             ? {
                 OR: [
-                  { facilityTier: FacilityTier.STANDARD_CLINIC },
+                  { facilityTier: baseFacility },
                   { facilityTierVerifiedAt: null },
                 ],
               }
@@ -47,16 +57,31 @@ export function buildDoctorTierWhere(
       });
     }
   }
-  if (doctorGroup && doctorGroup !== DoctorPriceGroup.BASIC) {
-    and.push({
-      doctorDegree: { in: degreesAtLeast(doctorGroup) },
-      credentials: {
-        some: {
-          credentialType: DoctorCredentialType.DEGREE,
-          platformApproved: true,
-        },
+
+  if (doctorGroup && doctorGroup !== baseDoctor) {
+    const fallbackDegrees = degreesAtLeast(doctorGroup, options?.rankMap);
+    const credentials = {
+      some: {
+        credentialType: DoctorCredentialType.DEGREE,
+        platformApproved: true,
       },
-    });
+    };
+    if (options?.eligibleDoctorGroups && options.eligibleDoctorGroups.length > 0) {
+      const degreeConds: Prisma.DoctorWhereInput[] = [
+        { degreeCatalog: { is: { priceGroup: { in: options.eligibleDoctorGroups } } } },
+        {
+          academicTitleCatalog: {
+            is: { priceGroup: { in: options.eligibleDoctorGroups } },
+          },
+        },
+      ];
+      if (fallbackDegrees.length > 0) {
+        degreeConds.push({ doctorDegree: { in: fallbackDegrees } });
+      }
+      and.push({ OR: degreeConds, credentials });
+    } else if (fallbackDegrees.length > 0) {
+      and.push({ doctorDegree: { in: fallbackDegrees }, credentials });
+    }
   }
   return and;
 }

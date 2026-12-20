@@ -164,6 +164,7 @@ enum DoctorIncidentReason {
 }
 
 enum DoctorContinuityIncidentStatus {
+  AWAITING_FAMILY_CHOICE
   OPEN
   PENDING_DOCTOR_ACCEPT
   PENDING_FAMILY_CONSENT
@@ -281,14 +282,6 @@ enum OtpChallengePurpose {
   RESET_PASSWORD
 }
 
-/// Hạng cơ sở y tế dùng để tính phụ thu giá gói (CSYT tự khai, Admin xác nhận).
-enum FacilityTier {
-  STANDARD_CLINIC
-  PREMIUM_PRIVATE
-  PROVINCIAL
-  CENTRAL
-}
-
 /// Xếp hạng bệnh viện theo quy định Bộ Y tế Việt Nam.
 enum HospitalGrade {
   SPECIAL
@@ -331,14 +324,6 @@ enum DoctorDegree {
   TS
   PGS
   GS
-}
-
-/// Nhóm giá theo trình độ bác sĩ: BASIC (BS) · GROUP_1 (BSNT/ThS/CKI) · GROUP_2 (CKII/TS) · GROUP_3 (PGS/GS).
-enum DoctorPriceGroup {
-  BASIC
-  GROUP_1
-  GROUP_2
-  GROUP_3
 }
 
 enum DoctorClinicalTier {
@@ -562,7 +547,7 @@ model HealthcareFacility {
   legalRejectedSnapshot Json?                      @map("legal_rejected_snapshot") @db.JsonB
   legalSubmittedAt      DateTime?                  @map("legal_submitted_at") @db.Timestamptz()
   verificationStatus   FacilityVerificationStatus @default(PENDING) @map("verification_status")
-  facilityTier           FacilityTier            @default(STANDARD_CLINIC) @map("facility_tier")
+  facilityTier           String                  @default("STANDARD_CLINIC") @map("facility_tier") @db.VarChar(40)
   facilityTierId         String                  @map("facility_tier_id") @db.Uuid
   technicalLevel         FacilityTechnicalLevel? @map("technical_level")
   tierEvidenceNote       String?                 @map("tier_evidence_note") @db.Text
@@ -590,6 +575,39 @@ model HealthcareFacility {
   @@map("healthcare_facilities")
 }
 
+/// Danh mục bậc giá CSYT (thay cho enum FacilityTier cố định).
+model FacilityPricingTier {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code        String   @unique @db.VarChar(40)
+  nameVi      String   @map("name_vi") @db.VarChar(120)
+  description String?  @db.Text
+  isBase      Boolean  @default(false) @map("is_base")
+  sortOrder   Int      @default(0) @map("sort_order") @db.SmallInt
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@index([isActive, sortOrder])
+  @@map("facility_pricing_tiers")
+}
+
+/// Danh mục nhóm giá trình độ bác sĩ (thay cho enum DoctorPriceGroup cố định).
+model DoctorPricingGroup {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code        String   @unique @db.VarChar(40)
+  nameVi      String   @map("name_vi") @db.VarChar(120)
+  description String?  @db.Text
+  rankOrder   Int      @default(0) @map("rank_order") @db.SmallInt
+  isBase      Boolean  @default(false) @map("is_base")
+  sortOrder   Int      @default(0) @map("sort_order") @db.SmallInt
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@index([isActive, rankOrder])
+  @@map("doctor_pricing_groups")
+}
+
 /// Danh mục Hạng & Cấp chuyên môn kỹ thuật Cơ sở Y tế tại Việt Nam
 /// (Luật KBCB 15/2023/QH15, NĐ 96/2023/NĐ-CP & xếp hạng bệnh viện).
 model FacilityTierCatalog {
@@ -600,7 +618,7 @@ model FacilityTierCatalog {
   technicalLevel   FacilityTechnicalLevel @map("technical_level")
   facilityCategory FacilityCategory       @map("facility_category")
   ownershipType    FacilityOwnershipType  @default(ANY) @map("ownership_type")
-  pricingTier      FacilityTier           @default(STANDARD_CLINIC) @map("pricing_tier")
+  pricingTier      String                 @default("STANDARD_CLINIC") @map("pricing_tier") @db.VarChar(40)
   sortOrder        Int                    @default(0) @map("sort_order") @db.SmallInt
   isActive         Boolean                @default(true) @map("is_active")
   description      String?                @db.Text
@@ -660,6 +678,7 @@ model Doctor {
   proposedIncidents    DoctorContinuityIncident[] @relation("IncidentProposedDoctor")
   replacementIncidents DoctorContinuityIncident[] @relation("IncidentReplacementDoctor")
   profileRevisions     ProfileRevisionRequest[]
+  careConversations    CareConversation[]
 
   @@index([clinicalTier, onboardingStatus], map: "idx_doctors_tier_status")
   @@index([clinicalTierId])
@@ -693,7 +712,7 @@ model DoctorDegreeCatalog {
   code        String           @unique @db.VarChar(30)
   nameVi      String           @map("name_vi") @db.VarChar(120)
   shortName   String?          @map("short_name") @db.VarChar(40)
-  priceGroup  DoctorPriceGroup @default(BASIC) @map("price_group")
+  priceGroup  String           @default("BASIC") @map("price_group") @db.VarChar(40)
   description String?          @db.Text
   sortOrder   Int              @default(0) @map("sort_order") @db.SmallInt
   isActive    Boolean          @default(true) @map("is_active")
@@ -712,7 +731,7 @@ model DoctorAcademicTitleCatalog {
   code        String           @unique @db.VarChar(30)
   nameVi      String           @map("name_vi") @db.VarChar(120)
   shortName   String?          @map("short_name") @db.VarChar(40)
-  priceGroup  DoctorPriceGroup @default(GROUP_3) @map("price_group")
+  priceGroup  String           @default("GROUP_3") @map("price_group") @db.VarChar(40)
   description String?          @db.Text
   sortOrder   Int              @default(0) @map("sort_order") @db.SmallInt
   isActive    Boolean          @default(true) @map("is_active")
@@ -1139,7 +1158,7 @@ model MedicalContract {
   matchingQueueRequest MatchingQueueRequest?
   refundRequest        ContractRefundRequest?
   continuityIncidents  DoctorContinuityIncident[]
-  careConversation     CareConversation?
+  careConversations    CareConversation[]
 
   // Đa hợp đồng chăm sóc: 1 FamilyUnit có tối đa MAX_OPEN_CONTRACTS_PER_FAMILY (mặc định 3) hợp đồng đang mở,
   // mỗi Patient thuộc tối đa 1 hợp đồng đang mở (kiểm soát dưới khóa FOR UPDATE trên family_units).
@@ -1273,8 +1292,13 @@ model DoctorContinuityIncident {
   reasonCategory      DoctorIncidentReason           @map("reason_category")
   reasonDetail        String                         @map("reason_detail") @db.Text
   evidenceNote        String?                        @map("evidence_note") @db.Text
-  status              DoctorContinuityIncidentStatus @default(OPEN)
-  slaDeadlineAt       DateTime                       @map("sla_deadline_at") @db.Timestamptz()
+  status                 DoctorContinuityIncidentStatus @default(AWAITING_FAMILY_CHOICE)
+  familyChoiceDeadlineAt DateTime?                      @map("family_choice_deadline_at") @db.Timestamptz()
+  familyChoiceRemindedAt DateTime?                      @map("family_choice_reminded_at") @db.Timestamptz()
+  familyChosenAt         DateTime?                      @map("family_chosen_at") @db.Timestamptz()
+  familyChoice           String?                        @map("family_choice") @db.VarChar(30)
+  familyRejectCount      Int                            @default(0) @map("family_reject_count")
+  slaDeadlineAt          DateTime                       @map("sla_deadline_at") @db.Timestamptz()
   proposedByUserId    String?                        @map("proposed_by_user_id") @db.Uuid
   proposedAt          DateTime?                      @map("proposed_at") @db.Timestamptz()
   doctorAcceptedAt    DateTime?                      @map("doctor_accepted_at") @db.Timestamptz()
@@ -1304,6 +1328,7 @@ model DoctorContinuityIncident {
   @@index([originalDoctorId, status], map: "idx_doctor_continuity_incidents_orig_doc_status")
   @@index([proposedDoctorId, status], map: "idx_doctor_continuity_incidents_prop_doc_status")
   @@index([status, slaDeadlineAt], map: "idx_doctor_continuity_incidents_status_sla")
+  @@index([status, familyChoiceDeadlineAt], map: "idx_doctor_continuity_incidents_family_choice_dl")
   @@map("doctor_continuity_incidents")
 }
 
@@ -1478,8 +1503,11 @@ model TelehealthMessage {
 
 model CareConversation {
   id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  contractId         String    @unique @map("contract_id") @db.Uuid
+  contractId         String    @map("contract_id") @db.Uuid
   familyId           String    @map("family_id") @db.Uuid
+  doctorId           String?   @map("doctor_id") @db.Uuid
+  isReadOnly         Boolean   @default(false) @map("is_read_only")
+  closedAt           DateTime? @map("closed_at") @db.Timestamptz()
   lastMessageAt      DateTime? @map("last_message_at") @db.Timestamptz()
   lastMessagePreview String?   @map("last_message_preview") @db.VarChar(255)
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz()
@@ -1488,9 +1516,13 @@ model CareConversation {
   // Relations
   contract    MedicalContract  @relation(fields: [contractId], references: [id], onDelete: Cascade)
   familyUnit  FamilyUnit       @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  doctor      Doctor?          @relation(fields: [doctorId], references: [id], onDelete: SetNull)
   messages    CareMessage[]
   readCursors CareReadCursor[]
 
+  @@unique([contractId, doctorId], map: "uq_care_conversations_contract_doctor")
+  @@index([contractId], map: "idx_care_conversations_contract_id")
+  @@index([doctorId, lastMessageAt(sort: Desc)], map: "idx_care_conversations_doctor_last_msg")
   @@index([familyId, lastMessageAt(sort: Desc)], map: "idx_care_conversations_family_last_msg")
   @@map("care_conversations")
 }
@@ -2187,8 +2219,8 @@ model MatchingSession {
   packageId            String                @map("package_id") @db.Uuid
   memberCount          Int                   @map("member_count")
   requestedTier        DoctorClinicalTier?   @map("requested_tier")
-  requestedFacilityTier FacilityTier?        @map("requested_facility_tier")
-  requestedDoctorGroup DoctorPriceGroup?     @map("requested_doctor_group")
+  requestedFacilityTier String?              @map("requested_facility_tier") @db.VarChar(40)
+  requestedDoctorGroup  String?              @map("requested_doctor_group") @db.VarChar(40)
   ageGroups            Json                  @default("[]") @map("age_groups") @db.JsonB
   careCategories       Json                  @default("[]") @map("care_categories") @db.JsonB
   districtArea         String?               @map("district_area") @db.VarChar(120)
@@ -2228,8 +2260,8 @@ model MatchingQueueRequest {
   packageId            String              @map("package_id") @db.Uuid
   memberCount          Int                 @map("member_count")
   requestedTier        DoctorClinicalTier? @map("requested_tier")
-  requestedFacilityTier FacilityTier?      @map("requested_facility_tier")
-  requestedDoctorGroup DoctorPriceGroup?   @map("requested_doctor_group")
+  requestedFacilityTier String?            @map("requested_facility_tier") @db.VarChar(40)
+  requestedDoctorGroup  String?            @map("requested_doctor_group") @db.VarChar(40)
   ageGroups            Json                @default("[]") @map("age_groups") @db.JsonB
   careCategories       Json                @default("[]") @map("care_categories") @db.JsonB
   districtArea         String?             @map("district_area") @db.VarChar(120)

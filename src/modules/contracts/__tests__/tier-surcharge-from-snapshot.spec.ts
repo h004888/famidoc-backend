@@ -58,4 +58,39 @@ describe('buildTierSurchargeFromSnapshot', () => {
 
     expect(result?.totalVnd).toBe(15 * 400_000 + 96 * 140_000);
   });
+
+  it('ưu tiên nhãn đã lưu trong snapshot; hợp đồng cũ không có nhãn thì fallback sang labelMaps từ DB', () => {
+    const dbLabelMaps = {
+      facilityLabels: { CENTRAL: 'BV Tuyến TW (đã đổi tên)', LEGACY_TIER: 'Hạng cũ đã tắt' },
+      groupLabels: { GROUP_3: 'PGS / GS (đã đổi tên)', LEGACY_GRP: 'Nhóm cũ đã tắt' },
+    };
+
+    const withStoredLabels = buildTierSurchargeFromSnapshot(
+      {
+        facilityTier: 'CENTRAL',
+        doctorGroup: 'GROUP_3',
+        facilityTierLabel: 'Nhãn chốt lúc ký',
+        doctorGroupLabel: 'Nhóm chốt lúc ký',
+        doctorSurchargePerVisitVnd: 400_000,
+        tierSurchargePerVideoVnd: 140_000,
+      },
+      { quotas: { homeVisits: 10, videoConsultations: 20 } },
+      dbLabelMaps,
+    );
+    expect(withStoredLabels?.facilityTierLabel).toBe('Nhãn chốt lúc ký');
+    expect(withStoredLabels?.doctorGroupLabel).toBe('Nhóm chốt lúc ký');
+
+    const legacyWithoutStoredLabels = buildTierSurchargeFromSnapshot(
+      {
+        facilityTier: 'LEGACY_TIER',
+        doctorGroup: 'LEGACY_GRP',
+        doctorSurchargePerVisitVnd: 100_000,
+        tierSurchargePerVideoVnd: 50_000,
+      },
+      { quotas: { homeVisits: 5, videoConsultations: 10 } },
+      dbLabelMaps,
+    );
+    expect(legacyWithoutStoredLabels?.facilityTierLabel).toBe('Hạng cũ đã tắt');
+    expect(legacyWithoutStoredLabels?.doctorGroupLabel).toBe('Nhóm cũ đã tắt');
+  });
 });
