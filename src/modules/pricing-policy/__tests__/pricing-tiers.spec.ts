@@ -204,6 +204,66 @@ describe('PricingPolicyService', () => {
     expect(view.effectiveTier).toBe('CENTRAL');
   });
 
+  it('khi đổi hạng CSYT làm lệch hạng đã yêu cầu → hết hạn phiên ghép dở, trả hàng chờ về QUEUED và thông báo người dùng', async () => {
+    const verifiedAt = new Date();
+    const prisma = {
+      ...makePrisma(),
+      matchingSession: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'ms-1', userId: 'u-1', requestedFacilityTier: 'CENTRAL' },
+          { id: 'ms-2', userId: 'u-2', requestedFacilityTier: 'STANDARD_CLINIC' },
+        ]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      matchingQueueRequest: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'mq-1', userId: 'u-3', requestedFacilityTier: 'CENTRAL' },
+        ]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      notification: {
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    prisma.healthcareFacility.findUnique
+      .mockResolvedValueOnce({
+        id: 'f1',
+        facilityName: 'PK A',
+        facilityTier: 'CENTRAL',
+        facilityTierVerifiedAt: verifiedAt,
+      })
+      .mockResolvedValueOnce({
+        id: 'f1',
+        facilityName: 'PK A',
+        facilityTier: 'STANDARD_CLINIC',
+        facilityTierVerifiedAt: verifiedAt,
+        facilityTierVerifiedBy: 'admin-1',
+      });
+
+    const service = new PricingPolicyService(prisma as never);
+    await service.adminSetFacilityTier(
+      'f1',
+      { facilityTier: 'STANDARD_CLINIC', verified: true },
+      'admin-1',
+    );
+
+    expect(prisma.matchingSession.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['ms-1'] } },
+      data: { status: 'EXPIRED' },
+    });
+    expect(prisma.matchingQueueRequest.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['mq-1'] } },
+      data: {
+        status: 'QUEUED',
+        assignedDoctorId: null,
+        assignedFacilityId: null,
+        assignedByUserId: null,
+        assignedAt: null,
+      },
+    });
+    expect(prisma.notification.createMany).toHaveBeenCalledTimes(2);
+  });
+
   it('publish() từ chối khi thiếu key hạng CSYT đang active trong DB', async () => {
     const prisma = {
       ...makePrisma(),

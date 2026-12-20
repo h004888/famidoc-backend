@@ -13,9 +13,9 @@ import type { AuthenticatedUser } from '../../../core/auth/authenticated-request
 
 const SPECIALTIES = [
   { id: '11111111-1111-4111-8111-111111111111', code: 'FAMILY_MEDICINE', nameVi: 'Y học gia đình', shortName: null },
-  { id: '22222222-2222-4222-8222-222222222222', code: 'INTERNAL_MEDICINE', nameVi: 'Nội tổng quát', shortName: null },
+  { id: '22222222-2222-4222-8222-222222222222', code: 'INTERNAL_MEDICINE', nameVi: 'Nội khoa', shortName: null },
   { id: '33333333-3333-4333-8333-333333333333', code: 'PEDIATRICS', nameVi: 'Nhi khoa', shortName: null },
-  { id: '44444444-4444-4444-8444-444444444444', code: 'ENDOCRINOLOGY', nameVi: 'Nội tiết & Đái tháo đường', shortName: null },
+  { id: '44444444-4444-4444-8444-444444444444', code: 'ENDOCRINOLOGY', nameVi: 'Nội tiết', shortName: null },
 ];
 const DEGREES = [
   { id: 'd0000000-0000-4000-8000-0000000000b5', code: 'BS' },
@@ -229,7 +229,7 @@ describe('Khởi tạo bác sĩ — validate theo danh mục CSDL (thêm tay + i
       expect(preview.summary.validCount).toBe(3);
       expect(preview.validRows.map((r) => r.specialty)).toEqual([
         'Y học gia đình',
-        'Nội tiết & Đái tháo đường',
+        'Nội tiết',
         'Y học gia đình',
       ]);
       expect(preview.validRows[0].academicTitle).toBe('BS.CKI');
@@ -283,7 +283,7 @@ describe('Khởi tạo bác sĩ — validate theo danh mục CSDL (thêm tay + i
       await wb.xlsx.load(buffer as unknown as ArrayBuffer);
       const list = wb.getWorksheet('DanhMuc')!;
       expect(list.getCell('A2').value).toBe('Y học gia đình');
-      expect(list.getCell('A5').value).toBe('Nội tiết & Đái tháo đường');
+      expect(list.getCell('A5').value).toBe('Nội tiết');
     });
   });
 });

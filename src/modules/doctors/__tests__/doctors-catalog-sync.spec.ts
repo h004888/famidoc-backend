@@ -76,7 +76,7 @@ describe('DoctorsServiceImpl catalog dual-write & adapter', () => {
       medicalSpecialty: {
         findMany: jest.fn().mockResolvedValue([
           { id: 'sp-1', code: 'FAMILY_MEDICINE', nameVi: 'Y học gia đình' },
-          { id: 'sp-2', code: 'INTERNAL_MEDICINE', nameVi: 'Nội tổng quát' },
+          { id: 'sp-2', code: 'INTERNAL_MEDICINE', nameVi: 'Nội khoa' },
         ]),
       },
       doctorSpecialty: {
@@ -122,7 +122,7 @@ describe('DoctorsServiceImpl catalog dual-write & adapter', () => {
               specialty: {
                 id: 'sp-2',
                 code: 'INTERNAL_MEDICINE',
-                nameVi: 'Nội tổng quát',
+                nameVi: 'Nội khoa',
               },
             },
           ],
@@ -186,7 +186,7 @@ describe('DoctorsServiceImpl catalog dual-write & adapter', () => {
           degreeId: 'dg-ts',
           academicTitleId: 'at-pgs',
           clinicalTier: DoctorClinicalTier.SENIOR,
-          specialty: 'Y học gia đình & Nội tổng quát',
+          specialty: 'Y học gia đình & Nội khoa',
           academicTitle: expect.stringContaining('PGS'),
         }),
       }),
@@ -210,11 +210,11 @@ describe('DoctorsServiceImpl catalog dual-write & adapter', () => {
       {
         id: 'sp-2',
         code: 'INTERNAL_MEDICINE',
-        nameVi: 'Nội tổng quát',
+        nameVi: 'Nội khoa',
         isPrimary: false,
       },
     ]);
-    expect(result.specialty).toBe('Y học gia đình & Nội tổng quát');
+    expect(result.specialty).toBe('Y học gia đình & Nội khoa');
   });
 
   it('listDoctors filters by specialtyId via doctorSpecialties or legacy specialty string', async () => {

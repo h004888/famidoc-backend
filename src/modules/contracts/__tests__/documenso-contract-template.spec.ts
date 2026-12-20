@@ -252,7 +252,7 @@ describe('Documenso Four-Party Master Contract Template (VN Legal Standard)', ()
       doctor: {
         doctorName: 'BS. Lê Thị Mai',
         licenseNumber: '12345-GCN-BYT',
-        specialty: 'Nội tổng quát',
+        specialty: 'Nội khoa',
         user: {
           fullName: 'BS. Lê Thị Mai',
           email: 'mai.ls@famidoc.online',

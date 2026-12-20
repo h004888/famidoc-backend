@@ -251,7 +251,7 @@ describe('MedicalBooksService.patientTimeline', () => {
       type: 'PRESCRIPTION',
       occurredAt: '2026-11-21T02:00:00.000Z',
       title: 'Đơn thuốc',
-      summary: 'Mã đơn DT001',
+      summary: null,
       actorName: 'BS. Minh',
       source: 'CLINICAL',
       link: { encounterId: 'enc-1' },

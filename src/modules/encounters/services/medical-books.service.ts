@@ -56,9 +56,16 @@ function canOpenEncounter(
   doctorUserId: string,
   allowHandoverRead = false,
 ) {
-  return (
-    actor.role !== 'DOCTOR' || doctorUserId === actor.id || allowHandoverRead
-  );
+  if (actor.role === 'DOCTOR') {
+    return doctorUserId === actor.id || allowHandoverRead;
+  }
+  return true;
+}
+
+function buildFacilityScope(
+  actor: AuthenticatedUser,
+): Prisma.MedicalContractWhereInput {
+  return { facility: { userId: actor.id } };
 }
 
 function combineEncounterDateTime(scheduledDate: Date, scheduledTime: Date) {
@@ -160,7 +167,7 @@ function prescriptionEvent(
     type: 'PRESCRIPTION',
     occurredAt: row.createdAt,
     title: 'Đơn thuốc',
-    summary: `Mã đơn ${row.prescriptionCode}`,
+    summary: null,
     actorName: doctor.doctorName,
     source: 'CLINICAL',
     link: { encounterId: row.clinicalEmr.encounterId },
@@ -269,40 +276,64 @@ function rosterScope(
   actor: AuthenticatedUser,
   familyId?: string,
 ): Prisma.PatientWhereInput {
-  if (actor.role !== 'DOCTOR') return {};
-  return {
-    OR: [
-      {
-        contractMembers: {
-          some: { contract: { ...assignedContract(actor), familyId } },
-        },
-      },
-      {
-        encounterParticipants: {
-          some: {
-            encounter: {
-              ...doctorVisitScope(actor.id),
-              contract: { familyId },
+  switch (actor.role) {
+    case 'DOCTOR':
+      return {
+        OR: [
+          {
+            contractMembers: {
+              some: { contract: { ...assignedContract(actor), familyId } },
             },
           },
+          {
+            encounterParticipants: {
+              some: {
+                encounter: {
+                  ...doctorVisitScope(actor.id),
+                  contract: { familyId },
+                },
+              },
+            },
+          },
+        ],
+      };
+    case 'HEALTHCARE_FACILITY':
+      return {
+        contractMembers: {
+          some: { contract: { ...buildFacilityScope(actor), familyId } },
         },
-      },
-    ],
-  };
+      };
+    case 'ADMIN':
+      return {};
+    default:
+      return {};
+  }
 }
 
 function familyScope(actor: AuthenticatedUser): Prisma.FamilyUnitWhereInput {
-  if (actor.role !== 'DOCTOR') return { representativeUserId: actor.id };
-  return {
-    medicalContracts: {
-      some: {
-        OR: [
-          assignedContract(actor),
-          { encounters: { some: doctorVisitScope(actor.id) } },
-        ],
-      },
-    },
-  };
+  switch (actor.role) {
+    case 'DOCTOR':
+      return {
+        medicalContracts: {
+          some: {
+            OR: [
+              assignedContract(actor),
+              { encounters: { some: doctorVisitScope(actor.id) } },
+            ],
+          },
+        },
+      };
+    case 'HEALTHCARE_FACILITY':
+      return {
+        medicalContracts: {
+          some: buildFacilityScope(actor),
+        },
+      };
+    case 'ADMIN':
+      return {};
+    default:
+      return { representativeUserId: actor.id };
+  }
 }
 
 function completedEncounterHistoryFilter(
@@ -361,14 +392,24 @@ function visitScope(
   actor: AuthenticatedUser,
   patientId?: string,
 ): Prisma.EncounterWhereInput {
-  return actor.role === 'DOCTOR'
-    ? doctorVisitScope(actor.id)
-    : {
+  switch (actor.role) {
+    case 'DOCTOR':
+      return doctorVisitScope(actor.id);
+    case 'HEALTHCARE_FACILITY':
+      return {
+        contract: buildFacilityScope(actor),
+        ...completedEncounterHistoryFilter(patientId),
+      };
+    case 'ADMIN':
+      return completedEncounterHistoryFilter(patientId);
+    default:
+      return {
         contract: { familyUnit: { representativeUserId: actor.id } },
         ...completedEncounterHistoryFilter(patientId, {
           patient: { familyUnit: { representativeUserId: actor.id } },
         }),
       };
+  }
 }
 
 /**
@@ -513,17 +554,33 @@ export class MedicalBooksService {
     actor: AuthenticatedUser,
     contractId?: string,
   ) {
-    if (!contractId || actor.role !== 'FAMILY_REP') return;
+    if (!contractId) return;
+    if (actor.role !== 'FAMILY_REP' && actor.role !== 'HEALTHCARE_FACILITY') {
+      return;
+    }
     const contract = await this.prisma.medicalContract?.findFirst?.({
       where: { id: contractId },
       select: {
         id: true,
         familyUnit: { select: { representativeUserId: true } },
+        facility: { select: { userId: true } },
       },
     });
-    if (contract && contract.familyUnit?.representativeUserId !== actor.id) {
+    if (!contract) return;
+    if (
+      actor.role === 'FAMILY_REP' &&
+      contract.familyUnit?.representativeUserId !== actor.id
+    ) {
       throw new ForbiddenException(
         'Hợp đồng không thuộc hộ gia đình hiện tại.',
+      );
+    }
+    if (
+      actor.role === 'HEALTHCARE_FACILITY' &&
+      contract.facility?.userId !== actor.id
+    ) {
+      throw new ForbiddenException(
+        'Hợp đồng không thuộc cơ sở y tế hiện tại.',
       );
     }
   }
@@ -1469,7 +1526,10 @@ export class MedicalBooksService {
               },
             },
             prescriptions: {
-              where: isDoctor ? undefined : { recipientUserId: actor.id },
+              where:
+                actor.role === 'FAMILY_REP'
+                  ? { recipientUserId: actor.id }
+                  : undefined,
               orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
               select: prescriptionSelect,
             },

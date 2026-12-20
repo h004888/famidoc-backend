@@ -657,7 +657,100 @@ export class PricingPolicyService {
         facilityTierVerifiedBy: dto.verified ? actorId : null,
       },
     });
+    const effectiveNextTier = dto.verified
+      ? nextFacilityTier
+      : DEFAULT_BASE_FACILITY_TIER;
+    await this.reconcilePendingMatchesAfterTierChange(
+      facilityId,
+      effectiveNextTier,
+    );
     return this.facilityTierView({ id: facilityId });
+  }
+
+  /** Hủy phiên ghép dở / trả hàng chờ về QUEUED và thông báo người dùng nếu CSYT đổi sang hạng khác yêu cầu. */
+  private async reconcilePendingMatchesAfterTierChange(
+    facilityId: string,
+    effectiveNextTier: string,
+  ): Promise<void> {
+    const now = new Date();
+    if (this.prisma.matchingSession?.findMany) {
+      const mismatchedSessions = await this.prisma.matchingSession.findMany({
+        where: {
+          status: { in: ['MATCHED', 'QUEUED'] },
+          contractId: null,
+          expiresAt: { gt: now },
+          requestedFacilityTier: { not: null },
+          matchedDoctor: { facilityId },
+        },
+        select: { id: true, userId: true, requestedFacilityTier: true },
+      });
+      const toExpire = mismatchedSessions.filter(
+        (s) => s.requestedFacilityTier && s.requestedFacilityTier !== effectiveNextTier,
+      );
+      if (toExpire.length > 0 && this.prisma.matchingSession.updateMany) {
+        await this.prisma.matchingSession.updateMany({
+          where: { id: { in: toExpire.map((s) => s.id) } },
+          data: { status: 'EXPIRED' },
+        });
+        if (this.prisma.notification?.createMany) {
+          const notifications = toExpire
+            .filter((s): s is typeof s & { userId: string } => Boolean(s.userId))
+            .map((s) => ({
+              userId: s.userId,
+              title: 'Phiên ghép bác sĩ đã hết hiệu lực',
+              content:
+                'Cơ sở y tế của bác sĩ được ghép vừa thay đổi phân hạng nên phiên ghép trước đó không còn phù hợp với yêu cầu của bạn. Vui lòng thực hiện ghép bác sĩ lại.',
+              type: 'MATCHING_TIER_CHANGED',
+              referenceId: s.id,
+            }));
+          if (notifications.length > 0) {
+            await this.prisma.notification.createMany({ data: notifications });
+          }
+        }
+      }
+    }
+
+    if (this.prisma.matchingQueueRequest?.findMany) {
+      const mismatchedQueues = await this.prisma.matchingQueueRequest.findMany({
+        where: {
+          status: 'ASSIGNED',
+          contractId: null,
+          assignedFacilityId: facilityId,
+          requestedFacilityTier: { not: null },
+        },
+        select: { id: true, userId: true, requestedFacilityTier: true },
+      });
+      const toRequeue = mismatchedQueues.filter(
+        (q) => q.requestedFacilityTier && q.requestedFacilityTier !== effectiveNextTier,
+      );
+      if (toRequeue.length > 0 && this.prisma.matchingQueueRequest.updateMany) {
+        await this.prisma.matchingQueueRequest.updateMany({
+          where: { id: { in: toRequeue.map((q) => q.id) } },
+          data: {
+            status: 'QUEUED',
+            assignedDoctorId: null,
+            assignedFacilityId: null,
+            assignedByUserId: null,
+            assignedAt: null,
+          },
+        });
+        if (this.prisma.notification?.createMany) {
+          const notifications = toRequeue
+            .filter((q): q is typeof q & { userId: string } => Boolean(q.userId))
+            .map((q) => ({
+              userId: q.userId,
+              title: 'Yêu cầu ghép bác sĩ đang được xếp lại',
+              content:
+                'Cơ sở y tế được chỉ định vừa thay đổi phân hạng nên yêu cầu của bạn đã được đưa lại vào hàng chờ để điều phối bác sĩ phù hợp.',
+              type: 'MATCHING_TIER_CHANGED',
+              referenceId: q.id,
+            }));
+          if (notifications.length > 0) {
+            await this.prisma.notification.createMany({ data: notifications });
+          }
+        }
+      }
+    }
   }
 
   /** Danh mục hạng và cấp chuyên môn kỹ thuật CSYT đang áp dụng (chuẩn Việt Nam). */

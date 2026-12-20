@@ -128,19 +128,19 @@ describe('doctor-excel-import.util', () => {
   it('dùng danh mục CSDL cho dropdown file mẫu (sheet ẩn, không giới hạn 255 ký tự)', async () => {
     const specialties = [
       'Y học gia đình',
-      'Nội tổng quát',
+      'Nội khoa',
       'Nhi khoa',
-      'Lão khoa & Bệnh mạn tính',
-      'Tim mạch & Chuyển hóa',
-      'Sản Phụ khoa',
-      'Cơ Xương Khớp',
+      'Lão khoa',
+      'Tim mạch',
+      'Phụ sản',
+      'Cơ xương khớp',
       'Phục hồi chức năng',
-      'Tai Mũi Họng',
+      'Tai mũi họng',
       'Hô hấp',
-      'Y học Cổ truyền & Dưỡng sinh',
-      'Nội tiết & Đái tháo đường',
+      'Y học cổ truyền',
+      'Nội tiết',
       'Da liễu',
-      'Tâm thần & Sức khỏe tâm thần',
+      'Tâm thần',
     ];
     const buffer = await buildDoctorImportTemplateWorkbookBuffer({ specialties });
     const wb = new ExcelJS.Workbook();
@@ -149,7 +149,7 @@ describe('doctor-excel-import.util', () => {
     expect(listSheet.state).toBe('veryHidden');
     expect(listSheet.getCell('A2').value).toBe('Y học gia đình');
     expect(listSheet.getCell(`A${specialties.length + 1}`).value).toBe(
-      'Tâm thần & Sức khỏe tâm thần',
+      'Tâm thần',
     );
     expect(listSheet.getCell('B4').value).toBe('ThS.BS');
     expect(wb.worksheets[0].getCell('D2').dataValidation?.formulae?.[0]).toBe(

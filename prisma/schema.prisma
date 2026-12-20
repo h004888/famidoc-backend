@@ -691,7 +691,7 @@ model Doctor {
 model DoctorClinicalTierCatalog {
   id           String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   code         String             @unique @db.VarChar(30)
-  clinicalTier DoctorClinicalTier @unique @map("clinical_tier")
+  clinicalTier DoctorClinicalTier @map("clinical_tier")
   nameVi       String             @map("name_vi") @db.VarChar(120)
   shortName    String?            @map("short_name") @db.VarChar(40)
   description  String?            @db.Text

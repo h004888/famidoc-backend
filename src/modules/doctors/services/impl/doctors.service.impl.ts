@@ -4804,7 +4804,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
         skip,
         take: limit,
         orderBy: this.buildFacilityOrderBy(sort),
-        include: { user: true },
+        include: { user: true, facilityTierCatalog: true },
       }),
       this.prisma.healthcareFacility.count({ where }),
       ...summaryStatuses.map((status) =>
@@ -4969,7 +4969,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
 
     const facility = await this.prisma.healthcareFacility.findUnique({
       where: { id: facilityId },
-      include: { user: true },
+      include: { user: true, facilityTierCatalog: true },
     });
 
     if (!facility) {
