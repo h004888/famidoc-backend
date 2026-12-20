@@ -4,6 +4,7 @@ import {
   Get,
   Inject,
   Param,
+  ParseBoolPipe,
   ParseUUIDPipe,
   Patch,
   Post,
@@ -277,8 +278,16 @@ export class EncountersController {
     @Req() req: AuthenticatedRequest,
     @Query('contractId', new ParseUUIDPipe({ optional: true }))
     contractId?: string,
+    @Query('includeChildRenewals', new ParseBoolPipe({ optional: true }))
+    includeChildRenewals?: boolean,
   ) {
-    return this.service.getPendingRescheduleRequests(req.user, contractId);
+    return includeChildRenewals !== undefined
+      ? this.service.getPendingRescheduleRequests(
+          req.user,
+          contractId,
+          includeChildRenewals,
+        )
+      : this.service.getPendingRescheduleRequests(req.user, contractId);
   }
 
   @Get('timetable/doctor')
@@ -385,6 +394,13 @@ export class EncountersController {
     description:
       'Chỉ dành cho Admin: lọc theo một CSYT. Bỏ trống để xem toàn bộ nền tảng.',
   })
+  @ApiQuery({
+    name: 'encounterType',
+    required: false,
+    enum: ['HOME_VISIT', 'TELEHEALTH', 'FACILITY_VISIT'],
+    description:
+      'Tùy chọn: lọc theo loại hình khám (HOME_VISIT, TELEHEALTH, FACILITY_VISIT).',
+  })
   @ResponseMessage('Lấy bảng điều phối ca trực thành công')
   getFacilityScheduleBoard(
     @Req() req: AuthenticatedRequest,
@@ -392,12 +408,14 @@ export class EncountersController {
     @Query('toDate') toDate?: string,
     // Chỉ Admin dùng để lọc một CSYT; CSYT luôn bị giới hạn ở cơ sở của mình.
     @Query('facilityId') facilityId?: string,
+    @Query('encounterType') encounterType?: string,
   ) {
     return this.service.getFacilityScheduleBoard(
       req.user,
       fromDate,
       toDate,
       facilityId,
+      encounterType,
     );
   }
 

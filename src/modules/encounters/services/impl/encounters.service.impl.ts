@@ -2708,11 +2708,35 @@ export class EncountersServiceImpl implements IEncountersService {
     });
   }
 
+  private async resolveContractScopeFilter(
+    session: EncountersSession,
+    actor: AuthenticatedUser,
+    contractId?: string,
+    includeChildRenewals?: boolean,
+  ): Promise<string | { in: string[] } | undefined> {
+    if (!contractId) return undefined;
+    if (!includeChildRenewals) return contractId;
+    const tx = (session as unknown as { tx?: Prisma.TransactionClient }).tx;
+    const children =
+      (await tx?.medicalContract?.findMany?.({
+        where: {
+          upgradedFromId: contractId,
+          contractStatus: 'PENDING_ACTIVATION',
+          ...(actor.role === 'FAMILY_REP'
+            ? { familyUnit: { representativeUserId: actor.id } }
+            : {}),
+        },
+        select: { id: true },
+      })) ?? [];
+    if (children.length === 0) return contractId;
+    return { in: [contractId, ...children.map((c) => c.id)] };
+  }
+
   async getPendingRescheduleRequests(
     actor: AuthenticatedUser,
     contractId?: string,
+    includeChildRenewals?: boolean,
   ) {
-    const contractFilter = contractId ? { contractId } : {};
     return this.repository.transaction(async (session) => {
       if (actor.role === 'HEALTHCARE_FACILITY') {
         const fac = await session.findFacilityByUserId(actor.id);
@@ -2725,6 +2749,15 @@ export class EncountersServiceImpl implements IEncountersService {
       if (tx) {
         await this.expireStaleRescheduleRequests(tx);
       }
+      const scopedContractId = await this.resolveContractScopeFilter(
+        session,
+        actor,
+        contractId,
+        includeChildRenewals,
+      );
+      const contractFilter = scopedContractId
+        ? { contractId: scopedContractId }
+        : {};
       if (actor.role === 'FAMILY_REP') {
         return session.findPendingRescheduleRequests({
           encounter: {
@@ -2752,7 +2785,7 @@ export class EncountersServiceImpl implements IEncountersService {
         });
       }
       return session.findPendingRescheduleRequests(
-        contractId ? { encounter: { contractId } } : {},
+        scopedContractId ? { encounter: { contractId: scopedContractId } } : {},
       );
     });
   }
@@ -2820,11 +2853,17 @@ export class EncountersServiceImpl implements IEncountersService {
     }
 
     return this.repository.transaction(async (session) => {
+      const scopedContractId = await this.resolveContractScopeFilter(
+        session,
+        actor,
+        query.contractId,
+        query.includeChildRenewals,
+      );
       const where: Prisma.EncounterWhereInput = {
         ...(actor.role === 'FAMILY_REP'
           ? { contract: { familyUnit: { representativeUserId: actor.id } } }
           : {}),
-        ...(query.contractId ? { contractId: query.contractId } : {}),
+        ...(scopedContractId ? { contractId: scopedContractId } : {}),
         ...(query.status ? { encounterStatus: query.status } : {}),
         ...(query.category ? { category: query.category } : {}),
         ...(query.encounterType ? { encounterType: query.encounterType } : {}),
@@ -2863,6 +2902,7 @@ export class EncountersServiceImpl implements IEncountersService {
     fromDate?: string,
     toDate?: string,
     requestedFacilityId?: string,
+    requestedEncounterType?: string,
   ) {
     if (!['HEALTHCARE_FACILITY', 'ADMIN'].includes(actor.role)) {
       const msg =
@@ -2914,6 +2954,29 @@ export class EncountersServiceImpl implements IEncountersService {
         facilityId = normalizedFacilityId;
       }
 
+      const normalizedEncounterType = requestedEncounterType?.trim()
+        ? (requestedEncounterType.trim().toUpperCase() as EncounterType)
+        : undefined;
+      if (
+        normalizedEncounterType !== undefined &&
+        !Object.values(EncounterType).includes(normalizedEncounterType)
+      ) {
+        const msg =
+          'Loại hình khám (encounterType) không hợp lệ. Chỉ chấp nhận HOME_VISIT, TELEHEALTH hoặc FACILITY_VISIT.';
+        throw new BaseApiException({
+          errorCode: ValidationErrorCode.INVALID_QUERY_PARAMS,
+          status: HttpStatus.UNPROCESSABLE_ENTITY,
+          message: msg,
+          invalidParams: [
+            {
+              field: 'encounterType',
+              issue: ValidationIssue.INVALID_FORMAT,
+              message: msg,
+            },
+          ],
+        });
+      }
+
       const fDate = fromDate ? parseDateOnly(fromDate) : undefined;
       const tDate = toDate ? parseDateOnly(toDate) : undefined;
 
@@ -2921,6 +2984,9 @@ export class EncountersServiceImpl implements IEncountersService {
         session.findEncounters(
           {
             doctor: { facilityId },
+            ...(normalizedEncounterType
+              ? { encounterType: normalizedEncounterType }
+              : {}),
             ...(fDate || tDate
               ? {
                   scheduledDate: {
@@ -2931,7 +2997,7 @@ export class EncountersServiceImpl implements IEncountersService {
               : {}),
           },
           0,
-          100,
+          200,
         ),
         session.findPendingRescheduleRequests({
           encounter: { contract: { facilityId } },
