@@ -2,10 +2,11 @@ import {
   FacilityCategory,
   FacilityOwnershipType,
   FacilityTechnicalLevel,
-  FacilityTier,
   HospitalGrade,
   PrismaClient,
 } from '@prisma/client';
+
+export type FacilityTierCode = string;
 
 export interface VietnamFacilityTierSeedItem {
   code: string;
@@ -14,7 +15,7 @@ export interface VietnamFacilityTierSeedItem {
   technicalLevel: FacilityTechnicalLevel;
   facilityCategory: FacilityCategory;
   ownershipType: FacilityOwnershipType;
-  pricingTier: FacilityTier;
+  pricingTier: string;
   sortOrder: number;
   description: string;
 }
@@ -33,7 +34,7 @@ export const VIETNAM_FACILITY_TIERS: ReadonlyArray<VietnamFacilityTierSeedItem> 
       technicalLevel: FacilityTechnicalLevel.SPECIALIZED,
       facilityCategory: FacilityCategory.HOSPITAL,
       ownershipType: FacilityOwnershipType.PUBLIC,
-      pricingTier: FacilityTier.CENTRAL,
+      pricingTier: 'CENTRAL',
       sortOrder: 1,
       description:
         'Bệnh viện đầu ngành tuyến trung ương đạt chuẩn cao nhất về chuyên môn kỹ thuật chuyên sâu, đào tạo và nghiên cứu khoa học (VD: Bạch Mai, Việt Đức, TWQĐ 108, Chợ Rẫy, TW Huế).',
@@ -45,7 +46,7 @@ export const VIETNAM_FACILITY_TIERS: ReadonlyArray<VietnamFacilityTierSeedItem> 
       technicalLevel: FacilityTechnicalLevel.SPECIALIZED,
       facilityCategory: FacilityCategory.HOSPITAL,
       ownershipType: FacilityOwnershipType.ANY,
-      pricingTier: FacilityTier.CENTRAL,
+      pricingTier: 'CENTRAL',
       sortOrder: 2,
       description:
         'Bệnh viện lớn tuyến trung ương, tuyến tỉnh hoặc bệnh viện bộ/ngành đạt từ 90 điểm trở lên, đủ năng lực thực hiện kỹ thuật cao và chuyên sâu.',
@@ -57,7 +58,7 @@ export const VIETNAM_FACILITY_TIERS: ReadonlyArray<VietnamFacilityTierSeedItem> 
       technicalLevel: FacilityTechnicalLevel.BASIC,
       facilityCategory: FacilityCategory.HOSPITAL,
       ownershipType: FacilityOwnershipType.ANY,
-      pricingTier: FacilityTier.PROVINCIAL,
+      pricingTier: 'PROVINCIAL',
       sortOrder: 3,
       description:
         'Bệnh viện đa khoa/chuyên khoa tuyến tỉnh hoặc khu vực lớn đạt từ 70 đến dưới 90 điểm, đáp ứng khám chữa bệnh nội trú và ngoại trú cấp cơ bản.',
@@ -69,7 +70,7 @@ export const VIETNAM_FACILITY_TIERS: ReadonlyArray<VietnamFacilityTierSeedItem> 
       technicalLevel: FacilityTechnicalLevel.BASIC,
       facilityCategory: FacilityCategory.HOSPITAL,
       ownershipType: FacilityOwnershipType.ANY,
-      pricingTier: FacilityTier.PROVINCIAL,
+      pricingTier: 'PROVINCIAL',
       sortOrder: 4,
       description:
         'Bệnh viện tuyến huyện hoặc bệnh viện tư nhân quy mô vừa đáp ứng nhu cầu khám chữa bệnh nội, ngoại trú cấp cơ bản.',
@@ -81,7 +82,7 @@ export const VIETNAM_FACILITY_TIERS: ReadonlyArray<VietnamFacilityTierSeedItem> 
       technicalLevel: FacilityTechnicalLevel.BASIC,
       facilityCategory: FacilityCategory.HOSPITAL,
       ownershipType: FacilityOwnershipType.PUBLIC,
-      pricingTier: FacilityTier.STANDARD_CLINIC,
+      pricingTier: 'STANDARD_CLINIC',
       sortOrder: 5,
       description:
         'Trung tâm y tế huyện có giường bệnh hoặc cơ sở khám chữa bệnh quy mô nhỏ tuyến cơ sở.',
@@ -93,7 +94,7 @@ export const VIETNAM_FACILITY_TIERS: ReadonlyArray<VietnamFacilityTierSeedItem> 
       technicalLevel: FacilityTechnicalLevel.BASIC,
       facilityCategory: FacilityCategory.POLYCLINIC,
       ownershipType: FacilityOwnershipType.PRIVATE,
-      pricingTier: FacilityTier.PREMIUM_PRIVATE,
+      pricingTier: 'PREMIUM_PRIVATE',
       sortOrder: 6,
       description:
         'Hệ thống bệnh viện hoặc phòng khám đa khoa tư nhân chuẩn quốc tế/cao cấp (chưa xếp hạng công lập hoặc đạt chuẩn chất lượng nâng cao).',
@@ -105,7 +106,7 @@ export const VIETNAM_FACILITY_TIERS: ReadonlyArray<VietnamFacilityTierSeedItem> 
       technicalLevel: FacilityTechnicalLevel.INITIAL,
       facilityCategory: FacilityCategory.POLYCLINIC,
       ownershipType: FacilityOwnershipType.ANY,
-      pricingTier: FacilityTier.STANDARD_CLINIC,
+      pricingTier: 'STANDARD_CLINIC',
       sortOrder: 7,
       description:
         'Phòng khám đa khoa hoặc chuyên khoa ngoại trú (cấp khám chữa bệnh ban đầu theo Luật KBCB 2023).',
@@ -117,7 +118,7 @@ export const VIETNAM_FACILITY_TIERS: ReadonlyArray<VietnamFacilityTierSeedItem> 
       technicalLevel: FacilityTechnicalLevel.INITIAL,
       facilityCategory: FacilityCategory.HEALTH_STATION,
       ownershipType: FacilityOwnershipType.PUBLIC,
-      pricingTier: FacilityTier.STANDARD_CLINIC,
+      pricingTier: 'STANDARD_CLINIC',
       sortOrder: 8,
       description:
         'Cơ sở chăm sóc sức khỏe ban đầu tại cộng đồng (cấp khám chữa bệnh ban đầu theo Luật KBCB 2023).',
@@ -125,10 +126,10 @@ export const VIETNAM_FACILITY_TIERS: ReadonlyArray<VietnamFacilityTierSeedItem> 
   ];
 
 const LEGACY_TIER_DEFAULT_CODE: Record<FacilityTier, string> = {
-  [FacilityTier.CENTRAL]: 'GRADE_1',
-  [FacilityTier.PROVINCIAL]: 'GRADE_2',
-  [FacilityTier.PREMIUM_PRIVATE]: 'CLINIC_PREMIUM',
-  [FacilityTier.STANDARD_CLINIC]: 'CLINIC_STANDARD',
+  ['CENTRAL']: 'GRADE_1',
+  ['PROVINCIAL']: 'GRADE_2',
+  ['PREMIUM_PRIVATE']: 'CLINIC_PREMIUM',
+  ['STANDARD_CLINIC']: 'CLINIC_STANDARD',
 };
 
 export async function seedVietnamFacilityTiers(

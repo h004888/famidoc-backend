@@ -45,18 +45,10 @@ describe('PricingPolicyService.getPricingOptions', () => {
 
     expect(result.facilityTiers).toEqual([
       {
-        tier: 'CENTRAL',
-        label: 'CSYT tuyến trung ương',
-        items: ['Bệnh viện Hạng Đặc biệt', 'Bệnh viện Hạng I'],
-      },
-      {
-        tier: 'PROVINCIAL',
-        label: 'CSYT tuyến tỉnh/huyện',
-        items: ['Bệnh viện Hạng II', 'Bệnh viện Hạng III'],
-      },
-      {
         tier: 'STANDARD_CLINIC',
         label: 'Phòng khám thông thường',
+        isBase: true,
+        sortOrder: 1,
         items: [
           'Bệnh viện Hạng IV / Trung tâm Y tế',
           'Phòng khám đa khoa / chuyên khoa tiêu chuẩn',
@@ -66,15 +58,31 @@ describe('PricingPolicyService.getPricingOptions', () => {
       {
         tier: 'PREMIUM_PRIVATE',
         label: 'Phòng khám tư nhân cao cấp',
+        isBase: false,
+        sortOrder: 2,
         items: ['Bệnh viện / Phòng khám tư nhân cao cấp'],
+      },
+      {
+        tier: 'PROVINCIAL',
+        label: 'CSYT tuyến tỉnh/huyện',
+        isBase: false,
+        sortOrder: 3,
+        items: ['Bệnh viện Hạng II', 'Bệnh viện Hạng III'],
+      },
+      {
+        tier: 'CENTRAL',
+        label: 'CSYT tuyến trung ương',
+        isBase: false,
+        sortOrder: 4,
+        items: ['Bệnh viện Hạng Đặc biệt', 'Bệnh viện Hạng I'],
       },
     ]);
 
     expect(result.doctorGroups).toEqual([
-      { group: 'BASIC', label: 'Bác sĩ đa khoa (BS)' },
-      { group: 'GROUP_1', label: 'ThS / CKI / BS nội trú' },
-      { group: 'GROUP_2', label: 'CKII / Tiến sĩ' },
-      { group: 'GROUP_3', label: 'PGS / GS' },
+      { group: 'BASIC', label: 'Bác sĩ đa khoa (BS)', rankOrder: 1, isBase: true, sortOrder: 1, items: [] },
+      { group: 'GROUP_1', label: 'ThS / CKI / BS nội trú', rankOrder: 2, isBase: false, sortOrder: 2, items: [] },
+      { group: 'GROUP_2', label: 'CKII / Tiến sĩ', rankOrder: 3, isBase: false, sortOrder: 3, items: [] },
+      { group: 'GROUP_3', label: 'PGS / GS', rankOrder: 4, isBase: false, sortOrder: 4, items: [] },
     ]);
   });
 

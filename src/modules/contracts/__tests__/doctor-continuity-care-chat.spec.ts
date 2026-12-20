@@ -8,7 +8,7 @@ describe('DoctorContinuityService -> CareChat handover hook', () => {
     const serialized = {
       id: 'inc-1',
       contractId: 'contract-1',
-      replacementDoctor: { doctorName: 'BS. Lan' },
+      replacementDoctor: { id: 'doc-new-1', doctorName: 'BS. Lan' },
     };
 
     const prisma = {
@@ -35,6 +35,7 @@ describe('DoctorContinuityService -> CareChat handover hook', () => {
     expect(careChatService.appendSystemMessage).toHaveBeenCalledWith(
       'contract-1',
       expect.stringContaining('BS. Lan'),
+      'doc-new-1',
     );
 
     // Nếu appendSystemMessage lỗi, quyết định bàn giao vẫn thành công

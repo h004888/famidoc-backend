@@ -1,7 +1,8 @@
-import type { DoctorPriceGroup, FacilityTier } from '@prisma/client';
 import {
   DOCTOR_GROUP_LABELS,
+  type DoctorPriceGroup,
   FACILITY_TIER_LABELS,
+  type FacilityTier,
 } from '../pricing-policy/pricing-tiers';
 
 /**
@@ -19,9 +20,16 @@ export interface TierSurchargeFromSnapshot {
   totalVnd: number;
 }
 
+export interface TierLabelMaps {
+  facilityLabels?: Record<string, string>;
+  groupLabels?: Record<string, string>;
+}
+
 export interface SnapshotPricingLike {
   facilityTier?: FacilityTier | null;
   doctorGroup?: DoctorPriceGroup | null;
+  facilityTierLabel?: string | null;
+  doctorGroupLabel?: string | null;
   doctorSurchargePerVisitVnd?: number | null;
   tierSurchargePerVideoVnd?: number | null;
   doctorSurchargeTotalVnd?: number | null;
@@ -37,6 +45,7 @@ export interface SnapshotBenefitsLike {
 export function buildTierSurchargeFromSnapshot(
   pricing: SnapshotPricingLike | null | undefined,
   benefits: SnapshotBenefitsLike | null | undefined,
+  labelMaps?: TierLabelMaps,
 ): TierSurchargeFromSnapshot | undefined {
   if (!pricing?.facilityTier || !pricing.doctorGroup) return undefined;
 
@@ -50,8 +59,16 @@ export function buildTierSurchargeFromSnapshot(
       videoConsultations * videoPerVisitVnd;
 
   return {
-    facilityTierLabel: FACILITY_TIER_LABELS[pricing.facilityTier],
-    doctorGroupLabel: DOCTOR_GROUP_LABELS[pricing.doctorGroup],
+    facilityTierLabel:
+      pricing.facilityTierLabel ||
+      labelMaps?.facilityLabels?.[pricing.facilityTier] ||
+      FACILITY_TIER_LABELS[pricing.facilityTier] ||
+      pricing.facilityTier,
+    doctorGroupLabel:
+      pricing.doctorGroupLabel ||
+      labelMaps?.groupLabels?.[pricing.doctorGroup] ||
+      DOCTOR_GROUP_LABELS[pricing.doctorGroup] ||
+      pricing.doctorGroup,
     homeVisits,
     homeVisitPerVisitVnd,
     videoConsultations,

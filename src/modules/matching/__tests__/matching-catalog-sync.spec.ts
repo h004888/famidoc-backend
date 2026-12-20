@@ -1,4 +1,4 @@
-import { FacilityTier } from '@prisma/client';
+import { FacilityTier } from '../../pricing-policy/pricing-tiers';
 import { buildDoctorTierWhere } from '../../pricing-policy/doctor-tier-where';
 import { PricingPolicyService } from '../../pricing-policy/pricing-policy.service';
 import { DoctorMatchingService } from '../services/doctor-matching.service';

@@ -994,7 +994,8 @@ export class TelehealthService {
     }
     if (
       encounter.encounterStatus !== EncounterStatus.IN_PROGRESS &&
-      encounter.encounterStatus !== EncounterStatus.WRAP_UP
+      encounter.encounterStatus !== EncounterStatus.WRAP_UP &&
+      encounter.encounterStatus !== EncounterStatus.CONFIRMED
     ) {
       const message = `Không thể hoàn tất buổi Tư vấn Video khi đang ở trạng thái ${encounter.encounterStatus}.`;
       throw new BaseApiException({
@@ -1004,11 +1005,41 @@ export class TelehealthService {
         conditions: [
           {
             code: TelehealthErrorCode.TELEHEALTH_COMPLETE_INVALID_STATUS,
-            condition: 'Ca khám phải ở trạng thái IN_PROGRESS hoặc WRAP_UP',
+            condition: 'Ca khám phải ở trạng thái CONFIRMED (đã đến giờ mở phòng), IN_PROGRESS hoặc WRAP_UP',
             message,
           },
         ],
       });
+    }
+    if (
+      encounter.encounterStatus === EncounterStatus.CONFIRMED &&
+      encounter.scheduledDate &&
+      encounter.scheduledTime
+    ) {
+      const early = readNonNegativeIntEnv(
+        'TELEHEALTH_JOIN_EARLY_MINUTES',
+        DEFAULT_JOIN_EARLY_MINUTES,
+      );
+      const dateStr = encounter.scheduledDate.toISOString().slice(0, 10);
+      const timeStr = encounter.scheduledTime.toISOString().slice(11, 19);
+      const scheduledUtcMs =
+        new Date(`${dateStr}T${timeStr}Z`).getTime() - VN_OFFSET_MS;
+      const openAtMs = scheduledUtcMs - early * 60 * 1000;
+      if (Date.now() < openAtMs) {
+        const message = `Chưa đến thời gian mở phòng Tư vấn Video (${formatVnDateTime(openAtMs)}), chưa thể hoàn tất ca khám.`;
+        throw new BaseApiException({
+          errorCode: TelehealthErrorCode.TELEHEALTH_COMPLETE_INVALID_STATUS,
+          status: HttpStatus.CONFLICT,
+          message,
+          conditions: [
+            {
+              code: TelehealthErrorCode.TELEHEALTH_COMPLETE_INVALID_STATUS,
+              condition: 'Ca khám CONFIRMED phải đến giờ mở phòng mới được hoàn tất',
+              message,
+            },
+          ],
+        });
+      }
     }
 
     const members = await this.resolveEncounterMembers(encounter);

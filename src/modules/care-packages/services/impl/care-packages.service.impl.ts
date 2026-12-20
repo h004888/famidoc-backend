@@ -4,7 +4,10 @@ import {
   Inject,
   Injectable,
 } from '@nestjs/common';
-import { DoctorPriceGroup, FacilityTier } from '@prisma/client';
+import {
+  DoctorPriceGroup,
+  FacilityTier,
+} from '../../../pricing-policy/pricing-tiers';
 import { randomUUID } from 'node:crypto';
 import { PricingPolicyService } from '../../../pricing-policy/pricing-policy.service';
 import {
@@ -115,10 +118,26 @@ export class CarePackagesServiceImpl {
         );
       }
       if (requested.facilityTier || requested.doctorGroup) {
-        this.pricingPolicy.assertMeetsRequest(profile, {
-          facilityTier: requested.facilityTier,
-          doctorGroup: requested.doctorGroup,
-        });
+        const [rankMap, labels] = await Promise.all([
+          typeof this.pricingPolicy.getDoctorGroupRankMap === 'function'
+            ? this.pricingPolicy.getDoctorGroupRankMap()
+            : Promise.resolve(undefined),
+          typeof this.pricingPolicy.getTierLabelMaps === 'function'
+            ? this.pricingPolicy.getTierLabelMaps()
+            : Promise.resolve(undefined),
+        ]);
+        this.pricingPolicy.assertMeetsRequest(
+          profile,
+          {
+            facilityTier: requested.facilityTier,
+            doctorGroup: requested.doctorGroup,
+          },
+          {
+            rankMap,
+            facilityLabels: labels?.facilityLabels,
+            groupLabels: labels?.groupLabels,
+          },
+        );
         return this.pricingPolicy.resolve(
           policy,
           requested.facilityTier ?? FacilityTier.STANDARD_CLINIC,
@@ -204,11 +223,25 @@ export class CarePackagesServiceImpl {
           })),
       });
     }
-    return calculateCarePackageQuote(carePackage, dto.memberCount, {
+    const tierSurcharge = await this.resolveTierSurcharge(dto);
+    const quoteResult = calculateCarePackageQuote(carePackage, dto.memberCount, {
       extraHomeVisits: dto.extraHomeVisits,
       videoConsultations: dto.videoConsultations,
-      tierSurcharge: await this.resolveTierSurcharge(dto),
+      tierSurcharge,
     });
+    if (
+      tierSurcharge &&
+      typeof this.pricingPolicy?.getTierLabelMaps === 'function'
+    ) {
+      const labels = await this.pricingPolicy.getTierLabelMaps();
+      quoteResult.pricing.facilityTierLabel =
+        labels.facilityLabels[tierSurcharge.facilityTier] ??
+        tierSurcharge.facilityTier;
+      quoteResult.pricing.doctorGroupLabel =
+        labels.groupLabels[tierSurcharge.doctorGroup] ??
+        tierSurcharge.doctorGroup;
+    }
+    return quoteResult;
   }
 
   async getAdmin(id: string): Promise<CarePackage> {

@@ -118,7 +118,7 @@ function IsValidPatientFullName(validationOptions?: ValidationOptions) {
   };
 }
 
-function IsValidBloodType(validationOptions?: ValidationOptions) {
+export function IsValidBloodType(validationOptions?: ValidationOptions) {
   return function (object: object, propertyName: string) {
     registerDecorator({
       name: 'isValidBloodType',
@@ -214,18 +214,17 @@ export class CreatePatientDto {
   relationshipToHead?: string;
 
   @ApiPropertyOptional({
-    description: 'Nhóm máu (A+, A-, B+, B-, AB+, AB-, O+, O- hoặc rỗng)',
+    description:
+      'Nhóm máu (A+, A-, B+, B-, AB+, AB-, O+, O-, rỗng hoặc nhóm máu hiếm/tùy chỉnh 2–50 ký tự)',
     example: 'O+',
   })
   @IsOptional()
   @Transform(trimString)
   @IsString()
-  @IsIn(ALLOWED_BLOOD_TYPES, {
-    message: 'Nhóm máu không hợp lệ (chấp nhận A+, A-, B+, B-, AB+, AB-, O+, O-)',
-  })
-  @MaxLength(10)
+  @MaxLength(50)
   @IsValidBloodType({
-    message: 'Nhóm máu không hợp lệ (chỉ chấp nhận A, B, AB, O kèm +/-).',
+    message:
+      'Nhóm máu không hợp lệ (chọn 8 nhóm chuẩn hoặc nhập 2–50 ký tự có chữ cái).',
   })
   bloodType?: string;
 

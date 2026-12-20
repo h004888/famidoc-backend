@@ -97,17 +97,17 @@ export interface ContractRenewalPreview {
     /** Hạng CSYT/trình độ hiện tại khác hạng đã chốt trong hợp đồng cũ. */
     tierChanged?: boolean;
     requestedTiers?: {
-      facilityTier: import('@prisma/client').FacilityTier | null;
-      doctorGroup: import('@prisma/client').DoctorPriceGroup | null;
+      facilityTier: string | null;
+      doctorGroup: string | null;
     } | null;
     actualTiers?: {
-      facilityTier: import('@prisma/client').FacilityTier;
-      doctorGroup: import('@prisma/client').DoctorPriceGroup;
+      facilityTier: string;
+      doctorGroup: string;
     } | null;
     /** Breakdown phụ thu theo hạng (số lượt × đơn giá, tổng) để hiển thị trên màn gia hạn. */
     pricingBreakdown?: {
-      facilityTier: import('@prisma/client').FacilityTier;
-      doctorGroup: import('@prisma/client').DoctorPriceGroup;
+      facilityTier: string;
+      doctorGroup: string;
       facilityTierLabel: string;
       doctorGroupLabel: string;
       homeVisitPerVisitVnd: number;

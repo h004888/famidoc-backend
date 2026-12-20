@@ -1,5 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { FacilityTechnicalLevel, FacilityTier } from '@prisma/client';
+import { FacilityTechnicalLevel } from '@prisma/client';
+import {
+  FacilityTier,
+} from '../../pricing-policy/pricing-tiers';
 import { PaginationMetaDto } from './public-packages-response.dto';
 
 export class PublicFacilityItemDto {
@@ -21,7 +24,7 @@ export class PublicFacilityItemDto {
   @ApiProperty({ example: '1900 6868' })
   hotline!: string;
 
-  @ApiProperty({ enum: FacilityTier, example: FacilityTier.CENTRAL })
+  @ApiProperty({ example: 'CENTRAL' })
   facilityTier!: FacilityTier;
 
   @ApiPropertyOptional({

@@ -2552,7 +2552,7 @@ export class DoctorsServiceImpl implements IDoctorsService {
       provinceName: string;
       wardName: string;
       facilityTierId: string;
-      facilityTier: 'STANDARD_CLINIC' | 'PREMIUM_PRIVATE' | 'PROVINCIAL' | 'CENTRAL';
+      facilityTier: string;
       technicalLevel: 'INITIAL' | 'BASIC' | 'SPECIALIZED';
       passwordHash: string;
       randomSuffix: string;

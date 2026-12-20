@@ -143,7 +143,20 @@ export class CareChatRepository {
     const where =
       params.role === 'FAMILY_REP'
         ? { familyUnit: { representativeUserId: params.userId } }
-        : { doctor: { userId: params.userId } };
+        : {
+            OR: [
+              { doctor: { userId: params.userId } },
+              {
+                contractStatus: 'ACTIVE' as const,
+                careConversations: {
+                  some: {
+                    isReadOnly: true,
+                    doctor: { userId: params.userId },
+                  },
+                },
+              },
+            ],
+          };
 
     const rows = await this.prisma.medicalContract.findMany({
       where,
@@ -153,18 +166,144 @@ export class CareChatRepository {
     return rows.map((row) => this.mapContractContext(row));
   }
 
-  async findConversationByContractId(contractId: string) {
+  async findConversationById(conversationId: string) {
     return this.prisma.careConversation.findUnique({
-      where: { contractId },
+      where: { id: conversationId },
+      include: {
+        doctor: {
+          select: {
+            id: true,
+            userId: true,
+            doctorName: true,
+            specialty: true,
+            user: { select: { fullName: true } },
+          },
+        },
+      },
     });
   }
 
-  async upsertConversation(contractId: string, familyId: string) {
-    return this.prisma.careConversation.upsert({
+  async findConversationByContractId(contractId: string) {
+    return this.prisma.careConversation.findFirst({
       where: { contractId },
-      create: { contractId, familyId },
-      update: {},
+      orderBy: [{ isReadOnly: 'asc' }, { createdAt: 'desc' }],
+      include: {
+        doctor: {
+          select: {
+            id: true,
+            userId: true,
+            doctorName: true,
+            specialty: true,
+            user: { select: { fullName: true } },
+          },
+        },
+      },
     });
+  }
+
+  async findConversationByContractAndDoctor(
+    contractId: string,
+    doctorId: string | null,
+  ) {
+    return this.prisma.careConversation.findFirst({
+      where: { contractId, doctorId },
+      orderBy: [{ isReadOnly: 'asc' }, { createdAt: 'desc' }],
+      include: {
+        doctor: {
+          select: {
+            id: true,
+            userId: true,
+            doctorName: true,
+            specialty: true,
+            user: { select: { fullName: true } },
+          },
+        },
+      },
+    });
+  }
+
+  async upsertConversation(
+    contractId: string,
+    familyId: string,
+    doctorId?: string | null,
+  ) {
+    if (doctorId) {
+      return this.prisma.careConversation.upsert({
+        where: {
+          contractId_doctorId: { contractId, doctorId },
+        },
+        create: { contractId, familyId, doctorId, isReadOnly: false },
+        update: {},
+      });
+    }
+    const existing = await this.prisma.careConversation.findFirst({
+      where: { contractId, doctorId: null },
+    });
+    if (existing) return existing;
+    return this.prisma.careConversation.create({
+      data: { contractId, familyId, doctorId: null, isReadOnly: false },
+    });
+  }
+
+  async listConversationRecordsForContracts(
+    contractIds: string[],
+    userId: string,
+    role: 'FAMILY_REP' | 'DOCTOR',
+  ) {
+    if (contractIds.length === 0) return [];
+    const conversations = await this.prisma.careConversation.findMany({
+      where: {
+        contractId: { in: contractIds },
+        ...(role === 'DOCTOR' ? { doctor: { userId } } : {}),
+      },
+      include: {
+        doctor: {
+          select: {
+            id: true,
+            userId: true,
+            doctorName: true,
+            specialty: true,
+            user: { select: { fullName: true } },
+          },
+        },
+        readCursors: {
+          where: { userId },
+          take: 1,
+        },
+      },
+      orderBy: [{ isReadOnly: 'asc' }, { createdAt: 'desc' }],
+    });
+
+    return Promise.all(
+      conversations.map(async (conv) => {
+        const cursor = conv.readCursors[0];
+        const unreadCount = await this.prisma.careMessage.count({
+          where: {
+            conversationId: conv.id,
+            OR: [{ senderUserId: null }, { senderUserId: { not: userId } }],
+            ...(cursor
+              ? {
+                  OR: [
+                    { createdAt: { gt: cursor.lastReadAt } },
+                    ...(cursor.lastReadMessageId
+                      ? [
+                          {
+                            createdAt: cursor.lastReadAt,
+                            id: { gt: cursor.lastReadMessageId },
+                          },
+                        ]
+                      : []),
+                  ],
+                }
+              : {}),
+          },
+        });
+        return {
+          ...conv,
+          unreadCount,
+        };
+      }),
+    );
   }
 
   async createMessageAndTouchConversation(params: {

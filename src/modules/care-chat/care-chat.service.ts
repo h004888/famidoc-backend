@@ -83,10 +83,16 @@ export class CareChatService {
     return 'DOCTOR';
   }
 
-  private computeCanSend(contract: CareContractContext): {
+  private computeCanSend(
+    contract: CareContractContext,
+    isConversationReadOnly = false,
+  ): {
     canSend: boolean;
     readOnlyReason: string | null;
   } {
+    if (isConversationReadOnly) {
+      return { canSend: false, readOnlyReason: 'DOCTOR_REPLACED' };
+    }
     if (contract.contractStatus === 'ACTIVE') {
       if (!contract.doctorId || !contract.doctorUserId) {
         return { canSend: false, readOnlyReason: 'AWAITING_DOCTOR' };
@@ -97,6 +103,69 @@ export class CareChatService {
       return { canSend: false, readOnlyReason: 'CONTRACT_ENDED' };
     }
     return { canSend: false, readOnlyReason: 'CONTRACT_NOT_ACTIVE' };
+  }
+
+  private async resolveTargetConversation(
+    contract: CareContractContext,
+    actor: CareChatActor,
+    conversationId?: string,
+  ): Promise<{
+    role: 'FAMILY_REP' | 'DOCTOR';
+    conversation: {
+      id: string;
+      contractId: string;
+      doctorId?: string | null;
+      isReadOnly?: boolean;
+      closedAt?: Date | null;
+      lastMessageAt: Date | null;
+      lastMessagePreview: string | null;
+      doctor?: {
+        id: string;
+        userId: string;
+        doctorName?: string | null;
+        specialty?: string | null;
+        user?: { fullName?: string | null } | null;
+      } | null;
+    } | null;
+  }> {
+    const role = this.normalizeActorRole(actor.role);
+    if (conversationId && typeof this.repository.findConversationById === 'function') {
+      const conv = await this.repository.findConversationById(conversationId);
+      if (!conv || conv.contractId !== contract.id) {
+        throw new NotFoundException('Không tìm thấy cuộc hội thoại.');
+      }
+      if (role === 'FAMILY_REP') {
+        if (contract.representativeUserId !== actor.id) {
+          throw new ForbiddenException(
+            'Bạn không có quyền truy cập cuộc hội thoại của gói này.',
+          );
+        }
+        return { role, conversation: conv };
+      }
+      const isCurrentDoctor =
+        Boolean(contract.doctorUserId) && contract.doctorUserId === actor.id;
+      const isConvDoctor = conv.doctor?.userId === actor.id;
+      if (isConvDoctor && isCurrentDoctor) {
+        return { role, conversation: conv };
+      }
+      if (isConvDoctor && conv.isReadOnly && contract.contractStatus === 'ACTIVE') {
+        return { role, conversation: conv };
+      }
+      throw new ForbiddenException(
+        'Bạn không có quyền truy cập cuộc hội thoại này.',
+      );
+    }
+
+    this.assertActorContractAccess(contract, actor);
+    const conversation =
+      typeof this.repository.findConversationByContractAndDoctor === 'function' &&
+      contract.doctorId
+        ? await this.repository.findConversationByContractAndDoctor(
+            contract.id,
+            contract.doctorId,
+          )
+        : await this.repository.findConversationByContractId(contract.id);
+    return { role, conversation: conversation ?? null };
   }
 
   private serializeMessage(msg: CareMessageRecord) {
@@ -119,12 +188,21 @@ export class CareChatService {
     contract: CareContractContext,
     meta?: {
       conversationId: string;
+      doctorId?: string | null;
+      doctorName?: string | null;
+      doctorSpecialty?: string | null;
+      isReadOnly?: boolean;
+      closedAt?: Date | null;
       lastMessageAt: Date | null;
       lastMessagePreview: string | null;
       unreadCount: number;
     },
   ) {
-    const { canSend, readOnlyReason } = this.computeCanSend(contract);
+    const isReadOnly = Boolean(meta?.isReadOnly);
+    const { canSend, readOnlyReason } = this.computeCanSend(
+      contract,
+      isReadOnly,
+    );
     return {
       contractId: contract.id,
       conversationId: meta?.conversationId ?? null,
@@ -136,9 +214,11 @@ export class CareChatService {
       endDate: contract.endDate.toISOString(),
       representativeName: contract.representativeName,
       representativePhone: contract.representativePhone,
-      doctorId: contract.doctorId,
-      doctorName: contract.doctorFullName,
-      doctorSpecialty: contract.doctorSpecialty,
+      doctorId: meta?.doctorId ?? contract.doctorId,
+      doctorName: meta?.doctorName ?? contract.doctorFullName,
+      doctorSpecialty: meta?.doctorSpecialty ?? contract.doctorSpecialty,
+      isReadOnly,
+      closedAt: meta?.closedAt ? meta.closedAt.toISOString() : null,
       members: contract.members.map((m) => ({
         id: m.id,
         fullName: m.fullName,
@@ -170,14 +250,52 @@ export class CareChatService {
       c.contractStatus === 'WAITING_SIGNATURES',
     );
 
-    const metaMap = await this.repository.getConversationsAndUnreadCounts(
-      visibleContracts.map((c) => c.id),
-      actor.id,
-    );
-
-    let items = visibleContracts.map((contract) =>
-      this.mapConversationSummary(contract, metaMap.get(contract.id)),
-    );
+    const visibleIds = visibleContracts.map((c) => c.id);
+    let items: Array<ReturnType<CareChatService['mapConversationSummary']>> = [];
+    if (typeof this.repository.listConversationRecordsForContracts === 'function') {
+      const records = await this.repository.listConversationRecordsForContracts(
+        visibleIds,
+        actor.id,
+        role,
+      );
+      const byContractId = new Map<string, typeof records>();
+      for (const rec of records) {
+        const list = byContractId.get(rec.contractId) ?? [];
+        list.push(rec);
+        byContractId.set(rec.contractId, list);
+      }
+      for (const contract of visibleContracts) {
+        const convList = byContractId.get(contract.id) ?? [];
+        if (convList.length === 0) {
+          if (role === 'DOCTOR' && contract.doctorUserId !== actor.id) continue;
+          items.push(this.mapConversationSummary(contract));
+          continue;
+        }
+        for (const rec of convList) {
+          items.push(
+            this.mapConversationSummary(contract, {
+              conversationId: rec.id,
+              doctorId: rec.doctorId,
+              doctorName: rec.doctor?.user?.fullName ?? rec.doctor?.doctorName ?? null,
+              doctorSpecialty: rec.doctor?.specialty ?? null,
+              isReadOnly: Boolean(rec.isReadOnly),
+              closedAt: rec.closedAt ?? null,
+              lastMessageAt: rec.lastMessageAt,
+              lastMessagePreview: rec.lastMessagePreview,
+              unreadCount: rec.unreadCount,
+            }),
+          );
+        }
+      }
+    } else {
+      const metaMap = await this.repository.getConversationsAndUnreadCounts(
+        visibleIds,
+        actor.id,
+      );
+      items = visibleContracts.map((contract) =>
+        this.mapConversationSummary(contract, metaMap.get(contract.id)),
+      );
+    }
 
     if (query.filter === 'UNREAD') {
       items = items.filter((item) => item.unreadCount > 0);
@@ -251,16 +369,37 @@ export class CareChatService {
     actor: CareChatActor,
     cursor?: string,
     limit = 30,
+    conversationId?: string,
   ) {
     const contract = await this.repository.findContractContextById(contractId);
     if (!contract) {
       throw new NotFoundException('Không tìm thấy hợp đồng chăm sóc.');
     }
-    this.assertActorContractAccess(contract, actor);
-
-    const conversation =
-      await this.repository.findConversationByContractId(contractId);
-    const summary = this.mapConversationSummary(contract);
+    const { conversation } = await this.resolveTargetConversation(
+      contract,
+      actor,
+      conversationId,
+    );
+    const summary = this.mapConversationSummary(
+      contract,
+      conversation
+        ? {
+            conversationId: conversation.id,
+            doctorId: conversation.doctorId ?? contract.doctorId,
+            doctorName:
+              conversation.doctor?.user?.fullName ??
+              conversation.doctor?.doctorName ??
+              contract.doctorFullName,
+            doctorSpecialty:
+              conversation.doctor?.specialty ?? contract.doctorSpecialty,
+            isReadOnly: Boolean(conversation.isReadOnly),
+            closedAt: conversation.closedAt ?? null,
+            lastMessageAt: conversation.lastMessageAt,
+            lastMessagePreview: conversation.lastMessagePreview,
+            unreadCount: 0,
+          }
+        : undefined,
+    );
 
     if (!conversation) {
       return {
@@ -278,14 +417,7 @@ export class CareChatService {
     });
 
     return {
-      conversation: {
-        ...summary,
-        conversationId: conversation.id,
-        lastMessageAt: conversation.lastMessageAt
-          ? conversation.lastMessageAt.toISOString()
-          : null,
-        lastMessagePreview: conversation.lastMessagePreview,
-      },
+      conversation: summary,
       items: page.items.map((m) => this.serializeMessage(m)),
       nextCursor: page.nextCursor,
       hasMore: page.hasMore,
@@ -296,6 +428,7 @@ export class CareChatService {
     contractId: string,
     actor: CareChatActor,
     rawContent: string,
+    conversationId?: string,
   ) {
     const content = rawContent.trim();
     if (!content) {
@@ -306,20 +439,29 @@ export class CareChatService {
     if (!contract) {
       throw new NotFoundException('Không tìm thấy hợp đồng chăm sóc.');
     }
-    const senderRole = this.assertActorContractAccess(contract, actor);
-    const { canSend, readOnlyReason } = this.computeCanSend(contract);
+    const { role: senderRole, conversation: targetConv } =
+      await this.resolveTargetConversation(contract, actor, conversationId);
+    const { canSend, readOnlyReason } = this.computeCanSend(
+      contract,
+      Boolean(targetConv?.isReadOnly),
+    );
     if (!canSend) {
       throw new BadRequestException(
-        readOnlyReason === 'AWAITING_DOCTOR'
-          ? 'Gói chăm sóc chưa có bác sĩ phụ trách.'
-          : 'Gói chăm sóc không còn hiệu lực để gửi tin nhắn mới.',
+        readOnlyReason === 'DOCTOR_REPLACED'
+          ? 'Cuộc hội thoại với bác sĩ cũ chỉ ở chế độ xem lại, không thể gửi tin nhắn mới.'
+          : readOnlyReason === 'AWAITING_DOCTOR'
+            ? 'Gói chăm sóc chưa có bác sĩ phụ trách.'
+            : 'Gói chăm sóc không còn hiệu lực để gửi tin nhắn mới.',
       );
     }
 
-    const conversation = await this.repository.upsertConversation(
-      contract.id,
-      contract.familyId,
-    );
+    const conversation =
+      targetConv ??
+      (await this.repository.upsertConversation(
+        contract.id,
+        contract.familyId,
+        contract.doctorId,
+      ));
     const senderName =
       actor.fullName?.trim() ||
       (senderRole === 'DOCTOR' ? contract.doctorFullName || 'Bác sĩ' : 'Gia đình');
@@ -356,6 +498,7 @@ export class CareChatService {
     actor: CareChatActor,
     file?: Express.Multer.File,
     caption?: string,
+    conversationId?: string,
   ) {
     if (!file) {
       throw new BadRequestException('Vui lòng chọn tệp đính kèm.');
@@ -373,20 +516,29 @@ export class CareChatService {
     if (!contract) {
       throw new NotFoundException('Không tìm thấy hợp đồng chăm sóc.');
     }
-    const senderRole = this.assertActorContractAccess(contract, actor);
-    const { canSend, readOnlyReason } = this.computeCanSend(contract);
+    const { role: senderRole, conversation: targetConv } =
+      await this.resolveTargetConversation(contract, actor, conversationId);
+    const { canSend, readOnlyReason } = this.computeCanSend(
+      contract,
+      Boolean(targetConv?.isReadOnly),
+    );
     if (!canSend) {
       throw new BadRequestException(
-        readOnlyReason === 'AWAITING_DOCTOR'
-          ? 'Gói chăm sóc chưa có bác sĩ phụ trách.'
-          : 'Gói chăm sóc không còn hiệu lực để gửi tệp đính kèm.',
+        readOnlyReason === 'DOCTOR_REPLACED'
+          ? 'Cuộc hội thoại với bác sĩ cũ chỉ ở chế độ xem lại, không thể gửi tệp đính kèm.'
+          : readOnlyReason === 'AWAITING_DOCTOR'
+            ? 'Gói chăm sóc chưa có bác sĩ phụ trách.'
+            : 'Gói chăm sóc không còn hiệu lực để gửi tệp đính kèm.',
       );
     }
 
-    const conversation = await this.repository.upsertConversation(
-      contract.id,
-      contract.familyId,
-    );
+    const conversation =
+      targetConv ??
+      (await this.repository.upsertConversation(
+        contract.id,
+        contract.familyId,
+        contract.doctorId,
+      ));
     const attachmentKey = await this.storageService.uploadFile(
       file,
       `care-chat-attachments/${contract.id}`,
@@ -434,15 +586,17 @@ export class CareChatService {
     contractId: string,
     messageId: string,
     actor: CareChatActor,
+    conversationId?: string,
   ) {
     const contract = await this.repository.findContractContextById(contractId);
     if (!contract) {
       throw new NotFoundException('Không tìm thấy hợp đồng chăm sóc.');
     }
-    this.assertActorContractAccess(contract, actor);
-
-    const conversation =
-      await this.repository.findConversationByContractId(contractId);
+    const { conversation } = await this.resolveTargetConversation(
+      contract,
+      actor,
+      conversationId,
+    );
     if (!conversation) {
       throw new NotFoundException('Không tìm thấy cuộc hội thoại.');
     }
@@ -470,15 +624,17 @@ export class CareChatService {
     contractId: string,
     actor: CareChatActor,
     lastReadMessageId?: string,
+    conversationId?: string,
   ) {
     const contract = await this.repository.findContractContextById(contractId);
     if (!contract) {
       throw new NotFoundException('Không tìm thấy hợp đồng chăm sóc.');
     }
-    this.assertActorContractAccess(contract, actor);
-
-    const conversation =
-      await this.repository.findConversationByContractId(contractId);
+    const { conversation } = await this.resolveTargetConversation(
+      contract,
+      actor,
+      conversationId,
+    );
     if (!conversation) {
       return { contractId, lastReadAt: new Date().toISOString() };
     }
@@ -511,13 +667,18 @@ export class CareChatService {
     };
   }
 
-  async appendSystemMessage(contractId: string, content: string) {
+  async appendSystemMessage(
+    contractId: string,
+    content: string,
+    doctorId?: string | null,
+  ) {
     const contract = await this.repository.findContractContextById(contractId);
     if (!contract) return null;
 
     const conversation = await this.repository.upsertConversation(
       contract.id,
       contract.familyId,
+      doctorId ?? contract.doctorId,
     );
     const message = await this.repository.createMessageAndTouchConversation({
       conversationId: conversation.id,

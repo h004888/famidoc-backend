@@ -274,6 +274,26 @@ export function activePrescribingDoctor(
   };
 }
 
+export function notReplacedOriginalDoctorContractScope(
+  userId: string,
+): Prisma.MedicalContractWhereInput {
+  return {
+    NOT: {
+      AND: [
+        { doctor: { is: { userId: { not: userId } } } },
+        {
+          continuityIncidents: {
+            some: {
+              status: 'RESOLVED_REPLACED',
+              originalDoctor: { userId },
+            },
+          },
+        },
+      ],
+    },
+  };
+}
+
 export function doctorVisitScope(
   userId: string,
   now = new Date(Date.now() + VIETNAM_TIME_OFFSET_MS),
@@ -283,6 +303,7 @@ export function doctorVisitScope(
     doctor: activePrescribingDoctor(userId),
     contract: {
       contractStatus: { notIn: ['EXPIRED', 'CANCELLED', 'TERMINATED'] },
+      ...notReplacedOriginalDoctorContractScope(userId),
     },
     OR: [
       {

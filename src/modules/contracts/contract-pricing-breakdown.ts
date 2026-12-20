@@ -1,8 +1,10 @@
-import type { DoctorPriceGroup, FacilityTier } from '@prisma/client';
 import {
   DOCTOR_GROUP_LABELS,
+  type DoctorPriceGroup,
   FACILITY_TIER_LABELS,
+  type FacilityTier,
 } from '../pricing-policy/pricing-tiers';
+import type { TierLabelMaps } from './tier-surcharge-from-snapshot';
 
 /**
  * Breakdown phụ thu theo hạng CSYT + trình độ bác sĩ để hiển thị ở summary hợp đồng,
@@ -24,6 +26,8 @@ export interface PricingBreakdownSnapshot {
   pricing?: {
     facilityTier?: FacilityTier | null;
     doctorGroup?: DoctorPriceGroup | null;
+    facilityTierLabel?: string | null;
+    doctorGroupLabel?: string | null;
     doctorSurchargePerVisitVnd?: number | null;
     tierSurchargePerVideoVnd?: number | null;
     doctorSurchargeTotalVnd?: number | null;
@@ -38,6 +42,7 @@ export interface PricingBreakdownSnapshot {
 
 export function buildPricingBreakdown(
   snapshot: PricingBreakdownSnapshot | null | undefined,
+  labelMaps?: TierLabelMaps,
 ): ContractPricingBreakdown | undefined {
   const pricing = snapshot?.pricing;
   if (!pricing?.facilityTier || !pricing.doctorGroup) return undefined;
@@ -51,8 +56,16 @@ export function buildPricingBreakdown(
   return {
     facilityTier: pricing.facilityTier,
     doctorGroup: pricing.doctorGroup,
-    facilityTierLabel: FACILITY_TIER_LABELS[pricing.facilityTier],
-    doctorGroupLabel: DOCTOR_GROUP_LABELS[pricing.doctorGroup],
+    facilityTierLabel:
+      pricing.facilityTierLabel ||
+      labelMaps?.facilityLabels?.[pricing.facilityTier] ||
+      FACILITY_TIER_LABELS[pricing.facilityTier] ||
+      pricing.facilityTier,
+    doctorGroupLabel:
+      pricing.doctorGroupLabel ||
+      labelMaps?.groupLabels?.[pricing.doctorGroup] ||
+      DOCTOR_GROUP_LABELS[pricing.doctorGroup] ||
+      pricing.doctorGroup,
     homeVisitPerVisitVnd,
     videoPerVisitVnd,
     homeVisits,

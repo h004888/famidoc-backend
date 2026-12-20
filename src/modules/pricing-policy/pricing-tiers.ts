@@ -1,11 +1,28 @@
-import { DoctorDegree, DoctorPriceGroup, FacilityTier } from '@prisma/client';
+import { DoctorDegree } from '@prisma/client';
 
 /**
- * Quy tắc thuần (không I/O) cho giá theo hạng CSYT và trình độ bác sĩ.
- * - Hạng CSYT: gia đình chọn đúng một loại; hạng chỉ có hiệu lực khi Admin đã xác nhận.
- * - Trình độ: gia đình chọn mức tối thiểu; bác sĩ ở nhóm cao hơn vẫn đạt.
- *   Trình độ trên mức BS chỉ được tính khi bác sĩ có văn bằng (DEGREE) đã được duyệt.
+ * Dynamic tier/group codes stored in DB (`facility_pricing_tiers` & `doctor_pricing_groups`).
+ * Default constants below are kept as fallback keys/labels for legacy records and tests.
  */
+export type FacilityTier = string;
+export type DoctorPriceGroup = string;
+
+export const FacilityTier = {
+  STANDARD_CLINIC: 'STANDARD_CLINIC',
+  PREMIUM_PRIVATE: 'PREMIUM_PRIVATE',
+  PROVINCIAL: 'PROVINCIAL',
+  CENTRAL: 'CENTRAL',
+} as const;
+
+export const DoctorPriceGroup = {
+  BASIC: 'BASIC',
+  GROUP_1: 'GROUP_1',
+  GROUP_2: 'GROUP_2',
+  GROUP_3: 'GROUP_3',
+} as const;
+
+export const DEFAULT_BASE_FACILITY_TIER = 'STANDARD_CLINIC';
+export const DEFAULT_BASE_DOCTOR_GROUP = 'BASIC';
 
 export const FACILITY_TIERS: FacilityTier[] = [
   FacilityTier.STANDARD_CLINIC,
@@ -21,14 +38,14 @@ export const DOCTOR_PRICE_GROUPS: DoctorPriceGroup[] = [
   DoctorPriceGroup.GROUP_3,
 ];
 
-export const FACILITY_TIER_LABELS: Record<FacilityTier, string> = {
+export const FACILITY_TIER_LABELS: Record<string, string> = {
   STANDARD_CLINIC: 'Phòng khám thông thường',
   PREMIUM_PRIVATE: 'Phòng khám tư nhân cao cấp',
   PROVINCIAL: 'CSYT tuyến tỉnh/huyện',
   CENTRAL: 'CSYT tuyến trung ương',
 };
 
-export const DOCTOR_GROUP_LABELS: Record<DoctorPriceGroup, string> = {
+export const DOCTOR_GROUP_LABELS: Record<string, string> = {
   BASIC: 'Bác sĩ đa khoa (BS)',
   GROUP_1: 'ThS / CKI / BS nội trú',
   GROUP_2: 'CKII / Tiến sĩ',
@@ -57,15 +74,25 @@ export const DEGREE_GROUP: Record<DoctorDegree, DoctorPriceGroup> = {
   GS: DoctorPriceGroup.GROUP_3,
 };
 
-export function groupRank(group: DoctorPriceGroup): number {
-  return DOCTOR_PRICE_GROUPS.indexOf(group);
+export function groupRank(
+  group: DoctorPriceGroup,
+  rankMap?: Record<string, number>,
+): number {
+  if (rankMap && typeof rankMap[group] === 'number') {
+    return rankMap[group];
+  }
+  const idx = DOCTOR_PRICE_GROUPS.indexOf(group);
+  return idx >= 0 ? idx + 1 : 0;
 }
 
-/** Các trình độ đạt tối thiểu nhóm `group` (dùng để lọc khi ghép bác sĩ). */
-export function degreesAtLeast(group: DoctorPriceGroup): DoctorDegree[] {
-  const min = groupRank(group);
+/** Các trình độ đạt tối thiểu nhóm `group` (dùng làm fallback khi chưa có bảng catalog). */
+export function degreesAtLeast(
+  group: DoctorPriceGroup,
+  rankMap?: Record<string, number>,
+): DoctorDegree[] {
+  const min = groupRank(group, rankMap);
   return (Object.keys(DEGREE_GROUP) as DoctorDegree[]).filter(
-    (d) => groupRank(DEGREE_GROUP[d]) >= min,
+    (d) => groupRank(DEGREE_GROUP[d], rankMap) >= min,
   );
 }
 
@@ -74,39 +101,37 @@ export interface FacilityTierSource {
   facilityTierVerifiedAt?: Date | string | null;
 }
 
-/** Hạng CSYT có hiệu lực tính giá: chưa được Admin xác nhận thì coi là phòng khám thông thường. */
+/** Hạng CSYT có hiệu lực tính giá: chưa được Admin xác nhận thì coi là mức cơ bản. */
 export function effectiveFacilityTier(
   facility: FacilityTierSource | null | undefined,
+  baseTier: FacilityTier = DEFAULT_BASE_FACILITY_TIER,
 ): FacilityTier {
-  if (!facility?.facilityTier) return FacilityTier.STANDARD_CLINIC;
-  if (facility.facilityTier === FacilityTier.STANDARD_CLINIC) {
-    return FacilityTier.STANDARD_CLINIC;
-  }
-  return facility.facilityTierVerifiedAt
-    ? facility.facilityTier
-    : FacilityTier.STANDARD_CLINIC;
+  if (!facility?.facilityTier) return baseTier;
+  if (facility.facilityTier === baseTier) return baseTier;
+  return facility.facilityTierVerifiedAt ? facility.facilityTier : baseTier;
 }
 
 export interface DoctorGroupSource {
   doctorDegree?: DoctorDegree | null;
+  /** Nhóm giá đã giải mã từ degreeCatalog / academicTitleCatalog (ưu tiên hơn enum). */
+  resolvedPriceGroup?: DoctorPriceGroup | null;
   /** true khi bác sĩ có ít nhất một văn bằng DEGREE đã được nền tảng duyệt. */
   degreeVerified?: boolean;
 }
 
-/** Nhóm giá có hiệu lực của bác sĩ: trình độ chưa có văn bằng được duyệt thì tính mức BS. */
+/** Nhóm giá có hiệu lực của bác sĩ: trình độ chưa có văn bằng được duyệt thì tính mức cơ bản. */
 export function effectiveDoctorGroup(
   doctor: DoctorGroupSource | null | undefined,
+  baseGroup: DoctorPriceGroup = DEFAULT_BASE_DOCTOR_GROUP,
 ): DoctorPriceGroup {
-  if (!doctor?.doctorDegree) return DoctorPriceGroup.BASIC;
-  const group = DEGREE_GROUP[doctor.doctorDegree];
-  if (group === DoctorPriceGroup.BASIC) return group;
-  return doctor.degreeVerified ? group : DoctorPriceGroup.BASIC;
+  if (!doctor) return baseGroup;
+  const group =
+    doctor.resolvedPriceGroup ??
+    (doctor.doctorDegree ? DEGREE_GROUP[doctor.doctorDegree] : null);
+  if (!group || group === baseGroup) return baseGroup;
+  return doctor.degreeVerified ? group : baseGroup;
 }
 
-/**
- * Chuyển học hàm/học vị nhập tự do (VD "PGS.TS.BS", "BS.CKII", "ThS.BS") sang trình độ chuẩn.
- * Ưu tiên mức cao nhất xuất hiện trong chuỗi; chuỗi rỗng trả về null.
- */
 export function parseDoctorDegree(
   title: string | null | undefined,
 ): DoctorDegree | null {
@@ -135,11 +160,10 @@ export interface SurchargeRate {
   videoVnd: number;
 }
 
-export type FacilityTierSurcharges = Record<FacilityTier, SurchargeRate>;
-export type DoctorGroupSurcharges = Record<DoctorPriceGroup, SurchargeRate>;
+export type FacilityTierSurcharges = Record<string, SurchargeRate>;
+export type DoctorGroupSurcharges = Record<string, SurchargeRate>;
 
 export interface PricingPolicySnapshot {
-  /** 0 = chưa có chính sách nào được lưu (mọi phụ thu = 0). */
   version: number;
   facilityTierSurcharges: FacilityTierSurcharges;
   doctorGroupSurcharges: DoctorGroupSurcharges;
@@ -147,18 +171,21 @@ export interface PricingPolicySnapshot {
   createdAt: string | null;
 }
 
-/** Một dòng phụ thu theo hạng CSYT, nạp từ bảng facility_tiers. */
 export interface PricingFacilityTierOption {
   tier: FacilityTier;
   label: string;
-  /** Tên các hạng catalog đang hoạt động gộp về tier này. */
+  isBase?: boolean;
+  sortOrder?: number;
   items: string[];
 }
 
-/** Một dòng phụ thu theo nhóm trình độ bác sĩ, nạp từ enum DoctorPriceGroup. */
 export interface PricingDoctorGroupOption {
   group: DoctorPriceGroup;
   label: string;
+  rankOrder?: number;
+  isBase?: boolean;
+  sortOrder?: number;
+  items?: string[];
 }
 
 export interface PricingOptions {
@@ -173,16 +200,15 @@ export function emptyPricingPolicy(): PricingPolicySnapshot {
     version: 0,
     facilityTierSurcharges: Object.fromEntries(
       FACILITY_TIERS.map((t) => [t, { ...ZERO }]),
-    ) as FacilityTierSurcharges,
+    ),
     doctorGroupSurcharges: Object.fromEntries(
       DOCTOR_PRICE_GROUPS.map((g) => [g, { ...ZERO }]),
-    ) as DoctorGroupSurcharges,
+    ),
     note: null,
     createdAt: null,
   };
 }
 
-/** Phụ thu mỗi lượt = phụ thu hạng CSYT + phụ thu nhóm bác sĩ. */
 export interface TierSurchargeSelection {
   facilityTier: FacilityTier;
   doctorGroup: DoctorPriceGroup;
@@ -207,15 +233,16 @@ export function resolveTierSurcharge(
   };
 }
 
-/** Hạng có hiệu lực của bác sĩ từ dữ liệu Prisma (cần doctorDegree, facility.facilityTier*, credentials). */
 export function doctorPricingTierView(doc: {
   doctorDegree?: DoctorDegree | null;
+  resolvedPriceGroup?: DoctorPriceGroup | null;
   facility?: FacilityTierSource | null;
   credentials?: Array<{ credentialType: string; platformApproved: boolean }>;
 }) {
   const facilityTier = effectiveFacilityTier(doc.facility);
   const doctorGroup = effectiveDoctorGroup({
     doctorDegree: doc.doctorDegree ?? null,
+    resolvedPriceGroup: doc.resolvedPriceGroup ?? null,
     degreeVerified: (doc.credentials ?? []).some(
       (c) => c.credentialType === 'DEGREE' && c.platformApproved,
     ),
@@ -223,8 +250,8 @@ export function doctorPricingTierView(doc: {
   return {
     doctorDegree: doc.doctorDegree ?? null,
     facilityTier,
-    facilityTierLabel: FACILITY_TIER_LABELS[facilityTier],
+    facilityTierLabel: FACILITY_TIER_LABELS[facilityTier] ?? facilityTier,
     doctorGroup,
-    doctorGroupLabel: DOCTOR_GROUP_LABELS[doctorGroup],
+    doctorGroupLabel: DOCTOR_GROUP_LABELS[doctorGroup] ?? doctorGroup,
   };
 }

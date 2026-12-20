@@ -257,14 +257,21 @@ describe('PatientsRepositoryImpl - atomic memberCount lock & metadata', () => {
           findFirst: jest.fn().mockResolvedValue(null),
         },
         doctorContinuityIncident: {
-          findFirst: jest
-            .fn()
-            .mockResolvedValueOnce({ id: 'inc-1' })
-            .mockResolvedValueOnce(null),
+          findFirst: jest.fn(async ({ where }: any) => {
+            if (where?.status === 'RESOLVED_REPLACED') return null;
+            return null;
+          }),
         },
       };
       const repo = new PatientsRepositoryImpl(prisma);
 
+      prisma.doctorContinuityIncident.findFirst.mockImplementation(
+        async ({ where }: any) => {
+          if (where?.status === 'RESOLVED_REPLACED') return null;
+          if (where?.status === 'PENDING_DOCTOR_ACCEPT') return { id: 'inc-1' };
+          return null;
+        },
+      );
       const allowed = await repo.hasContractAccessToFamily(
         familyId,
         { id: 'doc-candidate-user', role: 'DOCTOR' },
@@ -280,6 +287,7 @@ describe('PatientsRepositoryImpl - atomic memberCount lock & metadata', () => {
         }),
       );
 
+      prisma.doctorContinuityIncident.findFirst.mockResolvedValue(null);
       const denied = await repo.hasContractAccessToFamily(
         familyId,
         { id: 'doc-candidate-user', role: 'DOCTOR' },

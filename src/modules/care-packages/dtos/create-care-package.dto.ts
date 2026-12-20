@@ -32,8 +32,8 @@ export class CarePackageQuotasDto {
   })
   @IsInt({ message: 'Số lượt tư vấn video phải là số nguyên.' })
   @Min(1, { message: 'Số lượt tư vấn video phải lớn hơn 0.' })
-  @Max(100_000, {
-    message: 'Số lượt tư vấn video không được vượt quá 100.000 lượt.',
+  @Max(365, {
+    message: 'Số lượt tư vấn video không được vượt quá 365 lượt.',
   })
   videoConsultations: number;
 
@@ -45,8 +45,8 @@ export class CarePackageQuotasDto {
   })
   @IsInt({ message: 'Số lượt khám tại nhà phải là số nguyên.' })
   @Min(1, { message: 'Số lượt khám tại nhà phải lớn hơn 0.' })
-  @Max(100_000, {
-    message: 'Số lượt khám tại nhà không được vượt quá 100.000 lượt.',
+  @Max(365, {
+    message: 'Số lượt khám tại nhà không được vượt quá 365 lượt.',
   })
   homeVisits: number;
 }
@@ -82,10 +82,11 @@ export class CarePackageTermsDto {
   @Matches(/\p{L}/u, { message: 'Mô tả gói phải chứa ít nhất một chữ cái.' })
   description: string;
 
-  // Thời hạn gói tùy chỉnh tự do miễn là số nguyên dương > 0.
-  @ApiProperty({ minimum: 1, example: 4 })
+  // Thời hạn gói tùy chỉnh tự do miễn là số nguyên dương 1..36 tháng.
+  @ApiProperty({ minimum: 1, maximum: 36, example: 4 })
   @IsInt({ message: 'Thời hạn gói phải là số nguyên.' })
   @Min(1, { message: 'Thời hạn gói phải lớn hơn 0 tháng.' })
+  @Max(36, { message: 'Thời hạn gói không được vượt quá 36 tháng.' })
   durationMonths: number;
 
   // Giá trọn kỳ cho số người cơ bản, là số nguyên VND dương, không phải giá mỗi tháng.

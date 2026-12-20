@@ -133,15 +133,16 @@ describe('PricingPolicyService', () => {
     );
     const service = new PricingPolicyService(prisma as never);
     const rate = { homeVisitVnd: 10_000, videoVnd: 5_000 };
+    const zero = { homeVisitVnd: 0, videoVnd: 0 };
     const result = await service.publish(
       {
         facilityTierSurcharges: {
-          STANDARD_CLINIC: rate,
+          STANDARD_CLINIC: zero,
           PREMIUM_PRIVATE: rate,
           PROVINCIAL: rate,
           CENTRAL: rate,
         },
-        doctorGroupSurcharges: { BASIC: rate, GROUP_1: rate, GROUP_2: rate, GROUP_3: rate },
+        doctorGroupSurcharges: { BASIC: zero, GROUP_1: rate, GROUP_2: rate, GROUP_3: rate },
         note: '  Áp dụng từ 01/2027 ',
       },
       'admin-1',
@@ -201,5 +202,70 @@ describe('PricingPolicyService', () => {
       data: expect.objectContaining({ facilityTier: 'CENTRAL', facilityTierVerifiedBy: 'admin-1' }),
     });
     expect(view.effectiveTier).toBe('CENTRAL');
+  });
+
+  it('publish() từ chối khi thiếu key hạng CSYT đang active trong DB', async () => {
+    const prisma = {
+      ...makePrisma(),
+      facilityPricingTier: {
+        findMany: jest.fn().mockResolvedValue([
+          { code: 'STANDARD_CLINIC', nameVi: 'Phòng khám thông thường', isBase: true, sortOrder: 1 },
+          { code: 'INTL', nameVi: 'Bệnh viện Quốc tế', isBase: false, sortOrder: 2 },
+        ]),
+      },
+      doctorPricingGroup: {
+        findMany: jest.fn().mockResolvedValue([
+          { code: 'BASIC', nameVi: 'Bác sĩ đa khoa (BS)', rankOrder: 1, isBase: true, sortOrder: 1 },
+        ]),
+      },
+    };
+    const service = new PricingPolicyService(prisma as never);
+    await expect(
+      service.publish(
+        {
+          facilityTierSurcharges: { STANDARD_CLINIC: { homeVisitVnd: 0, videoVnd: 0 } },
+          doctorGroupSurcharges: { BASIC: { homeVisitVnd: 0, videoVnd: 0 } },
+        },
+        'admin-1',
+      ),
+    ).rejects.toThrow(/Thiếu phụ thu cho hạng CSYT/);
+  });
+
+  it('publish() chấp nhận bậc isBase tùy biến hoặc mặc định có phụ thu > 0 đ (bội số 1.000)', async () => {
+    const prisma = {
+      ...makePrisma(),
+      facilityPricingTier: {
+        findMany: jest.fn().mockResolvedValue([
+          { code: 'CUSTOM_BASE', nameVi: 'Mức cơ bản mới', isBase: true, sortOrder: 1 },
+        ]),
+      },
+      doctorPricingGroup: {
+        findMany: jest.fn().mockResolvedValue([
+          { code: 'BASIC', nameVi: 'Bác sĩ đa khoa (BS)', rankOrder: 1, isBase: true, sortOrder: 1 },
+        ]),
+      },
+    };
+    prisma.pricingPolicy.findFirst.mockResolvedValue({ version: 1 });
+    prisma.pricingPolicy.create.mockImplementation(({ data }) =>
+      Promise.resolve({ ...data, createdAt: new Date('2026-12-20T00:00:00Z') }),
+    );
+    const service = new PricingPolicyService(prisma as never);
+    const result = await service.publish(
+      {
+        facilityTierSurcharges: { CUSTOM_BASE: { homeVisitVnd: 10_000, videoVnd: 0 } },
+        doctorGroupSurcharges: { BASIC: { homeVisitVnd: 0, videoVnd: 20_000 } },
+      },
+      'admin-1',
+    );
+    expect(prisma.pricingPolicy.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          version: 2,
+          facilityTierSurcharges: { CUSTOM_BASE: { homeVisitVnd: 10_000, videoVnd: 0 } },
+          doctorGroupSurcharges: { BASIC: { homeVisitVnd: 0, videoVnd: 20_000 } },
+        }),
+      }),
+    );
+    expect(result.version).toBe(2);
   });
 });

@@ -41,8 +41,14 @@ describe('timelineVisitScope', () => {
     expect(scope.AND[0].AND[0].OR[0]).toMatchObject({
       doctor: expect.objectContaining({ userId: 'doc-user-1' }),
     });
-    expect(scope.AND[0].AND[0].OR[1]).toEqual({
-      clinicalEmrs: { some: { patientId: 'pat-1', isFinalized: true } },
+    expect(scope.AND[0].AND[0].OR[1]).toMatchObject({
+      contract: {
+        familyUnit: {
+          medicalContracts: {
+            some: expect.objectContaining({ contractStatus: 'ACTIVE' }),
+          },
+        },
+      },
     });
     expect(scope.AND[0].AND[1]).toEqual({
       OR: [

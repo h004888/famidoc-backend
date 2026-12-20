@@ -339,7 +339,11 @@ export class PrismaTelehealthRepository implements ITelehealthRepository {
         where: {
           id: params.encounterId,
           encounterStatus: {
-            in: [EncounterStatus.IN_PROGRESS, EncounterStatus.WRAP_UP],
+            in: [
+              EncounterStatus.CONFIRMED,
+              EncounterStatus.IN_PROGRESS,
+              EncounterStatus.WRAP_UP,
+            ],
           },
         },
         data: {

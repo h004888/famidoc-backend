@@ -160,8 +160,20 @@ describe('MedicalBooksService.patientVisits (characterization)', () => {
     const listWhere = prisma.encounter.findMany.mock.calls[0][0].where.AND[0];
     expect(listWhere.OR).toHaveLength(2);
     expect(listWhere.OR[1]).toMatchObject({
-      contract: { contractStatus: 'ACTIVE' },
-      clinicalEmrs: { some: { isFinalized: true } },
+      contract: {
+        familyUnit: {
+          medicalContracts: {
+            some: expect.objectContaining({ contractStatus: 'ACTIVE' }),
+          },
+        },
+      },
+      OR: expect.arrayContaining([
+        expect.objectContaining({
+          clinicalEmrs: {
+            some: expect.objectContaining({ isFinalized: true }),
+          },
+        }),
+      ]),
     });
 
     const detail = await service.visitDetail(

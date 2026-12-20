@@ -185,13 +185,22 @@ describe('CreatePatientDto Validation', () => {
     expect((await validate(shortDto)).map((e) => e.property)).toContain('fullName');
   });
 
-  it('từ chối nhóm máu không nằm trong danh sách hợp lệ', async () => {
-    const dto = plainToInstance(CreatePatientDto, {
+  it('chấp nhận nhóm máu tùy chỉnh hợp lệ và từ chối nhóm máu rác không có chữ cái hoặc quá ngắn', async () => {
+    const validCustom = plainToInstance(CreatePatientDto, {
       ...basePayload,
       relationshipToHead: 'CHILD',
-      bloodType: 'XYZ',
+      bloodType: 'Rh null',
     });
-    expect((await validate(dto)).map((e) => e.property)).toContain('bloodType');
+    expect(await validate(validCustom)).toHaveLength(0);
+
+    for (const invalidBlood of ['-', '123', 'X']) {
+      const dto = plainToInstance(CreatePatientDto, {
+        ...basePayload,
+        relationshipToHead: 'CHILD',
+        bloodType: invalidBlood,
+      });
+      expect((await validate(dto)).map((e) => e.property)).toContain('bloodType');
+    }
   });
 
   it('từ chối dateOfBirth ở tương lai với thông báo tiếng Việt', async () => {

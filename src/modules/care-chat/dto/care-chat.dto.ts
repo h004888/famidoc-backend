@@ -31,6 +31,11 @@ export class ListCareMessagesQueryDto {
   @IsUUID()
   cursor?: string;
 
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  conversationId?: string;
+
   @ApiPropertyOptional({ default: 30, minimum: 1, maximum: 100 })
   @IsOptional()
   @Type(() => Number)

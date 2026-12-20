@@ -27,6 +27,7 @@ import {
   CloseIncidentDoctorResumedDto,
   DoctorHandoverDecisionDto,
   EscalateIncidentDto,
+  FamilyIncidentChoiceDto,
   FamilyReplacementDecisionDto,
   ProposeReplacementDoctorDto,
   TerminateIncidentContractDto,
@@ -175,6 +176,29 @@ export class DoctorContinuityController {
     @Body() dto: DoctorHandoverDecisionDto,
   ) {
     return this.service.decideDoctorHandover(
+      req.user,
+      incidentId,
+      dto,
+      req.ip ?? 'unknown',
+    );
+  }
+
+  @Post('doctor-incidents/:incidentId/family-choice')
+  @UseGuards(RolesGuard)
+  @Roles('FAMILY_REP')
+  @ApiOperation({
+    summary:
+      'Gia đình chọn hướng xử lý sự cố (đợi CSYT đề xuất bác sĩ khác hoặc hủy hợp đồng ở bất kỳ bước nào trước khi hoàn tất)',
+  })
+  @ApiParam({ name: 'incidentId', description: 'UUID hồ sơ sự cố' })
+  @ApiBody({ type: FamilyIncidentChoiceDto })
+  submitFamilyIncidentChoice(
+    @Req() req: AuthenticatedRequest,
+    @Param('incidentId', new ParseUUIDPipe({ version: '4' }))
+    incidentId: string,
+    @Body() dto: FamilyIncidentChoiceDto,
+  ) {
+    return this.service.submitFamilyIncidentChoice(
       req.user,
       incidentId,
       dto,

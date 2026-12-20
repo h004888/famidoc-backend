@@ -623,7 +623,7 @@ describe('DoctorContinuityService', () => {
         additionalAmount: 0,
         status: 'ACTIVE',
       });
-      tx.encounter.findMany.mockResolvedValue([
+      tx.encounter.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
         {
           id: 'enc-ok',
           encounterType: 'HOME_VISIT',
@@ -713,6 +713,9 @@ describe('DoctorContinuityService', () => {
         conflictCount: 1,
         transferredEncounterIds: ['enc-ok'],
         conflictEncounterIds: ['enc-conflict'],
+        expiredCancelledCount: 0,
+        refundedHomeVisits: 0,
+        refundedTelehealth: 0,
       });
     });
 
@@ -1697,6 +1700,8 @@ describe('DoctorContinuityService', () => {
       });
       txSync.encounter.findMany
         .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([])
         .mockResolvedValueOnce([
           {
             id: 'child-enc-1',
@@ -1760,6 +1765,244 @@ describe('DoctorContinuityService', () => {
           needsReschedule: true,
         }),
       });
+    });
+  });
+
+  describe('Luồng thay thế bác sĩ v2 (Tasks 2, 3, 5)', () => {
+    it('reportIncident tạo AWAITING_FAMILY_CHOICE với hạn chọn 24h và chặn CSYT đề xuất sớm', async () => {
+      const tx = buildMockTx();
+      tx.doctor.findUnique.mockResolvedValue({
+        id: DOCTOR_ID,
+        userId: DOCTOR_USER_ID,
+        doctorName: 'BS A',
+        facility: {
+          id: FACILITY_ID,
+          userId: FACILITY_USER_ID,
+          facilityName: 'PK A',
+        },
+      });
+      tx.doctor.update.mockResolvedValue({});
+      tx.medicalContract.findMany.mockResolvedValue([
+        {
+          id: CONTRACT_ID,
+          contractNumber: 'HD-V2-01',
+          facilityId: FACILITY_ID,
+          familyUnit: {
+            id: 'fam-1',
+            representativeUserId: FAMILY_USER_ID,
+            representativeUser: { fullName: 'Anh A' },
+          },
+          facility: {
+            id: FACILITY_ID,
+            userId: FACILITY_USER_ID,
+            facilityName: 'PK A',
+          },
+        },
+      ]);
+      tx.encounter.findMany.mockResolvedValue([]);
+      tx.doctorContinuityIncident.findMany.mockResolvedValue([]);
+      tx.doctorContinuityIncident.create.mockImplementation(
+        async ({ data }: any) => ({ id: INCIDENT_ID, ...data }),
+      );
+      tx.doctorContinuityIncident.findUnique.mockResolvedValue({
+        id: INCIDENT_ID,
+        contractId: CONTRACT_ID,
+        facilityId: FACILITY_ID,
+        originalDoctorId: DOCTOR_ID,
+        status: 'AWAITING_FAMILY_CHOICE',
+        facility: {
+          id: FACILITY_ID,
+          userId: FACILITY_USER_ID,
+          facilityName: 'PK A',
+        },
+        contract: {
+          id: CONTRACT_ID,
+          contractNumber: 'HD-V2-01',
+          contractStatus: 'ACTIVE',
+        },
+      });
+
+      const prisma = { $transaction: (fn: any) => fn(tx) };
+      const svc = new DoctorContinuityService(prisma as any, {} as any);
+
+      const reported = await svc.reportIncident(
+        { id: DOCTOR_USER_ID, role: 'DOCTOR' } as any,
+        {
+          reasonCategory: 'ILLNESS',
+          reasonDetail: 'Bác sĩ bị ốm đột xuất cần nghỉ dài ngày',
+        },
+      );
+      expect(reported.createdIncidents[0].status).toBe(
+        'AWAITING_FAMILY_CHOICE',
+      );
+      const deadlineMs =
+        reported.createdIncidents[0].familyChoiceDeadlineAt.getTime();
+      const diffHours = (deadlineMs - Date.now()) / 3_600_000;
+      expect(diffHours).toBeGreaterThan(23.5);
+      expect(diffHours).toBeLessThan(24.5);
+
+      await expect(
+        svc.proposeReplacementDoctor(
+          { id: FACILITY_USER_ID, role: 'HEALTHCARE_FACILITY' } as any,
+          INCIDENT_ID,
+          { doctorId: CANDIDATE_DOCTOR_ID },
+        ),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('submitFamilyIncidentChoice WAIT_FACILITY -> OPEN và đặt lại SLA 48h cho CSYT', async () => {
+      const tx = buildTerminationTx({
+        status: 'AWAITING_FAMILY_CHOICE',
+        familyChoiceDeadlineAt: new Date(Date.now() + 3_600_000 * 20),
+      });
+      const prisma = { $transaction: (fn: any) => fn(tx) };
+      const svc = new DoctorContinuityService(prisma as any, {} as any);
+
+      const res = await (svc as any).submitFamilyIncidentChoice(
+        { id: FAMILY_USER_ID, role: 'FAMILY_REP' } as any,
+        INCIDENT_ID,
+        { choice: 'WAIT_FACILITY' },
+      );
+
+      expect(res.status).toBe('OPEN');
+      expect(tx.doctorContinuityIncident.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: 'OPEN',
+            familyChoice: 'WAIT_FACILITY',
+            slaDeadlineAt: expect.any(Date),
+          }),
+        }),
+      );
+      const slaArg: Date =
+        tx.doctorContinuityIncident.update.mock.calls[0][0].data.slaDeadlineAt;
+      const slaHours = (slaArg.getTime() - Date.now()) / 3_600_000;
+      expect(slaHours).toBeGreaterThan(47.5);
+      expect(slaHours).toBeLessThan(48.5);
+    });
+
+    it('gia đình hủy HĐ được ở OPEN và PENDING_DOCTOR_ACCEPT (tự rút đề xuất và báo BS được đề xuất)', async () => {
+      const txPending = buildTerminationTx({
+        status: 'PENDING_DOCTOR_ACCEPT',
+        proposedDoctorId: CANDIDATE_DOCTOR_ID,
+      });
+      const prisma = { $transaction: (fn: any) => fn(txPending) };
+      const svc = new DoctorContinuityService(prisma as any, {} as any);
+
+      const res = await (svc as any).submitFamilyIncidentChoice(
+        { id: FAMILY_USER_ID, role: 'FAMILY_REP' } as any,
+        INCIDENT_ID,
+        {
+          choice: 'TERMINATE',
+          reason: 'Gia đình không muốn chờ bác sĩ thay thế nữa',
+        },
+      );
+
+      expect(res.status).toBe('CANCELLED');
+      expect(res.contract.contractStatus).toBe('TERMINATED');
+      expect(txPending.doctorContinuityIncident.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            proposedDoctorId: null,
+          }),
+        }),
+      );
+      const sentNotifs = txPending.notification.createMany.mock.calls[0][0].data;
+      expect(sentNotifs.map((n: any) => n.userId)).toEqual(
+        expect.arrayContaining([
+          FACILITY_USER_ID,
+          ADMIN_USER_ID,
+          DOCTOR_USER_ID,
+          CANDIDATE_USER_ID,
+        ]),
+      );
+    });
+
+    it('bác sĩ đề xuất ACCEPT gửi thông báo cho 3 bên (Gia đình, CSYT, Admin), không gửi BS cũ', async () => {
+      const tx = buildTerminationTx({
+        status: 'PENDING_DOCTOR_ACCEPT',
+        proposedDoctorId: CANDIDATE_DOCTOR_ID,
+        proposedDoctor: {
+          id: CANDIDATE_DOCTOR_ID,
+          userId: CANDIDATE_USER_ID,
+          doctorName: 'BS B',
+          specialty: 'Nội khoa',
+          clinicalTier: 'STANDARD',
+        },
+      });
+      tx.doctor.findUnique.mockResolvedValue({
+        id: CANDIDATE_DOCTOR_ID,
+        userId: CANDIDATE_USER_ID,
+        facilityId: FACILITY_ID,
+        doctorName: 'BS B',
+        specialty: 'Nội khoa',
+        clinicalTier: 'STANDARD',
+        onboardingStatus: 'ACTIVE',
+        acceptingNewContracts: true,
+        activePanelCount: 0,
+        maxPanelCapacity: 10,
+        user: { status: 'ACTIVE' },
+      });
+      tx.medicalContract.count.mockResolvedValue(0);
+      const prisma: any = {
+        $transaction: (fn: any) => fn(tx),
+      };
+      const svc = new DoctorContinuityService(prisma, {} as any);
+      jest
+        .spyOn(svc as any, 'hasActiveStaffingContract')
+        .mockResolvedValue(true);
+
+      await svc.decideDoctorHandover(
+        { id: CANDIDATE_USER_ID, role: 'DOCTOR' } as any,
+        INCIDENT_ID,
+        { decision: 'ACCEPT' },
+      );
+
+      const sent = tx.notification.createMany.mock.calls[0][0].data;
+      const recipients = sent.map((n: any) => n.userId);
+      expect(recipients).toEqual(
+        expect.arrayContaining([
+          FAMILY_USER_ID,
+          FACILITY_USER_ID,
+          ADMIN_USER_ID,
+        ]),
+      );
+      expect(recipients).not.toContain(DOCTOR_USER_ID);
+    });
+
+    it('gia đình từ chối bác sĩ đề xuất lần 3 -> tăng familyRejectCount và cảnh báo Admin', async () => {
+      const tx = buildTerminationTx({
+        status: 'PENDING_FAMILY_CONSENT',
+        proposedDoctorId: CANDIDATE_DOCTOR_ID,
+        familyRejectCount: 2,
+      });
+      const prisma = { $transaction: (fn: any) => fn(tx) };
+      const svc = new DoctorContinuityService(prisma as any, {} as any);
+
+      await svc.decideFamilyReplacement(
+        { id: FAMILY_USER_ID, role: 'FAMILY_REP' } as any,
+        INCIDENT_ID,
+        {
+          decision: 'REJECT',
+          rejectAction: 'WAIT_ANOTHER',
+          reason: 'Chưa phù hợp chuyên khoa lão khoa',
+        },
+      );
+
+      expect(tx.doctorContinuityIncident.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            familyRejectCount: 3,
+          }),
+        }),
+      );
+      const sent = tx.notification.createMany.mock.calls[0][0].data;
+      const adminWarnings = sent.filter(
+        (n: any) =>
+          n.userId === ADMIN_USER_ID &&
+          String(n.title).toLowerCase().includes('lần 3'),
+      );
+      expect(adminWarnings.length).toBeGreaterThanOrEqual(1);
     });
   });
 });

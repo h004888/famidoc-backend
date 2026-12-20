@@ -788,6 +788,33 @@ export class PatientsRepositoryImpl implements IPatientsRepository {
         }
       : {};
 
+    if (
+      actor.role === 'DOCTOR' &&
+      this.prisma.doctorContinuityIncident?.findFirst
+    ) {
+      const [replacedIncident, activeContract] = await Promise.all([
+        this.prisma.doctorContinuityIncident.findFirst({
+          where: {
+            status: 'RESOLVED_REPLACED',
+            originalDoctor: { userId: actor.id },
+            contract: { familyId },
+          },
+          select: { id: true },
+        }),
+        this.prisma.medicalContract.findFirst({
+          where: {
+            familyId,
+            contractStatus: 'ACTIVE',
+            doctor: { userId: actor.id },
+          },
+          select: { id: true },
+        }),
+      ]);
+      if (replacedIncident && !activeContract) {
+        return false;
+      }
+    }
+
     const match = await this.prisma.medicalContract.findFirst({
       where: {
         familyId,

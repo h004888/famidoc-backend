@@ -34,9 +34,11 @@ export function isValidPatientFullName(raw: string): boolean {
 }
 
 export function isValidBloodType(raw: string): boolean {
-  const normalized = raw.trim().toUpperCase();
-  if (!normalized) return true;
-  return VALID_BLOOD_TYPES.has(normalized);
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  if (VALID_BLOOD_TYPES.has(trimmed.toUpperCase())) return true;
+  if (trimmed.length < 2 || trimmed.length > 50) return false;
+  return /\p{L}/u.test(trimmed);
 }
 
 export function computeProfileCompleteness(patient: {

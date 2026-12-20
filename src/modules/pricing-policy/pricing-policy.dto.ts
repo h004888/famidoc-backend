@@ -1,19 +1,19 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { FacilityTier } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
-  Equals,
   IsBoolean,
   IsDivisibleBy,
-  IsEnum,
   IsInt,
+  IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
   Max,
   MaxLength,
   Min,
-  ValidateNested,
+  registerDecorator,
+  type ValidationArguments,
+  type ValidationOptions,
 } from 'class-validator';
 
 const MAX_SURCHARGE = 50_000_000;
@@ -25,8 +25,8 @@ const MSG = {
   MIN: 'Phụ thu không được nhỏ hơn 0 đ.',
   MAX: 'Phụ thu không được vượt quá 50.000.000 đ.',
   STEP: 'Phụ thu phải là bội số của 1.000 đ.',
-  BASE: 'Dòng mức cơ bản phải bằng 0 đ.',
   NOTE: 'Ghi chú tối đa 500 ký tự.',
+  MAP_INVALID: 'Bảng phụ thu không hợp lệ.',
 } as const;
 
 export class SurchargeRateDto {
@@ -47,45 +47,89 @@ export class SurchargeRateDto {
   videoVnd!: number;
 }
 
-/** Dòng mức cơ bản (STANDARD_CLINIC / BASIC) bắt buộc bằng 0. */
-export class ZeroSurchargeRateDto {
-  @ApiProperty({ minimum: 0, description: 'Phụ thu mỗi lượt khám tại nhà (VND)' })
-  @Type(() => Number)
-  @IsInt({ message: MSG.NOT_INT })
-  @Equals(0, { message: MSG.BASE })
-  homeVisitVnd!: number;
+function validateRateValue(val: unknown): string | null {
+  const n = typeof val === 'number' ? val : Number(val);
+  if (!Number.isInteger(n)) return MSG.NOT_INT;
+  if (n < 0) return MSG.MIN;
+  if (n > MAX_SURCHARGE) return MSG.MAX;
+  if (n % AMOUNT_STEP !== 0) return MSG.STEP;
+  return null;
+}
 
-  @ApiProperty({ minimum: 0, description: 'Phụ thu mỗi lượt tư vấn video (VND)' })
-  @Type(() => Number)
-  @IsInt({ message: MSG.NOT_INT })
-  @Equals(0, { message: MSG.BASE })
-  videoVnd!: number;
+function IsSurchargeMap(validationOptions?: ValidationOptions) {
+  return function (object: object, propertyName: string) {
+    registerDecorator({
+      name: 'isSurchargeMap',
+      target: object.constructor,
+      propertyName,
+      options: validationOptions,
+      validator: {
+        validate(value: unknown) {
+          if (!value || typeof value !== 'object' || Array.isArray(value)) {
+            return false;
+          }
+          const entries = Object.entries(value as Record<string, unknown>);
+          if (entries.length === 0) return false;
+          for (const [, rate] of entries) {
+            if (!rate || typeof rate !== 'object' || Array.isArray(rate)) {
+              return false;
+            }
+            const r = rate as Record<string, unknown>;
+            if (
+              validateRateValue(r.homeVisitVnd) !== null ||
+              validateRateValue(r.videoVnd) !== null
+            ) {
+              return false;
+            }
+          }
+          return true;
+        },
+        defaultMessage(args: ValidationArguments) {
+          const value = args.value;
+          if (!value || typeof value !== 'object' || Array.isArray(value)) {
+            return MSG.MAP_INVALID;
+          }
+          for (const [, rate] of Object.entries(
+            value as Record<string, unknown>,
+          )) {
+            if (!rate || typeof rate !== 'object') return MSG.MAP_INVALID;
+            const r = rate as Record<string, unknown>;
+            const homeErr = validateRateValue(r.homeVisitVnd);
+            if (homeErr) return homeErr;
+            const videoErr = validateRateValue(r.videoVnd);
+            if (videoErr) return videoErr;
+          }
+          return MSG.MAP_INVALID;
+        },
+      },
+    });
+  };
 }
 
 export class FacilityTierSurchargesDto {
-  @ValidateNested() @Type(() => ZeroSurchargeRateDto) STANDARD_CLINIC!: ZeroSurchargeRateDto;
-  @ValidateNested() @Type(() => SurchargeRateDto) PREMIUM_PRIVATE!: SurchargeRateDto;
-  @ValidateNested() @Type(() => SurchargeRateDto) PROVINCIAL!: SurchargeRateDto;
-  @ValidateNested() @Type(() => SurchargeRateDto) CENTRAL!: SurchargeRateDto;
+  [key: string]: SurchargeRateDto;
 }
 
 export class DoctorGroupSurchargesDto {
-  @ValidateNested() @Type(() => ZeroSurchargeRateDto) BASIC!: ZeroSurchargeRateDto;
-  @ValidateNested() @Type(() => SurchargeRateDto) GROUP_1!: SurchargeRateDto;
-  @ValidateNested() @Type(() => SurchargeRateDto) GROUP_2!: SurchargeRateDto;
-  @ValidateNested() @Type(() => SurchargeRateDto) GROUP_3!: SurchargeRateDto;
+  [key: string]: SurchargeRateDto;
 }
 
 export class PublishPricingPolicyDto {
-  @ApiProperty({ type: FacilityTierSurchargesDto })
-  @ValidateNested()
-  @Type(() => FacilityTierSurchargesDto)
-  facilityTierSurcharges!: FacilityTierSurchargesDto;
+  @ApiProperty({
+    description: 'Phụ thu theo mã bậc giá CSYT (dynamic key -> SurchargeRateDto)',
+    type: 'object',
+    additionalProperties: true,
+  })
+  @IsSurchargeMap()
+  facilityTierSurcharges!: Record<string, SurchargeRateDto>;
 
-  @ApiProperty({ type: DoctorGroupSurchargesDto })
-  @ValidateNested()
-  @Type(() => DoctorGroupSurchargesDto)
-  doctorGroupSurcharges!: DoctorGroupSurchargesDto;
+  @ApiProperty({
+    description: 'Phụ thu theo mã nhóm giá bác sĩ (dynamic key -> SurchargeRateDto)',
+    type: 'object',
+    additionalProperties: true,
+  })
+  @IsSurchargeMap()
+  doctorGroupSurcharges!: Record<string, SurchargeRateDto>;
 
   @ApiPropertyOptional({ description: 'Ghi chú thay đổi', maxLength: 500 })
   @IsOptional()
@@ -96,13 +140,15 @@ export class PublishPricingPolicyDto {
 }
 
 export class AdminSetFacilityTierDto {
-  @ApiPropertyOptional({ enum: FacilityTier })
+  @ApiPropertyOptional({ example: 'CENTRAL' })
   @IsOptional()
-  @IsEnum(FacilityTier)
-  facilityTier?: FacilityTier;
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  facilityTier?: string;
 
   @ApiPropertyOptional({
-    description: 'UUID hạng CSYT trong bảng facility_tier_catalogs (tự đồng bộ facilityTier & technicalLevel)',
+    description: 'UUID hạng CSYT trong bảng facility_tiers (tự đồng bộ facilityTier & technicalLevel)',
   })
   @IsOptional()
   @IsUUID('4', { message: 'Mã hạng cơ sở y tế không hợp lệ.' })

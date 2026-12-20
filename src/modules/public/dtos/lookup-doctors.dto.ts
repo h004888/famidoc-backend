@@ -4,17 +4,19 @@ import {
   IsBoolean,
   IsEnum,
   IsInt,
+  IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
-import {
-  DoctorClinicalTier,
+import { DoctorClinicalTier } from '@prisma/client';
+import type {
   DoctorPriceGroup,
   FacilityTier,
-} from '@prisma/client';
+} from '../../pricing-policy/pricing-tiers';
 import { SortOrder } from './search-public-packages.dto';
 
 export enum DoctorSortBy {
@@ -89,14 +91,18 @@ export class LookupDoctorDirectoryDto {
   @IsEnum(DoctorClinicalTier)
   clinicalTier?: DoctorClinicalTier;
 
-  @ApiPropertyOptional({ enum: FacilityTier, description: 'Lọc theo hạng CSYT (đã được xác nhận)' })
+  @ApiPropertyOptional({ example: 'STANDARD_CLINIC', description: 'Lọc theo hạng CSYT (đã được xác nhận)' })
   @IsOptional()
-  @IsEnum(FacilityTier)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
   facilityTier?: FacilityTier;
 
-  @ApiPropertyOptional({ enum: DoctorPriceGroup, description: 'Lọc theo trình độ tối thiểu (văn bằng đã duyệt)' })
+  @ApiPropertyOptional({ example: 'BASIC', description: 'Lọc theo trình độ tối thiểu (văn bằng đã duyệt)' })
   @IsOptional()
-  @IsEnum(DoctorPriceGroup)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
   doctorGroup?: DoctorPriceGroup;
 
   @ApiPropertyOptional({

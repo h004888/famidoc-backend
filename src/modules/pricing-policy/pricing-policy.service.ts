@@ -1,10 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import {
-  DoctorCredentialType,
-  DoctorPriceGroup,
-  FacilityTier,
-  Prisma,
-} from '@prisma/client';
+import { DoctorCredentialType, Prisma } from '@prisma/client';
 import { PrismaService } from '../../core/database/prisma.service';
 import { PricingErrorCode } from '../../core/constants/error-codes.constant';
 import { BaseApiException } from '../../core/exceptions/api.exception';
@@ -13,11 +8,16 @@ import type {
   PublishPricingPolicyDto,
 } from './pricing-policy.dto';
 import {
+  DEFAULT_BASE_DOCTOR_GROUP,
+  DEFAULT_BASE_FACILITY_TIER,
+  DEGREE_GROUP,
   DOCTOR_GROUP_LABELS,
   DOCTOR_PRICE_GROUPS,
   FACILITY_TIER_LABELS,
   FACILITY_TIERS,
   type DoctorGroupSurcharges,
+  type DoctorPriceGroup,
+  type FacilityTier,
   type FacilityTierSurcharges,
   type PricingDoctorGroupOption,
   type PricingFacilityTierOption,
@@ -40,13 +40,31 @@ type PolicyRow = {
 };
 
 /** Gộp dữ liệu JSON đã lưu với khung mặc định để luôn đủ khóa (thêm hạng mới không vỡ dữ liệu cũ). */
-function toSnapshot(row: PolicyRow | null): PricingPolicySnapshot {
+function toSnapshot(
+  row: PolicyRow | null,
+  activeFacilityCodes: string[] = FACILITY_TIERS,
+  activeGroupCodes: string[] = DOCTOR_PRICE_GROUPS,
+): PricingPolicySnapshot {
   const base = emptyPricingPolicy();
+  for (const code of activeFacilityCodes) {
+    if (!base.facilityTierSurcharges[code]) {
+      base.facilityTierSurcharges[code] = { homeVisitVnd: 0, videoVnd: 0 };
+    }
+  }
+  for (const code of activeGroupCodes) {
+    if (!base.doctorGroupSurcharges[code]) {
+      base.doctorGroupSurcharges[code] = { homeVisitVnd: 0, videoVnd: 0 };
+    }
+  }
   if (!row) return base;
   const f = (row.facilityTierSurcharges ?? {}) as Partial<FacilityTierSurcharges>;
   const d = (row.doctorGroupSurcharges ?? {}) as Partial<DoctorGroupSurcharges>;
-  for (const t of FACILITY_TIERS) if (f[t]) base.facilityTierSurcharges[t] = f[t];
-  for (const g of DOCTOR_PRICE_GROUPS) if (d[g]) base.doctorGroupSurcharges[g] = d[g];
+  for (const [k, v] of Object.entries(f)) {
+    if (v) base.facilityTierSurcharges[k] = v;
+  }
+  for (const [k, v] of Object.entries(d)) {
+    if (v) base.doctorGroupSurcharges[k] = v;
+  }
   return {
     ...base,
     version: row.version,
@@ -61,6 +79,8 @@ export interface CatalogItemDto {
   nameVi: string;
   shortName?: string;
   category?: string;
+  pricingTier?: string;
+  priceGroup?: string;
   sortOrder: number;
 }
 
@@ -78,6 +98,8 @@ function toCatalogItemDto(row: {
   nameVi: string;
   shortName?: string | null;
   category?: string | null;
+  pricingTier?: string | null;
+  priceGroup?: string | null;
   sortOrder: number;
 }): CatalogItemDto {
   const item: CatalogItemDto = {
@@ -88,6 +110,8 @@ function toCatalogItemDto(row: {
   };
   if (row.shortName) item.shortName = row.shortName;
   if (row.category) item.category = row.category;
+  if (row.pricingTier) item.pricingTier = row.pricingTier;
+  if (row.priceGroup) item.priceGroup = row.priceGroup;
   return item;
 }
 
@@ -128,27 +152,133 @@ export function extractMatchingCandidateDoctorIds(session: {
 export class PricingPolicyService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private async loadActiveFacilityTiers() {
+    if (typeof this.prisma.facilityPricingTier?.findMany === 'function') {
+      const rows = await this.prisma.facilityPricingTier.findMany({
+        where: { isActive: true },
+        orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
+        select: { code: true, nameVi: true, isBase: true, sortOrder: true },
+      });
+      if (rows.length > 0) return rows;
+    }
+    return FACILITY_TIERS.map((code, idx) => ({
+      code,
+      nameVi: FACILITY_TIER_LABELS[code] ?? code,
+      isBase: code === DEFAULT_BASE_FACILITY_TIER,
+      sortOrder: idx + 1,
+    }));
+  }
+
+  private async loadActiveDoctorGroups() {
+    if (typeof this.prisma.doctorPricingGroup?.findMany === 'function') {
+      const rows = await this.prisma.doctorPricingGroup.findMany({
+        where: { isActive: true },
+        orderBy: [{ rankOrder: 'asc' }, { sortOrder: 'asc' }, { code: 'asc' }],
+        select: {
+          code: true,
+          nameVi: true,
+          rankOrder: true,
+          isBase: true,
+          sortOrder: true,
+        },
+      });
+      if (rows.length > 0) return rows;
+    }
+    return DOCTOR_PRICE_GROUPS.map((code, idx) => ({
+      code,
+      nameVi: DOCTOR_GROUP_LABELS[code] ?? code,
+      rankOrder: idx + 1,
+      isBase: code === DEFAULT_BASE_DOCTOR_GROUP,
+      sortOrder: idx + 1,
+    }));
+  }
+
+  async getDoctorGroupRankMap(): Promise<Record<string, number>> {
+    if (typeof this.prisma.doctorPricingGroup?.findMany === 'function') {
+      const rows = await this.prisma.doctorPricingGroup.findMany({
+        select: { code: true, rankOrder: true },
+      });
+      if (rows.length > 0) {
+        return Object.fromEntries(rows.map((r) => [r.code, r.rankOrder]));
+      }
+    }
+    return Object.fromEntries(
+      DOCTOR_PRICE_GROUPS.map((code, idx) => [code, idx + 1]),
+    );
+  }
+
+  async getTierLabelMaps(): Promise<{
+    facilityLabels: Record<string, string>;
+    groupLabels: Record<string, string>;
+  }> {
+    const [fRows, gRows] = await Promise.all([
+      typeof this.prisma.facilityPricingTier?.findMany === 'function'
+        ? this.prisma.facilityPricingTier.findMany({
+            select: { code: true, nameVi: true },
+          })
+        : Promise.resolve([]),
+      typeof this.prisma.doctorPricingGroup?.findMany === 'function'
+        ? this.prisma.doctorPricingGroup.findMany({
+            select: { code: true, nameVi: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    return {
+      facilityLabels: {
+        ...FACILITY_TIER_LABELS,
+        ...Object.fromEntries(fRows.map((r) => [r.code, r.nameVi])),
+      },
+      groupLabels: {
+        ...DOCTOR_GROUP_LABELS,
+        ...Object.fromEntries(gRows.map((r) => [r.code, r.nameVi])),
+      },
+    };
+  }
+
   async getActive(): Promise<PricingPolicySnapshot> {
-    const row = await this.prisma.pricingPolicy.findFirst({
-      orderBy: { version: 'desc' },
-    });
-    return toSnapshot(row);
+    const [row, facilityTiers, doctorGroups] = await Promise.all([
+      this.prisma.pricingPolicy.findFirst({
+        orderBy: { version: 'desc' },
+      }),
+      this.loadActiveFacilityTiers(),
+      this.loadActiveDoctorGroups(),
+    ]);
+    return toSnapshot(
+      row,
+      facilityTiers.map((t) => t.code),
+      doctorGroups.map((g) => g.code),
+    );
   }
 
   /** Bản công khai cho gia đình: kèm nhãn để hiển thị lựa chọn. */
   async getPublic() {
-    const policy = await this.getActive();
+    const [policy, facilityTiers, doctorGroups] = await Promise.all([
+      this.getActive(),
+      this.loadActiveFacilityTiers(),
+      this.loadActiveDoctorGroups(),
+    ]);
     return {
       version: policy.version,
-      facilityTiers: FACILITY_TIERS.map((tier) => ({
-        tier,
-        label: FACILITY_TIER_LABELS[tier],
-        ...policy.facilityTierSurcharges[tier],
+      facilityTiers: facilityTiers.map((t) => ({
+        tier: t.code,
+        label: t.nameVi,
+        isBase: t.isBase,
+        sortOrder: t.sortOrder,
+        ...(policy.facilityTierSurcharges[t.code] ?? {
+          homeVisitVnd: 0,
+          videoVnd: 0,
+        }),
       })),
-      doctorGroups: DOCTOR_PRICE_GROUPS.map((group) => ({
-        group,
-        label: DOCTOR_GROUP_LABELS[group],
-        ...policy.doctorGroupSurcharges[group],
+      doctorGroups: doctorGroups.map((g) => ({
+        group: g.code,
+        label: g.nameVi,
+        rankOrder: g.rankOrder,
+        isBase: g.isBase,
+        sortOrder: g.sortOrder,
+        ...(policy.doctorGroupSurcharges[g.code] ?? {
+          homeVisitVnd: 0,
+          videoVnd: 0,
+        }),
       })),
     };
   }
@@ -165,25 +295,51 @@ export class PricingPolicyService {
     dto: PublishPricingPolicyDto,
     actorId: string,
   ): Promise<PricingPolicySnapshot> {
+    const [activeFacilityTiers, activeDoctorGroups] = await Promise.all([
+      this.loadActiveFacilityTiers(),
+      this.loadActiveDoctorGroups(),
+    ]);
+
+    for (const t of activeFacilityTiers) {
+      const rate = dto.facilityTierSurcharges[t.code];
+      if (!rate) {
+        throw new BaseApiException({
+          errorCode: PricingErrorCode.PRICING_POLICY_INVALID,
+          status: HttpStatus.BAD_REQUEST,
+          message: `Thiếu phụ thu cho hạng CSYT "${t.nameVi}".`,
+        });
+      }
+    }
+
+    for (const g of activeDoctorGroups) {
+      const rate = dto.doctorGroupSurcharges[g.code];
+      if (!rate) {
+        throw new BaseApiException({
+          errorCode: PricingErrorCode.PRICING_POLICY_INVALID,
+          status: HttpStatus.BAD_REQUEST,
+          message: `Thiếu phụ thu cho nhóm bác sĩ "${g.nameVi}".`,
+        });
+      }
+    }
+
     const facilityTierSurcharges = Object.fromEntries(
-      FACILITY_TIERS.map((t) => [
-        t,
+      activeFacilityTiers.map((t) => [
+        t.code,
         {
-          homeVisitVnd: dto.facilityTierSurcharges[t].homeVisitVnd,
-          videoVnd: dto.facilityTierSurcharges[t].videoVnd,
+          homeVisitVnd: dto.facilityTierSurcharges[t.code].homeVisitVnd,
+          videoVnd: dto.facilityTierSurcharges[t.code].videoVnd,
         },
       ]),
     );
     const doctorGroupSurcharges = Object.fromEntries(
-      DOCTOR_PRICE_GROUPS.map((g) => [
-        g,
+      activeDoctorGroups.map((g) => [
+        g.code,
         {
-          homeVisitVnd: dto.doctorGroupSurcharges[g].homeVisitVnd,
-          videoVnd: dto.doctorGroupSurcharges[g].videoVnd,
+          homeVisitVnd: dto.doctorGroupSurcharges[g.code].homeVisitVnd,
+          videoVnd: dto.doctorGroupSurcharges[g.code].videoVnd,
         },
       ]),
     );
-    // Version tăng dần; trùng version (2 Admin lưu cùng lúc) sẽ bị unique index chặn.
     const latest = await this.prisma.pricingPolicy.findFirst({
       orderBy: { version: 'desc' },
       select: { version: true },
@@ -197,7 +353,11 @@ export class PricingPolicyService {
         createdById: actorId,
       },
     });
-    return toSnapshot(row);
+    return toSnapshot(
+      row,
+      activeFacilityTiers.map((t) => t.code),
+      activeDoctorGroups.map((g) => g.code),
+    );
   }
 
   resolve(
@@ -218,6 +378,8 @@ export class PricingPolicyService {
         id: true,
         facilityId: true,
         doctorDegree: true,
+        degreeCatalog: { select: { priceGroup: true } },
+        academicTitleCatalog: { select: { priceGroup: true } },
         facility: {
           select: { facilityTier: true, facilityTierVerifiedAt: true },
         },
@@ -232,12 +394,25 @@ export class PricingPolicyService {
       },
     });
     if (!doctor) return null;
+    const rankMap = await this.getDoctorGroupRankMap();
+    const candidates = [
+      doctor.degreeCatalog?.priceGroup,
+      doctor.academicTitleCatalog?.priceGroup,
+    ].filter((g): g is string => Boolean(g));
+    const resolvedPriceGroup =
+      candidates.length > 0
+        ? candidates.sort((a, b) => groupRank(b, rankMap) - groupRank(a, rankMap))[0]
+        : doctor.doctorDegree
+          ? DEGREE_GROUP[doctor.doctorDegree]
+          : null;
+
     return {
       doctorId: doctor.id,
       facilityId: doctor.facilityId,
       facilityTier: effectiveFacilityTier(doctor.facility),
       doctorGroup: effectiveDoctorGroup({
         doctorDegree: doctor.doctorDegree,
+        resolvedPriceGroup,
         degreeVerified: doctor.credentials.length > 0,
       }),
     };
@@ -322,23 +497,34 @@ export class PricingPolicyService {
   assertMeetsRequest(
     profile: DoctorPricingProfile,
     requested: { facilityTier?: FacilityTier | null; doctorGroup?: DoctorPriceGroup | null },
+    ctx?: {
+      rankMap?: Record<string, number>;
+      facilityLabels?: Record<string, string>;
+      groupLabels?: Record<string, string>;
+    },
   ): void {
+    const fLabel = (code: string) =>
+      ctx?.facilityLabels?.[code] ?? FACILITY_TIER_LABELS[code] ?? code;
+    const gLabel = (code: string) =>
+      ctx?.groupLabels?.[code] ?? DOCTOR_GROUP_LABELS[code] ?? code;
+
     const conditions: Array<{ code: string; condition: string; message: string }> = [];
     if (requested.facilityTier && profile.facilityTier !== requested.facilityTier) {
       conditions.push({
         code: 'TIER_FACILITY',
-        condition: `Hạng CSYT = ${FACILITY_TIER_LABELS[requested.facilityTier]}`,
-        message: `Bác sĩ thuộc ${FACILITY_TIER_LABELS[profile.facilityTier]}, khác hạng CSYT gia đình đã chọn.`,
+        condition: `Hạng CSYT = ${fLabel(requested.facilityTier)}`,
+        message: `Bác sĩ thuộc ${fLabel(profile.facilityTier)}, khác hạng CSYT gia đình đã chọn.`,
       });
     }
     if (
       requested.doctorGroup &&
-      groupRank(profile.doctorGroup) < groupRank(requested.doctorGroup)
+      groupRank(profile.doctorGroup, ctx?.rankMap) <
+        groupRank(requested.doctorGroup, ctx?.rankMap)
     ) {
       conditions.push({
         code: 'TIER_DOCTOR',
-        condition: `Trình độ ≥ ${DOCTOR_GROUP_LABELS[requested.doctorGroup]}`,
-        message: `Bác sĩ ở mức ${DOCTOR_GROUP_LABELS[profile.doctorGroup]}, thấp hơn trình độ gia đình đã chọn.`,
+        condition: `Trình độ ≥ ${gLabel(requested.doctorGroup)}`,
+        message: `Bác sĩ ở mức ${gLabel(profile.doctorGroup)}, thấp hơn trình độ gia đình đã chọn.`,
       });
     }
     if (conditions.length > 0) {
@@ -397,7 +583,7 @@ export class PricingPolicyService {
       effectiveTier: effective,
       effectiveTierLabel: FACILITY_TIER_LABELS[effective],
       pendingVerification:
-        facility.facilityTier !== FacilityTier.STANDARD_CLINIC &&
+        facility.facilityTier !== DEFAULT_BASE_FACILITY_TIER &&
         !facility.facilityTierVerifiedAt,
     };
   }
@@ -529,7 +715,7 @@ export class PricingPolicyService {
     ] = await Promise.all([
       this.prisma.facilityTierCatalog.findMany({
         ...activeOrdered,
-        select: { id: true, code: true, nameVi: true, sortOrder: true },
+        select: { id: true, code: true, nameVi: true, pricingTier: true, sortOrder: true },
       }),
       this.prisma.doctorClinicalTierCatalog.findMany({
         ...activeOrdered,
@@ -548,6 +734,7 @@ export class PricingPolicyService {
           code: true,
           nameVi: true,
           shortName: true,
+          priceGroup: true,
           sortOrder: true,
         },
       }),
@@ -558,6 +745,7 @@ export class PricingPolicyService {
           code: true,
           nameVi: true,
           shortName: true,
+          priceGroup: true,
           sortOrder: true,
         },
       }),
@@ -585,50 +773,75 @@ export class PricingPolicyService {
 
   /**
    * Danh mục dòng nhập phụ thu cho trang Admin pricing-policy:
-   * 4 hạng CSYT gộp từ bảng facility_tiers + các nhóm trình độ từ bảng danh mục học vị/học hàm.
+   * nạp động từ bảng facility_pricing_tiers & doctor_pricing_groups kèm các item con.
    */
   async getPricingOptions(): Promise<PricingOptions> {
-    const rows = await this.prisma.facilityTierCatalog.findMany({
-      where: { isActive: true },
-      orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
-      select: { nameVi: true, pricingTier: true, sortOrder: true },
-    });
+    const [activeFacilityTiers, activeDoctorGroups, catalogRows] =
+      await Promise.all([
+        this.loadActiveFacilityTiers(),
+        this.loadActiveDoctorGroups(),
+        this.prisma.facilityTierCatalog.findMany({
+          where: { isActive: true },
+          orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
+          select: { nameVi: true, pricingTier: true, sortOrder: true },
+        }),
+      ]);
 
-    let doctorGroups: PricingDoctorGroupOption[];
+    const groupedFacility = new Map<string, string[]>();
+    for (const row of catalogRows) {
+      const list = groupedFacility.get(row.pricingTier) ?? [];
+      list.push(row.nameVi);
+      groupedFacility.set(row.pricingTier, list);
+    }
+
+    const facilityTiers: PricingFacilityTierOption[] = activeFacilityTiers.map(
+      (t) => ({
+        tier: t.code,
+        label: t.nameVi,
+        isBase: t.isBase,
+        sortOrder: t.sortOrder,
+        items: groupedFacility.get(t.code) ?? [],
+      }),
+    );
+
     const hasCatalogTables =
       typeof this.prisma.doctorDegreeCatalog?.findMany === 'function' &&
       typeof this.prisma.doctorAcademicTitleCatalog?.findMany === 'function';
 
+    const groupedDoctor = new Map<string, string[]>();
     if (hasCatalogTables) {
       const [degrees, titles] = await Promise.all([
         this.prisma.doctorDegreeCatalog.findMany({
           where: { isActive: true },
-          select: { priceGroup: true },
+          orderBy: [{ sortOrder: 'asc' }],
+          select: { nameVi: true, shortName: true, priceGroup: true },
         }),
         this.prisma.doctorAcademicTitleCatalog.findMany({
           where: { isActive: true },
-          select: { priceGroup: true },
+          orderBy: [{ sortOrder: 'asc' }],
+          select: { nameVi: true, shortName: true, priceGroup: true },
         }),
       ]);
-      const presentGroups = new Set<DoctorPriceGroup>([
-        ...degrees.map((d) => d.priceGroup),
-        ...titles.map((t) => t.priceGroup),
-      ]);
-      doctorGroups = DOCTOR_PRICE_GROUPS.filter((g) => presentGroups.has(g)).map(
-        (group) => ({ group, label: DOCTOR_GROUP_LABELS[group] }),
-      );
-    } else {
-      const enumRows = await this.prisma.$queryRaw<Array<{ enumlabel: string }>>`
-        SELECT enumlabel FROM pg_enum
-        WHERE enumtypid = '"DoctorPriceGroup"'::regtype
-        ORDER BY enumsortorder
-      `;
-      doctorGroups = enumRows
-        .map((row) => row.enumlabel)
-        .filter((label): label is DoctorPriceGroup => label in DOCTOR_GROUP_LABELS)
-        .map((group) => ({ group, label: DOCTOR_GROUP_LABELS[group] }));
+      for (const item of [...degrees, ...titles]) {
+        const label = item.shortName || item.nameVi;
+        if (!label) continue;
+        const list = groupedDoctor.get(item.priceGroup) ?? [];
+        list.push(label);
+        groupedDoctor.set(item.priceGroup, list);
+      }
     }
 
-    return { facilityTiers: this.groupFacilityTierOptions(rows), doctorGroups };
+    const doctorGroups: PricingDoctorGroupOption[] = activeDoctorGroups.map(
+      (g) => ({
+        group: g.code,
+        label: g.nameVi,
+        rankOrder: g.rankOrder,
+        isBase: g.isBase,
+        sortOrder: g.sortOrder,
+        items: groupedDoctor.get(g.code) ?? [],
+      }),
+    );
+
+    return { facilityTiers, doctorGroups };
   }
 }
