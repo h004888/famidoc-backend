@@ -16,7 +16,7 @@ import type { AuthenticatedUser } from '../../../core/auth/authenticated-request
 
 const SPECIALTIES = [
   { id: '11111111-1111-4111-8111-111111111111', code: 'FAMILY_MEDICINE', nameVi: 'Y học gia đình', shortName: null },
-  { id: '22222222-2222-4222-8222-222222222222', code: 'INTERNAL_MEDICINE', nameVi: 'Nội tổng quát', shortName: null },
+  { id: '22222222-2222-4222-8222-222222222222', code: 'INTERNAL_MEDICINE', nameVi: 'Nội khoa', shortName: null },
   { id: '33333333-3333-4333-8333-333333333333', code: 'PEDIATRICS', nameVi: 'Nhi khoa', shortName: null },
 ];
 const DEGREES = [
@@ -288,7 +288,7 @@ describe('Bác sĩ nộp hồ sơ chuyên môn — validate đầy đủ (trang 
         doctorDegree: 'CKI',
         degreeId: DEGREES[1].id,
         academicTitleId: null,
-        specialty: 'Nội tổng quát',
+        specialty: 'Nội khoa',
         experienceYears: 10,
         bio: null,
       });

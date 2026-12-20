@@ -54,7 +54,7 @@ export class PublicFacilityItemDto {
 
   @ApiProperty({
     type: [String],
-    example: ['Nội tổng quát', 'Nhi khoa'],
+    example: ['Nội khoa', 'Nhi khoa'],
     description: 'Danh sách chuyên khoa thực tế từ các bác sĩ đang hoạt động tại cơ sở',
   })
   specialties!: string[];

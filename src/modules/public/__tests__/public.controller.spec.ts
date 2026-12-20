@@ -186,7 +186,7 @@ describe('PublicController', () => {
             technicalLevel: null,
             facilityTierName: null,
             totalActiveDoctors: 5,
-            specialties: ['Nội tổng quát'],
+            specialties: ['Nội khoa'],
           },
         ],
         meta: {
@@ -326,7 +326,7 @@ describe('PublicController', () => {
       const mockDoctor = {
         id: doctorId,
         doctorName: 'BS. Trần Văn B',
-        specialty: 'Nội tổng quát',
+        specialty: 'Nội khoa',
         academicTitle: 'BS.CKI',
         experienceYears: 8,
         bio: 'Tiểu sử bác sĩ',

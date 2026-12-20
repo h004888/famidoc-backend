@@ -33,11 +33,11 @@ export const DEFAULT_DOCTOR_SPECIALTY = DEFAULT_DOCTOR_SPECIALTY_NAME;
 /** Danh sách dự phòng khi chưa đọc được danh mục chuyên khoa từ CSDL. */
 export const SUGGESTED_SPECIALTIES = [
   'Y học gia đình',
-  'Nội tổng quát',
+  'Nội khoa',
   'Nhi khoa',
-  'Lão khoa & Bệnh mạn tính',
-  'Tim mạch & Chuyển hóa',
-  'Nội tiết & Đái tháo đường',
+  'Lão khoa',
+  'Tim mạch',
+  'Nội tiết',
 ] as const;
 
 export const SUGGESTED_ACADEMIC_TITLES = CANONICAL_DOCTOR_TITLE_OPTIONS;

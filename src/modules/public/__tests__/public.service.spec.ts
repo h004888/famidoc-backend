@@ -297,7 +297,7 @@ describe('PublicServiceImpl', () => {
           facilityTierCatalog: { nameVi: 'Bệnh viện Tuyến Trung ương' },
           doctors: [
             { specialty: 'Tim mạch' },
-            { specialty: 'Nội tổng quát' },
+            { specialty: 'Nội khoa' },
             { specialty: 'Tim mạch' },
             { specialty: '  ' },
           ],
@@ -329,7 +329,7 @@ describe('PublicServiceImpl', () => {
         facilityTierName: 'Bệnh viện Tuyến Trung ương',
         imageUrl: null,
         totalActiveDoctors: 5,
-        specialties: ['Nội tổng quát', 'Tim mạch'],
+        specialties: ['Nội khoa', 'Tim mạch'],
       });
       expect(result.meta).toEqual({
         total: 1,
@@ -759,7 +759,7 @@ describe('PublicServiceImpl', () => {
           createdAt: new Date(),
           doctors: [
             { specialty: 'Y học gia đình' },
-            { specialty: 'Nội tổng quát' },
+            { specialty: 'Nội khoa' },
             { specialty: 'Y học gia đình' },
             { specialty: '  ' },
           ],
@@ -778,7 +778,7 @@ describe('PublicServiceImpl', () => {
       expect(result.facilityTier).toBe('CENTRAL');
       expect(result.facilityTierName).toBe('Bệnh viện Tuyến Trung ương');
       expect(result.totalActiveDoctors).toBe(8);
-      expect(result.specialties).toEqual(['Nội tổng quát', 'Y học gia đình']);
+      expect(result.specialties).toEqual(['Nội khoa', 'Y học gia đình']);
       expect(result.verificationStatus).toBe('ACTIVE');
 
       const findUniqueArg =
