@@ -352,6 +352,69 @@ export async function seedDoctorCatalogs(prisma: PrismaClient): Promise<{
     });
   }
 
+  const officialDoctorGroups = [
+    {
+      code: 'BASIC',
+      nameVi: 'Bác sĩ đa khoa (BS)',
+      description: 'Mức cơ bản mặc định',
+      rankOrder: 1,
+      isBase: true,
+      sortOrder: 1,
+    },
+    {
+      code: 'GROUP_1',
+      nameVi: 'ThS / CKI / BS nội trú',
+      description: 'Bác sĩ nội trú, Thạc sĩ, Chuyên khoa I',
+      rankOrder: 2,
+      isBase: false,
+      sortOrder: 2,
+    },
+    {
+      code: 'GROUP_2',
+      nameVi: 'CKII / Tiến sĩ',
+      description: 'Bác sĩ Chuyên khoa II, Tiến sĩ',
+      rankOrder: 3,
+      isBase: false,
+      sortOrder: 3,
+    },
+    {
+      code: 'GROUP_3',
+      nameVi: 'PGS / GS',
+      description: 'Phó Giáo sư, Giáo sư',
+      rankOrder: 4,
+      isBase: false,
+      sortOrder: 4,
+    },
+  ];
+
+  for (const grp of officialDoctorGroups) {
+    await prisma.doctorPricingGroup.upsert({
+      where: { code: grp.code },
+      update: {
+        nameVi: grp.nameVi,
+        description: grp.description,
+        rankOrder: grp.rankOrder,
+        isBase: grp.isBase,
+        sortOrder: grp.sortOrder,
+        isActive: true,
+      },
+      create: { ...grp, isActive: true },
+    });
+  }
+
+  await prisma.doctorPricingGroup.deleteMany({
+    where: { code: { notIn: officialDoctorGroups.map((g) => g.code) } },
+  });
+  await prisma.doctorClinicalTierCatalog.deleteMany({
+    where: { code: { notIn: DOCTOR_CLINICAL_TIERS.map((c) => c.code) } },
+  });
+  await prisma.doctorDegreeCatalog.deleteMany({
+    where: { code: { notIn: DOCTOR_DEGREES.map((d) => d.code) } },
+  });
+  await prisma.doctorAcademicTitleCatalog.deleteMany({
+    where: { code: { notIn: DOCTOR_ACADEMIC_TITLES.map((t) => t.code) } },
+  });
+
   return {
     clinicalTiers: DOCTOR_CLINICAL_TIERS.length,
     degrees: DOCTOR_DEGREES.length,

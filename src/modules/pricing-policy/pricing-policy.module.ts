@@ -7,8 +7,6 @@ import {
   PublicPricingPolicyController,
 } from './pricing-policy.controller';
 import { PricingPolicyService } from './pricing-policy.service';
-import { AdminTierCatalogCrudController } from './tier-catalog-crud.controller';
-import { TierCatalogCrudService } from './tier-catalog-crud.service';
 
 /** Phụ thu giá gói theo hạng CSYT và trình độ bác sĩ (dùng chung cho báo giá, hợp đồng, ghép bác sĩ). */
 @Global()
@@ -18,9 +16,8 @@ import { TierCatalogCrudService } from './tier-catalog-crud.service';
     PublicPricingPolicyController,
     AdminPricingPolicyController,
     AdminFacilityTierController,
-    AdminTierCatalogCrudController,
   ],
-  providers: [PricingPolicyService, TierCatalogCrudService],
-  exports: [PricingPolicyService, TierCatalogCrudService],
+  providers: [PricingPolicyService],
+  exports: [PricingPolicyService],
 })
 export class PricingPolicyModule {}

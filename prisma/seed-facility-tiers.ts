@@ -194,6 +194,81 @@ export async function seedVietnamFacilityTiers(
     backfilled += result.count;
   }
 
+  const officialPricingTiers = [
+    {
+      code: 'STANDARD_CLINIC',
+      nameVi: 'Phòng khám thông thường',
+      description: 'Mức cơ bản mặc định',
+      isBase: true,
+      sortOrder: 1,
+    },
+    {
+      code: 'PREMIUM_PRIVATE',
+      nameVi: 'Phòng khám tư nhân cao cấp',
+      description: 'Phòng khám / bệnh viện tư nhân chất lượng cao',
+      isBase: false,
+      sortOrder: 2,
+    },
+    {
+      code: 'PROVINCIAL',
+      nameVi: 'CSYT tuyến tỉnh/huyện',
+      description: 'Cơ sở y tế tuyến tỉnh hoặc huyện',
+      isBase: false,
+      sortOrder: 3,
+    },
+    {
+      code: 'CENTRAL',
+      nameVi: 'CSYT tuyến trung ương',
+      description: 'Cơ sở y tế tuyến trung ương / hạng đặc biệt',
+      isBase: false,
+      sortOrder: 4,
+    },
+  ];
+
+  for (const tier of officialPricingTiers) {
+    await prisma.facilityPricingTier.upsert({
+      where: { code: tier.code },
+      update: {
+        nameVi: tier.nameVi,
+        description: tier.description,
+        isBase: tier.isBase,
+        sortOrder: tier.sortOrder,
+        isActive: true,
+      },
+      create: { ...tier, isActive: true },
+    });
+  }
+
+  const officialPricingCodes = officialPricingTiers.map((t) => t.code);
+  const officialCatalogCodes = VIETNAM_FACILITY_TIERS.map((t) => t.code);
+
+  const defaultCatalog = tierIdByCode.get('CLINIC_STANDARD');
+  if (defaultCatalog) {
+    await prisma.healthcareFacility.updateMany({
+      where: {
+        facilityTierCatalog: { code: { notIn: officialCatalogCodes } },
+      },
+      data: {
+        facilityTier: 'STANDARD_CLINIC',
+        facilityTierId: defaultCatalog.id,
+        technicalLevel: defaultCatalog.technicalLevel,
+      },
+    });
+  }
+
+  await prisma.healthcareFacility.updateMany({
+    where: { facilityTier: { notIn: officialPricingCodes } },
+    data: { facilityTier: 'STANDARD_CLINIC' },
+  });
+
+  await prisma.facilityTierCatalog.deleteMany({
+    where: { code: { notIn: officialCatalogCodes } },
+  });
+
+  await prisma.facilityPricingTier.deleteMany({
+    where: { code: { notIn: officialPricingCodes } },
+  });
+
   return { upserted: VIETNAM_FACILITY_TIERS.length, backfilled };
 }
 

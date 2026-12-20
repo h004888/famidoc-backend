@@ -52,7 +52,7 @@ import { PrescriptionsService } from '../services/prescriptions.service';
 @ApiBearerAuth('JWT-auth')
 @ApiExtraModels(UploadBookDocumentDto)
 @Controller('api/v1/medical-books')
-@Roles('DOCTOR', 'FAMILY_REP')
+@Roles('DOCTOR', 'FAMILY_REP', 'HEALTHCARE_FACILITY', 'ADMIN')
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class MedicalBooksController {
   constructor(

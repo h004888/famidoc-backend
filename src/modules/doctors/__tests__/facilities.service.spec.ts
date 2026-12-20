@@ -1643,6 +1643,56 @@ describe('Facilities Onboarding Service (Admin-Led Provisioning & Legal Verifica
       expect(detail.suspendedAt).toBe('2026-12-08T15:10:00.000Z');
     });
 
+    it('getFacilityDetailForAdmin includes facilityTierCatalog so updated tier name is returned', async () => {
+      prismaService.healthcareFacility.findUnique.mockResolvedValueOnce({
+        id: 'fac-uuid-tier',
+        userId: 'user-uuid-tier',
+        facilityName: 'Phòng khám Đa khoa A',
+        licenseNumber: '002/GPHD',
+        taxCode: '0102030406',
+        address: 'Hà Nội',
+        hotline: '0901234568',
+        bankName: 'VCB',
+        bankAccountNumber: '123457',
+        bankAccountHolder: 'PK DA KHOA A',
+        verificationStatus: 'ACTIVE',
+        facilityTierId: 'tier-uuid-1',
+        technicalLevel: 'BASIC',
+        facilityTierCatalog: {
+          id: 'tier-uuid-1',
+          code: 'PK_DA_KHOA_CO_BAN',
+          nameVi: 'Phòng khám Đa khoa (Cấp Cơ bản)',
+          hospitalGrade: 'GRADE_2',
+          technicalLevel: 'BASIC',
+          pricingTier: 'STANDARD_CLINIC',
+        },
+        createdAt: new Date('2026-12-01T08:00:00.000Z'),
+        updatedAt: new Date('2026-12-08T10:00:00.000Z'),
+        user: {
+          id: 'user-uuid-tier',
+          email: 'tier@clinic.vn',
+          phone: '0901234568',
+          fullName: 'BS B',
+          role: 'HEALTHCARE_FACILITY',
+          status: 'ACTIVE',
+        },
+      });
+
+      const detail = await service.getFacilityDetailForAdmin(adminUser, 'fac-uuid-tier');
+      expect(prismaService.healthcareFacility.findUnique).toHaveBeenCalledWith({
+        where: { id: 'fac-uuid-tier' },
+        include: { user: true, facilityTierCatalog: true },
+      });
+      expect(detail.facilityTierCatalog).toEqual({
+        id: 'tier-uuid-1',
+        code: 'PK_DA_KHOA_CO_BAN',
+        nameVi: 'Phòng khám Đa khoa (Cấp Cơ bản)',
+        hospitalGrade: 'GRADE_2',
+        technicalLevel: 'BASIC',
+        pricingTier: 'STANDARD_CLINIC',
+      });
+    });
+
     it('createFacilityByAdmin throws 409 with field=facilityName on case-insensitive duplicate name (ERR-FACNAME-BE-02)', async () => {
       prismaService.healthcareFacility.findFirst.mockResolvedValueOnce({
         id: 'existing-fac',

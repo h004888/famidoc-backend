@@ -92,6 +92,7 @@ export function toOperationalItem(enc: OperationalEncounterRecord) {
       academicTitle: enc.doctor.academicTitle,
     },
     contract: { id: enc.contract.id, contractNumber: enc.contract.contractNumber },
+    familyId: enc.contract.familyUnit?.id,
     familyRepresentative: enc.contract.familyUnit.representativeUser.fullName,
     patients: enc.participants.map((p) => ({ id: p.patient.id, fullName: p.patient.fullName })),
     doctorCompletedAt: enc.doctorCompletedAt?.toISOString() ?? null,
@@ -379,6 +380,7 @@ export class FacilityOversightService {
         academicTitle: encounter.doctor.academicTitle,
       },
       contract: { id: encounter.contract.id, contractNumber: encounter.contract.contractNumber },
+      familyId: encounter.contract.familyUnit?.id,
       familyRepresentative: encounter.contract.familyUnit.representativeUser.fullName,
       patients: encounter.participants.map((p) => ({
         id: p.patient.id,

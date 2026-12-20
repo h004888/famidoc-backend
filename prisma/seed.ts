@@ -392,6 +392,12 @@ if (require.main === module) {
   const prisma = new PrismaClient();
   seedDemo(prisma, process.env.DEMO_SEED_PASSWORD)
     .then(async (ids) => {
+      const { seedVietnamFacilityTiers } =
+        require('./seed-facility-tiers') as typeof import('./seed-facility-tiers');
+      const { seedDoctorCatalogs } =
+        require('./seed-doctor-catalogs') as typeof import('./seed-doctor-catalogs');
+      await seedVietnamFacilityTiers(prisma);
+      await seedDoctorCatalogs(prisma);
       const { seedNamApiScenarios } =
         require('./seed-nam-scenarios') as typeof import('./seed-nam-scenarios');
       await seedNamApiScenarios(prisma);
