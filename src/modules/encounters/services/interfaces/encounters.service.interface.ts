@@ -61,6 +61,7 @@ export interface IEncountersService {
   getPendingRescheduleRequests(
     actor: AuthenticatedUser,
     contractId?: string,
+    includeChildRenewals?: boolean,
   ): Promise<unknown>;
   getDoctorTimetable(
     actor: AuthenticatedUser,
@@ -75,6 +76,7 @@ export interface IEncountersService {
     fromDate?: string,
     toDate?: string,
     facilityId?: string,
+    encounterType?: string,
   ): Promise<unknown>;
   getEncounterDetail(
     actor: AuthenticatedUser,

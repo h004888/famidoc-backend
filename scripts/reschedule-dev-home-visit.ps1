@@ -223,8 +223,8 @@ encounter_id = sys.argv[1]
 target_date = sys.argv[2]
 target_time = sys.argv[3]
 target_slot = sys.argv[4]
-dev_start = sys.argv[5].strip()
-dev_end = sys.argv[6].strip()
+dev_start = sys.argv[5].strip() if len(sys.argv) > 5 else ""
+dev_end = sys.argv[6].strip() if len(sys.argv) > 6 else ""
 
 slot_label = "Khung Sáng 08:00-11:30" if target_slot == "MORNING" else "Khung Chiều 13:30-17:30"
 
@@ -244,6 +244,8 @@ def rebuild_cancel_reason(raw, next_slot, d_start, d_end):
         else:
             note = raw.strip()
 
+    if meta.get("stage") in ("CADENCE_DRAFT", "AWAITING_FAMILY_CONFIRM", "AWAITING_DOCTOR_REVIEW", "MANUAL_SLOT_REQUIRED"):
+        meta["stage"] = "AUTO_CONFIRMED"
     meta["slotWindow"] = next_slot
     if d_start and d_end:
         meta["devSessionStart"] = d_start
@@ -337,6 +339,7 @@ try:
                     arrived_at = NULL,
                     needs_reschedule = false,
                     reschedule_notice = NULL,
+                    expires_at = NULL,
                     updated_at = NOW()
                 WHERE id = %s::uuid
             """, (target_date, target_time, target_slot, next_cancel_reason, encounter_id))
@@ -346,7 +349,10 @@ try:
             if booking:
                 cur.execute("""
                     UPDATE doctor_slot_bookings
-                    SET slot_date = %s::date, slot_window = %s
+                    SET slot_date = %s::date,
+                        slot_window = %s,
+                        status = 'BOOKED',
+                        hold_expires_at = NULL
                     WHERE id = %s::uuid
                 """, (target_date, target_slot, booking["id"]))
             else:
@@ -586,7 +592,7 @@ if ($isCliMode) {
     exit 1
   }
 
-  $results = Find-HomeVisits -Db $db -Mode $mode -Keyword $keyword
+  $results = @(Find-HomeVisits -Db $db -Mode $mode -Keyword $keyword)
   Show-VisitsTable -Visits $results
   if (-not $results -or $results.Count -eq 0) { exit 1 }
   if ($List -and -not ($Today -or $Date -or $Slot -or $StartTime -or $EndTime -or $Index -gt 0 -or $Yes)) { exit 0 }
@@ -643,7 +649,7 @@ while ($true) {
     "1" {
       $email = (Read-Prompt "Nhập email gia đình (có thể nhập một phần)").Trim()
       if ($email) {
-        $lastResults = Find-HomeVisits -Db $db -Mode "email" -Keyword $email
+        $lastResults = @(Find-HomeVisits -Db $db -Mode "email" -Keyword $email)
         Show-VisitsTable -Visits $lastResults
         Prompt-RescheduleFlow -Db $db -Visits $lastResults
       }
@@ -651,7 +657,7 @@ while ($true) {
     "2" {
       $contract = (Read-Prompt "Nhập số hợp đồng (có thể nhập một phần)").Trim()
       if ($contract) {
-        $lastResults = Find-HomeVisits -Db $db -Mode "contract" -Keyword $contract
+        $lastResults = @(Find-HomeVisits -Db $db -Mode "contract" -Keyword $contract)
         Show-VisitsTable -Visits $lastResults
         Prompt-RescheduleFlow -Db $db -Visits $lastResults
       }
@@ -659,13 +665,13 @@ while ($true) {
     "3" {
       $encId = (Read-Prompt "Nhập Encounter ID (UUID)").Trim()
       if ($encId) {
-        $lastResults = Find-HomeVisits -Db $db -Mode "encounter" -Keyword $encId
+        $lastResults = @(Find-HomeVisits -Db $db -Mode "encounter" -Keyword $encId)
         Show-VisitsTable -Visits $lastResults
         Prompt-RescheduleFlow -Db $db -Visits $lastResults
       }
     }
     "4" {
-      $lastResults = Find-HomeVisits -Db $db -Mode "recent"
+      $lastResults = @(Find-HomeVisits -Db $db -Mode "recent")
       Show-VisitsTable -Visits $lastResults
       Prompt-RescheduleFlow -Db $db -Visits $lastResults
     }

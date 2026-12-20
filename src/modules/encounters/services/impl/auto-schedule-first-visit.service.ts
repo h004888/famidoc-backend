@@ -307,18 +307,13 @@ export class AutoScheduleFirstVisitService {
 
     // R2: chỉ tính quota khám tại nhà, không dùng quota video.
     const packageQuota = contract.servicePackage?.periodicVisitsQuota ?? 0;
-    const homeQuota =
-      contract.remainingHomeVisits <= 0
-        ? 0
-        : packageQuota > 0
-          ? Math.min(packageQuota, contract.remainingHomeVisits)
-          : contract.remainingHomeVisits;
-    if (homeQuota <= 0) {
+    if (contract.remainingHomeVisits <= 0) {
       await this.slotLedger?.releaseContractHolds(tx, contractId);
       return [];
     }
 
     // R4: idempotent — chỉ xếp phần còn thiếu so với các buổi khám tại nhà định kỳ đang hiệu lực.
+    // remainingHomeVisits là số lượt CHƯA xếp lịch; giới hạn trần theo gói = max(0, packageQuota - existingActive).
     const existingActive = await tx.encounter.count({
       where: {
         contractId,
@@ -329,7 +324,11 @@ export class AutoScheduleFirstVisitService {
         },
       },
     });
-    const needed = Math.max(0, homeQuota - existingActive);
+    const remainingPackageCap =
+      packageQuota > 0
+        ? Math.max(0, packageQuota - existingActive)
+        : contract.remainingHomeVisits;
+    const needed = Math.min(contract.remainingHomeVisits, remainingPackageCap);
     if (needed <= 0) {
       await this.slotLedger?.releaseContractHolds(tx, contractId);
       return [];

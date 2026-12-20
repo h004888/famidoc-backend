@@ -643,4 +643,75 @@ describe('AutoScheduleFirstVisitService (Two-Slot Auto-Confirm & Exceptions)', (
     expect(result).toEqual([]);
     expect(mockTx.medicalContract.update).not.toHaveBeenCalled();
   });
+
+  it('(m) xếp bù phần còn thiếu khi đã pre-schedule một phần (periodicVisitsQuota=4, existingActive=2, remainingHomeVisits=2)', async () => {
+    const start = new Date('2026-02-01T00:00:00.000Z');
+    const end = new Date('2027-02-01T00:00:00.000Z');
+    const now = new Date('2026-02-01T03:00:00.000Z');
+
+    mockTx.medicalContract.findUnique.mockResolvedValueOnce({
+      ...baseContract,
+      contractStatus: 'ACTIVE',
+      startDate: start,
+      endDate: end,
+      remainingHomeVisits: 2,
+      servicePackage: { durationMonths: 12, periodicVisitsQuota: 4 },
+    });
+    mockTx.encounter.count.mockResolvedValueOnce(2);
+    ledger.confirmContract
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        {
+          id: 'bk-r1',
+          doctorId: 'doctor-1',
+          contractId: 'contract-1',
+          encounterId: null,
+          status: 'BOOKED',
+          date: '2026-02-15',
+          slotWindow: 'MORNING',
+          visitType: 'HOME_VISIT',
+        },
+        {
+          id: 'bk-r2',
+          doctorId: 'doctor-1',
+          contractId: 'contract-1',
+          encounterId: null,
+          status: 'BOOKED',
+          date: '2026-03-01',
+          slotWindow: 'AFTERNOON',
+          visitType: 'HOME_VISIT',
+        },
+      ] as any);
+
+    const result = await service.scheduleOnContractActivated(
+      mockTx,
+      'contract-1',
+      now,
+    );
+
+    expect(result).toHaveLength(2);
+    expect(mockTx.medicalContract.update).toHaveBeenCalledWith({
+      where: { id: 'contract-1', remainingHomeVisits: { gte: 2 } },
+      data: { remainingHomeVisits: { decrement: 2 } },
+    });
+  });
+
+  it('(n) idempotent khi đã xếp đủ toàn bộ gói (periodicVisitsQuota=4, existingActive=4, remainingHomeVisits=0)', async () => {
+    mockTx.medicalContract.findUnique.mockResolvedValueOnce({
+      ...baseContract,
+      contractStatus: 'ACTIVE',
+      remainingHomeVisits: 0,
+      servicePackage: { durationMonths: 12, periodicVisitsQuota: 4 },
+    });
+    mockTx.encounter.count.mockResolvedValueOnce(4);
+
+    const result = await service.scheduleOnContractActivated(
+      mockTx,
+      'contract-1',
+      new Date('2026-02-01T03:00:00.000Z'),
+    );
+
+    expect(result).toEqual([]);
+    expect(mockTx.encounter.create).not.toHaveBeenCalled();
+  });
 });

@@ -865,7 +865,7 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       expect(mockSession.findEncounters).toHaveBeenCalledWith(
         { doctor: { facilityId: undefined } },
         0,
-        100,
+        200,
       );
       expect(mockSession.findFacilityByUserId).not.toHaveBeenCalled();
     });
@@ -881,7 +881,7 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       expect(mockSession.findEncounters).toHaveBeenCalledWith(
         { doctor: { facilityId: otherFacilityId } },
         0,
-        100,
+        200,
       );
       expect(mockSession.findPendingRescheduleRequests).toHaveBeenCalledWith({
         encounter: { contract: { facilityId: otherFacilityId } },
@@ -899,7 +899,7 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       expect(mockSession.findEncounters).toHaveBeenCalledWith(
         { doctor: { facilityId: 'facility-1' } },
         0,
-        100,
+        200,
       );
     });
 
@@ -928,7 +928,7 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       expect(mockSession.findEncounters).toHaveBeenCalledWith(
         { doctor: { facilityId: undefined } },
         0,
-        100,
+        200,
       );
     });
 
@@ -2098,6 +2098,115 @@ describe('EncountersService (Main Business Flow 2.3)', () => {
       await expect(
         service.confirmArrival(familyActor, 'encounter-1'),
       ).rejects.toThrow(ConflictException);
+    });
+  });
+
+  describe('includeChildRenewals for PENDING_ACTIVATION', () => {
+    it('getFamilyTimetable gộp hợp đồng con PENDING_ACTIVATION khi includeChildRenewals=true', async () => {
+      const findManyMock = jest.fn().mockResolvedValueOnce([{ id: 'renewal-1' }]);
+      (mockSession as any).tx = {
+        medicalContract: { findMany: findManyMock },
+      };
+      (mockSession.findEncounters as jest.Mock).mockResolvedValueOnce([[], 0]);
+
+      try {
+        await service.getFamilyTimetable(familyActor, {
+          contractId: 'active-1',
+          includeChildRenewals: true,
+        } as any);
+
+        expect(findManyMock).toHaveBeenCalledWith({
+          where: {
+            upgradedFromId: 'active-1',
+            contractStatus: 'PENDING_ACTIVATION',
+            familyUnit: { representativeUserId: familyActor.id },
+          },
+          select: { id: true },
+        });
+        expect(mockSession.findEncounters).toHaveBeenCalledWith(
+          expect.objectContaining({
+            contractId: { in: ['active-1', 'renewal-1'] },
+          }),
+          0,
+          20,
+          { includeDoctorReview: true },
+        );
+      } finally {
+        delete (mockSession as any).tx;
+      }
+    });
+
+    it('getFamilyTimetable giữ nguyên contractId đơn khi includeChildRenewals=false', async () => {
+      const findManyMock = jest.fn();
+      (mockSession as any).tx = {
+        medicalContract: { findMany: findManyMock },
+      };
+      (mockSession.findEncounters as jest.Mock).mockResolvedValueOnce([[], 0]);
+
+      try {
+        await service.getFamilyTimetable(familyActor, {
+          contractId: 'active-1',
+          includeChildRenewals: false,
+        } as any);
+
+        expect(findManyMock).not.toHaveBeenCalled();
+        expect(mockSession.findEncounters).toHaveBeenCalledWith(
+          expect.objectContaining({
+            contractId: 'active-1',
+          }),
+          0,
+          20,
+          { includeDoctorReview: true },
+        );
+      } finally {
+        delete (mockSession as any).tx;
+      }
+    });
+
+    it('getPendingRescheduleRequests gộp hợp đồng con PENDING_ACTIVATION khi includeChildRenewals=true', async () => {
+      const findManyMock = jest.fn().mockResolvedValueOnce([{ id: 'renewal-1' }]);
+      (mockSession as any).tx = {
+        medicalContract: { findMany: findManyMock },
+        encounterRescheduleRequest: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      };
+      (mockSession.findPendingRescheduleRequests as jest.Mock).mockResolvedValueOnce([]);
+
+      try {
+        await (service as any).getPendingRescheduleRequests(
+          familyActor,
+          'active-1',
+          true,
+        );
+
+        expect(mockSession.findPendingRescheduleRequests).toHaveBeenCalledWith(
+          expect.objectContaining({
+            encounter: expect.objectContaining({
+              contractId: { in: ['active-1', 'renewal-1'] },
+            }),
+          }),
+        );
+      } finally {
+        delete (mockSession as any).tx;
+      }
+    });
+
+    it('không lỗi khi session mock không có tx', async () => {
+      delete (mockSession as any).tx;
+      (mockSession.findEncounters as jest.Mock).mockResolvedValueOnce([[], 0]);
+
+      await service.getFamilyTimetable(familyActor, {
+        contractId: 'active-1',
+        includeChildRenewals: true,
+      } as any);
+
+      expect(mockSession.findEncounters).toHaveBeenCalledWith(
+        expect.objectContaining({
+          contractId: 'active-1',
+        }),
+        0,
+        20,
+        { includeDoctorReview: true },
+      );
     });
   });
 });

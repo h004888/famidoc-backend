@@ -1,4 +1,11 @@
-import { IsEnum, IsISO8601, IsOptional, IsUUID } from 'class-validator';
+import { Transform } from 'class-transformer';
+import {
+  IsBoolean,
+  IsEnum,
+  IsISO8601,
+  IsOptional,
+  IsUUID,
+} from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   EncounterCategory,
@@ -14,6 +21,17 @@ export class ListEncountersQueryDto extends PaginationQueryDto {
   @IsUUID('4')
   @IsOptional()
   contractId?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Gộp thêm lịch thuộc hợp đồng gia hạn con ở trạng thái PENDING_ACTIVATION khi lọc theo contractId',
+  })
+  @Transform(({ value }) =>
+    value === undefined ? undefined : value === true || value === 'true',
+  )
+  @IsBoolean()
+  @IsOptional()
+  includeChildRenewals?: boolean;
   @ApiPropertyOptional({
     description: 'Lọc theo trạng thái lịch khám',
     enum: EncounterStatus,
